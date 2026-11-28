@@ -11,7 +11,7 @@
 # Usage: bash tests/L2/plugin/gate-pi-desktop-plugin.sh [--skip-install]
 set -uo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"  # tests/L2/plugin -> repo root
 TSSDK="$REPO/tssdk"
 PLUGIN="$TSSDK/packages/aimail-desktop-plugin"
 OUT="${PIPLUG_OUT:-$REPO/dist-piplug}"
