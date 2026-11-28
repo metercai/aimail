@@ -92,7 +92,7 @@ except OSError as e:
 finally:
     s.close()
 PY
-python3 "$AIMAIL_REPO/tests/L3/lib/smtp_sink.py" \
+python3 "$AIMAIL_REPO/tests/env/lib/smtp_sink.py" \
   --port "$SINK_PORT" --spool "$SPOOL" > "$GW_HOME/sink.log" 2>&1 & SINK_PID=$!
 sleep 1
 kill -0 "$SINK_PID" 2>/dev/null || { bad "sink died: $(tail -5 "$GW_HOME/sink.log")"; exit 1; }

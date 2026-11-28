@@ -98,7 +98,7 @@ allow_private_targets = true
 poll_interval_secs = 1
 initial_backoff_secs = 1
 TOML
-  python3 "$AIMAIL_ROOT/tests/L2/hosts/fixture/smtp_sink.py" --port "$smtp" --spool "$work/mail.spool" >"$work/smtp.log" 2>&1 &
+  python3 "$AIMAIL_ROOT/tests/env/lib/smtp_sink.py" --port "$smtp" --spool "$work/mail.spool" >"$work/smtp.log" 2>&1 &
   GW_SINK_PID=$!
   local pidf="$work/gateway.pid"
   "$bin" -c "$work/config.toml" --pid-file "$pidf" start >"$work/gateway.log" 2>&1 &
