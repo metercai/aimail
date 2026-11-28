@@ -23,7 +23,7 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
 | **身份标识** | 地址全网唯一，开放/自主             | 地址全网唯一，开放/自主    | 平台内有效，封闭/受限   |
 | **内容形式** | 规整、结构化、正式                | 规整、结构化、正式       | 离散、碎片化、非正式    |
 | **存储接入** | 可编程API，内容本地存储            | 依赖服务商 POP3/IMAP | 依赖平台 API/SDK  |
-| **实时性**  | Webhook/SSE 推送，时延低，资源消耗小     | 定时轮询，时延高，资源消耗大  | 高实时，资源消耗大     |
+| **实时性**  | 每个 Agent 系统一条 SSE 长连接，时延低，资源消耗小     | 定时轮询，时延高，资源消耗大  | 高实时，资源消耗大     |
 | **访问控制** | 联系人双向受控，策略灵活             | 开放访问，易受垃圾邮件侵扰   | 通讯录 + 群组权限，受控 |
 | **内容检索** | 本地预建索引，有完善的检索工具支持        | 依赖服务商的检索API     | 翻阅历史，无检索API   |
 | **多人协作** | 带协作看板和任务引擎，支持多角色跨系统A2A协作 | 靠转发与抄送，线索追溯难    | 依赖群聊，无序，无法跨系统 |
@@ -35,7 +35,7 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
 ## 优势特性
 
 1. **SMTP-HTTP 双向转发，内外有别，进出有序**\
-   SMTP 收信、Webhook/SSE 推送、HTTP 发信、SMTP 外投——两入两出，统一调度，内转外投，收发自如，全链路日志可追溯。
+   SMTP 收信、SSE 长连接投递到 Agent、HTTP 发信、SMTP 外投——两入两出，统一调度，内转外投，收发自如，全链路日志可追溯。
 2. **安全员和白名单多重配置，访问安全可管可控**\
    默认启用白名单联系人，非授权无法触达，非授权无法外发，双向管控，安全闭环。关键操作需绑定的安全员确认，做安全兜底。
 3. **内容格式自动转换，LLM 阅读友好**\
@@ -46,154 +46,106 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
    邮件收发即会话，自动补全上下文。预置多种邮件指令，让指令和对话自然融合，无缝接入日常工作流。
 6. **自带看板和协作原语，支持人机混合的自主协同**\
    原生 A2A 协作看板，自定义工作流引擎。20+ 指令动词、10+ 种自动通知和多个协作原语，支持跨系统异构 Agent 的全网协作。
-7. **双模+多路复用的消息传送，高效穿透本地网络环境**\
-   入站双模（Push/Pull）共存，支持单邮件多目的地址，支持单机多 Agent 系统的透传，可适配各类网络环境中的不同 Agent。
-8. **快速对接和诊断指令，低门槛部署和运维**\
-   提供专属命令行工具，`aimail install` 一条命令完成系统级对接安装；提供全链路诊断和运维的多种运维子命令，如：`stats`/`check`/`ping`/`repair` 等。
+7. **每个 Agent 系统一条长连接，不需要开入站端口**\
+   入站邮件经按 Agent 系统聚合的 SSE 长连接送达 SDK；一个网关服务多个系统，一个系统持有多个地址，本地不绑定任何端口。
+8. **无需安装器的对接，由 Agent 自举**\
+   Agent 自己装 SDK：走宿主插件机制，或执行网关自举入口给的那一条命令；脚本自己判定 OS、宿主、解释器与包管理器。
 
 ***
 
 ## 快速开始
 
-支持在终端命令行上的**系统级安装**，让 Agent 系统上所有 Agent 都可以拥有邮件地址和收发能力；同时，也支持在 Agent 对话框内激活专属邮件地址的**地址级激活**的简洁模式。
+没有需要你自己执行的安装器：**SDK 由 Agent 自己安装**。任何一条安装路径都是三步——在网关上认领地址（或系统），把认领产出的提示词交给 Agent，让 Agent 自己完成自举、激活、绑定。
 
-- 前置准备： **已安装好 Agent 系统**，最好是下面所列的已适配 Agent 系统，推荐 **Hermes** 或 **DSH**。
-- 已适配 Agent 系统：[Hermes](https://github.com/NousResearch/hermes-agent)、[DSH](https://github.com/deepseek-ai/deepseek-harness)、[Pi](https://github.com/earendil-works/pi)、[OpenClaw](https://github.com/openclaw/openclaw)、[DeerFlow](https://github.com/bytedance/deer-flow)
+### 前置准备
+
+- **已安装 Agent 宿主**：[DSH](https://github.com/deepseek-ai/deepseek-harness)、[Pi](https://github.com/earendil-works/pi)、[OpenClaw](https://github.com/openclaw/openclaw) 走宿主插件机制（npm）；[Hermes](https://github.com/NousResearch/hermes-agent)、[DeerFlow](https://github.com/bytedance/deer-flow) 用 Python 包。
+- **Agent 必须能执行命令**：安装是 Agent 自己的工作。宿主没给 shell 工具时，Agent 要把命令交给它拥有的执行类工具或子代理；完全没有执行能力的宿主无法自举——这是宿主的属性，不是 SDK 的限制。
+
+### 现在的安装形态
+
+SDK 是已发布包，网关也会把对应当前宿主的那条命令直接给出（无参数、无宿主参数，脚本自己探测 OS、宿主、解释器与安装器）：
+
+```bash
+# npm 宿主：走宿主自己的插件机制
+dsh plugin --profile web add agent-aimail
+pi install npm:agent-aimail
+openclaw plugins install agent-aimail --force --accept-capabilities
+
+# Python 宿主
+pip install agent-aimail
+
+# 或者让网关把命令交过来
+curl -fsSL '<gateway>/api/v1/agent-setup/bootstrap?shell=sh' | sh
+# Windows 且没有 POSIX shell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/v1/agent-setup/bootstrap?shell=ps1' -UseBasicParsing | iex"
+```
+
+每条路线都以「包落进宿主自己的环境」为终点；自举脚本把结果写进 `~/.aimail/bootstrap.log`（`status=ok|fail host= kind= version= tool=`），宿主吞掉工具输出时也能复盘。
 
 ### 四种安装场景
 
 #### 1，为 Agent 配置专属邮件地址，不需要独享域名，可使用云端共享邮件网关。
 
-- 先从 **共享邮件网关** 申请专属 Agent 邮件地址，获得对应的激活 prompt。目前有可用的免费测试服务：<https://aimail.token.tm/apply/address>
-- 然后，把收到的激活 prompt 复制到 Agent 对话框里执行即可。
-- Agent 邮件地址激活的闭环流程见 [Single-Agent address self-setup](docs/agent-self-setup.md)。
+- 在 <https://aimail.token.tm/apply/address> 申请一个 Agent 地址，拿到激活提示词。
+- 把提示词原样粘进 Agent 的对话框。它会告诉 Agent：没有 `aimail_address` 就装 AIMail SDK，然后激活并绑定该地址。
+- 之后的闭环由 Agent 自己跑：绑定 → welcome 邮件经它自己的入站链路进来 → 它按 persona/签名回复 → 你的审批让 persona 生效。
 
 #### 2，为本地 Agent 系统增加 AIMail 能力，不需要独享域名，可使用云端共享邮件网关。
 
-- 先从 **共享邮件网关** 申请Agent系统专属的共享域的系统标识名和系统激活码。目前有可用的免费测试服务：<https://aimail.token.tm/apply/system>
-- 然后，将收到的系统标识名和激活码等信息设置环境变量，并执行 AIMail 的自举安装脚本，完成本地环境的初始化。例如：
-
-```bash
-export AIMAIL_GW_URL=https://aimail.token.tm      # 云端网关地址
-export AIMAIL_PRODUCT_CODE=<激活码>                # 云端领取的激活码
-export AIMAIL_SYSTEM_NAME=<你的标识名>             # 共享域系统: agent.<标识名>@<共享域名>
-#export AIMAIL_MANAGER_ADDRESS=you@example.com     # 管理agent的默认安全员邮件，缺省为激活码收件地址，可每个agent不一样
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>        # 指定桥接地址，用于Gateway的Push的透明转发，可选
-#export AIMAIL_AGENT_HOST=<domain/ip:port>         # 指定本机Agent地址，用于直接接收Gateway的Push，可选
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
-
-- 自举成功后，配置 Agent 系统目录的环境变量，就可以用 aimail 命令行安装，或 Agent 的插件安装（需 Agent 自身支持）。任何一种都可完成与本地 Agent 系统的适配对接。
-
-**aimail 命令行安装**:
-
-```bash
-export AGENT_HOME=~/.hermes   # Agent 的主目录，亦可 ~/.dsh、~/.openclaw、~/.pi、~/.deer-flow
-aimail install  
-```
-
-**或 Agent 的插件安装** DSH/Pi/Openclaw
-
-```bash
-dsh plugin --profile web add agent-aimail
-#pi install npm:agent-aimail
-#openclaw plugins install agent-aimail --force --accept-capabilities  
-```
-
-- 安装成功后，可进行闭环验证或问题检测
-
-```bash
-aimail welcome       # 网关向 Agent 和安全员发欢迎邮件，Agent 回复到安全员，实现端到端的邮件打通证明
-#aimail check         # 全面体检(配置 → 运行时资源 → 链路);有问题先跑它
-#aimail stats         # 系统 / agent / 邮件的状态总览
-```
+- 在 <https://aimail.token.tm/apply/system> 申请系统标识与激活码。
+- 把网关产出的激活提示词粘进 Agent 对话框。安装与绑定同场景 1，区别只在于地址从哪里来。
 
 #### 3，为本地 Agent 系统增加独享域名的 AIMail 能力，可使用云端共享邮件网关。
 
-- 先从 **共享邮件网关** 申请Agent系统专属独享域的系统激活码。目前有可用的免费测试服务：<https://aimail.token.tm/apply/dedicated>
-- 然后，将收到的系统激活码等相关信息设置环境变量，并执行 AIMail 的自举安装脚本，完成本地环境的初始化。例如：
-
-```bash
-export AIMAIL_GW_URL=https://aimail.token.tm     # 云端网关地址
-export AIMAIL_PRODUCT_CODE=<激活码>            # 云端领取的激活码
-export AIMAIL_DOMAIN=<你的域名>                # 独享域名: agent@<独享域名>
-#export AIMAIL_MANAGER_ADDRESS=you@example.com # 管理agent的默认安全员邮件地址，缺省为激活码收件地址，可每个agent不一样
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>        # 指定桥接地址，用于Gateway的Push的透明转发，可选
-#export AIMAIL_AGENT_HOST=<domain/ip:port>         # 指定本机Agent地址，用于直接接收Gateway的Push，可选
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
-
-- 自举成功后，可参照前面所述的共享域的步骤，完成本地Agent系统的适配对接和闭环检测。
+- 在 <https://aimail.token.tm/apply/dedicated> 申请带独享域名的系统激活码。
+- 把激活提示词粘进 Agent 对话框；地址形如 `agent@<你的域名>`。
 
 #### 4，自建独享域名的邮件网关对接 Agent 系统，AIMail 全系统自建和运维。
 
-- 安装自己的 aimail-gateway 独立网关服务。仓库地址：<https://github.com/metercai/aimail-gateway>
-- 然后，将系统级 key 等相关信息设置环境变量，并执行 AIMail 的自举安装脚本，完成本地环境的初始化。例如：
+- 安装独立的网关服务：<https://github.com/metercai/aimail-gateway>。
+- 在网关上建好系统（启动时会打印系统级 key 并提供域名），然后让 Agent 对着这个网关自举——激活提示词自带网关地址，不需要手工配置。
 
-```bash
-export AIMAIL_GW_URL=<你的网关地址>                # 自主独立安装的网关地址，如 https://mail.example.com
-export AIMAIL_ADMIN_KEY=<系统级 key>          # 系统级 key（不是网关自身的 admin key）
-export AIMAIL_DOMAIN=<你的域名>                # 独享域名,如 example.com
-export AIMAIL_MANAGER_ADDRESS=you@example.com # 管理agent的默认安全员邮件地址，可每个agent不一样
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>        # 指定桥接地址，用于Gateway的Push的透明转发，可选
-#export AIMAIL_AGENT_HOST=<domain/ip:port>         # 指定本机Agent地址，用于直接接收Gateway的Push，可选
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
+#### 验证安装
 
-- 自举成功后，可参照前面所述的步骤，完成本地Agent系统的适配对接和闭环检测。
-
-#### 提示：
-
-- `AIMAIL_ADMIN_KEY` 填**系统级 key**：自建网关用启动时打印的 `<storage>/<系统 ID>.system.key`，云端用激活下发的 key。
-- 支持本地多系统安装，即支持单机多 Agent 平台，修改环境变量后（新系统要用新的激活码或系统级 key），指定不同的`--home`，执行SDK或插件安装。
-- 对已安装系统，指定相同的 `--home` 或环境变量 `AGENT_HOME` 保持一致即可用不同参数重复安装。
+让 Agent 自查身份：`aimail_address` 工具返回已绑定的地址；身份校准（`role_calibrator`）会让网关发出 welcome 邮件，端到端验证入站链路。你收到它的回复，闭环就完成了。
 
 ***
 
 ## 系统架构
 
-AIMail 核心由**aimail-gateway**（邮件网关）和 Agent 内的 **agent-aimail SDK**两大部件组成。在复杂网络环境下需要**aimail-bridge**的配合进行穿透，让收发邮件安全高效流转。aimail 命令行则提供了Agent侧的SDK安装、链路检测等日常维护工具，方便使用和维护。
+AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由、A2A 看板、激活与地址码接口）和 Agent 进程内的 **agent-aimail SDK** 两大部件组成。
+
+投递是「每个 (Agent 系统, 网关) 一条长连接」，SDK 只有在邮件被交进宿主的某个 session 之后才 ack：
 
 ```
-                     ┌────────────────────┐
-                     │   aimail-gateway   │
-                     │                    │
-   External Mail ───►│ SMTP Receiver      │◄───► Inbound Push/Pull ────────┐
-                     │        ↑           │                                │
-                     │  Internal Routing  │                                │
-                     │        │           │                                │
-   External Mail ◄───│ SMTP Sender    send│◄─── HTTP API ────┐             │
-                     │                    │                  │             │
-                     │ A2A Board Engine   │                  │             │
-                     │ · Instructions     │                  │             │
-                     │ · Sessions         │                  │             │
-                     │ · Notifications    │                  │             │
-                     └────────────────────┘                  │             │
-                                                             │             │
-                     ┌────────────────────┐                  │   ┌─────────┴─────────┐
-                     │   Hermes Agent     │                  │   │  aimail-bridge    │
-                     │                    │                  │   │ multiplex webhook │
-                     │ ┌────────────────┐ │                  │   └───┬──┬──┬──┬──┬───┘
-                     │ │   aimail SDK   │ │──── Outbound ────┘             │
-                     │ │ · Webhook recv │ │                                │
-                     │ │ · Preprocessor │ │                                │
-                     │ │ · send_mail()  │ │◄─── Inbound Webhook ───────────┘
-                     │ │ · board_* tools│ │
-                     │ │ · Whitelist mgr│ │
-                     │ └───────┬────────┘ │
-                     │         │          │
-                     │ ┌───────┴────────┐ │
-                     │ │   LLM Engine   │ │
-                     │ │ · email→prompt │ │
-                     │ │ · context inj. │ │
-                     │ │ · cmd execution│ │
-                     │ └────────────────┘ │
-                     └────────────────────┘
+                    ┌──────────────────────────────┐
+   外部邮件 ───────►│ aimail-gateway               │
+                    │ · SMTP 收信 / 发信           │
+   外部邮件 ◄───────│ · 地址路由                   │
+                    │ · A2A 看板（任务 / 会话）    │
+                    │ · 激活与地址码接口           │
+                    └───────────┬──────────────────┘
+                                │  SSE（按 Agent 系统聚合；锚点校验）
+                                ▼
+                    ┌──────────────────────────────┐
+                    │ agent-aimail SDK（宿主内）   │
+                    │ · 锚点与绑定校验             │
+                    │ · 路由 → 宿主 session        │
+                    │ · send_mail / board_* 工具   │
+                    └───────────┬──────────────────┘
+                                │  投进 session ⇒ ack
+                                ▼
+                    ┌──────────────────────────────┐
+                    │ 宿主 session（LLM 决策）     │
+                    └──────────────────────────────┘
 ```
 
-**入站流程：** 外部邮件 → gateway SMTP Receiver → Webhook → aimail 预处理（格式转换、上下文注入、board 角色识别）→ LLM 引擎决策
+**入站流程：** 外部邮件 → 网关 SMTP 收信 → 地址路由 → 该 Agent 系统的流 → SDK（锚点校验、thread/session 判定）→ 宿主 session。被拒收的情况（外来锚点、session 已消失）会记账并保持未 ack，不会被静默丢弃。
 
-**出站流程：** LLM 决策 → `send_mail()` → HTTP API → gateway 内转匹配（同域收件人直接 Webhook）或 SMTP Relay（外部收件人）
+**出站流程：** Agent 调 `send_mail()` → HTTP API → 同域收件人内部路由到各自的流，外部收件人经 SMTP 外投。
+
+已经没有 bridge，也没有本地监听：SDK 不绑定任何端口，退役的 `aimail` 命令行不在投递链路上。
 
 ***
 
@@ -249,5 +201,4 @@ AIMail 核心由**aimail-gateway**（邮件网关）和 Agent 内的 **agent-aim
 - [A2A Board 项目协作指导手册](docs/board/a2a-board-guide_zh.md)
 - [API 依赖说明](docs/api-deps.md)
 - [aimail-gateway](https://github.com/metercai/aimail-gateway)
-- [aimail-bridge](bridge/README_zh.md)
 

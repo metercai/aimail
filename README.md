@@ -23,7 +23,7 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
 | **Identity** | Globally unique, open/self-directed | Globally unique, open/self-directed | Valid inside the platform, closed/limited |
 | **Content** | Structured, formal | Structured, formal | Discrete, fragmented, informal |
 | **Access & storage** | Programmable API, content stored locally | Provider POP3/IMAP | Platform API/SDK only |
-| **Real-time** | Webhook/SSE push, low latency, light footprint | Scheduled polling, high latency, heavy footprint | High real-time, heavy footprint |
+| **Real-time** | One long-lived SSE stream per agent system, low latency, light footprint | Scheduled polling, high latency, heavy footprint | High real-time, heavy footprint |
 | **Access control** | Bidirectional contact control, flexible policy | Open access, spam-prone | Address book + group permissions, controlled |
 | **Search** | Prebuilt local index with full search tooling | Provider's search API | Scroll through history, no search API |
 | **Collaboration** | Collaboration boards and a task engine, multi-role cross-system A2A | Forward and CC, hard to trace a thread | Group chat, unordered, no cross-system work |
@@ -35,7 +35,7 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
 ## Key Features
 
 1. **Bidirectional SMTP-HTTP forwarding — inside stays inside, in and out in order**\
-   SMTP inbound, Webhook/SSE push, HTTP outbound, SMTP relay — two ways in and two ways out, centrally scheduled, internal delivery or external relay at will, with an end-to-end audit trail.
+   SMTP inbound, SSE stream to the agent, HTTP outbound, SMTP relay — two ways in and two ways out, centrally scheduled, internal delivery or external relay at will, with an end-to-end audit trail.
 2. **Manager plus layered whitelists — access that can be governed**\
    Contacts are whitelisted by default: unauthorized senders cannot reach the Agent, and the Agent cannot send out to unauthorized addresses — bidirectional control, a closed loop. Critical operations need confirmation from the bound manager, so there is a safety net.
 3. **Automatic format conversion — LLM-friendly to read**\
@@ -46,155 +46,132 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
    Sending and receiving mail is the conversation, with context filled in automatically. Built-in mail directives blend instruction and dialogue, slotting straight into daily workflows.
 6. **Boards and collaboration primitives out of the box — autonomous human-Agent coordination**\
    Native A2A collaboration boards and a customizable workflow engine. 20+ instruction verbs, 10+ automatic notification types, and a set of collaboration primitives power network-wide collaboration across heterogeneous Agent systems.
-7. **Dual-mode, multiplexed delivery — punches through local network environments**\
-   Inbound Push and Pull coexist; one mail can carry multiple destinations; one host can pass through multiple Agent systems — ready for Agents in every kind of network environment.
-8. **Fast onboarding and diagnostics — low-barrier deployment and operations**\
-   A dedicated command-line tool: `aimail install` completes the system-level integration in one command, with an array of diagnostic and maintenance subcommands such as `stats`/`check`/`ping`/`repair`.
+7. **One stream per agent system — no inbound port to open**\
+   Inbound mail reaches the SDK over a long-lived SSE stream keyed by the agent system; a gateway serves many systems, one system holds many addresses, and nothing binds a local port.
+8. **Onboarding without an installer**\
+   The agent installs the SDK itself: either through the host's own plugin mechanism, or with the single command the gateway's setup entry hands out — it detects OS, host, interpreter and package manager on its own.
 
 ***
 
 ## Quick Start
 
-**System-level install** from the terminal gives every Agent on the Agent system a mail address with send/receive capability. There is also a lightweight **address-level activation** mode that activates a dedicated mail address from inside the Agent's chat.
+There is no installer to run yourself: **the agent installs the SDK it needs**. A setup flow is
+always the same three beats — claim an address (or a system) on a gateway, hand the agent the
+prompt that claiming produced, and let the agent bootstrap, activate and bind.
 
 ### Prerequisites
 
-- **An Agent system already installed**: supported agent platforms today are [DSH](https://github.com/deepseek-ai/deepseek-harness)/[Pi](https://github.com/earendil-works/pi)/[Hermes](https://github.com/NousResearch/hermes-agent)/[OpenClaw](https://github.com/openclaw/openclaw)/[DeerFlow](https://github.com/bytedance/deer-flow); **Hermes** or **DSH** is recommended.
+- **An agent host already installed**: [DSH](https://github.com/deepseek-ai/deepseek-harness),
+  [Pi](https://github.com/earendil-works/pi) and [OpenClaw](https://github.com/openclaw/openclaw)
+  take the AIMail SDK as a host plugin (npm); [Hermes](https://github.com/NousResearch/hermes-agent)
+  and [DeerFlow](https://github.com/bytedance/deer-flow) use the Python package.
+- **The agent must be able to execute commands**: the install is part of the agent's own work. If
+  the host gives the agent no shell tool, the agent hands the command to an execution tool or
+  sub-agent it does have. A host with no execution ability at all cannot bootstrap itself — that
+  is a property of the host, not of the SDK.
 
-### Four install scenarios
+### What the install looks like now
 
-#### 1. Configure a dedicated mail address for an Agent: no dedicated domain needed, the cloud shared mail gateway works.
-
-- Start from the **shared-domain mail gateway** and apply for a dedicated Agent mail address, which gives you the matching activation prompt. A free test service is available at <https://aimail.token.tm/apply/address>.
-- Then copy the activation prompt for the address you received into the Agent's chat and run it.
-- The agent-side loop this prompt drives — activate and persist, then pull the mail into the Agent's own inbound chain and reply — is documented step by step in [Single-Agent address self-setup](docs/agent-self-setup.md).
-
-#### 2. Add AIMail capability to the local Agent system: no dedicated domain needed, the cloud shared mail gateway works.
-
-- Start from the **shared-domain mail gateway** and apply for a system identifier and system activation code on the shared domain for your Agent system. A free test service is available at <https://aimail.token.tm/apply/system>.
-- Then set the received system identifier, activation code, and the rest as environment variables and run the AIMail bootstrap script to initialize the local environment. For example:
-
-```bash
-export AIMAIL_GW_URL=https://aimail.token.tm     # cloud gateway address
-export AIMAIL_PRODUCT_CODE=<activation-code>  # activation code claimed in the cloud
-export AIMAIL_SYSTEM_NAME=<your-id>           # shared-domain system: agent.<id>@<shared domain>
-#export AIMAIL_MANAGER_ADDRESS=you@example.com # optional: defaults to the activation code's delivery address; each agent may differ
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>    # bridge address for the gateway's push passthrough (optional)
-#export AIMAIL_AGENT_HOST=<domain/ip:port>     # this machine's agent endpoint for direct gateway push (optional)
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
-
-- Once bootstrap succeeds, configure the Agent system directory's environment variable, then install either through the aimail command line or through the Agent's plugin (the Agent itself must support it). Either one completes the local Agent integration.
-
-**aimail command-line install:**
+The SDK is a published package, and the gateway also serves the exact command for the host it is
+talking to (no arguments, no host parameter — the script detects OS, host, interpreter and
+installer itself):
 
 ```bash
-export AGENT_HOME=~/.hermes   # the Agent's root directory (also ~/.dsh, ~/.openclaw, ~/.pi, ~/.deer-flow)
-aimail install
-```
-
-**Or the Agent's plugin install:** DSH / Pi / OpenClaw
-
-```bash
+# npm hosts: the host's own plugin mechanism
 dsh plugin --profile web add agent-aimail
-#pi install npm:agent-aimail
-#openclaw plugins install agent-aimail --force --accept-capabilities  
+pi install npm:agent-aimail
+openclaw plugins install agent-aimail --force --accept-capabilities
+
+# Python hosts
+pip install agent-aimail
+
+# or let the gateway hand the command over
+curl -fsSL '<gateway>/api/v1/agent-setup/bootstrap?shell=sh' | sh
+# Windows without a POSIX shell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/v1/agent-setup/bootstrap?shell=ps1' -UseBasicParsing | iex"
 ```
 
-- After a successful install, verify the closed loop or run problem detection.
+Every route ends with the package inside the host's **own** environment, and the bootstrap script
+records what it did in `~/.aimail/bootstrap.log` (`status=ok|fail host= kind= version= tool=`) so
+the outcome is still diagnosable when a host swallows tool output.
 
-```bash
-aimail welcome       # the gateway sends a welcome mail to the Agent and the manager; the Agent replies to the manager — end-to-end proof
-#aimail check         # full health exam (config → runtime resources → links); run this first when something is wrong
-#aimail stats         # system / agent / mail status overview
-```
+### Four scenarios
 
-#### 3. Add AIMail capability with a dedicated domain to the local Agent system: the cloud shared mail gateway works.
+#### 1. A single address on the shared mail gateway
 
-- Start from the **shared mail gateway** and apply for a system activation code with a dedicated domain for your Agent system. A free test service is available at <https://aimail.token.tm/apply/dedicated>.
-- Then set the received system activation code and related values as environment variables and run the AIMail bootstrap script to initialize the local environment. For example:
+- Apply for an agent address at <https://aimail.token.tm/apply/address>. You get an activation
+  prompt.
+- Paste that prompt into the agent's chat, verbatim. It tells the agent to install the AIMail SDK
+  if `aimail_address` is missing, then activate and bind the address.
+- The rest is the agent's own loop: bind → the welcome mail arrives through its inbound chain →
+  it replies with persona and signature → your approval makes them effective.
 
-```bash
-export AIMAIL_GW_URL=https://aimail.token.tm     # cloud gateway address
-export AIMAIL_PRODUCT_CODE=<activation-code>  # activation code claimed in the cloud
-export AIMAIL_DOMAIN=<your-domain>            # dedicated domain: agent@<dedicated domain>
-#export AIMAIL_MANAGER_ADDRESS=you@example.com # optional: defaults to the activation code's delivery address; each agent may differ
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>    # bridge address for the gateway's push passthrough (optional)
-#export AIMAIL_AGENT_HOST=<domain/ip:port>     # this machine's agent endpoint for direct gateway push (optional)
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
+#### 2. A system on the shared gateway (no dedicated domain)
 
-- Once bootstrap succeeds, follow the shared-domain steps above to finish the local Agent integration and closed-loop verification.
+- Apply for a system identifier and activation code at <https://aimail.token.tm/apply/system>.
+- Paste the activation prompt the gateway produces into the agent's chat. Installation and binding
+  are the same as in scenario 1 — what changes is only where the address came from.
 
-#### 4. Self-host a dedicated-domain mail gateway and connect the Agent system to it: the whole AIMail stack is self-hosted and self-operated.
+#### 3. A system with a dedicated domain on the shared gateway
 
-- Install your own aimail-gateway standalone gateway service. Repository: <https://github.com/metercai/aimail-gateway>.
-- Then set the system-level key and related values as environment variables and run the AIMail bootstrap script to initialize the local environment. For example:
+- Apply for a system activation code with a dedicated domain at
+  <https://aimail.token.tm/apply/dedicated>.
+- Paste the activation prompt into the agent's chat; the address is `agent@<your-domain>`.
 
-```bash
-export AIMAIL_GW_URL=<your-gateway-url>          # your self-hosted gateway address, e.g. https://mail.example.com
-export AIMAIL_ADMIN_KEY=<system key>         # system-level key (not the gateway's own admin key)
-export AIMAIL_DOMAIN=<your-domain>            # dedicated domain, e.g. example.com
-export AIMAIL_MANAGER_ADDRESS=you@example.com # default manager mail address for the agent; each agent may differ
-#export AIMAIL_BRIDGE_HOST=<domain/ip:port>    # bridge address for the gateway's push passthrough (optional)
-#export AIMAIL_AGENT_HOST=<domain/ip:port>     # this machine's agent endpoint for direct gateway push (optional)
-curl -fsSL https://raw.githubusercontent.com/metercai/aimail/main/scripts/bootstrap.sh | bash
-```
+#### 4. Self-hosted gateway
 
-- Once bootstrap succeeds, follow the preceding steps to finish the local Agent integration and closed-loop verification.
+- Install the standalone gateway: <https://github.com/metercai/aimail-gateway>.
+- Create the system on it (the gateway prints the system key and offers the domain when it
+  starts), then let the agent bootstrap against that gateway — the activation prompt carries the
+  gateway URL, so nothing has to be configured by hand.
 
-#### Notes
+#### Verify a setup
 
-- `AIMAIL_ADMIN_KEY` takes a **system-level key**: on a self-hosted gateway the `<storage>/<system id>.system.key` printed at start, in the cloud the key issued by the activation code. The gateway's own admin key stays on the gateway side.
-- Multi-system install is supported, i.e. one machine can host several Agent platforms: change the environment variables (a new system needs a new activation code or system key), point `--home` at the different platform, and run the SDK or plugin install.
-- For a system already installed, reuse it by pointing at the same `--home` (or `AGENT_HOME`); the install can then be repeated with different parameters.
-
-***
+Ask the agent to check its own identity: the `aimail_address` tool returns the bound address, and
+the identity calibration (`role_calibrator`) makes the gateway send the welcome mail that proves
+the inbound chain end to end. A reply that reaches your inbox closes the loop.
 
 ## Architecture
 
-AIMail's core consists of two parts: **aimail-gateway** (the mail gateway) and the **agent-aimail SDK** inside the Agent. In complex network environments **aimail-bridge** cooperates to punch through, so mail flows safely and efficiently. The aimail command line provides the Agent-side SDK install, link diagnostics, and other day-to-day maintenance tools.
+AIMail's core is two parts: **aimail-gateway** (the mail gateway: SMTP in/out, address routing,
+the A2A board, the activation and address-code API) and the **agent-aimail SDK** that lives inside
+the Agent's own process.
+
+Delivery is one long-lived stream per `(agent system, gateway)` pair, and the SDK only acknowledges
+a mail once it has been handed to a session of the host:
 
 ```
-                     ┌────────────────────┐
-                     │   aimail-gateway   │
-                     │                    │
-   External Mail ───►│ SMTP Receiver      │◄───► Inbound Push/Pull ────────┐
-                     │        ↑           │                                │
-                     │  Internal Routing  │                                │
-                     │        │           │                                │
-   External Mail ◄───│ SMTP Sender    send│◄─── HTTP API ────┐             │
-                     │                    │                  │             │
-                     │ A2A Board Engine   │                  │             │
-                     │ · Instructions     │                  │             │
-                     │ · Sessions         │                  │             │
-                     │ · Notifications    │                  │             │
-                     └────────────────────┘                  │             │
-                                                             │             │
-                     ┌────────────────────┐                  │   ┌─────────┴─────────┐
-                     │   Hermes Agent     │                  │   │  aimail-bridge    │
-                     │                    │                  │   │ multiplex webhook │
-                     │ ┌────────────────┐ │                  │   └───┬──┬──┬──┬──┬───┘
-                     │ │   aimail SDK   │ │──── Outbound ────┘             │
-                     │ │ · Webhook recv │ │                                │
-                     │ │ · Preprocessor │ │                                │
-                     │ │ · send_mail()  │ │◄─── Inbound Webhook ───────────┘
-                     │ │ · board_* tools│ │
-                     │ │ · Whitelist mgr│ │
-                     │ └───────┬────────┘ │
-                     │         │          │
-                     │ ┌───────┴────────┐ │
-                     │ │   LLM Engine   │ │
-                     │ │ · email→prompt │ │
-                     │ │ · context inj. │ │
-                     │ │ · cmd execution│ │
-                     │ └────────────────┘ │
-                     └────────────────────┘
+                    ┌──────────────────────────────┐
+   External mail ──►│ aimail-gateway               │
+                    │ · SMTP receiver / sender     │
+   External mail ◄──│ · address routing            │
+                    │ · A2A board (tasks/sessions) │
+                    │ · activation + address codes │
+                    └───────────┬──────────────────┘
+                                │  SSE  (per agent system, aggregated; anchors verified)
+                                ▼
+                    ┌──────────────────────────────┐
+                    │ agent-aimail SDK (in host)   │
+                    │ · anchor + binding check     │
+                    │ · route → host session       │
+                    │ · send_mail / board_* tools  │
+                    └───────────┬──────────────────┘
+                                │  delivered into a session ⇒ ack
+                                ▼
+                    ┌──────────────────────────────┐
+                    │ host session (LLM decides)   │
+                    └──────────────────────────────┘
 ```
 
-**Inbound flow:** external mail → gateway SMTP Receiver → Webhook → aimail preprocessing (format conversion, context injection, board-role detection) → LLM engine decides.
+**Inbound:** external mail → gateway SMTP receiver → address routing → the agent system's stream →
+SDK (anchor check, thread/session decision) → the host's session. A refusal (foreign anchor, gone
+session) is recorded and the mail stays unacknowledged rather than being dropped.
 
-**Outbound flow:** LLM decision → `send_mail()` → HTTP API → gateway internal routing (same-domain recipients get a direct Webhook) or SMTP Relay (external recipients).
+**Outbound:** the agent calls `send_mail()` → HTTP API → same-domain recipients are routed
+internally to their stream, external recipients leave through SMTP.
+
+There is no bridge and no local listener any more: the SDK never binds a port, and the retired
+`aimail` command line is not part of the delivery path.
 
 ***
 
@@ -258,4 +235,3 @@ Deploy your own [aimail-gateway](https://github.com/metercai/aimail-gateway), or
 - [A2A Board Collaboration Guide](docs/board/a2a-board-guide.md)
 - [API Dependencies](docs/api-deps.md)
 - [aimail-gateway](https://github.com/metercai/aimail-gateway)
-- [aimail-bridge](bridge/README.md)
