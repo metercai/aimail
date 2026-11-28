@@ -58,6 +58,11 @@ PY_CONTRACT = "pysdk/aimail_contract.py"
 MANIFEST_REL = "contract/aimail-contract.json"
 BASELINE_REL = "tests/contract/contract-literal-baseline.json"
 GATE_DIR = "tests/contract/"          # The gate's own directory (including baseline) is whitelisted as a whole
+# Run artifacts, not documentation: an evidence log quotes whatever the host printed
+# (a binding path, a subject line), and "add a contract-allowed comment" is not an
+# option for a captured log. The ratchet guards code and prose, so evidence/ is out of
+# scope — the same reason tests/contract/ is.
+DATA_DIRS = ("evidence/",)
 # Documentation surface whitelist (2026-09-27, user ruling "documentation capabilities must be backed by implementation"): docs/agent-self-setup
 # These two bootstrap documents **must quote contract values verbatim** (inbound paths, registration names, binding/pointer file names, ports,
 # agent-level prefixes) to clearly explain the closed loop, so the "literal location count" ratchet does not apply to them; they are instead
@@ -285,7 +290,7 @@ def scan_literals(man: dict) -> tuple[dict, dict]:
     counts: dict = {}
     hits: dict = {}
     for rel in _tracked_files():
-        if rel.startswith(GATE_DIR) or rel in WHITELIST_FILES:
+        if rel.startswith(GATE_DIR) or rel.startswith(DATA_DIRS) or rel in WHITELIST_FILES:
             continue
         path = REPO / rel
         if not path.is_file():

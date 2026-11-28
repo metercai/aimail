@@ -1,0 +1,12 @@
+RED    S1 activation                no binding written (see /tmp/aimail-l2-rEBkWV/openclaw/rc) 
+RED    S2 arming                    pull armed (no /polling enabled|pull scope|SSE reconcile: [1-9]/ in /tmp/aimail-l2-rEBkWV/openclaw/host.log) 
+RED    S2 arming                    arming line precedes/absent after the last 'no agent-scope binding' 
+PASS   S3 delivery                  sender whitelisted before inbound 
+PASS   S3 delivery                  inbound stored (emails=6) — the inbound flow completed 
+RED    S3 delivery                  observed max=0 final=0   
+RED    S4 multi-address             only 0 binding(s) after the second activation 
+GAP    S4 multi-address             reconcile line for 2 bindings not in the log tail 
+RED    S6 threading                 S6 threading — the host did not accept every mail (acked=0); session identity cannot be judged 
+RISK-ACCEPTED S7 session-gone              S7 session-gone — no public landing API; owner accepted 'acked but possibly not landed' (signed: owner 2026-11-25: openclaw 200=入队、无 run 查询；接受 ack-未落地风险; measured: no s7_gone.json (host hook absent)) 
+GAP    S8 anchor isolation          S8 anchor isolation — no s8_anchor.json: host hook 'host_s8_anchor_isolation' not implemented, C16 unproven 
+PASS   NEG invalid code             no binding written for an invalid code 

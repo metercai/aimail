@@ -32,7 +32,7 @@ row() {  # row <sdk> <host> <stages> <label>
   GW_HTTP_PORT=$hp GW_SMTP_PORT=$sp timeout 3000 \
     bash "$V2/run-matrix.sh" --sdk "$sdk" --host "$host" --stages "$stages" >"$log" 2>&1
   local rc=$?
-  printf '   rc=%s  %s\n' "$rc" "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+ SKIP_LEGACY=[0-9]+' "$log" | tail -1)"
+  printf '   rc=%s  %s\n' "$rc" "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+' "$log" | tail -1)"
 }
 
 echo "════ L2 (s1-s4 + neg)"

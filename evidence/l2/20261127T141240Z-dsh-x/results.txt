@@ -1,0 +1,32 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   S2 arming                    pull armed               
+PASS   S2 arming                    armed after the last missing-binding boot 
+PASS   S3 delivery                  sender whitelisted before inbound 
+PASS   S3 delivery                  inbound stored (emails=2) — the inbound flow completed 
+PASS   S3 delivery                  queued then acked (host accepted the mail) 
+PASS   S6 threading                 S6 threading — all three mails were accepted by the host (acked) 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+PASS   S6 threading                 S6 threading — reply reused the thread's session (fd2aade8-2854-41b3-b558-9af17c5122e7); no new session was created 
+PASS   S6 threading                 S6 threading — host session count did not grow on the reply (4) 
+PASS   S6 threading                 S6 threading — a new thread started a new host session (ca8b6c1c-e35c-49b8-9189-1c197ad45998) 
+PASS   S6 threading                 S6 threading — host session count grew by exactly one for the new thread (4 -> 5) 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /root/ws 
+PASS   S7 session-gone              S7 session-gone — reply was acked (not left pending) 
+PASS   S7 session-gone              S7 session-gone — delivery used a new session (5a6e9ae2-77a8-44e6-95cb-fb497940d724 -> 5fdfa367-4496-4d78-a4ed-b92a43215806) 
+PASS   S7 session-gone              S7 session-gone — the downgrade is recorded as 'session-gone' 
+PASS   S7 session-gone              S7 session-gone — the thread root survived the re-attach 
+PASS   S8 anchor isolation          S8 anchor isolation — the reply was acked after re-ranking (not left pending) 
+PASS   S8 anchor isolation          S8 anchor isolation — the abandonment is recorded as 'anchor-moved' (edge=thread, from=/work/foreign-anchor) 
+PASS   S8 anchor isolation          S8 anchor isolation — the marker names which edge was abandoned (thread) 
+PASS   S8 anchor isolation          S8 anchor isolation — delivery went to a session of the current anchor (bebcb472-7bfc-4f18-993b-b67ec39611f6 -> c7bf6fcb-6d29-456f-8d71-b3cad75df0d0) 
+PASS   NEG invalid code             no binding written for an invalid code 

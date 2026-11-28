@@ -35,13 +35,14 @@ Owner ruling 2026-11-23. The retired cells and the reason each was retired:
 | retired cell | reason |
 |---|---|
 | `dsh-aimail` (CLI entry) | the CLI install path (`aimail install`) is no longer shipped; the host plugin mechanism is the only install path |
-| `hermes` (pysdk) | pysdk has not migrated to SSE-V2 → reported `SKIP_LEGACY`, never executed, never counted green |
-| `pi`, `openclaw` | L2 scope — covered on this machine's OS+CPU, not an L3 cross-platform cell |
+| `hermes` | reached through its own gateway session; it is an L2 host (`tests/host-acceptance/v2`), not an L3 cell |
+| `deerflow` | the host has no execution ability (owner: N/A) |
+| `openclaw` | L2 scope — covered on this machine's OS+CPU, not an L3 cross-platform cell |
 
-Fail-closed enforcement: `run-l3.sh` refuses any `L3_AGENT` other than `dsh` at the top
-(`rc=1`, explicit message) instead of falling back to a retired path. `run-v2.sh` prints
-`SKIP_LEGACY` for `hermes` without executing it. Consequence: editing the matrix alone can
-never re-enable a retired cell.
+The live L3 matrix is every platform × `dsh` and `pi` — the two hosts that bootstrap the
+published SDK on their own. Anything else is refused, never skipped: `run-l3.sh` refuses an
+unknown `L3_AGENT` at the top (`rc=1`) and `run-v2.sh` refuses a non-L3 cell with `rc=2`.
+Editing the matrix alone can therefore never re-enable a retired cell.
 
 ## 4. Commands
 
@@ -67,9 +68,8 @@ of L3 is context, not evidence.
 | `PASS` | assertion met | no |
 | `RED` (exit 1) | assertion failed → product defect until attributed otherwise | yes |
 | `GAP` (exit 2) | environment/incomplete prerequisites — never a pass | yes |
-| `SKIP_LEGACY` | pysdk path not migrated | no |
 
-A run with `SKIP_LEGACY` is green **for its scope**, not a green run.
+A run with a `GAP` is not a green run: fix the fixture or the environment and rerun.
 
 ### 5.1 A filtered cell's `success` means "not run"
 

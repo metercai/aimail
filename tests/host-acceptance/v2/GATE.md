@@ -21,7 +21,7 @@ bash tests/host-acceptance/v2/run-matrix.sh --host all \
 
 # L3 — published SDK installed by the agent, cross-platform, dsh only
 #      *** verifier-only (post-release regression). Developers must not run L3. ***
-bash tests/l3/run-v2.sh                     # all dsh cells + hermes as SKIP_LEGACY
+bash tests/l3/run-v2.sh                     # all dsh + pi cells across the 4 platforms
 bash tests/l3/run-v2.sh --cell linux-amd64/dsh   # one cell, local
 ```
 
@@ -32,12 +32,11 @@ bash tests/l3/run-v2.sh --cell linux-amd64/dsh   # one cell, local
 | `PASS` | assertion met | no |
 | `RED` | **product** defect | yes |
 | `GAP` | fixture/environment defect | yes (fix the fixture) |
-| `SKIP_LEGACY` | pysdk path, not migrated to SSE-V2 | no |
 | `N/A` | the obligation does not apply to this host (e.g. C17 on a `no-session-model` host, 附 E) — printed, never counted | no |
 | `RISK-ACCEPTED` | a measured defect the **owner has signed off** for this release (must carry `HOST_RISK_ACCEPTED` reference + printed evidence) — printed, never counted | no |
 
-`RED>0 or GAP>0` ⇒ exit code 1. `SKIP_LEGACY` is printed but never counted as green —
-a run with skips is not a green run, it is a green run *for its scope*.
+`RED>0 or GAP>0` ⇒ exit code 1. There is no "skip" token: a cell that cannot run is a GAP
+and must be fixed, so a green run is a run where every cell actually executed.
 
 ## Stage map
 
@@ -59,7 +58,7 @@ a run with skips is not a green run, it is a green run *for its scope*.
 - **L3** = published SDK, installed by the agent inside the journey, `dsh` across platforms.
   L3 runs **after** a release and is executed by the verifier only; a developer's
   deliverable is judged by L2, never by L3.
-- `hermes` / `deerflow` (pysdk) are **gated, not skipped** — `SKIP_LEGACY=0` since 2026-11-24:
+- `hermes` / `deerflow` are **gated, not skipped** (measured 2026-11-24):
   hermes `s1 s2 s3 s4 neg` = PASS=14 (S4 asserts the single-address refusal, C1);
   deerflow `s1` = PASS=7, `s2 s3 s4 neg` = PASS=8, `s5` = PASS=2.
   L3 scope is stated once in `tests/l3/GATE.md` (4 platforms × dsh).

@@ -7,11 +7,14 @@
 #   L3 = published SDK, installed BY THE AGENT during the journey; closed-loop
 #        regression only (code → prompt → install → activate → bind → welcome →
 #        identity card + signature).
-#   L3 covers dsh (tssdk) only, on 4 platforms; pi/openclaw are covered by L2 on the
-#   local platform. hermes (pysdk) is not migrated to SSE-V2 and its CLI install path
-#   is retired ⇒ reported as SKIP_LEGACY, never executed, never counted as green.
+#   A host is accepted when its journey exists (tests/l3/journey-<host>.sh): dsh, pi,
+#   openclaw, hermes, deerflow. The default matrix below is the CI set — every platform ×
+#   dsh and pi, the hosts that bootstrap the published SDK on their own. openclaw is an L2
+#   host on this machine's platform, hermes is reached through its own gateway session, and
+#   deerflow has no execution ability (owner: N/A); ask for those cells by name instead of
+#   expecting them in the default run.
 #
-#   run-v2.sh [--cell platform/agent] [--include-legacy (obsolete, kept for compat)]
+#   run-v2.sh [--cell platform/agent]
 #
 # Per-cell evidence is written next to the L3 logs (gateway pin + versions).
 set -uo pipefail
@@ -23,11 +26,10 @@ PLATFORMS="${PLATFORMS:-linux-amd64 linux-arm64 macos-arm64 windows-amd64}"
 # the local wrapper knows where the checkout is; CI passes AIMAIL_REPO explicitly
 AIMAIL_REPO="${AIMAIL_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 export AIMAIL_REPO
-CELL=""; INCLUDE_LEGACY=0
+CELL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --cell) CELL="$2"; shift 2 ;;
-    --include-legacy) INCLUDE_LEGACY=1; shift ;;
     *) echo "unknown arg: $1"; exit 2 ;;
   esac
 done
@@ -37,14 +39,7 @@ NPM_VER="$(npm view agent-aimail version 2>/dev/null || echo unknown)"
 GW_VER="$(pin GATEWAY_VERSION)"
 echo "── L3 V2 gate  published SDK=$NPM_VER  gateway=$GW_VER  dsh=$(pin DSH_VERSION)  pi=$(pin PI_VERSION)"
 
-PASS=0; FAIL=0; SKIP=0
-[ "$INCLUDE_LEGACY" = 1 ] && echo "note: --include-legacy is obsolete — the legacy CLI install path was retired (2026-11-23); hermes is reported as SKIP_LEGACY only"
-skip_legacy() {   # never counted as green
-  local plat="$1" agent="$2" why="$3"
-  echo
-  echo "SKIP_LEGACY $plat/$agent — $why"
-  SKIP=$((SKIP+1))
-}
+PASS=0; FAIL=0
 run_cell() {
   local plat="$1" agent="$2"
   echo
@@ -62,25 +57,21 @@ run_cell() {
 if [ -n "$CELL" ]; then
   p="${CELL%%/*}"; a="${CELL##*/}"
   case "$a" in
-    dsh) run_cell "$p" "$a" ;;
-    pi|openclaw)
-      if [ -f "$(dirname "${BASH_SOURCE[0]}")/journey-$a.sh" ]; then
-        run_cell "$p" "$a"
-      else
-        echo "note: $a has no L3 journey yet (tests/l3/journey-$a.sh) — not counted"
-        SKIP=$((SKIP+1))
-      fi ;;
-    hermes) skip_legacy "$p" "$a" "pysdk not migrated to SSE-V2; the CLI install path is retired — L3 is dsh-only" ;;
+    dsh|pi|openclaw|hermes|deerflow)
+      [ -f "$HERE/journey-$a.sh" ] || { echo "no L3 journey for $a (tests/l3/journey-$a.sh) — not running a substitute"; exit 2; }
+      run_cell "$p" "$a" ;;
     *) echo "unknown agent $a"; exit 2 ;;
   esac
 else
+  # The L3 matrix = every platform × the hosts that can self-bootstrap the published
+  # SDK (dsh, pi). CI (.github/workflows/l3.yml) runs exactly this set.
   for p in $PLATFORMS; do run_cell "$p" dsh; done
-  for p in $PLATFORMS; do skip_legacy "$p" hermes "pysdk not migrated to SSE-V2; the CLI install path is retired — L3 is dsh-only"; done
+  for p in $PLATFORMS; do run_cell "$p" pi; done
 fi
 
 echo
 echo "──────────────────────────────────────────────────────────"
-printf 'L3 V2 gate: PASS=%d FAIL=%d SKIP_LEGACY=%d (published sdk=%s, gateway=%s)\n' "$PASS" "$FAIL" "$SKIP" "$NPM_VER" "$GW_VER"
+printf 'L3 V2 gate: PASS=%d FAIL=%d (published sdk=%s, gateway=%s)\n' "$PASS" "$FAIL" "$NPM_VER" "$GW_VER"
 if [ "$FAIL" -gt 0 ]; then
   echo "VERDICT: FAIL"; exit 1
 fi

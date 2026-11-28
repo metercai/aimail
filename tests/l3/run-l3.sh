@@ -20,14 +20,13 @@
 #
 # Environment (injected by workflow):
 #   L3_PLATFORM  linux-amd64|linux-arm64|macos-arm64|windows-amd64
-#   L3_AGENT     dsh — the ONLY cell on the tssdk path.
-#                Owner ruling 2026-11-23: L3 = published SDK, installed by the agent
-#                itself, dsh only. Retired cells and why:
-#                  dsh-aimail  CLI entry (`aimail install`) is no longer shipped
-#                  hermes      pysdk not migrated to SSE-V2 ⇒ SKIP_LEGACY, never green
-#                  pi/openclaw L2 scope (local platform), not L3
-#                Any other L3_AGENT is refused at the top of this script rather than
-#                silently reused.
+#   L3_AGENT     dsh | pi | openclaw | hermes | deerflow — a host is accepted only when
+#                its journey exists (tests/l3/journey-<host>.sh); an unimplemented host is
+#                refused up front rather than run under another host's journey.
+#                CI (.github/workflows/l3.yml) runs the cells that can bootstrap the
+#                published SDK on their own: dsh and pi on 4 platforms. openclaw is an L2
+#                host on this machine's platform; hermes is reached through its own gateway
+#                session; deerflow has no execution ability (owner: N/A).
 #   AIMAIL_REPO  aimail repo checkout (environment preparation single source + llm-config.py both in tests/agent-env/)
 #   LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
 #
@@ -227,18 +226,11 @@ PY
 PLATFORM="${L3_PLATFORM:?L3_PLATFORM not set}"
 AGENT="${L3_AGENT:?L3_AGENT not set}"
 AIMAIL_REPO="${AIMAIL_REPO:?AIMAIL_REPO not set}"
-# ── matrix scope (owner ruling 2026-11-23): the tssdk L3 path is dsh-only ──────────
-# Refuse anything else up front. Rationale per retired cell:
+# ── matrix scope: any host whose journey exists ───────────────────────────────────
+# Refuse an unimplemented host up front (fail loudly, never run a substitute journey):
 #   dsh-aimail  the CLI entry no longer exists (`aimail install` retired)
-#   hermes      pysdk has not migrated to SSE-V2 ⇒ SKIP_LEGACY, never counted green
-#   pi/openclaw L2 scope (local platform), not an L3 cell
-# Matrix scope: dsh is shipped; pi/openclaw are being added (tests/l3/GATE.md §8) and are
-# accepted here only when their journey exists — an unimplemented host must fail loudly, not
-# run a dsh journey under another name.
-# Matrix scope (owner 2026-11-26): all five hosts get an L3 cell — dsh, pi, openclaw (tssdk) and
-# hermes, deerflow (pysdk). A host is accepted only when its journey exists; an unimplemented host must
-# fail loudly rather than run a substitute journey. (Supersedes the 2026-11-23 "dsh-only" ruling,
-# whose pysdk SKIP_LEGACY note no longer applies: the pysdk publishes hermes/deerflow entry points.)
+#   hermes      reached through its own gateway session (tests/l3/journey-hermes.sh)
+#   deerflow    no execution ability in the host (owner: N/A)
 case "$AGENT" in
   dsh|dsh-plugin) : ;;
   pi|openclaw|hermes|deerflow)

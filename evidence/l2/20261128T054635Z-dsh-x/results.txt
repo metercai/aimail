@@ -1,0 +1,1 @@
+GAP    S5 lifecycle                 the session made no tool call (0 frames) although the surface was present (mail tools: 15) — the model never asked for pause/unbind; fixture/LLM GAP, not a product defect 

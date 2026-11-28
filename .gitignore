@@ -26,3 +26,9 @@ PLATFORM-BOUNDARY-PLAN.md
 # ── rust-side build artifacts (cli domain) ──
 /cli/target/
 /tssdk/packages/agent-aimail/agent-aimail-*.tgz
+
+# ── build outputs (never tracked: the release is the artifact channel) ──
+/dist/
+/dist-piplug/
+*.piplug
+*.piplug.sha256

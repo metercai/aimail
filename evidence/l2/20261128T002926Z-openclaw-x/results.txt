@@ -1,0 +1,16 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S2 arming                    pull armed               
+PASS   S2 arming                    armed after the last missing-binding boot 
+PASS   S8 anchor isolation          S8 anchor isolation — the reply was acked after re-ranking (not left pending) 
+RED    S8 anchor isolation          S8 anchor isolation — no 'anchor-moved' marker on the dispatch line: a silent re-rank is unobservable to ops 
+RED    S8 anchor isolation          S8 anchor isolation — marker does not name the abandoned edge (edge='-') 
+PASS   S8 anchor isolation          S8 anchor isolation — delivery went to a session of the current anchor (dc76400c-fdbf-4da5-a6e1-cf3f07aaf6c5 -> l2openclaw_test.local) 

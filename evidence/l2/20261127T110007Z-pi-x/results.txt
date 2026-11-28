@@ -1,0 +1,7 @@
+RED    S1 activation                no binding written (see /tmp/aimail-l2-Pt5l84/openclaw/rc) 
+RED    S2 arming                    pull armed (no /polling enabled|pull scope|SSE reconcile: [1-9]/ in /tmp/aimail-l2-Pt5l84/openclaw/host.log) 
+RED    S2 arming                    arming line precedes/absent after the last 'no agent-scope binding' 
+GAP    S3 delivery                  no injection evidence after 180s — journey never reached the mail stage 
+RED    S4 multi-address             only 0 binding(s) after the second activation 
+GAP    S4 multi-address             reconcile line for 2 bindings not in the log tail 
+GAP    S5 lifecycle                 the session made no tool call (0 frames) although the surface was present (mail tools: 15) — the model never asked for pause/unbind; fixture/LLM GAP, not a product defect 

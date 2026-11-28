@@ -80,10 +80,7 @@ concurrency:
 jobs:
   gate:
     # Run the same dev gate before release — the gate is defined in ci.yml alone (single source).
-    # platforms: false ⇒ platform compilation is the cli-build below's job; no 3× duplicate builds.
     uses: ./.github/workflows/ci.yml
-    with:
-      platforms: false
 
   meta:
     # RETIRED 2026-11-25: CLI deprecated; the SDK release no longer depends on it.

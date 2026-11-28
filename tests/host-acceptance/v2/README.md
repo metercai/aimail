@@ -19,7 +19,7 @@ re-run against the new published binary. Never test the SDK against a dev-built 
 tests/host-acceptance/v2/
   lib/gw.sh          download+verify published gateway (pins.env), run it, sqlite helpers
   lib/gw.py          SDK-free signed client: public /apply, whitelist, admin code
-  lib/assert.sh      PASS / RED / GAP / SKIP_LEGACY + exit code
+  lib/assert.sh      PASS / RED / GAP / N/A / RISK-ACCEPTED + exit code
   lib/evidence.sh    per-run evidence (run.json, host.log, binding.json sanitised)
   hosts/<host>.sh    adapter: boot / install / prompt / restart / log  (only place host names appear)
   cases/s1_activation.sh  s2_arming.sh  s3_delivery.sh
@@ -35,7 +35,6 @@ tests/host-acceptance/v2/
 - `PASS` — assertion met
 - `RED` — **product** defect (carries the smallest evidence line)
 - `GAP` — fixture/environment defect; never counted as product red, must be fixed by QA
-- `SKIP_LEGACY` — pysdk hosts (hermes/deerflow) not migrated to SSE-V2; printed, **never** counted as green
 
 Exit code is non-zero when `RED>0` or `GAP>0`.
 
