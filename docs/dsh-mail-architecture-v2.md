@@ -631,7 +631,7 @@ W0 契约冻结
 |---|---|---|
 | **base**（公开） | `.github/workflows/release.yml`：fmt · clippy · `cargo test` · Windows check；tag 前同一套 | Rust 1.98.1；tag 前必须绿 |
 | **advanced**（私有） | 三层门禁（本地跑，无 GH Actions）：`tests/advanced/run-advanced-gate.sh [--release]` → `tests/run-e2e.sh --tier l0|l1|l2` | **base 仓 clean（zero-diff）** + **base 二进制新鲜**；L0 = 两仓 fmt/clippy/cargo test；L1 = base API/契约 + panel-smoke + dispatch-contract；L2 = gateway 全套 + advanced category-21..25 + open-apply + 面板 + warning-gate + SDK agent-level |
-| **SDK/tssdk** | `tests/sdk/l0-gate-tests.sh`（pyflakes + pytest + tssdk `tsc` + `vitest`）；`SDK/sdk-e2e`；`SDK/docker-regression`（hermes/deer-flow/openclaw/pi）；`check-versions.sh` | 版本闸 + 五包发布批次；tssdk 变更必须过 tsc/vitest |
+| **SDK/tssdk** | `tests/sdk/l0-gate-tests.sh`（pyflakes + pytest + tssdk `tsc` + `vitest`）；`SDK/sdk-e2e`；`SDK/docker-regression`（hermes/deer-flow/openclaw/pi）；`check-version-consistency.sh` | 版本一致性闸 + 三条发布通道（npm `agent-aimail` / PyPI `agent-aimail` / `.piplug`）；tssdk 变更必须过 tsc/vitest |
 | **CLI** | 已退役（2026-11-25，owner）：`cli/` 与上架产物一起删除，`aimail install` 入口不存在 | 任何"CLI 门禁/CLI 安装"叙述都是历史，新工作不得据此排期 |
 | **L3** | `.github/workflows/l3.yml` / `tests/l3/run-l3.sh`：**4 平台 × {dsh, pi} = 8 cell**（宿主插件入口，V2 激活码旅程，SDK 由 agent 自己自举）；口径真源 `tests/l3/GATE.md` | 发布后 released artifacts；CI 只跑能自举 SDK 的宿主（dsh、pi）。openclaw 是 L2 本机宿主；hermes 走自身 gateway 会话；deerflow 无执行能力（owner: N/A）。没有 SKIP 结论：跑不了的格子记 GAP |
 | **测试注册表** | `tests/test-matrix.json` + `check-test-matrix.py`（`run-e2e.sh` 预检；新增一级脚本未登记即红） | 新套件/脚本必须登记 level/scenario |
@@ -705,7 +705,7 @@ W0 契约冻结
     ├─ SDK L0（pyflakes/pytest/tsc/vitest）
     ├─ SDK L1（sdk-e2e）
     ├─ openclaw/pi 宿主回归（docker）
-    ├─ check-versions（五包批次）
+    ├─ check-version-consistency（各产物版本一致）
     └─ 发布 SDK
           ↓
 [4] L3（released artifacts）

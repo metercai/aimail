@@ -2,7 +2,7 @@
 # @level L3
 # @scenario 1,2,3
 # ═══════════════════════════════════════════════════════════════════════
-# run-l3.sh — L3 integration closed-loop regression (driven by the matrix in l3.yml).
+# run-l3.sh — L3 integration closed-loop regression (driven by the matrix in l3-matrix.yml).
 #
 # Regression content **completely identical**, does not vary with OS/agent (D3 ruling):
 #   ① Install target agent system + configure LLM (deepseek-flash) + verify agent itself can run
@@ -23,7 +23,7 @@
 #   L3_AGENT     dsh | pi | openclaw | hermes | deerflow — a host is accepted only when
 #                its journey exists (tests/l3/journey-<host>.sh); an unimplemented host is
 #                refused up front rather than run under another host's journey.
-#                CI (.github/workflows/l3.yml) runs the cells that can bootstrap the
+#                CI (.github/workflows/l3-matrix.yml) runs the cells that can bootstrap the
 #                published SDK on their own: dsh and pi on 4 platforms. openclaw is an L2
 #                host on this machine's platform; hermes is reached through its own gateway
 #                session; deerflow has no execution ability (owner: N/A).

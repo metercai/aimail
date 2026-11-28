@@ -13,7 +13,7 @@ name: publish
 #   ⇒ tags are now **created by this flow at publish time**, serving only as records and Release names (no longer triggers).
 #
 # One dispatch chains (using needs, not workflow_run):
-#   gate (the dev gate, reusing ci.yml) → version → npm → pypi-build → pypi → registry-ready → l3
+#   gate (the dev gate, reusing gate.yml) → version → npm → pypi-build → pypi → registry-ready → l3
 #   and, for the desktop plugin, gate → version → plugin (build the .piplug, attach it to the Release)
 #   npm runs scripts/publish-npm.sh (idempotent, skips versions already on the registry);
 #   pypi is inlined (the PyPI side must bind this file name); l3 reinstalls the released
@@ -85,7 +85,7 @@ on:
           - major
 
 # Top-level permissions = the union of the permissions needed by this flow **and the reusable workflows it calls**:
-#   a called workflow (workflow_call = ci.yml / l3.yml) cannot request permissions beyond what the caller's top level allows
+#   a called workflow (workflow_call = gate.yml / l3-matrix.yml) cannot request permissions beyond what the caller's top level allows
 #   — the first dry-run dispatch on 2026-10-11 fell over exactly here:
 #     "The nested job 'publish' is requesting 'actions: read, id-token: write',
 #      but is only allowed 'actions: none, id-token: none'"。
@@ -104,8 +104,8 @@ concurrency:
 
 jobs:
   gate:
-    # Run the same dev gate before release — the gate is defined in ci.yml alone (single source).
-    uses: ./.github/workflows/ci.yml
+    # Run the same dev gate before release — the gate is defined in gate.yml alone (single source).
+    uses: ./.github/workflows/gate.yml
 
   version:
     # A release is triggered here, not by running a bump script by hand (owner 2026-11-28).
@@ -278,11 +278,11 @@ jobs:
         run: pnpm test
 
       - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
-        # scripts/check-versions.sh was a manual pre-release step since 2026-10-24 and nothing ran
+        # scripts/check-version-consistency.sh was a manual pre-release step since 2026-10-24 and nothing ran
         # it: a drift (e.g. the plugin manifest stuck at 0.2.1 while the package said 0.2.2) could
         # only be found by a human who remembered. It is a release gate, so it runs here — before
         # anything is published — and its registry lookups are expected at release time anyway.
-        run: bash "$GITHUB_WORKSPACE/scripts/check-versions.sh"
+        run: bash "$GITHUB_WORKSPACE/scripts/check-version-consistency.sh"
         working-directory: .
 
       - name: Publish changed packages (TP/OIDC, dist-tag by release type)
@@ -441,7 +441,7 @@ jobs:
     # The .piplug desktop plugin: the artifact a user installs, so the gate judges the ARTIFACT
     # (build → smoke → pack → re-read) before anything is attached to a Release. Moved here from
     # plugin-gate.yml (2026-11-28): one release entry point, not two. The PR-time judgement of the
-    # same artifact lives in ci.yml, where a commit is judged.
+    # same artifact lives in gate.yml, where a commit is judged.
     needs: [gate, version]
     if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
     runs-on: ubuntu-latest
@@ -465,7 +465,7 @@ jobs:
       - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
         # The plugin's own manifest ↔ package.json pair is the one that drifted once (0.2.1 manifest
         # under a plugin-v0.2.2 tag), so it is checked on the plugin path as well.
-        run: bash "$GITHUB_WORKSPACE/scripts/check-versions.sh"
+        run: bash "$GITHUB_WORKSPACE/scripts/check-version-consistency.sh"
 
       - name: gate (install, types, surface tests, build, smoke, pack)
         run: bash tests/release/gate-pi-desktop-plugin.sh
@@ -513,5 +513,5 @@ jobs:
     # nothing new on the registry, so L3 is not re-run for it.
     needs: [npm, pypi, registry-ready]
     if: ${{ inputs.dry_run != 'true' && inputs.release-target != 'plugin' }}
-    uses: ./.github/workflows/l3.yml
+    uses: ./.github/workflows/l3-matrix.yml
     secrets: inherit

@@ -22,7 +22,7 @@ built from the working tree.
 | macos-arm64 | `macos-latest` | dsh |
 | windows-amd64 | `windows-latest` | dsh |
 
-Workflow: `.github/workflows/l3.yml` (matrix `include` above; `workflow_dispatch` input
+Workflow: `.github/workflows/l3-matrix.yml` (matrix `include` above; `workflow_dispatch` input
 `cell=<platform>/<agent>` filters inside the job — a job-level `if` breaks dispatch, 422).
 
 Executable: `tests/l3/run-l3.sh` per cell, which hands the journey to `tests/l3/dsh-v2.sh`.
@@ -55,7 +55,7 @@ bash tests/l3/run-v2.sh
 bash tests/l3/run-v2.sh --cell linux-amd64/dsh
 
 # CI (verifier only, post-release)
-gh workflow run l3.yml -f cell=linux-amd64/dsh
+gh workflow run l3-matrix.yml -f cell=linux-amd64/dsh
 ```
 
 Who may run: **verifier only**. A developer's deliverable is judged by L2; a developer run
@@ -153,7 +153,7 @@ journey is rewritten to the same shape.
 
 ### 8.4 Rule for adding cells
 
-A cell enters `l3.yml` only after its journey passes once locally. A cell that can only die is
+A cell enters `l3-matrix.yml` only after its journey passes once locally. A cell that can only die is
 noise, not coverage. Platform-inapplicable gates (POSIX modes on Windows, llmMs counters the
 host does not expose) are reported as skipped-with-reason and never counted as passes.
 

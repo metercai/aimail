@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release workflow tool — version consistency, checked BEFORE tagging/publishing.
 # (2026-10-08 layering fix: it checks version metadata and runs no code, so it is a release tool, not an integration layer;
-#  called before tagging by scripts/bump.sh and advanced run-e2e.sh.)
+#  called before tagging by the publish.yml `version` job and advanced run-e2e.sh.)
 #
 # Version semantics (v0.1.7+, single product version line):
 #   base X.Y.Z is shared by: git tag (vX.Y.Z / vX.Y.Z-rc.N), PyPI

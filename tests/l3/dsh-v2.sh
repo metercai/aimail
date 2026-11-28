@@ -2,7 +2,7 @@
 # @level L3
 # dsh-v2.sh — the dsh cell's V2 (SSE, activation-code) journey.
 #
-# Driven by the l3.yml dsh cell (owner ruling 2026-11-22, U1: the two former
+# Driven by the l3-matrix.yml dsh cell (owner ruling 2026-11-22, U1: the two former
 # dsh cells collapsed into one — the V2 dsh host has exactly one legal
 # install path, the host's plugin mechanism).
 #

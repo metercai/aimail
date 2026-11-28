@@ -3,14 +3,15 @@ name: ci
 # ═══════════════════════════════════════════════════════════════════════
 # dev gate — the single L0 gate for the SDK and the two published packages.
 #
-#   ci.yml            ← this file. push/PR gate: contract single-source, zero-bridge,
+#   gate.yml          ← this file. There is ONE judgement file for a commit: this one. It runs
+#                       contract single-source, zero-bridge,
 #                       file-ownership, docs↔impl, pytest (all suites), tssdk build +
 #                       vitest. Also reused by publish.yml as the pre-release gate
 #                       (workflow_call), so the gate is written in exactly one place.
 #   publish.yml       single release entry point (workflow_dispatch): gate → npm → PyPI
 #                       → registry-ready → L3. The publish file name is bound on the
 #                       npm/PyPI side (Trusted Publisher), so it must not be renamed.
-#   l3.yml            L3 matrix: schedule + manual + invoked by publish.yml.
+#   l3-matrix.yml     L3 matrix: schedule + manual + invoked by publish.yml.
 #   host-images.yml   the host test images (manual).
 # (plugin-gate.yml was folded into this file + publish.yml on 2026-11-28: it judged a commit AND
 #  made a release, so it belonged to neither file cleanly.)
@@ -29,7 +30,7 @@ on:
       - "tests/**"
       - "scripts/**"
       - "pyproject.toml"
-      - ".github/workflows/ci.yml"
+      - ".github/workflows/gate.yml"
   pull_request:
     paths:
       - "pysdk/**"
@@ -37,7 +38,7 @@ on:
       - "tests/**"
       - "scripts/**"
       - "pyproject.toml"
-      - ".github/workflows/ci.yml"
+      - ".github/workflows/gate.yml"
   workflow_call:   # publish.yml gate job reuses this file (single source)
 
 permissions:

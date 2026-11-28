@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pi L3 journey — user simulation, agent self-bootstrap (owner ruling 2026-11-23).
-# Work in progress: NOT wired into l3.yml and deliberately named *.sh.wip so run-l3.sh's guard
+# Work in progress: NOT wired into l3-matrix.yml and deliberately named *.sh.wip so run-l3.sh's guard
 # keeps refusing pi cells until this journey passes locally.
 set -uo pipefail
 HOST_NAME=hermes

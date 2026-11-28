@@ -64,7 +64,7 @@ if [ -n "$CELL" ]; then
   esac
 else
   # The L3 matrix = every platform × the hosts that can self-bootstrap the published
-  # SDK (dsh, pi). CI (.github/workflows/l3.yml) runs exactly this set.
+  # SDK (dsh, pi). CI (.github/workflows/l3-matrix.yml) runs exactly this set.
   for p in $PLATFORMS; do run_cell "$p" dsh; done
   for p in $PLATFORMS; do run_cell "$p" pi; done
 fi
