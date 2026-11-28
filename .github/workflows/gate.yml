@@ -1,4 +1,4 @@
-name: ci
+name: gate
 
 # ═══════════════════════════════════════════════════════════════════════
 # dev gate — the single L0 gate for the SDK and the two published packages.
