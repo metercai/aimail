@@ -67,7 +67,7 @@ jobs:
         working-directory: tssdk
         run: pnpm install --frozen-lockfile
       - name: L0 gate (contract single-source · zero-bridge · file-ownership · docs · pytest · tssdk build+vitest)
-        run: bash tests/sdk/l0-gate-tests.sh
+        run: bash tests/L0/run.sh
 
   plugin-artifact:
     # Judges the .piplug ARTIFACT a user installs (build → smoke → pack → re-read), not the source.
@@ -85,7 +85,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
       - name: gate (install, types, surface tests, build, smoke, pack)
-        run: bash tests/release/gate-pi-desktop-plugin.sh
+        run: bash tests/L2/plugin/gate-pi-desktop-plugin.sh
       - name: diagnose a red gate (toolchain + type resolution)
         if: failure()
         run: |

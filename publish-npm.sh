@@ -196,7 +196,7 @@ PYEOF
   echo "  packed: /tmp/$tgz"
   # Release gate L2: reject broken tarballs (E415 hard links, workspace:
   # leaks, dangling main/types, empty packs) BEFORE publish.
-  "$repo/tests/sdk/release/l2-check-tarball.sh" "/tmp/$tgz" "$ver" || { echo "  ERROR: L2 tarball gate failed: /tmp/$tgz"; return 1; }
+  "$repo/tests/L0/artifacts/l2-check-tarball.sh" "/tmp/$tgz" "$ver" || { echo "  ERROR: L2 tarball gate failed: /tmp/$tgz"; return 1; }
 
   # 4) publish
   # dist-tag by release type (version semantics v0.1.7+):

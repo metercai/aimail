@@ -212,7 +212,7 @@ agent-aimail (npm)
 
 | 步 | 状态 | 产出 / 证据 |
 |---|---|---|
-| 0 桌面 E2E 探针 | ✅ **已实测通过** | 运行环境**本身即 PI-Desktop**：`pi-host 0.23.0` @ `ws://127.0.0.1:45861`（WebSocket + `Authorization: Bearer`）。探针脚本已就绪：`tests/host-acceptance/v2/lib/racp_probe.mjs`（已实测可连：无效令牌止于鉴权）。**唯一缺口 = 有效设备/配对令牌**；重启宿主 `--pair` 会杀掉当前会话，不擅自动手 |
+| 0 桌面 E2E 探针 | ✅ **已实测通过** | 运行环境**本身即 PI-Desktop**：`pi-host 0.23.0` @ `ws://127.0.0.1:45861`（WebSocket + `Authorization: Bearer`）。探针脚本已就绪：`tests/L2/hosts/lib/racp_probe.mjs`（已实测可连：无效令牌止于鉴权）。**唯一缺口 = 有效设备/配对令牌**；重启宿主 `--pair` 会杀掉当前会话，不擅自动手 |
 | 1 契约 §9/§11 | ✅ | `docs/aimail-host-sse-contract-v2.md`：§9 改为「直接回复 → thread → 新会话」并新增 §9.1 出站索引；§11 改为三条能力轴（空间 / 会话创建 / **会话唤起稳定性**）+ M 的四项前置 + §11.4 矩阵 |
 | 2 共享核心（路由） | ✅ | `tssdk/.../runtime/session-router.ts`（`parentMessageId` / `directReplySession` / `referencesList` / `normalizeMessageId`）、`runtime/routing.ts`（`decideInboundDelivery`：direct → followup → new）；单测 **17 项** |
 | 3 `./pi` 收敛为 S | ✅ | 新增 `core/host-capabilities.ts`（`address_model` 声明 + 单地址拒绝 `SINGLE_ADDRESS_HOST`，在**任何网关调用之前**返回，不消耗激活码）；`pi/index.ts` 声明 `single`；单测 **3 项** |
@@ -258,7 +258,7 @@ agent-aimail (npm)
 
 ### 11.3 步 0 实测通过（2026-11-24，独立宿主实例 + 本地模型）
 
-在 `--data-dir` 独立实例上跑通 `tests/host-acceptance/v2/lib/racp_probe.mjs`：
+在 `--data-dir` 独立实例上跑通 `tests/L2/hosts/lib/racp_probe.mjs`：
 
 ```text
 connected: host=host_C7YfeoOItqkZTaGR proto=1.0

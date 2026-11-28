@@ -1,5 +1,7 @@
 # AIMail V2 契约差距与分批次实施计划
 
+> ⚠ 历史文档（2026-11 早期）。其中的脚本路径指当时的夹具，那些 pre-v2 夹具已于 2026-11-28 删除；保留作为记录，不代表当前布局（见 `tests/README.md`）。
+
 依据：[`aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.md)  
 范围：base gateway、advanced gateway、standalone、tssdk（DSH/OpenClaw/Pi）、测试夹具、发布与 legacy 路径  
 目标：按批次可执行、可检查，不让未完成项进入 V2 发版。
@@ -35,14 +37,14 @@
 cd /Users/metercai/Desktop/chains/aimail
 
 # 全量 L0
-bash tests/sdk/l0-gate-tests.sh
+bash tests/L0/run.sh
 
 # 契约单源
-python3 tests/contract/check-contract-single-source.py
+python3 tests/L0/contract/check-contract-single-source.py
 
 # 本地真实 gateway L2（当前脚本支持 pi/openclaw；dsh 在批次 F 补齐）
-./tests/host-acceptance/run-l2-local-gateway.sh pi
-./tests/host-acceptance/run-l2-local-gateway.sh openclaw
+./tests/L2/hosts/run-l2-local-gateway.sh pi
+./tests/L2/hosts/run-l2-local-gateway.sh openclaw
 ```
 
 ---
@@ -681,7 +683,7 @@ L0: PASS
 运行：
 
 ```bash
-./tests/host-acceptance/run-l2-two-gateways.sh
+./tests/L2/hosts/run-l2-two-gateways.sh
 ```
 
 证据：
@@ -696,7 +698,7 @@ L0: PASS
 新增：
 
 ```text
-tests/sdk/test_v2_contract_surface.py
+tests/L0/pysdk/test_v2_contract_surface.py
 ```
 
 检查：

@@ -10,7 +10,7 @@
  *   - the flattened AGENT_TOOL_DEFS must equal the spec (per-param mapping)
  * Drift anywhere in the chain turns L0 red. The Python side pins its two
  * projections (MCP TOOLS, hermes schemas) against the same file in
- * tests/sdk/test_tool_spec_sot.py — three projections, one text.
+ * tests/L0/pysdk/test_tool_spec_sot.py — three projections, one text.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'

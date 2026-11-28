@@ -6,7 +6,7 @@
 
 状态：**独立修订说明，未执行**  
 适用：`tssdk/packages/agent-aimail`  
-前置：当前 V2 QA 结论为 HOLD，见 `tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md`  
+前置：当前 V2 QA 结论为 HOLD，见 `tests/L2/hosts/HANDOFF-V2-QA-FINDINGS.md`  
 执行时机：QA 冻结/允许改动 tssdk 后，单独分支执行；不要与当前 V2 测试进程并行修改
 
 ---

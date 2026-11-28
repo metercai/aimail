@@ -7,7 +7,7 @@
  * What still matters, and is cheap to pin at the source level, is the shape of the delivery path:
  *
  *   1. no host module binds a local endpoint (the real guard is
- *      `tests/contract/check-legacy-push-scope.py`; this is the TS-side echo);
+ *      `tests/L0/contract/check-legacy-push-scope.py`; this is the TS-side echo);
  *   2. the SDK-owned hosts pull (`startInboundPull`), and
  *   3. dsh delivers through ONE function (`deliverInbound`), so the hub and the fixtures cannot drift
  *      into two different routers again.

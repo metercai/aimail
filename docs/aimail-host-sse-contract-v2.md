@@ -80,7 +80,7 @@ Gateway
 }
 ```
 
-- MUST NOT 接受 `system_code`、`manager`、`system_name`、`domain`（`tests/sdk/test_v2_contract_surface.py`
+- MUST NOT 接受 `system_code`、`manager`、`system_name`、`domain`（`tests/L0/pysdk/test_v2_contract_surface.py`
   的参数面棘轮守护）；
 - MUST NOT 接受 admin/domain/system 作用域密钥；
 - MUST NOT 提供独立 `aimail_system` 工具。
@@ -285,7 +285,7 @@ agent 内部命名面只有四个值。除此之外没有别的"契约常量"，
 
 机器可读副本只有一处：`pysdk/aimail_contract.py`（硬编码常量——装好的 wheel 没有仓库可读，
 所以不在运行期读文件）。`tssdk/packages/agent-aimail/src/core/contract.ts` 必须与之逐项相等，
-由 `tests/contract/check-contract-single-source.py` 在 L0 判定（差异会给到 file:line）。
+由 `tests/L0/contract/check-contract-single-source.py` 在 L0 判定（差异会给到 file:line）。
 
 ---
 
@@ -810,7 +810,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
    理由：V2 只靠拉取投递，本地端点既不构成投递能力，又逼每个适配层维护第二套投递路径——dsh 正是
    因为这一点分裂成两套路由（出货路径没有 E1、没有 dispatch 行）。清单现在只含**命名**值。
 
-守卫：`tests/contract/check-legacy-push-scope.py`（L0）——端点键/常量、监听符号（`listenWithRetry`、
+守卫：`tests/L0/contract/check-legacy-push-scope.py`（L0）——端点键/常量、监听符号（`listenWithRetry`、
 `createInboundHandler`…）、v2 面的端点字面值、`pysdk/hermes/` 目录，任一回潮即红。
 
 ---

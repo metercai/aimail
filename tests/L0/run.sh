@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# @level L0
+# @scenario any
+# Release gate L0 — full test sweep before ANY publish (local + CI).
+# Run from repo root (or anywhere; script locates the root itself).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+
+echo "═══ [L0] python lint + unit tests ═══"
+# SDK resource single true source (2026-09-25): true source=repo root resources/ (git tracked, only editable place).
+# The copy bundled with each adapter package is a generated artifact **staged by each package's own prepack** (already gitignored) —— npm
+# tarball can only pack files within the package directory, so staging is part of each package's packaging process, no repo-level unified script.
+# pysdk side does not need a copy: in repo checkout, SDK reads repo root resources/ directly (_resources_release.resources_root).
+# The gate here stages the copy for each of the 3 packages, so that contract rule ③ can read it (in a clean clone, the generated artifact does not exist).
+bash tests/L0/stage-resources.sh
+# Contract single true source gate (2026-09-27): agent internal contract surface (skill/toolset registration names, binding file names,
+# Single source of truth for (pointer filename, inbound path) =
+# pysdk/aimail_contract.py; guarded by ① two constant modules (pysdk/aimail_contract.py +
+# tssdk/.../mail-core/src/contract.ts) item-by-item == checklist ② 5 SKILL.md frontmatter
+# name:/toolset: == checklist ③ literal location ratchet baseline (only decrease allowed, no increase) three rules. Rust side
+# (gateway/bridge) not covered in this batch, registered as GAP in script output (script item (a)).
+# ⚠ Must be placed after each package resource staging —— Rule ③ needs to read 3 in-package SKILL.md (generated artifacts).
+_css_rc=0
+# The contract gate judges the in-package SKILL.md frontmatter, which is a *generated*
+# artifact (tssdk prepack stages repo-root resources/ into the package; gitignored).
+# A fresh checkout therefore has no such file — stage it first, exactly as prepack does,
+# otherwise the gate can only answer CANNOT JUDGE (rc=2) and L0 fails closed on a clean tree.
+_st_rc=0
+node tssdk/packages/agent-aimail/scripts/stage-resources.mjs \
+  --dest tssdk/packages/agent-aimail/resources >/dev/null 2>&1 || _st_rc=$?
+if [ "$_st_rc" -ne 0 ]; then
+  echo "[L0] FAIL: stage-resources rc=$_st_rc (in-package SKILL.md cannot be produced; contract gate would be blind)"
+  exit 1
+fi
+python3 tests/L0/contract/check-contract-single-source.py || _css_rc=$?
+if [ "$_css_rc" -ne 0 ]; then
+  echo "[L0] FAIL: contract single-source check rc=$_css_rc (1=drift/violation, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+echo "[L0] contract single-source: consts == manifest; frontmatter 5/5; literal ratchet clean"
+# No-local-endpoint gate (2026-11-25): the naming contract carries NAMES only. The v1 hermes webhook
+# pair left with its adapter, then the loopback listener keys left when SSE-V2 stopped binding local
+# ports. This gate fails if an endpoint key/constant comes back, if a listener symbol or inbound
+# route literal reappears, or if the retired v1 adapter directory returns.
+_lps_rc=0
+python3 tests/L0/contract/check-legacy-push-scope.py || _lps_rc=$?
+if [ "$_lps_rc" -ne 0 ]; then
+  echo "[L0] FAIL: legacy-push scope rc=$_lps_rc (1=regressed, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+# Zero-bridge symbol ratchet (2026-09-28 SDK de-bridging, owner ruling): Environment (bridge/routing) is self-held by CLI ——
+# SDK only does best-effort "inbound live/down" notification (`aimail address -a <addr> --inbound-live`).
+# Static negative assertions four (hit = 0): ① AST identifiers in pysdk/**/*.py ② tssdk/packages/*/src + test
+# (excluding ratchet's own symbol table startup-hook.test.ts) code after stripping comments ③ Contract source of truth must not contain bridge keys
+# ④**Citation side**(2026-09-28 supplement): .py/.ts/.sh/.md in pysdk/ tssdk/ cli/ tests/ **∪ no extension
+# executable/shebang scripts** (2026-09-28 second supplement: extension whitelist previously skipped the entire no-suffix main entry cli/aimail
+# —— its dead reference `from aimail_base import ensure_bridge_routes_for_system` slipped through another round,
+# Gate L1 101 PASS/12 FAIL all failed due to that ImportError) where, retired
+# symbols must not be referenced by import/alias/member access/definition/parameter/dynamic call name —— Root cause: ①② only guard SDK's own
+# files, "importing a deleted symbol elsewhere" slipped through (measured cli/setup_system.py + cli/repair.py three places
+# dead references ⇒ Gate L1 45 red all failed due to same ImportError), and pyflakes **does not report** "importing
+# non-existent name from module". Comments/docstrings do not count as references; explicit `retired:` explanation lines are printed in a separate section.
+# Adding a bridge symbol/rolling back a routing call/referencing retired symbol elsewhere ⇒ this step red (fail-closed, rc=2 cannot-judge also red).
+_zb_rc=0
+python3 tests/L0/contract/check-zero-bridge.py . || _zb_rc=$?
+if [ "$_zb_rc" -ne 0 ]; then
+  echo "[L0] FAIL: zero-bridge ratchet rc=$_zb_rc (1=bridge symbol hit, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+echo "[L0] zero-bridge: SDK/reference side zero bridge symbols"
+# File ownership gate (owner layered ruling A, 2026-09-28; integration same as [zero-bridge]):
+#   System-level environment file (aimail_gateway.json) only written by **CLI**; per-agent binding file
+#   (contract key binding_file, no literal written to avoid hitting literal ratchet) only written by **SDK**; reverse only read allowed.
+#   CLI modifying binding content must go through pysdk's semantic thin functions (update_binding / backfill_binding /
+#   rename_binding → internally via save_agent_config, atomic tmp+rename+0600 invariant),
+#   no longer self-holding write calls.
+# Four judgment evidence items (a)(b)(c)(d) see tests/L0/contract/check-file-ownership.py module docstring;
+# Baseline tests/L0/contract/file-ownership-baseline.json currently **empty** ⇒ any new out-of-bounds write
+# immediately red (rc=1); inline escape hatch file-ownership-allowed:<reason> lines are **printed in a separate section** by script
+# (visible not silent); cannot-judge (baseline missing/path unreadable) rc=2 ⇒ fail-closed also red.
+_fo_rc=0
+python3 tests/L0/contract/check-file-ownership.py . || _fo_rc=$?
+if [ "$_fo_rc" -ne 0 ]; then
+  echo "[L0] FAIL: file-ownership rc=$_fo_rc (1=out-of-bounds write, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+echo "[L0] file-ownership: CLI ↛ binding file / SDK ↛ system env (baseline empty)"
+# Documentation↔implementation (2026-09-27, user ruling "capabilities promised in docs must be
+# backed by implementation") now lives in check-contract-single-source.py rule (d): the adapter
+# playbooks must quote every manifest value verbatim. The old separate gate checked the bootstrap
+# doc (docs/agent-self-setup.md) symbol by symbol; that doc was retired on 2026-11-28 with the
+# CLI-era flow it described, so the gate went with its only subject.
+# pnpm warm-set single source (dsh host image offline plugin install): the dsh host image
+# preheats the pnpm store from docker/pnpm-warm.json and runs offline (PNPM_CONFIG_OFFLINE),
+# so the manifest must stay equal to the plugin's runtime deps — drift breaks the offline
+# `dsh plugin add` at QA time, not at build time.
+_wd_rc=0
+python3 tests/env/check-warm-deps.py || _wd_rc=$?
+if [ "$_wd_rc" -ne 0 ]; then
+  echo "[L0] FAIL: pnpm warm-deps rc=$_wd_rc (1=drift, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+# Platform boundary gate: CLI code must not contain platform literal branches (adding platform/multi-agent registration only changes
+# platform-boundary (CLI contains no platform literals) migrated to the CLI domain gate (closed repo: aimail-advanced/tests/cli-domain/run-cli-gates.sh)
+# Core runtime modules: strict (no unused/undefined). Deploy-time patch
+# v2 runtime modules: strict (no unused/undefined). The whole v1 push/CLI surface (hermes adapter,
+# install.py, sdk_ops.py, deer-flow adapter, hosts registry) was retired on 2026-11-25.
+python3 -m pyflakes pysdk/aimail_base.py pysdk/aimail_board.py pysdk/aimail_tools.py \
+  pysdk/aimail_mcp_server.py pysdk/aimail_agent.py pysdk/aimail_contract.py \
+  pysdk/v2/*.py pysdk/hermes_plugin/*.py pysdk/deerflow_plugin/*.py 2>/dev/null \
+  || { echo "[L0] FAIL: pyflakes (core)"; exit 1; }
+for f in $(find pysdk -name '*.py' -not -path '*__pycache__*'); do
+  python3 -m py_compile "$f" || { echo "[L0] FAIL: py_compile $f"; exit 1; }
+done
+
+# ── pytest scope: every suite under tests/L0/pysdk/ is blocking ───────────────────────────
+# Until 2026-11-28 there were two tiers: `tests/L0/pysdk/legacy-suites.txt` listed 23 "pysdk/CLI
+# topic" suites that were printed as SKIP_LEGACY and never counted. With the CLI and the
+# bridge deleted, that split stopped describing anything: all 23 import modules that still
+# ship (aimail_base/tools/mcp_server/contract/agent/board) and all of them pass — measured
+# here with `pytest tests/L0/pysdk` = 435 passed. Two tiers only made the verdict harder to read,
+# so the list and the SKIP_LEGACY machinery are gone: a red suite is a red gate.
+echo "[L0] pytest scope: all $(ls tests/L0/pysdk/test_*.py | wc -l) suite(s) blocking"
+# `tail -2` used to hide WHICH test failed (a CI-only failure cost a full log dig);
+# keep the traceback short but name the failing tests.
+# Parallel when pytest-xdist is available: 435 tests went 43s -> ~15s on 8 workers, three runs
+# clean. The suites bind ephemeral ports (`:0`), so workers do not fight over a fixed port; a
+# machine without xdist falls back to the serial run instead of failing.
+_par=""
+python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto"
+[ -n "$_par" ] || echo "[L0] pytest-xdist not installed — running serially (slower, same verdict)"
+python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
+_pytest_rc=${PIPESTATUS[0]}
+[ "$_pytest_rc" -eq 0 ] || { echo "[L0] FAIL: pytest rc=$_pytest_rc"; exit 1; }
+
+echo "═══ [L0] tssdk: build (pnpm build) + orphan guard + vitest ═══"
+cd tssdk
+# Single entry: root package.json build script encapsulates 5 packages tsc (avoiding three checklists maintained separately —— audit P2)
+pnpm build
+# Orphan artifact guard (audit 2026-09-21): *.js in lib/dist must have a corresponding src/*.ts.
+# Counterexample: mail-core's install.ts has been deleted, but the stale lib/install.js is still referenced by package.json's
+# files glob packed into the release bundle (14.5KB dead code + .d.ts inconsistent with src).
+orphans=0
+for pkg in packages/*/; do
+  for d in lib dist; do
+    [ -d "$pkg$d" ] || continue
+    for f in "$pkg$d"/*.js; do
+      [ -f "$f" ] || continue
+      base=$(basename "$f" .js)
+      find "$pkg/src" -name "$base.ts" -print -quit | grep -q . \
+        || { echo "  ✗ orphan artifact (no src/$base.ts): $f"; orphans=$((orphans+1)); }
+    done
+  done
+done
+[ "$orphans" -eq 0 ] || { echo "[L0] FAIL: $orphans orphan artifact(s) in lib/dist"; exit 1; }
+echo "[L0] orphan-artifact guard: all lib/dist artifacts have corresponding src"
+
+# generated code (tool-spec.ts) must never be tracked — the canonical source is
+# pysdk/tool-spec.json, and the package copy is produced at build/prepack time
+# exactly like the staged resources/. A tracked copy would drift from the spec.
+tracked_gen=$(git ls-files "tssdk/packages/agent-aimail/src/generated" | wc -l)
+[ "$tracked_gen" -eq 0 ] || {
+    echo "  ✗ generated artifact is tracked ($tracked_gen file(s)) — canonical is pysdk/tool-spec.json"
+    exit 1
+}
+echo "[L0] generated-artifact guard: src/generated is untracked (canonical = pysdk/tool-spec.json)"
+pnpm test 2>&1 | tail -2
+
+echo "═══ [L0] PASS — all gates green ═══"

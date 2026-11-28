@@ -4,7 +4,7 @@
 目标版本：`agent-aimail` pysdk **0.3.0**（当前 0.2.9）  
 对齐契约：[`aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.md)（下称“契约”）  
 参考实现：tssdk `tssdk/packages/agent-aimail/src/**`（0.5.x，已通过 L2/L3）  
-门禁：[`tests/host-acceptance/v2/GATE.md`](../tests/host-acceptance/v2/GATE.md)（L2）
+门禁：[`tests/L2/hosts/GATE.md`](../tests/L2/hosts/GATE.md)（L2）
 
 ---
 
@@ -127,8 +127,8 @@ pysdk 现在的入站是“V1 地址级 long-pull + 本地 HTTP replay”：
 
 ### 2.4 pysdk 与门禁现状
 
-- `tests/host-acceptance/v2/GATE.md:54`：`hermes`/`deerflow`（pysdk）当前为 `SKIP_LEGACY` —— “reported, never executed, never counted”。
-- `tests/host-acceptance/v2/lib/assert.sh:14`：`skip_legacy()` 只打印，不计入 verdict。
+- `tests/L2/hosts/GATE.md:54`：`hermes`/`deerflow`（pysdk）当前为 `SKIP_LEGACY` —— “reported, never executed, never counted”。
+- `tests/L2/hosts/lib/assert.sh:14`：`skip_legacy()` 只打印，不计入 verdict。
 - 矩阵目前只能构建/安装 **tssdk**：`run-matrix.sh` 里 `pnpm install && pnpm build && npm pack`，`hosts/*.sh` 里 `dsh plugin add`；无 `--sdk py`，无 `lib/pysdk.sh`，无 `hosts/hermes.sh` / `hosts/deerflow.sh`。
 - `run-matrix.sh` 硬性要求 `LLM_API_KEY`；六个 case 的断言口径已稳定（`cases/*.sh`），pysdk 复用同族日志即可。
 - S1 断言 binding 的 `system_id` 以 `system-`/`system_` 开头、`agent_system_id` 形如 `asid_*`、`workspace_path`/`workspace_id` 非空、无 `webhook_url`、有 `api_key`、文件 0600（`cases/s1_activation.sh:10-33`）。
@@ -161,7 +161,7 @@ pysdk 现在的入站是“V1 地址级 long-pull + 本地 HTTP replay”：
 |---|---|
 | 原报“入站被转发到出站 relay”不成立：inbound 恒走 webhook/pull 分支，症状由夹具端口 off-by-one 解释 | `docs/qa/REQ1-ingress-evidence.md` §1/§2/§3 |
 | 真实缺陷“pull 入队后台账行被立即删除（`emails=0`）”已在网关 main `0c46b38` 修复 | 同上 §4（单测 4 新增 + 全量 415/415 + 活体 e2e `emails=1 pending=1 status=delivered`） |
-| **已发版**：随 gateway **v1.0.12** 发布（REQ-13 记 `已修并发版`），`pins.env` 现 pin **v1.0.13** | `docs/TSSDK-L2-FIX-PLAN.md:22,58,367`、`tests/agent-env/pins.env:31` |
+| **已发版**：随 gateway **v1.0.12** 发布（REQ-13 记 `已修并发版`），`pins.env` 现 pin **v1.0.13** | `docs/TSSDK-L2-FIX-PLAN.md:22,58,367`、`tests/env/pins.env:31` |
 | 实跑证据：v1.0.13 下 S3 `inbound stored (emails=1/2)` 已在 dsh、pi 通过 | `evidence/l2/round2-20261123/all-s3.log`、`evidence/l2/*/results.txt` |
 
 ⇒ **S3 不是网关阻塞项**；pysdk 侧只要按 §5 正确 ack，就能拿到 drained 证据。
@@ -485,7 +485,7 @@ def register(ctx) -> None:
 | # | 事项 | 状态 | 落地物 / 证据 |
 |---|---|---|---|
 | E1 | 源码钉版 | ✅ | `pins.env`：`DEERFLOW_REV=fc26204d` + `BASE_DEERFLOW`；`rebuild-deerflow-base.sh --check` 校验 pins ⇄ 源码（`~/deer-flow` @ `fc26204d`，dirty=0）⇄ 本地镜像三方一致 |
-| E2 | 基础镜像可重建 | ✅ | 脚本收编进仓库 `tests/agent-env/docker/rebuild-deerflow-base.sh`：`DEERFLOW_SRC` / `DEERFLOW_FLOOR_IMAGE` / `UV_CACHE_HOST_DIR` / `DEERFLOW_BASE_TAG` 全参数化、无硬编码路径；含 `auth_disabled` 验收与 CMD/ENTRYPOINT 完整性断言；`--check` 只校验对齐 |
+| E2 | 基础镜像可重建 | ✅ | 脚本收编进仓库 `tests/env/docker/rebuild-deerflow-base.sh`：`DEERFLOW_SRC` / `DEERFLOW_FLOOR_IMAGE` / `UV_CACHE_HOST_DIR` / `DEERFLOW_BASE_TAG` 全参数化、无硬编码路径；含 `auth_disabled` 验收与 CMD/ENTRYPOINT 完整性断言；`--check` 只校验对齐 |
 | E3 | 宿主镜像 | ✅ | 用仓内 `Dockerfile.deerflow` 构建成功（新增 `DEERFLOW_REV` label 溯源）；`prepare.sh deerflow --home /app` + `verify.sh --offline` 全绿；`host-images.yml` 增 `deerflow` 分支（fail-closed：runner 必须有 `$BASE_DEERFLOW`，绝不回退 `:latest`） |
 | E4 | 干净度审计 | ✅（并修掉一处**真污染**） | `audit-hosts.sh` 增 deerflow 探针与 `--clean-only`（无 key 也能审计）。**实测发现镜像 uv 缓存带着我方两个 PyPI 名（`aimailsdk`、`agent-aimail`）**——`Dockerfile.deerflow` 因此新增 fail-closed 清理层（清 `/root/.cache` 下我方条目，`.aimail` 运行态目录显式排除）；现审计 6 项全 ✓ |
 | E5 | LLM 可用 | ✅（并修掉一处**真缺陷**） | 原 `write_deerflow` 把 `local-qwen-dummy` 当 `api_key` 写进镜像（“看着已配置”的假绿）⇒ 改为 `__LLM_API_KEY__` 占位；`set-llm-key.sh` 新增 `deerflow` 分支运行期注入真 key（容器内实测 `patched 1 api_key line(s)`）。镜像 `config.yaml` 现为 gate 端点 + 占位符 |
@@ -500,8 +500,8 @@ pin 一致 / 镜像干净 / gate 端点 / 无烘入凭据 / 模型声明 / gatew
 
 ```bash
 # 复跑（E 轨道门禁）
-bash tests/host-acceptance/v2/lib/deerflow-env-gate.sh --no-llm        # 1-6 步，现在可跑
-LLM_API_KEY=… bash tests/host-acceptance/v2/lib/deerflow-env-gate.sh  # 含第 7 步
+bash tests/L2/hosts/lib/deerflow-env-gate.sh --no-llm        # 1-6 步，现在可跑
+LLM_API_KEY=… bash tests/L2/hosts/lib/deerflow-env-gate.sh  # 含第 7 步
 ```
 
 **唯一待办**：第 7 步需要真实 LLM key（`XIAOMI_API_KEY`）在运行时注入 —— 属凭据可用性，不属环境缺口。
@@ -720,21 +720,21 @@ P0 ─┬───┤                              ├─→ P5 deerflow 门禁
 
 ```bash
 # 1) L0
-bash tests/sdk/l0-gate-tests.sh
+bash tests/L0/run.sh
 # 2) wheel 冒烟
-bash tests/sdk/release/l2-verify-wheel.sh
+bash tests/L0/artifacts/l2-verify-wheel.sh
 # 3) L2 —— 两个 pysdk 宿主 × 三轮
 for h in hermes deerflow; do
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host $h --stages "s1 s2 s3 neg"
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host $h --stages "s4"
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host $h --stages "s5"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host $h --stages "s1 s2 s3 neg"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host $h --stages "s4"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host $h --stages "s5"
 done
 # 4) tssdk 回归
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s4 neg"
+bash tests/L2/hosts/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s4 neg"
 # 5) 发版 0.3.0（wheel + sdist）+ 变更记录
 ```
 
-L3（发布后、验证方）：pysdk 迁移完成后 hermes 不再因“未迁移”被排除；是否纳入 L3 矩阵由验证方按 `tests/l3/GATE.md` 决策，**开发不以 L3 作为交付依据**。
+L3（发布后、验证方）：pysdk 迁移完成后 hermes 不再因“未迁移”被排除；是否纳入 L3 矩阵由验证方按 `tests/L3/GATE.md` 决策，**开发不以 L3 作为交付依据**。
 
 ### 11.2 回滚开关
 
@@ -829,16 +829,16 @@ V1 per-address pull 与 V2 aggregate SSE 不得同时消费同一地址：V2 bin
 | `pysdk/deer-flow/{aimail_inbound,aimail_deerflow,manage}.py` | 降级 legacy（V2 走扩展） |
 | `pysdk/install.py`、`pysdk/sdk_ops.py` | 主路径移除；只留只读 |
 | `pyproject.toml` | 版本、force-include 新模块、两个 entry point（`hermes_agent.plugins` / `deerflow.extensions`） |
-| `tests/sdk/test_v2_*.py` | 新增单测（§10） |
-| `tests/host-acceptance/v2/lib/pysdk.sh` | 新增（wheel 构建） |
-| `tests/host-acceptance/v2/hosts/{hermes,deerflow}.sh` | 新增 |
-| `tests/host-acceptance/v2/lib/{host-probe-hermes.py,host-probe-deerflow.py,deerflow_drive.py}` | 新增 |
-| `tests/host-acceptance/v2/{run-matrix.sh,cases/s4_multiaddr.sh,lib/evidence.sh}` | 改 |
-| `tests/agent-env/docker/rebuild-deerflow-base.sh` | 新增（从 `/tmp` 收编、路径参数化） |
-| `tests/agent-env/docker/Dockerfile.deerflow` | 改（基础镜像引用 `BASE_DEERFLOW`，与 rev pin 对齐） |
-| `tests/agent-env/pins.env` | 改（`DEERFLOW_REV`、`BASE_DEERFLOW`；GATEWAY 保持 v1.0.13） |
+| `tests/L0/pysdk/test_v2_*.py` | 新增单测（§10） |
+| `tests/L2/hosts/lib/pysdk.sh` | 新增（wheel 构建） |
+| `tests/L2/hosts/hosts/{hermes,deerflow}.sh` | 新增 |
+| `tests/L2/hosts/lib/{host-probe-hermes.py,host-probe-deerflow.py,deerflow_drive.py}` | 新增 |
+| `tests/L2/hosts/{run-matrix.sh,cases/s4_multiaddr.sh,lib/evidence.sh}` | 改 |
+| `tests/env/docker/rebuild-deerflow-base.sh` | 新增（从 `/tmp` 收编、路径参数化） |
+| `tests/env/docker/Dockerfile.deerflow` | 改（基础镜像引用 `BASE_DEERFLOW`，与 rev pin 对齐） |
+| `tests/env/pins.env` | 改（`DEERFLOW_REV`、`BASE_DEERFLOW`；GATEWAY 保持 v1.0.13） |
 | `.github/workflows/host-images.yml` | 改（agents 默认/分支增加 deerflow） |
-| `docs/v2-release-notes.md`、`pysdk/README.md`、`tests/l3/GATE.md` | 改（发版口径） |
+| `docs/v2-release-notes.md`、`pysdk/README.md`、`tests/L3/GATE.md` | 改（发版口径） |
 
 ### B. 与 tssdk 的常量/字段对照
 
@@ -859,26 +859,26 @@ V1 per-address pull 与 V2 aggregate SSE 不得同时消费同一地址：V2 bin
 
 ```bash
 # ── 单元 + 契约（发布前必跑）
-bash tests/sdk/l0-gate-tests.sh
+bash tests/L0/run.sh
 
 # ── wheel 冒烟（干净 venv，覆盖两宿主插件可导入）
-bash tests/sdk/release/l2-verify-wheel.sh
+bash tests/L0/artifacts/l2-verify-wheel.sh
 
 # ── L2：pysdk 两宿主（每宿主三轮，按 journey 作用域拆开）
 export LLM_API_KEY=…
 for h in hermes deerflow; do
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host "$h" --stages "s1 s2 s3 neg"
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host "$h" --stages "s4"
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host "$h" --stages "s5"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host "$h" --stages "s1 s2 s3 neg"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host "$h" --stages "s4"
+  bash tests/L2/hosts/run-matrix.sh --sdk py --host "$h" --stages "s5"
 done
 
 # ── 回归：tssdk 不得被连带弄红
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s4 neg"
+bash tests/L2/hosts/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s4 neg"
 
 # ── deerflow 干净环境（E 阶段）
-DEERFLOW_SRC=$HOME/deer-flow bash tests/agent-env/docker/rebuild-deerflow-base.sh   # 产出 src-<rev>
+DEERFLOW_SRC=$HOME/deer-flow bash tests/env/docker/rebuild-deerflow-base.sh   # 产出 src-<rev>
 docker build -t aimail-host-deerflow:latest \
-  -f tests/agent-env/docker/Dockerfile.deerflow <build-context>
+  -f tests/env/docker/Dockerfile.deerflow <build-context>
 # 干净度审计（必须全绿）
 docker run --rm --entrypoint bash aimail-host-deerflow:latest -lc \
   'python3 -c "import aimail"; echo rc=$?'   # 期望 ModuleNotFoundError
@@ -906,7 +906,7 @@ docker run --rm --entrypoint bash aimail-host-deerflow:latest -lc \
 ### 15.1 E 轨道（deerflow 干净环境）—— 完成，7/7
 
 ```text
-bash tests/host-acceptance/v2/lib/deerflow-env-gate.sh        # 需要 LLM_API_KEY
+bash tests/L2/hosts/lib/deerflow-env-gate.sh        # 需要 LLM_API_KEY
   → PASS=9 FAIL=0 · VERDICT: PASS
 ```
 
@@ -929,7 +929,7 @@ bash tests/host-acceptance/v2/lib/deerflow-env-gate.sh        # 需要 LLM_API_K
 | delivery 新增 `skip`（paused/unknown 不 ack、不算 error、下轮重评） | `aimail_tools._deliver_batches` | `test_delivery_acks_accepted_only_and_leaves_skips_pending` |
 | 激活带 `X-Agent-System-Id`；persist 写 `agent_system_id`/`workspace_path`，V2 不再生成 webhook secret | `aimail_tools.activate_address_code(_persist)` | 既有 441 项全绿（V1 两参 seam 不变） |
 | 空值不再回写云端 domain（防 V2 绑定向网关推空 webhook 覆盖旧配置） | `aimail_tools` 激活对账段 | 既有 activation 测试全绿 |
-| wheel 打包 `aimail/v2/*` | `pyproject.toml` force-include | `tests/sdk/release/l2-verify-wheel.sh` PASS |
+| wheel 打包 `aimail/v2/*` | `pyproject.toml` force-include | `tests/L0/artifacts/l2-verify-wheel.sh` PASS |
 
 验证命令与结果：
 
@@ -968,10 +968,10 @@ wheel 校验 **PASS**（wheel 含 `aimail/hermes_plugin/*`，`entry_points.txt` 
 
 | 文件 | 作用 |
 |---|---|
-| `tests/host-acceptance/v2/lib/pysdk.sh` | `pysdk_build`：从工作树 `pip wheel` 出 dev wheel，导出 `SDK_FILE/SDK_VER` |
-| `tests/host-acceptance/v2/run-matrix.sh` | 新增 `--sdk ts\|py`（`py` 时走 wheel 构建、`--host all` 展开为 hermes/deerflow）、`run.json` 增 `sdk_kind` |
-| `tests/host-acceptance/v2/hosts/hermes.sh` | 一次容器完成：装 wheel → 建 profile（`plugins.enabled` + drop-in 插件目录，uid 10000）→ 真实 agent turn 里 bind / pause / unbind → 收集 binding/模式位/计数 → 起 messaging gateway 记录是否 attach |
-| `tests/host-acceptance/v2/cases/s4_multiaddr.sh` | 用 `HOST_ADDRESS_MODEL` 取代硬编码 `host=pi`（single/multi 分支） |
+| `tests/L2/hosts/lib/pysdk.sh` | `pysdk_build`：从工作树 `pip wheel` 出 dev wheel，导出 `SDK_FILE/SDK_VER` |
+| `tests/L2/hosts/run-matrix.sh` | 新增 `--sdk ts\|py`（`py` 时走 wheel 构建、`--host all` 展开为 hermes/deerflow）、`run.json` 增 `sdk_kind` |
+| `tests/L2/hosts/hosts/hermes.sh` | 一次容器完成：装 wheel → 建 profile（`plugins.enabled` + drop-in 插件目录，uid 10000）→ 真实 agent turn 里 bind / pause / unbind → 收集 binding/模式位/计数 → 起 messaging gateway 记录是否 attach |
+| `tests/L2/hosts/cases/s4_multiaddr.sh` | 用 `HOST_ADDRESS_MODEL` 取代硬编码 `host=pi`（single/multi 分支） |
 
 实跑结论（gateway v1.0.13 · `aimail-host-hermes:latest`）：
 
@@ -1057,9 +1057,9 @@ wheel 校验 **PASS**（wheel 含 `aimail/hermes_plugin/*`，`entry_points.txt` 
 ### 15.6 hermes L2 结论（**门禁宿主 A 已完成**）
 
 ```text
-bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host hermes --stages "s1 s2 s3 s4 neg"
+bash tests/L2/hosts/run-matrix.sh --sdk py --host hermes --stages "s1 s2 s3 s4 neg"
   → PASS=14 RED=0 GAP=0 SKIP_LEGACY=0   VERDICT: PASS
-bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host hermes --stages "s5"
+bash tests/L2/hosts/run-matrix.sh --sdk py --host hermes --stages "s5"
   → PASS=2  RED=0 GAP=0 SKIP_LEGACY=0   VERDICT: PASS
 ```
 
@@ -1073,8 +1073,8 @@ bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host hermes --stages "s5"
    环境重建影响了 `importlib.metadata` 的搜索路径）；
 2. s1/s4/s5/neg 稳定绿；
 3. s2/s3 待 R17 有宿主侧支持后再判。
-bash tests/sdk/l0-gate-tests.sh           → PASS（51 passed + 契约 + 文档一致性 + zero-bridge）
-bash tests/sdk/release/l2-verify-wheel.sh → PASS（wheel 含 aimail/v2/*）
+bash tests/L0/run.sh           → PASS（51 passed + 契约 + 文档一致性 + zero-bridge）
+bash tests/L0/artifacts/l2-verify-wheel.sh → PASS（wheel 含 aimail/v2/*）
 ```
 
 已知环境噪声（与本轮无关）：`test_atomic_write_private_keeps_host_dir_mode_when_none`
@@ -1148,10 +1148,10 @@ S1 仍 RED，原因已定位且已修**夹具假设**：宿主自己决定监听
 
 **验证**（`pytest tests/sdk` 现 **509 passed / 1 failed**，红项仍是兄弟仓文案测试）：
 
-* `tests/sdk/test_v2_outbound.py`（18 项）：存取/幂等/LRU 剪枝/损坏文件降级；回复命中原始 thread；
+* `tests/L0/pysdk/test_v2_outbound.py`（18 项）：存取/幂等/LRU 剪枝/损坏文件降级；回复命中原始 thread；
   第二轮往返仍命中；链式追链与环；新邮件＝新 thread；未知引用＝新 thread；**跨 binding 不串**；
   `threading` 头形状；`self_check` 不漏 id；send 路径的 root 取值顺序。
-* `tests/sdk/test_hermes_plugin.py`（+2 项，**走真实 runtime 代码**）：外部邮件 → 我方回复（记 alias）
+* `tests/L0/pysdk/test_hermes_plugin.py`（+2 项，**走真实 runtime 代码**）：外部邮件 → 我方回复（记 alias）
   → 外部再回复，两次投递的 `chat_id` **相同**；并反向断言"没有 alias 时就会不同"（证明机制有效）；
   另一条断言无关邮件**不会**并进同一 session。
 
@@ -1162,7 +1162,7 @@ Message-ID 的夹具步骤），故 C8 的**宿主侧**证据仍等 P6 时补；
 `pysdk/x.py → aimail/x.py` 改名，新增 `pysdk/v2/outbound.py` 时忘了加行 ⇒ wheel 里没有该模块 ⇒
 容器内插件装载失败（`cannot import name 'outbound' from 'v2'`）⇒ hermes L2 `s1/s2/s3` 全红
 （`plugin_doctor: registrations: 0 tool(s)`）。修复后 `s1 s2 s3` 回到 **PASS=12 RED=0**。
-新增 `tests/sdk/test_wheel_manifest.py`（5 项）：断言 `pysdk/v2`、`pysdk/hermes_plugin`、
+新增 `tests/L0/pysdk/test_wheel_manifest.py`（5 项）：断言 `pysdk/v2`、`pysdk/hermes_plugin`、
 `pysdk/deerflow_plugin` 下**每个模块**都在 force-include 表里，且目标都在 `aimail/` 下、无悬空源文件——
 把这类"只在真实宿主里才炸"的缺口提前到单测。
 
@@ -1173,10 +1173,10 @@ Message-ID 的夹具步骤），故 C8 的**宿主侧**证据仍等 P6 时补；
 | 版本 | `pyproject.toml` + `pysdk/__init__.py` → **0.3.0** |
 | wheel | `agent_aimail-0.3.0-py3-none-any.whl`：`v2/` 7 模块齐全、两个 entry point（`hermes_agent.plugins` / `deerflow.extensions`）、**不含** patch 时代模块 |
 | legacy 出仓（仅移出 wheel，源码留树供审计） | `hermes/patch_webhook.py`、`patch_profiles.py`、`ensure_config.py`、`register_profiles.py`、`toolsets.py` |
-| 守护测试 | `tests/sdk/test_wheel_manifest.py` 增至 8 项：每个 `pysdk/v2`、`pysdk/*_plugin` 模块必须在 force-include 表；legacy 五个**不得**在表内但文件必须存在；`hermes/aimail_hermes.py`（registry 数据引用）必须仍在 |
+| 守护测试 | `tests/L0/pysdk/test_wheel_manifest.py` 增至 8 项：每个 `pysdk/v2`、`pysdk/*_plugin` 模块必须在 force-include 表；legacy 五个**不得**在表内但文件必须存在；`hermes/aimail_hermes.py`（registry 数据引用）必须仍在 |
 | 干净安装冒烟 | 新建 venv 装 wheel：`aimail.__version__ == 0.3.0`、`v2.*` 可导入、两个插件可导入、`aimail.hermes.patch_webhook` **ModuleNotFoundError** |
 | 发布说明 | `pysdk/README.md` 重写：安装 = `pip install agent-aimail`（无 CLI、无 patch、无 per-profile 端口）+ **0.3.0 breaking 清单** |
-| L0 门禁 | `bash tests/sdk/l0-gate-tests.sh` → **PASS — all gates green**（含 docs↔impl、contract 单一源、pytest 阻断 12 套、tssdk build + vitest） |
+| L0 门禁 | `bash tests/L0/run.sh` → **PASS — all gates green**（含 docs↔impl、contract 单一源、pytest 阻断 12 套、tssdk build + vitest） |
 | 两宿主（0.3.0 wheel） | hermes `s1 s2 s3 s4 neg` = **PASS=14**；deerflow `s1 s2 s3 s4 neg` = **PASS=15**、`s5` = **PASS=2**；两宿主均 `RED=0 GAP=0 SKIP_LEGACY=0` |
 
 **顺手修掉一条长期红项**：`test_v2_contract_surface.py::test_address_activation_prompt_…` 一直把网关激活邮件的**整句**
@@ -1220,7 +1220,7 @@ gateway.log                     → Connecting to aimail... / ✓ aimail connect
 
 **处置与复验**
 
-1. 删除 `tests/host-acceptance/v2/lib/hermes-host-patch.py`（`grep -r` 在 `tests/` 已无命中）；
+1. 删除 `tests/L2/hosts/lib/hermes-host-patch.py`（`grep -r` 在 `tests/` 已无命中）；
 2. `hosts/hermes.sh`：只 `pip install`，靠 entry point 发现；自检改为
    `plugins doctor <site-packages 插件目录>` + `plugins list --user`（并记 `plugin source` 到证据）；
 3. 复跑（0.3.0 wheel、无 patch）：`s1 s2 s3 s4 neg` = **PASS=14**、`s5` = **PASS=2**，

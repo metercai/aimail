@@ -9,7 +9,7 @@
 ## 0. 先决条件：当前 V2 独立 QA 结论为 HOLD
 
 在实施本方案前，必须先修复当前 V2 的 QA 阻断项（见
-`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md`）：
+`tests/L2/hosts/HANDOFF-V2-QA-FINDINGS.md`）：
 
 - **B1**：`isAgentScopeBinding` 仍按 V1 `shared_addr_` 前缀判断；
 - **B2**：适配器构造的 pull client 缺 aggregate path 与 `X-Agent-System-Id`；

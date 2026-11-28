@@ -1,5 +1,7 @@
 # AIMail SSE-V2 端到端改造 — L2/L3 测试交接文档(开发方 → 质检)
 
+> ⚠ 历史文档（2026-11 早期）。其中的脚本路径指当时的夹具，那些 pre-v2 夹具已于 2026-11-28 删除；保留作为记录，不代表当前布局（见 `tests/README.md`）。
+
 版本:`agent-aimail 0.5.1`(tssdk)/ `aimail-gateway v1.0.11`
 交接日期:2026-11-23
 仓:`metercai/aimail` @ `d415e72`(main)· 配套 `metercai/aimail-gateway` @ tag `v1.0.11`
@@ -36,13 +38,13 @@
 | pysdk(独立仓,旧版) | 0.2.9(Python `agent-aimail`,PyPI) | PyPI 上传 2026-11-16,其后无新版;保留 push 入站,不在本仓范围 |
 | gateway | **1.0.11** | tag `v1.0.11`(published 2026-11-22T07:52Z);4 平台资产 linux-amd64 / linux-arm64 / macos-arm64 / windows-amd64.exe(14.5-19.5MB) |
 | CLI(published) | 0.1.65 | metercai/aimail release `cli-v0.1.65`(2026-11-17),其后无新版 |
-| dsh(宿主 pin) | 0.2.2-rc.1 | `tests/agent-env/pins.env` `DSH_VERSION` |
+| dsh(宿主 pin) | 0.2.2-rc.1 | `tests/env/pins.env` `DSH_VERSION` |
 | pi(宿主 pin) | 1.5.2 | 同上 `PI_VERSION` |
 | hermes(宿主 pin) | 0.23.2 @ commit `9dbaa77c4c` | 同上 `HERMES_HOST_VERSION` / `HERMES_COMMIT` |
 
-发布件一致性:L3 用 **release 二进制**(非开发构建)——`tests/l3/run-l3.sh`
+发布件一致性:L3 用 **release 二进制**(非开发构建)——`tests/L3/run-l3.sh`
 ① 段从 gateway release 资产下载。L2 real-host 用**开发构建**(L2 vs L3 的
-owner 裁决:两条不同流程,见 `tests/host-acceptance/run-l2-dsh-real-host.sh`
+owner 裁决:两条不同流程,见 `tests/L2/hosts/run-l2-dsh-real-host.sh`
 头部注释)。
 
 ## 3. 改动清单(按时间线,全部 git 可查)
@@ -75,7 +77,7 @@ owner 裁决:两条不同流程,见 `tests/host-acceptance/run-l2-dsh-real-host.
 | `d5afefa` | **B5 修复**:V2 自助激活把 applicant 设为 default manager(V1 对齐,契约 7.1/8/10) |
 | `d2af10a` | bump 1.0.11(SCHEMA 收敛发版,tag `v1.0.11` 含以上两者,已验证) |
 
-B5 背景:QA 独立质检(`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` §4)
+B5 背景:QA 独立质检(`tests/L2/hosts/HANDOFF-V2-QA-FINDINGS.md` §4)
 指出 V2 自助激活只建 system_domains、不写 manager、不建白名单(V1 parity
 回归);`ac0d9c0` 在 findings 文档补了 B5 判定记录。
 
@@ -87,10 +89,10 @@ B5 背景:QA 独立质检(`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` §4)
 | `00defe8` | ✅ | 契约字面量棘轮:测试门禁处的契约值加 `contract-allowed` 标注(单真源纪律) |
 | `b2bd057` | ✅ | ci:兄弟仓契约测试在仓缺席时 skip 不 fail |
 | `ac0d9c0` | ✅ | docs(qa):B5 判定记录入 findings |
-| **`1affaa1`** | ✅ **绿基线** | **L3 dsh cell V2 化**:`.github/workflows/l3.yml` 矩阵 13→9 cell(每平台 dsh 两入口合一,pi 保留);`tests/l3/run-l3.sh` dsh 早退接线(全依赖组 export + rc 透传,ENV GAP rc=2 也红)+ 删 ④/④b 死 dsh 分支;新增 `tests/l3/dsh-v2.sh`(自包含 [0]-[7] 旅程)。**L3 全矩阵 9/9 绿(run 45041546371)** |
+| **`1affaa1`** | ✅ **绿基线** | **L3 dsh cell V2 化**:`.github/workflows/l3.yml` 矩阵 13→9 cell(每平台 dsh 两入口合一,pi 保留);`tests/L3/run-l3.sh` dsh 早退接线(全依赖组 export + rc 透传,ENV GAP rc=2 也红)+ 删 ④/④b 死 dsh 分支;新增 `tests/L3/dsh-v2.sh`(自包含 [0]-[7] 旅程)。**L3 全矩阵 9/9 绿(run 45041546371)** |
 | **`9a4cf40`** | ✅ | 契约门禁修复:dsh-v2.sh 的绑定文件名从 manifest 单真源派生(`pysdk/aimail_contract.py` `binding_file`),消除字面量棘轮违规 |
 | `5db76e2` | ❌ **已回撤** | 夹具进程卫生(setsid 进程组清理 + 预扫 + 泄漏变红)。当时归因 CI 7/9 红于此,后被证伪(§5#2) |
-| **`d415e72`** | ⚠ **当前 HEAD** | revert 5db76e2。`tests/l3/` 与 9a4cf40 基线逐字节一致(`git diff 9a4cf40..d415e72 -- tests/l3/` = 0 行)。**注意:其 L3 矩阵仍红,原因不在本仓改动(§5#1)** |
+| **`d415e72`** | ⚠ **当前 HEAD** | revert 5db76e2。`tests/L3/` 与 9a4cf40 基线逐字节一致(`git diff 9a4cf40..d415e72 -- tests/L3/` = 0 行)。**注意:其 L3 矩阵仍红,原因不在本仓改动(§5#1)** |
 
 ### 3.4 dsh-v2.sh 的 V2 旅程(run-l3.sh 的 dsh cell 实际执行体)
 
@@ -111,15 +113,15 @@ B5 背景:QA 独立质检(`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` §4)
 
 | 层 | 内容 | 触发 | 判据 |
 |---|---|---|---|
-| **L0** | 契约单真源棘轮(`tests/contract/check-contract-single-source.py`)+ pytest `tests/sdk/` + vitest(tssdk 全量) | push → `ci` workflow `sdk-gates` job | 契约字面量白名单只减不增;pytest/vitest 全绿 |
+| **L0** | 契约单真源棘轮(`tests/L0/contract/check-contract-single-source.py`)+ pytest `tests/L0/pysdk/` + vitest(tssdk 全量) | push → `ci` workflow `sdk-gates` job | 契约字面量白名单只减不增;pytest/vitest 全绿 |
 | **L2 dsh SSE** | `tests/dsh-acceptance/scripts/run-dsh-l2-sse.sh` + base/advanced/rotation 等 10 脚本 | 手动 / 门禁 | 无 CLI、无 register-cli、无 listener/webhook;SSE pending 交付 |
-| **L2 real-host** | `tests/host-acceptance/run-l2-dsh-real-host.sh`(B4 工具面)+ `harness.mjs` | CI `host-acceptance` | 开发构建插件装入 web 宿主 profile ⇒ 合成工具面含 mail 行 |
+| **L2 real-host** | `tests/L2/hosts/run-l2-dsh-real-host.sh`(B4 工具面)+ `harness.mjs` | CI `host-acceptance` | 开发构建插件装入 web 宿主 profile ⇒ 合成工具面含 mail 行 |
 | **L3** | `.github/workflows/l3.yml` **4 cell**(4 平台 × dsh:linux-amd64/arm64、macos-arm64、windows-amd64) | `workflow_call`(publish 后)/ nightly / `workflow_dispatch`(可选 `cell=<platform>/<agent>`) | **release 二进制 + 真实 LLM**(xiaomi,OpenAI 路由);dsh cell 跑完整 V2 旅程 |
 
 **L3 只测 dsh(owner 裁决 11-23,tssdk 路径)**:矩阵 4 平台 × dsh = 4 cell,
-单一真源 `tests/l3/GATE.md`。退役 cell:`dsh-aimail`(CLI 入口已不发)、
+单一真源 `tests/L3/GATE.md`。退役 cell:`dsh-aimail`(CLI 入口已不发)、
 `hermes`(pysdk 未迁移 SSE-V2 ⇒ `SKIP_LEGACY`,不执行、不计绿)、
-`pi`/`openclaw`(L2 本机范围)。`tests/l3/run-l3.sh` 对非 dsh 的 `L3_AGENT` 直接拒绝
+`pi`/`openclaw`(L2 本机范围)。`tests/L3/run-l3.sh` 对非 dsh 的 `L3_AGENT` 直接拒绝
 (rc=1),改矩阵无法悄悄复活退役路径。
 
 **L2 vs L3 口径(owner 裁决 11-21,勿混)**:
@@ -169,12 +171,12 @@ B5 背景:QA 独立质检(`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` §4)
 ```bash
 # 0) 版本基线
 cd <aimail>; git log -1 --oneline            # 期望 d415e72…(或其后)
-grep -E "DSH_VERSION|PI_VERSION|HERMES_COMMIT" tests/agent-env/pins.env
+grep -E "DSH_VERSION|PI_VERSION|HERMES_COMMIT" tests/env/pins.env
 #    期望 0.2.2-rc.1 / 1.5.2 / 9dbaa77c4c5b6391510832602f841bc95d390b22
 
 # 1) L0(契约棘轮 + pytest + vitest)
-python3 tests/contract/check-contract-single-source.py   # 期望 PASS
-pytest tests/sdk/ -q && cd tssdk && pnpm -r test         # 期望全绿
+python3 tests/L0/contract/check-contract-single-source.py   # 期望 PASS
+pytest tests/L0/pysdk/ -q && cd tssdk && pnpm -r test         # 期望全绿
 #    (vitest 若 listen.test 偶红,重跑一次判 flake,见 §5#3)
 
 # 2) sse-v2 交付面单 cell(dsh,~10-20min,真实 LLM)
@@ -199,14 +201,14 @@ gh workflow run l3.yml
 
 | 证据 | 位置 |
 |---|---|
-| V2 QA 独立质检结论(B1-B5 判定链) | `tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` |
+| V2 QA 独立质检结论(B1-B5 判定链) | `tests/L2/hosts/HANDOFF-V2-QA-FINDINGS.md` |
 | 上一轮发版 QA 交接(0.5.1 体例参照) | `docs/v2-qa-release-handoff.md` |
 | release notes | `docs/v2-release-notes.md` |
 | SSE 契约 | `docs/aimail-host-sse-contract-v2.md` |
 | L2 双 profile 说明 | `tests/dsh-acceptance/L2-PROFILES.md` |
-| B4 根因与门禁说明 | `tests/host-acceptance/run-l2-dsh-real-host.sh` 头部 |
-| L3 旅程脚本 | `tests/l3/dsh-v2.sh`([0]-[7] 带行内注释) |
-| L3 主 runner | `tests/l3/run-l3.sh`(dsh 早退块) |
+| B4 根因与门禁说明 | `tests/L2/hosts/run-l2-dsh-real-host.sh` 头部 |
+| L3 旅程脚本 | `tests/L3/dsh-v2.sh`([0]-[7] 带行内注释) |
+| L3 主 runner | `tests/L3/run-l3.sh`(dsh 早退块) |
 | CI 矩阵 | `.github/workflows/l3.yml`(4 cell,dsh only,dispatch cell 过滤) |
 | 回归留痕 | commit `5db76e2` + `d415e72`(revert);CI run 45053595295 / 45057579223 / 45062883460 各 job 日志 |
 

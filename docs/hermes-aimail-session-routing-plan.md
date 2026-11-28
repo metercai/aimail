@@ -2,7 +2,7 @@
 
 状态：**方案调研，不落地**  
 范围：Hermes multiplex gateway、AIMail pysdk/plugin、V2 单 AgentSystemId SSE  
-不修改：`tests/host-acceptance/**`、当前 V2 QA 流程、`agent-aimail 0.5.0` 代码
+不修改：`tests/L2/hosts/**`、当前 V2 QA 流程、`agent-aimail 0.5.0` 代码
 
 ---
 

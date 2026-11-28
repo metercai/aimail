@@ -1,5 +1,7 @@
 # AIMail V2 发版前 QA 交接文档
 
+> ⚠ 历史文档（2026-11 早期）。其中的脚本路径指当时的夹具，那些 pre-v2 夹具已于 2026-11-28 删除；保留作为记录，不代表当前布局（见 `tests/README.md`）。
+
 版本：`agent-aimail 0.5.1`  
 交接日期：2026-11-20  
 用途：提交给 QA 做发版前最后一次独立验证  
@@ -71,12 +73,12 @@
 
 ### 2.4 测试与文档
 
-- `tests/host-acceptance/run-l2-local-gateway.sh`
-- `tests/host-acceptance/harness.mjs`
-- `tests/host-acceptance/run-l2-two-gateways.sh`
-- `tests/host-acceptance/two-gateway-harness.mjs`
-- `tests/host-acceptance/run-v2-release-gate.sh`
-- `tests/sdk/test_v2_contract_surface.py`
+- `tests/L2/hosts/run-l2-local-gateway.sh`
+- `tests/L2/hosts/harness.mjs`
+- `tests/L2/hosts/run-l2-two-gateways.sh`
+- `tests/L2/hosts/two-gateway-harness.mjs`
+- `tests/L2/hosts/run-v2-release-gate.sh`
+- `tests/L0/pysdk/test_v2_contract_surface.py`
 - `docs/aimail-host-sse-contract-v2.md`
 - `docs/v2-gap-and-implementation-plan.md`
 - `docs/v2-release-notes.md`
@@ -148,7 +150,7 @@ node -e "console.log(require('/Users/metercai/Desktop/chains/aimail/tssdk/packag
 
 ```bash
 cd /Users/metercai/Desktop/chains/aimail
-bash tests/sdk/l0-gate-tests.sh
+bash tests/L0/run.sh
 ```
 
 期望：
@@ -160,7 +162,7 @@ bash tests/sdk/l0-gate-tests.sh
 ### 5.3 三宿主 + 双 Gateway 一键门禁
 
 ```bash
-./tests/host-acceptance/run-v2-release-gate.sh
+./tests/L2/hosts/run-v2-release-gate.sh
 ```
 
 期望：
@@ -220,7 +222,7 @@ RESULT: 55 PASS, 0 FAIL — open-application e2e pre-flight
 ### 5.5 独立负向/边界检查
 
 ```bash
-python3 -m pytest tests/sdk/test_v2_contract_surface.py -q
+python3 -m pytest tests/L0/pysdk/test_v2_contract_surface.py -q
 ```
 
 期望：

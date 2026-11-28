@@ -50,7 +50,7 @@ A/B pending/ack 隔离: PASS
 ## 一键发布门禁
 
 ```bash
-./tests/host-acceptance/run-v2-release-gate.sh
+./tests/L2/hosts/run-v2-release-gate.sh
 ```
 
 覆盖 L0、三宿主 L2、真实双 Gateway L2；本机已通过。

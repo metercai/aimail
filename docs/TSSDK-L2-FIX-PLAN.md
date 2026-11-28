@@ -2,11 +2,11 @@
 
 - 日期：2026-11-23
 - 范围：**`tssdk/packages/agent-aimail`（dsh / pi / openclaw）与 `aimail-gateway`**
-- 目标：**tssdk 三宿主通过 SDK L2（`tests/host-acceptance/v2/`）**，进入 0.5.2 发版流程
+- 目标：**tssdk 三宿主通过 SDK L2（`tests/L2/hosts/`）**，进入 0.5.2 发版流程
 - 依据：
   - `docs/qa/PRODUCT-REVISION-REQUEST.md`（质检修订建议书）
   - `docs/aimail-host-sse-contract-v2.md`（现行契约）
-  - `tests/host-acceptance/v2/GATE.md` / `README.md` / `cases/*` / `hosts/*`
+  - `tests/L2/hosts/GATE.md` / `README.md` / `cases/*` / `hosts/*`
   - 2026-11-23 当前代码与 `evidence/l2/**` 最新证据
 
 > **执行状态更新（2026-11-23）**：Phase 1 与 Phase 2 P0 已落地，Phase 3 部分落地；实际代码/验证结果见 **§9**。§0 保留为最初计划视图。
@@ -53,9 +53,9 @@
 
 | 项 | 结果 |
 |---|---|
-| L0 | 已实测 `bash tests/sdk/l0-gate-tests.sh` → **PASS** |
+| L0 | 已实测 `bash tests/L0/run.sh` → **PASS** |
 | tssdk build | `pnpm build` → 15 tools + `tsc` 通过 |
-| gateway pin | `tests/agent-env/pins.env:31` → `GATEWAY_VERSION=v1.0.12` + 四平台 sha256 |
+| gateway pin | `tests/env/pins.env:31` → `GATEWAY_VERSION=v1.0.12` + 四平台 sha256 |
 | gateway REQ-13 | 本地源码 HEAD `166b6bf` 含 `flows.rs` pull-mode ledger 保留逻辑；`storage.rs` 有 `count_pending_for_mail_id` |
 | 最新 DSH L2 | S1/S2/S3/S4 PASS；NEG 为 GAP（夹具 “no web url”），gateway v1.0.12 |
 | Pi L2 | QA 判定被 REQ-11 阻断；需先修打包 |
@@ -72,15 +72,15 @@
 
 ```bash
 # 投递
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh      --stages "s1 s2 s3 s4"
-bash tests/host-acceptance/v2/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4"
-bash tests/host-acceptance/v2/run-matrix.sh --host pi       --stages "s1 s2 s4"
+bash tests/L2/hosts/run-matrix.sh --host dsh      --stages "s1 s2 s3 s4"
+bash tests/L2/hosts/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4"
+bash tests/L2/hosts/run-matrix.sh --host pi       --stages "s1 s2 s4"
 
 # 生命周期
-bash tests/host-acceptance/v2/run-matrix.sh --host <host> --stages "s5"
+bash tests/L2/hosts/run-matrix.sh --host <host> --stages "s5"
 
 # 负例
-bash tests/host-acceptance/v2/run-matrix.sh --host <host> --stages "neg"
+bash tests/L2/hosts/run-matrix.sh --host <host> --stages "neg"
 ```
 
 判定：`results.txt` 中 `RED=0` 且 `GAP=0` 才算该 run 绿。  
@@ -218,7 +218,7 @@ Pi/OpenClaw `startInboundPull` 在拿到 handles 后输出：
 
 ```bash
 # L0
-bash tests/sdk/l0-gate-tests.sh
+bash tests/L0/run.sh
 
 # build + 单测
 cd tssdk && pnpm build && pnpm test
@@ -290,12 +290,12 @@ cd tssdk && pnpm build && pnpm test
 ```text
 cd tssdk && pnpm build                          PASS
 cd tssdk && pnpm test                           61 files / 523 tests PASS
-bash tests/sdk/l0-gate-tests.sh                 PASS
+bash tests/L0/run.sh                 PASS
 grep -r "from ['\"]typebox" dist --include=*.js  (empty)
 node -e "pkg.dependencies"                      {}
 ```
 
-为通过 L0，同步更新了 `tests/agent-env/docker/pnpm-warm.json`：运行期依赖已为空，warm set 同步为空。
+为通过 L0，同步更新了 `tests/env/docker/pnpm-warm.json`：运行期依赖已为空，warm set 同步为空。
 
 测试夹具按新契约做了三处对齐（非产品放宽）：
 
@@ -349,7 +349,7 @@ node -e "pkg.dependencies"                      {}
 cd tssdk && pnpm install --frozen-lockfile      PASS
 cd tssdk && pnpm build                          PASS
 cd tssdk && pnpm test                           59 files / 507 tests PASS
-bash tests/sdk/l0-gate-tests.sh                 PASS
+bash tests/L0/run.sh                 PASS
 npm pack: dependencies {} · register-cli files 0
 cd aimail-gateway && cargo test --lib           416 passed
 cd aimail-advanced && cargo test email_notify   3 passed

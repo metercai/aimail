@@ -360,8 +360,8 @@ jobs:
           name: aimail-wheel
           path: dist/agent_aimail-*.whl   # PEP 427: wheel file names use the normalized name (agent-aimail → agent_aimail)
 
-      - name: Release gate — tests/sdk/release/l2-verify-wheel.sh (clean-venv 3-layout smoke)
-        run: bash tests/sdk/release/l2-verify-wheel.sh
+      - name: Release gate — tests/L0/artifacts/l2-verify-wheel.sh (clean-venv 3-layout smoke)
+        run: bash tests/L0/artifacts/l2-verify-wheel.sh
 
   pypi:
     # Order ruling (2026-10-19 verifier): same as npm — the SDKs may reach the registry only after a successful CLI publish;
@@ -468,7 +468,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/check-version-consistency.sh"
 
       - name: gate (install, types, surface tests, build, smoke, pack)
-        run: bash tests/release/gate-pi-desktop-plugin.sh
+        run: bash tests/L2/plugin/gate-pi-desktop-plugin.sh
 
       - name: diagnose a red gate (toolchain + type resolution)
         if: failure()

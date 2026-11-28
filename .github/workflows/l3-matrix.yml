@@ -24,7 +24,7 @@ name: l3-matrix
 #     Owner ruling 2026-11-23: L3 = the published SDK, installed by the agent itself,
 #     closed-loop, dsh only. Retired cells:
 #       dsh-aimail   the CLI entry (`aimail install`) is no longer shipped
-#       hermes       pysdk not migrated to SSE-V2 ⇒ SKIP_LEGACY in tests/l3/run-v2.sh,
+#       hermes       pysdk not migrated to SSE-V2 ⇒ SKIP_LEGACY in tests/L3/run-v2.sh,
 #                    never counted green
 #       pi / openclaw  L2 scope (this machine's OS+CPU), not an L3 cell
 #     run-l3.sh refuses any other L3_AGENT, so a matrix edit cannot silently re-enable a
@@ -36,7 +36,7 @@ name: l3-matrix
 #
 # Each job in three steps (D3 ruling):
 #   ① install the target agent + configure the LLM (Xiaomi OpenAI-compatible endpoint, secret XIAOMI_API_KEY) + verify it runs
-#   ② fetch the published gateway (Release binary, sha256-pinned in tests/agent-env/pins.env)
+#   ② fetch the published gateway (Release binary, sha256-pinned in tests/env/pins.env)
 #   ③ the same regression: activation code → prompt → plugin install → bind → welcome loop → identity card + signature
 
 # Activation flow: only the V2 activation-code journey is tested (the dsh cell's own
@@ -119,7 +119,7 @@ jobs:
         with:
           path: aimail
 
-      # L3's entire dependency on advanced = tests/agent-env/** (the single source of environment prep: prepare/verify +
+      # L3's entire dependency on advanced = tests/env/** (the single source of environment prep: prepare/verify +
       # llm-config.py, now self-contained in the aimail repo, pure stdlib) — no more cross-repo checkout: advanced is private,
       # and the triggering repo's GITHUB_TOKEN cannot access it (measured 404); also, L3's principle is that artifacts under test never come from the working tree.
 
@@ -137,7 +137,7 @@ jobs:
           export L3_LOG_ARCHIVE="$GITHUB_WORKSPACE/l3-logs"
           mkdir -p "$L3_LOG_ARCHIVE"
           # capture all stdout (including child processes): when runner logs are unreadable this is the only evidence channel.
-          bash "$AIMAIL_REPO/tests/l3/run-l3.sh" 2>&1 | tee "$L3_LOG_ARCHIVE/l3-stdout.log"
+          bash "$AIMAIL_REPO/tests/L3/run-l3.sh" 2>&1 | tee "$L3_LOG_ARCHIVE/l3-stdout.log"
           rc="${PIPESTATUS[0]}"
           # self-check the on-disk log: it must exist, otherwise the upload step errors (instead of a silent 0 artifacts).
           echo "[l3] log archive: $L3_LOG_ARCHIVE"; ls -la "$L3_LOG_ARCHIVE" 2>&1

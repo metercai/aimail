@@ -1,36 +1,50 @@
-# tests/ — the verification harnesses
+# tests/ — the verification harnesses, by level
 
 Everything here exists to **judge** the product. Anything that exists to **produce or publish** it
-lives in the two release scripts at the repository root (`publish-npm.sh`) or in the release dispatch
-itself (version bump). Both are invoked
-by CI; the distinction is verdict vs. action, not who runs them.
+lives at the repository root (`publish-npm.sh`, `check-version-consistency.sh`) or in the release
+dispatch itself (version bump). Both are invoked by CI; the distinction is verdict vs. action.
+
+There is no L1: the SDK has no "integration tier between unit and host" — a value either holds in
+isolation (L0) or against a real host/gateway (L2/L3).
 
 ## Layout
 
-| path | level | what it is |
-| --- | --- | --- |
-| `tests/sdk/` | L0 | pytest suites for the SDK surface + `l0-gate-tests.sh`, the single dev gate (contract, pyflakes, pytest, tssdk build/vitest) |
-| `tests/sdk/release/` | L2 | artifact checks of what will be published: wheel smoke in a clean venv, tarball contents |
-| `tests/contract/` | L0 | the gates themselves: contract single source, literal ratchet, zero-bridge, file ownership, no-local-endpoint |
-| `tests/host-acceptance/v2/` | L2 | host × stage matrix against a local gateway; per-host adapters in `hosts/`, fixtures in `lib/` |
-| `tests/l3/` | L3 | published artifacts only, across OS/arch: the agent installs the SDK during the journey |
-| `tests/agent-env/` | — | environment preparation single source (`pins.env`, `prepare.sh`, `verify.sh`, docker images) used by L2 and L3 |
-| `tests/release/` | L2 | the `.piplug` desktop-plugin artifact gate (build → smoke → pack → re-read) |
-| `tests/evidence/` | — | run artifacts of L2/L3 (data, see its README) |
+```
+tests/
+  L0/                    every commit: code and contract, no host involved
+    run.sh               the single dev gate (what .github/workflows/gate.yml runs)
+    stage-resources.sh   stages resources/ into the packages the contract rules read
+    contract/            the gates themselves + c8 thread vectors + ratchet baselines
+    pysdk/               the 435 pytest suites for the Python package
+    artifacts/           what will be published: wheel in a clean venv, npm tarball contents
+  L2/                    a real host against a local gateway, this machine only
+    hosts/               the host × stage matrix (run-matrix.sh, cases/, hosts/, lib/)
+    plugin/              the .piplug desktop-plugin artifact gate (build → smoke → pack → re-read)
+  L3/                    published artifacts only, cross-OS/arch, the agent bootstraps itself
+    run-l3.sh            one cell; run-v2.sh runs the matrix
+    journey-<host>.sh    one host's closed loop; boot-loop/bootstrap-matrix for the SDK bootstrap
+    lib/                 per-host turn drivers + fixtures (smtp sink)
+  env/                   host environment preparation, shared by L2 and L3 (pins.env,
+                         prepare.sh/verify.sh, docker images, LLM config)
+  evidence/              run artifacts (data — see its README)
+```
 
-Entry points: `tests/sdk/l0-gate-tests.sh` (L0), `tests/host-acceptance/v2/run-matrix.sh` (L2),
-`tests/l3/run-l3.sh` (L3, one cell) and `tests/l3/run-v2.sh` (L3 wrapper).
+The three published artifacts and where each is judged:
+
+| artifact | L0 | L2 | L3 |
+| --- | --- | --- | --- |
+| `pysdk` (PyPI `agent-aimail`) | `L0/pysdk` + `L0/artifacts` | `L2/hosts` (python hosts) | `L3` |
+| `tssdk` (npm `agent-aimail`) | unit suites live in `tssdk/packages/*/test` (npm toolchain; `pnpm test` from `L0/run.sh`) | `L2/hosts` (js hosts) | `L3` |
+| `pi-desktop` (`.piplug`) | — | `L2/plugin` | — |
 
 ## Rules
 
-1. **A test judges, it does not ship.** No harness may publish, bump a version, or create a tag.
-   The reverse is the same rule: those scripts must not assert product behaviour — if a failure there
-   should turn a build red, it belongs in `tests/`.
+1. **A test judges, it does not ship.** No harness may publish, bump a version or create a tag.
 2. **Artifacts go to `tests/evidence/`.** The harnesses default there (`EV_ROOT`, `OUT`); a run
-   directory is data, never imported by code.
-3. **Fixtures live next to their harness** (`lib/`, `hosts/`, `cases/`), not in a shared bucket: a
-   fixture that serves two harnesses has to be moved deliberately, not discovered by accident.
-4. **A cell that cannot run is a `GAP`, never a skip.** There is no "not counted" verdict —
-   `N/A` only marks an obligation that genuinely does not apply to a host (contract §16 C17).
-5. **The verdict must come from a capability probe**, not from the host's name: `hosts/<host>.sh`
+   directory is data, never imported.
+3. **Fixtures live next to their harness** (`L2/hosts/lib`, `L2/hosts/hosts`, `L3/lib`). L3 does not
+   reach into L2's tree: a fixture used by both moves to `env/` deliberately, not by accident.
+4. **A cell that cannot run is a `GAP`, never a skip.** There is no "not counted" verdict; `N/A`
+   marks an obligation that genuinely does not apply to a host (contract §16 C17).
+5. **The verdict comes from a capability probe**, not from the host's name: `L2/hosts/hosts/<host>.sh`
    is the only place a host name may appear.

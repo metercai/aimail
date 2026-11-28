@@ -39,7 +39,7 @@ jobs:
           LLM_MODEL: mimo-v2.6-flash
         run: |
           set -euo pipefail
-          . tests/agent-env/pins.env
+          . tests/env/pins.env
           for a in ${{ inputs.agents }}; do
             case "$a" in
               hermes)   BASE="$BASE_HERMES" ;;
@@ -54,7 +54,7 @@ jobs:
                 BASE="$BASE_DEERFLOW"
                 docker image inspect "$BASE" >/dev/null 2>&1 || {
                   echo "::error::deerflow base '$BASE' is not present on this runner."
-                  echo "Build it first: bash tests/agent-env/docker/rebuild-deerflow-base.sh"
+                  echo "Build it first: bash tests/env/docker/rebuild-deerflow-base.sh"
                   echo "or publish it to the registry and pull it into this job."
                   exit 2
                 }
@@ -63,13 +63,13 @@ jobs:
             esac
             CTX="$(mktemp -d)"
             mkdir -p "$CTX/agent-env/lib" "$CTX/extras" "$CTX/docker"
-            cp tests/agent-env/prepare.sh tests/agent-env/verify.sh tests/agent-env/pins.env \
-               tests/agent-env/agent-paths.sh tests/agent-env/set-llm-key.sh "$CTX/agent-env/"
-            cp tests/agent-env/lib/llm-config.py "$CTX/agent-env/lib/"
+            cp tests/env/prepare.sh tests/env/verify.sh tests/env/pins.env \
+               tests/env/agent-paths.sh tests/env/set-llm-key.sh "$CTX/agent-env/"
+            cp tests/env/lib/llm-config.py "$CTX/agent-env/lib/"
             # Dockerfile.dsh COPYs docker/pnpm-warm.json (the pnpm store warm set) —
             # ship it into the build context for every host (harmless where unused).
-            cp tests/agent-env/docker/pnpm-warm.json "$CTX/docker/"
-            cp "tests/agent-env/docker/Dockerfile.$a" "$CTX/Dockerfile"
+            cp tests/env/docker/pnpm-warm.json "$CTX/docker/"
+            cp "tests/env/docker/Dockerfile.$a" "$CTX/Dockerfile"
             EXTRA_ARGS=()
             [ "$a" = deerflow ] && EXTRA_ARGS=(--build-arg "DEERFLOW_REV=$DEERFLOW_REV")
             echo "── build $a (base=$BASE)"
@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           SPECS=""
           for a in ${{ inputs.agents }}; do SPECS="$SPECS aimail-host-$a:$a"; done
-          bash tests/agent-env/audit-hosts.sh $SPECS
+          bash tests/env/audit-hosts.sh $SPECS
 
       - name: Upload audit logs
         if: always()
