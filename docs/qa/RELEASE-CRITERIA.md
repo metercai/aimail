@@ -92,7 +92,7 @@ owner 已裁定按 §9.3 的"重挂 + 投递成功 + 记账"全合规执行。
 
 | 判据 | 状态 | 说明 |
 |---|---|---|
-| R0.1–R0.5 | ✅ 已具备 | 见 `tests/release/*`、`plugin-gate.yml`、`publish.yml` 守卫 |
+| R0.1–R0.5 | ✅ 已具备 | 见 `tests/release/*`；插件的成品门禁在 `ci.yml` 的 `plugin-artifact` 作业，发布在 `publish.yml` 的 `plugin` 作业（`plugin-gate.yml` 已并入，2026-11-28） |
 | R1 | ✅ | `[L0] PASS`（本轮改动后重跑） |
 | R2 | ⏳ (需在最新树上重跑) 待跑 | 需要 5 个宿主的完整回归（等 owner 批准启动） |
 | R3 | ⏳ | `s4` 已接受结构化证据；需在单地址宿主（pi/hermes）实跑确认 |
