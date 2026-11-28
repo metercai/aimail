@@ -129,6 +129,14 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
+        # scripts/check-versions.sh was a manual pre-release step since 2026-10-24 and nothing ran
+        # it: a drift (e.g. the plugin manifest stuck at 0.2.1 while the package said 0.2.2) could
+        # only be found by a human who remembered. It is a release gate, so it runs here — before
+        # anything is published — and its registry lookups are expected at release time anyway.
+        run: bash "$GITHUB_WORKSPACE/scripts/check-versions.sh"
+        working-directory: .
+
       - name: Publish changed packages (TP/OIDC, dist-tag by release type)
         # Idempotency/skip, the "visible on the registry" criterion, and the per-package failure summary all live in scripts/publish-npm.sh alone
         # (owner ruling 2026-10-11: the former while loop here re-copied the skip logic ⇒ a dual source,

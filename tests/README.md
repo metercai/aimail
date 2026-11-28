@@ -1,7 +1,7 @@
 # tests/ — the verification harnesses
 
 Everything here exists to **judge** the product. Anything that exists to **produce or publish** it
-lives in `scripts/` (version bump, npm publish, what-changed). Both are invoked by CI; the
+lives in `scripts/` (version bump, npm publish). Both are invoked by CI; the
 distinction is verdict vs. action, not who runs them.
 
 ## Layout

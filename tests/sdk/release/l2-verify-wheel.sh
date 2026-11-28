@@ -15,8 +15,9 @@ VENV_DIR="$(mktemp -d /tmp/aimail-venv.XXXXXX)"
 PY="${PYTHON:-python3}"
 
 cd "$REPO"
-# owner 2026-10-07 (R5): package with no content change and already released ⇒ this gate SKIP (**loudly marked**, no silent false green)
-bash scripts/what-changed.sh | sed 's/^/[L2][changed] /'
+# owner 2026-10-07 (R5): package with no content change and already released ⇒ this gate SKIP (**loudly marked**, no silent false green).
+# The "has it changed" verdict is decided by the tag comparison below, not by scripts/what-changed.sh
+# (deleted 2026-11-28: it keyed off ts-agent-aimail-v* tags that the single-package era stopped creating).
 _pv=$(python3 -c "import re;print(re.search(r'(?m)^version = \"(.*)\"', open('pyproject.toml').read()).group(1))")
 if git tag -l "pysdk-v$_pv" | grep -q . && git diff --quiet "pysdk-v$_pv" -- pysdk pyproject.toml; then
   echo "== verify-wheel: SKIP (pysdk no content changes, released pysdk-v$_pv —— no duplicate regression done)"; exit 0

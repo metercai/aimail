@@ -18,7 +18,7 @@ cd "$ROOT"
 
 TAG_ARG="${1:-}"
 python3 - "$TAG_ARG" <<'PYEOF'
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 
 def base_and_rc(v):
     """'0.1.7' -> ('0.1.7', False); '0.1.7rc1' / '0.1.7-rc.1' -> ('0.1.7', True)."""
@@ -84,6 +84,17 @@ _gv = {VERS[p] for p in _grp if p in VERS}
 if len(_gv) > 1:
     print('[L1] note (not a failure): versions within the closure group are independent ' + str(sorted(_gv)) + ' — owner decision 2026-10-07 ✓')
 print(f'[L1] closure(mail-core) = {sorted(_grp)} versions={sorted(_gv)}')
+
+# Desktop plugin (.piplug): the manifest is what a user installs, the package.json is what builds
+# it. They drifted once (manifest 0.2.1 while the release was plugin-v0.2.2) and the published
+# artifact claimed an older version, so the pair is checked here like every other version pair.
+_pdir = 'tssdk/packages/aimail-desktop-plugin'
+if os.path.isdir(_pdir):
+    _pv = json.load(open(os.path.join(_pdir, 'package.json')))['version']
+    _mv = json.load(open(os.path.join(_pdir, 'manifest.json')))['version']
+    print(f'[L1] desktop-plugin package={_pv} manifest={_mv}')
+    if _pv != _mv:
+        fail.append(f'desktop-plugin version drift: package.json={_pv} manifest.json={_mv}')
 
 if fail:
     print('[L1] FAIL: ' + '; '.join(fail))
