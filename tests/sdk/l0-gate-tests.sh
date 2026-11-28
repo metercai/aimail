@@ -124,7 +124,13 @@ done
 echo "[L0] pytest scope: all $(ls tests/sdk/test_*.py | wc -l) suite(s) blocking"
 # `tail -2` used to hide WHICH test failed (a CI-only failure cost a full log dig);
 # keep the traceback short but name the failing tests.
-python3 -m pytest tests/sdk/ -q --tb=line 2>&1 | tail -25
+# Parallel when pytest-xdist is available: 435 tests went 43s -> ~15s on 8 workers, three runs
+# clean. The suites bind ephemeral ports (`:0`), so workers do not fight over a fixed port; a
+# machine without xdist falls back to the serial run instead of failing.
+_par=""
+python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto"
+[ -n "$_par" ] || echo "[L0] pytest-xdist not installed — running serially (slower, same verdict)"
+python3 -m pytest tests/sdk/ -q --tb=line $_par 2>&1 | tail -25
 _pytest_rc=${PIPESTATUS[0]}
 [ "$_pytest_rc" -eq 0 ] || { echo "[L0] FAIL: pytest rc=$_pytest_rc"; exit 1; }
 
