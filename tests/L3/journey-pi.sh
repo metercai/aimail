@@ -93,6 +93,8 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   ( cd "$WORK/ws" && run_timeout 900 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1
   return $?
 }
+# Sessions written before this moment belong to earlier runs (see pi_leak_check).
+_RUN_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
 binding_path() { ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1; }
 plugin_pkg()   { find "$PI_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1; }
@@ -100,10 +102,18 @@ plugin_pkg()   { find "$PI_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 
 # integrity: the agent must not read this repo (fixture or docs). CI showed the difference: with no
 # repo on its path the agent did not install at all, so a repo-reading run is not a product verdict.
 pi_leak_check() {
-  local f hit=0
-  for f in $(ls -t "$PI_HOME"/agent/sessions/*/*.jsonl 2>/dev/null | head -3); do
+  local f hit=0 scanned=0
+  # Only THIS run's sessions count. The check used to read the newest three files, which on a
+  # developer machine are the previous run's transcripts — those legitimately quote harness paths
+  # from an earlier debugging session, so every re-run wrongly reported INVALID.
+  for f in $(ls -t "$PI_HOME"/agent/sessions/*/*.jsonl 2>/dev/null | head -8); do
+    if [ -n "${_RUN_SINCE:-}" ]; then
+      [ -n "$(find "$f" -newermt "$_RUN_SINCE" 2>/dev/null)" ] || continue
+    fi
+    scanned=$((scanned+1))
     grep -qaE "tests/L3/|journey-pi|run-l3\.sh|aimail/docs/|docs/dsh-mail" "$f" 2>/dev/null && hit=1
   done
+  [ "$scanned" -gt 0 ] || warn "integrity tripwire: no session file from this run yet (recorded, not a pass)"
   [ "$hit" = 0 ] || die "INVALID cell: the agent read the L3 harness or repo docs — the run is open-book and cannot judge the product"
 }
 pi_leak_check

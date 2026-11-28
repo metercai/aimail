@@ -1,0 +1,8 @@
+unit	layer	host	seconds	verdict	pass	red	gap
+L2 dsh(s1 s2 s3)	L2	dsh	73	PASS	16	0	0
+L2 pi(s1 s2 s3)	L2	pi	79	PASS	15	0	0
+L2 openclaw(s1 s2 s3)	L2	openclaw	486	PASS	15	0	0
+L2 hermes(s1 s2 s3,py)	L2	hermes	109	PASS	15	0	0
+L2 deerflow(s1 s2 s3,py)	L2	deerflow	129	PASS	15	0	0
+L3 linux-amd64/dsh	L3	dsh	463	PASS	-	-	-
+L3 linux-amd64/pi	L3	pi	232	PASS	-	-	-
