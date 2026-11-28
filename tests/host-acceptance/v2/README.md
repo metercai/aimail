@@ -46,7 +46,7 @@ bash tests/host-acceptance/v2/run-matrix.sh --host dsh
 bash tests/host-acceptance/v2/run-matrix.sh --host all --stages "s1 s2"
 ```
 
-Evidence lands in `evidence/l2/<ts>-<host>-<case>/`.
+Evidence lands in `tests/evidence/l2/<ts>-<host>-<case>/`.
 
 ## Status (round 1)
 

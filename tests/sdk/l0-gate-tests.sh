@@ -86,18 +86,11 @@ if [ "$_fo_rc" -ne 0 ]; then
   exit 1
 fi
 echo "[L0] file-ownership: CLI ↛ binding file / SDK ↛ system env (baseline empty)"
-# Documentation↔Implementation consistency (2026-09-27, user ruling "capabilities promised in docs must be backed by implementation"):
-# docs/agent-self-setup.md (EN-only since 2026-10-25; the _zh pair, when present, is checked too) ① SDK symbols in backticks must
-# actually have definitions ② en/zh title structure item-by-item consistent (skipped when the zh pair is absent) ③ contract values
-# in docs must hit the single source of truth checklist verbatim.
-# rc: 0=pass 1=violation (with file:line) 2=cannot-judge (docs/checklist unreadable) —— fail-closed.
-_doc_rc=0
-python3 tests/contract/check-docs-consistency.py || _doc_rc=$?
-if [ "$_doc_rc" -ne 0 ]; then
-  echo "[L0] FAIL: docs↔impl consistency rc=$_doc_rc (1=symbol/contract/structure violation, 2=cannot-judge; fail-closed)"
-  exit 1
-fi
-echo "[L0] docs↔impl: symbols defined; en/zh heading structure equal; contract values == manifest"
+# Documentation↔implementation (2026-09-27, user ruling "capabilities promised in docs must be
+# backed by implementation") now lives in check-contract-single-source.py rule (d): the adapter
+# playbooks must quote every manifest value verbatim. The old separate gate checked the bootstrap
+# doc (docs/agent-self-setup.md) symbol by symbol; that doc was retired on 2026-11-28 with the
+# CLI-era flow it described, so the gate went with its only subject.
 # pnpm warm-set single source (dsh host image offline plugin install): the dsh host image
 # preheats the pnpm store from docker/pnpm-warm.json and runs offline (PNPM_CONFIG_OFFLINE),
 # so the manifest must stay equal to the plugin's runtime deps — drift breaks the offline

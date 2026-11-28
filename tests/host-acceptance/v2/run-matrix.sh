@@ -65,7 +65,7 @@ gw_up "$WORK/gw" "$GW_HTTP_PORT" "$GW_SMTP_PORT" || exit 2
 trap 'gw_down' EXIT
 echo "   gateway=$GW_URL system=$GW_SID"
 
-EV_ROOT="${EV_ROOT:-$AIMAIL_ROOT/evidence/l2}"; export EV_ROOT
+EV_ROOT="${EV_ROOT:-$AIMAIL_ROOT/tests/evidence/l2}"; export EV_ROOT
 for h in $HOSTS; do
   # Host capability vars must not leak from the previous host: hosts are SOURCED into this shell,
   # so a value set by pi (single-address) was silently used to judge openclaw (multi-address) and
@@ -167,7 +167,7 @@ except Exception: print("")' 2>/dev/null)"
       neg) host_negative "$out" "$addr"; . "$V2/cases/negatives.sh" "$out" "$addr" ;;
     esac
   done
-  ev_results          # persist this host's PASS/RED/GAP rows (evidence/l2/<ts>-<host>/results.txt)
+  ev_results          # persist this host's PASS/RED/GAP rows (tests/evidence/l2/<ts>-<host>/results.txt)
   RESULT_LINES=""
   ev_log "$out/host.log" 300
   ev_binding "$out/binding.json"

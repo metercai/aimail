@@ -1,5 +1,10 @@
 # scripts/ — release and version tooling
 
+**Division with `tests/`: scripts produce and publish, tests judge.** A script is a step in
+shipping (bump, publish, "what changed since the last tag"); a test is something whose failure
+must turn a build red. Nothing here asserts product behaviour, and no harness under `tests/` is
+allowed to publish, bump a version or create a tag. See `tests/README.md` for the other side.
+
 Only what the release chain still runs. The CLI installers (`bootstrap.sh`,
 `agent-install.sh`) and `release-precheck.sh` were deleted with the CLI: they downloaded or
 inspected a `cli-v*` artifact that no longer exists.

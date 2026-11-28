@@ -2,14 +2,14 @@
 # -*- coding: utf-8 -*-
 """check-contract-single-source.py — AIMail agent-side contract "no drift" gate (L0).
 
-Single source of truth = repo root ``contract/aimail-contract.json``. This script implements three rules:
+Single source of truth = repo root ``contract/aimail-contract.json``. This script implements four rules:
 
   (a) Constants consistent with manifest: TS ``tssdk/packages/agent-aimail/src/core/contract.ts`` and
       Each contract constant in Python ``pysdk/aimail_contract.py`` must be item-by-item == manifest.
       **Rust side not covered in this batch** (gateway/bridge two repos left for next batch) ⇒ registered as GAP in output.
   (b) Literal whitelist ratchet: literals in manifest are only allowed in whitelist (manifest itself, two
-      constant modules, this gate directory, two bootstrap docs `DOCS_WHITELIST` (reason in their comments:
-      they must quote contract values verbatim, enforced by check-docs-consistency.py), and lines with
+      constant modules, this gate directory, the adapter playbooks `DOCS_PLAYBOOK` (reason in their comments:
+      they must quote contract values verbatim, enforced by rule (d) below), and lines with
       ``contract-allowed: <reason>`` comment).
       Other locations counted by "file × literal", compared with baseline
       ``tests/contract/contract-literal-baseline.json`` comparison -- **only reductions allowed, no additions**;
@@ -18,6 +18,10 @@ Single source of truth = repo root ``contract/aimail-contract.json``. This scrip
        the copy staged in the agent-aimail package prepack must have ``name:`` / ``toolset:``
       must == manifest's agent_skill_name / agent_toolset_name.
       (This is exactly the check that catches breaking changes like the rename commit d701dae(2026-09-03).)
+  (d) Adapter playbooks quote every manifest value verbatim: the playbooks are the sole maintenance
+      document of the SDK adapter layer, so a value paraphrased by one character there sends adapter
+      authors to the wrong path. (This is what check-docs-consistency.py rule (c) used to enforce on
+      docs/agent-self-setup.md; that doc was retired 2026-11-28 and the rule moved here.)
 
 Exit codes:
   0 = all green;
@@ -60,22 +64,19 @@ BASELINE_REL = "tests/contract/contract-literal-baseline.json"
 GATE_DIR = "tests/contract/"          # The gate's own directory (including baseline) is whitelisted as a whole
 # Run artifacts, not documentation: an evidence log quotes whatever the host printed
 # (a binding path, a subject line), and "add a contract-allowed comment" is not an
-# option for a captured log. The ratchet guards code and prose, so evidence/ is out of
+# option for a captured log. The ratchet guards code and prose, so tests/evidence/ is out of
 # scope — the same reason tests/contract/ is.
-DATA_DIRS = ("evidence/",)
-# Documentation surface whitelist (2026-09-27, user ruling "documentation capabilities must be backed by implementation"): docs/agent-self-setup
-# These two bootstrap documents **must quote contract values verbatim** (inbound paths, registration names, binding/pointer file names, ports,
-# agent-level prefixes) to clearly explain the closed loop, so the "literal location count" ratchet does not apply to them; they are instead
-# strictly validated by check-docs-consistency.py in the same directory via "value == manifest" verbatim matching (stronger than location count:
-# Stronger: red if one character is wrong), both checks run in L0, coverage not downgraded.
-# 2026-10-03 added (owner approved fix A): cli/cli-sdk-bridge-boundaries.md —— boundaries finalized
-# To clearly explain the contract surface (skill/toolset registration names, binding/pointer file names, inbound paths), contract values must be quoted verbatim,
-# Same reason as the two above ⇒ similarly excluded from the "location count" ratchet. ⚠ Difference from the two above: it **does not have**
-# check-docs-consistency.py equivalent fallback ⇒ contract values in documentation drifting from source of truth are not constrained by this gate,
-# already registered in GAP (see DOCS_WHITELIST_GAPS).
-DOCS_WHITELIST = ("docs/agent-self-setup.md",
-                  # docs/agent-self-setup_zh.md removed 2026-10-25 (owner ruling: EN-only bootstrap
-                  # doc, single activation entry point) — whitelist entry retired with the file.
+DATA_DIRS = ("tests/evidence/",)
+# Documentation surface whitelist (2026-09-27, user ruling "documentation capabilities must be backed by implementation"):
+# a document that has to quote contract values verbatim (registration names, binding/pointer file names) is
+# excluded from the "literal location count" ratchet and is validated by rule (d) instead — stronger, because a
+# single wrong character is red. Since 2026-11-28 the whole whitelist is empty: docs/agent-self-setup.md was
+# retired with the CLI-era activation flow it described, and cli/contract-boundary.md went with cli/.
+# Any document added here must come with rule (d) coverage or be registered in DOCS_WHITELIST_GAPS.
+DOCS_WHITELIST = (
+                  # docs/agent-self-setup.md removed 2026-11-28 (owner: obsolete) together with the
+                  # CLI-era activation flow it described, and with check-docs-consistency.py — the
+                  # gate whose only subject it was. Its rule (c) lives on below as rule (d).
                   # 2026-10-06 added (owner signed contract v1.0): CLI↔SDK boundary specification document,
                   # must quote contract values verbatim (same as original cli/cli-sdk-bridge-boundaries.md fix A).
                   # 2026-10-08 moved from docs/contract-boundary_zh.md to cli/contract-boundary.md;
@@ -84,17 +85,13 @@ DOCS_WHITELIST = ("docs/agent-self-setup.md",
                   # went away with cli/, so it is no longer scanned here.
                   )
 #: 2026-10-23 addition: SDK adaptation layer sole maintenance document (original platform documentation retired
-#: deleted, its host-side contract facts migrated accordingly). Same reason as agent-self-setup:
-#: To clearly explain the adaptation contract surface (inbound paths/ports/bindings/pointer file names/registration names/agent-level prefixes), contract values must be quoted verbatim
-#: Reference contract value; equivalent fallback = (c) check in check-docs-consistency.py in the same directory
-#: (PLATFORM_EN/ZH have been re-pointed to these two, values match the single source of truth verbatim, a single character error turns it red)
-#: ⇒ Do not register in DOCS_WHITELIST_GAPS (has fallback, coverage not downgraded).
+#: and deleted, its host-side contract facts migrated here). It quotes the contract surface verbatim, and rule
+#: (d) below keeps it honest: a single character of drift turns the gate red.
+#: ⇒ Do not register in DOCS_WHITELIST_GAPS (it has coverage).
 _DOCS_PLAYBOOK = ("docs/agent-adapter-playbook.md",
                   "docs/agent-adapter-playbook_zh.md")
 #: Documents in the whitelist with "no equivalent verbatim fallback" —— must be explicitly registered, no silent downgrade.
-#: Original cli/cli-sdk-bridge-boundaries.md (boundary draft, no fallback) has been deleted with v1.0 contract; its successor
-#: cli/contract-boundary.md is listed with agent-self-setup, not registered in this GAP (maintaining original criteria).
-#: 2026-10-23 Added _DOCS_PLAYBOOK has check-docs-consistency (c) fallback, same as not registered.
+#: Empty because every document that quotes contract values is covered by rule (d).
 DOCS_WHITELIST_GAPS = ()
 WHITELIST_FILES = ((MANIFEST_REL, TS_CONTRACT, PY_CONTRACT, BASELINE_REL)
                    + DOCS_WHITELIST + _DOCS_PLAYBOOK)
@@ -327,11 +324,10 @@ def load_baseline() -> dict:
 
 def check_literals(man: dict, update: bool, show_diff: bool) -> None:
     out("[contract] (b) Literal whitelist ratchet")
-    # Documents in the whitelist with "no equivalent verbatim fallback" must be explicitly registered —— no silent downgrade coverage
-    # (self-setup has two with check-docs-consistency.py fallback; boundary finalization does not).
+    # Documents in the whitelist with "no equivalent verbatim fallback" must be explicitly registered —— no silent downgrade coverage.
     for rel in DOCS_WHITELIST_GAPS:
         gap("b", f"{rel} is already in the document whitelist (owner 2026-10-03 approved fix A: boundary documents must quote contract values verbatim)"
-                 f", but **no check-docs-consistency equivalent fallback** ⇒ contract values in that document drift from the source of truth"
+                 f", but **no verbatim-value coverage** ⇒ contract values in that document drift from the source of truth"
                  f"are not constrained by this gate (registered, not a pass item)")
     counts, hits = scan_literals(man)
     if update:
@@ -448,6 +444,33 @@ def check_skill_frontmatter(man: dict) -> None:
 
 
 # ── main ───────────────────────────────────────────────────────────────────
+def check_playbook_values(man: dict) -> None:
+    """Rule (d): the adapter playbooks quote every contract value verbatim.
+
+    This is rule (c) of the retired check-docs-consistency.py, kept alive on a document that
+    still exists: the playbooks are the sole maintenance document of the SDK adapter layer, and a
+    value that drifts by one character there sends adapter authors to the wrong path. Symbol-existence
+    and en/zh heading checks are not repeated — the playbooks document host-side API names
+    (isDirectory(), platform_toolsets, …) that are not SDK symbols by design.
+    """
+    out("[contract] (d) playbooks quote the contract values verbatim")
+    values = [(k, man[k]) for k in REQUIRED_KEYS if isinstance(man.get(k), str)]
+    for rel in _DOCS_PLAYBOOK:
+        path = REPO / rel
+        if not path.is_file():
+            continue  # optional pair; the other side still proves the values
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as e:
+            raise CannotJudge(f"{rel} unreadable ({e.__class__.__name__}: {e})") from e
+        missing = [f"{k}={v!r}" for k, v in values if v not in text]
+        if missing:
+            viol("d", f"{rel} does not quote {', '.join(missing)} verbatim "
+                      f"(contract values may not be paraphrased in the adapter documentation)")
+    if not any((REPO / rel).is_file() for rel in _DOCS_PLAYBOOK):
+        raise CannotJudge("neither adapter playbook exists (docs/agent-adapter-playbook{,_zh}.md)")
+
+
 def main(argv: list) -> int:
     global REPO
     ap = argparse.ArgumentParser(description="AIMail agent side contract single source of truth gate")
@@ -478,6 +501,7 @@ def main(argv: list) -> int:
         lambda: check_constants(man),
         lambda: check_literals(man, update, show_diff),
         lambda: check_skill_frontmatter(man),
+        lambda: check_playbook_values(man),
     )
     for fn in rules:
         try:

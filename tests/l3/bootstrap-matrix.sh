@@ -21,7 +21,7 @@ TMO="${TMO:-420}"
 GW_BIN="${GW_BIN:-/home/ubuntu/aimail-gateway/target/release/aimail-gateway}"
 GW_CONFIG_SRC="${GW_CONFIG:-/home/ubuntu/aimail-gateway/config.toml}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUT="$ROOT/evidence/bootstrap-matrix/$STAMP"
+OUT="$ROOT/tests/evidence/bootstrap-matrix/$STAMP"
 mkdir -p "$OUT"
 
 say() { printf '%s\n' "$*"; }

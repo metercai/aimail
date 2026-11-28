@@ -204,7 +204,7 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
 # This command does not change any semantics other than state: it installs skill, prints toolset (tool names) and registration method
 # (MCP or in-process agent_toolset). After host registers and reloads, agent should see
 # activate_address_code, then the agent itself calls the tool to complete activation —— do not run activation on behalf in the shell.
-# TypeScript environment has no CLI: tool surface is `agentTools()`, see docs/agent-self-setup.md.
+# TypeScript environment has no CLI: tool surface is `agentTools()`, see docs/aimail-host-sse-contract-v2.md.
 # ═══════════════════════════════════════════════════════════════
 
 
