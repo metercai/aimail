@@ -13,11 +13,17 @@ name: publish
 #   ⇒ tags are now **created by this flow at publish time**, serving only as records and Release names (no longer triggers).
 #
 # One dispatch chains (using needs, not workflow_run):
-#   gate (the dev gate, reusing ci.yml) → npm → pypi-build → pypi → registry-ready → l3
+#   gate (the dev gate, reusing ci.yml) → version → npm → pypi-build → pypi → registry-ready → l3
+#   and, for the desktop plugin, gate → version → plugin (build the .piplug, attach it to the Release)
 #   npm runs scripts/publish-npm.sh (idempotent, skips versions already on the registry);
 #   pypi is inlined (the PyPI side must bind this file name); l3 reinstalls the released
 #   artifacts and runs the cross-platform matrix.
-#   dry_run=true: build/package/verify only — no tag, no Release, no publish, no L3.
+#   release-target: sdk (npm + PyPI) | plugin (.piplug) | all. Default sdk.
+#   bump: none | patch | minor | major. none = publish exactly what the tree says (the previous
+#   behaviour); anything else bumps each selected artifact from its own current version, commits and
+#   tags, and every later job releases that commit — so a release is triggered here, never by
+#   running a version-bump script by hand (owner 2026-11-28).
+#   dry_run=true: build/package/verify only — no bump commit, no tag, no Release, no publish, no L3.
 #
 # Trusted Publisher bindings (external contract; the cloud side must match this file):
 #   · npm  (the 5 tssdk packages): repo metercai/aimail + workflow "publish.yml" + environment "npm-release"
@@ -58,6 +64,25 @@ on:
           - ''
           - rc
           - stable
+      release-target:
+        description: 'What to release: sdk (npm + PyPI), plugin (.piplug) or all'
+        required: false
+        default: 'sdk'
+        type: choice
+        options:
+          - sdk
+          - plugin
+          - all
+      bump:
+        description: 'Bump each selected artifact from its CURRENT version first: none = release what the tree already says'
+        required: false
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
 
 # Top-level permissions = the union of the permissions needed by this flow **and the reusable workflows it calls**:
 #   a called workflow (workflow_call = ci.yml / l3.yml) cannot request permissions beyond what the caller's top level allows
@@ -82,11 +107,134 @@ jobs:
     # Run the same dev gate before release — the gate is defined in ci.yml alone (single source).
     uses: ./.github/workflows/ci.yml
 
+  version:
+    # A release is triggered here, not by running a bump script by hand (owner 2026-11-28).
+    # bump=none keeps the previous behaviour exactly: whatever the tree says is published and
+    # nothing is committed. With bump=patch|minor|major the selected artifacts are bumped from
+    # their own current versions, committed and tagged, and every later job checks out that commit.
+    needs: [gate]
+    if: ${{ always() && needs.gate.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # a bump ⇒ commit + tag + push
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      summary: ${{ steps.bump.outputs.summary }}
+      changed: ${{ steps.bump.outputs.changed }}
+      npm_version: ${{ steps.bump.outputs.npm }}
+      pysdk_version: ${{ steps.bump.outputs.pysdk }}
+      plugin_version: ${{ steps.bump.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve versions (bump from the current ones when asked)
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+          RELEASE_TARGET: ${{ inputs.release-target }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          bump = os.environ.get("BUMP", "none").strip()
+          target = os.environ.get("RELEASE_TARGET", "sdk").strip()
+          do_sdk = target in ("sdk", "all")
+          do_plugin = target in ("plugin", "all")
+          out = {}
+
+          def bump_ver(v, kind):
+              m = re.match(r"^(\d+)\.(\d+)\.(\d+)(.*)$", v)
+              if not m:
+                  sys.exit(f"cannot bump non-semver version {v!r}")
+              a, b, c, rest = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+              if rest:
+                  # A prerelease is released as it is; bumping it would invent a version nobody asked for.
+                  sys.exit(f"refusing to bump the prerelease {v!r} — release it as is, or bump from a stable version")
+              if kind == "patch":
+                  return f"{a}.{b}.{c + 1}"
+              if kind == "minor":
+                  return f"{a}.{b + 1}.0"
+              return f"{a + 1}.0.0"
+
+          def sub(path, pattern, new, what):
+              text = open(path, encoding="utf-8").read()
+              text2, n = re.subn(pattern, new, text, count=1, flags=re.M)
+              if n != 1:
+                  sys.exit(f"cannot rewrite {what} in {path}")
+              open(path, "w", encoding="utf-8").write(text2)
+
+          def cur_py():
+              return re.search(r'^version = "([^"]+)"', open("pyproject.toml", encoding="utf-8").read(), re.M).group(1)
+
+          def cur_npm():
+              return json.load(open("tssdk/packages/agent-aimail/package.json"))["version"]
+
+          def cur_plugin():
+              return json.load(open("tssdk/packages/aimail-desktop-plugin/package.json"))["version"]
+
+          py_old, py_new = cur_py(), cur_py()
+          npm_old, npm_new = cur_npm(), cur_npm()
+          pl_old, pl_new = cur_plugin(), cur_plugin()
+
+          if bump != "none":
+              if do_sdk:
+                  py_new = bump_ver(py_old, bump)
+                  sub("pyproject.toml", r'^version = ".*"', f'version = "{py_new}"', "pyproject version")
+                  sub("pysdk/__init__.py", r'__version__ = ".*"', f'__version__ = "{py_new}"', "pysdk __version__")
+                  npm_new = bump_ver(npm_old, bump)
+                  sub("tssdk/packages/agent-aimail/package.json", r'"version": ".*"', f'"version": "{npm_new}"', "npm package version")
+              if do_plugin:
+                  pl_new = bump_ver(pl_old, bump)
+                  sub("tssdk/packages/aimail-desktop-plugin/package.json", r'"version": ".*"', f'"version": "{pl_new}"', "plugin package version")
+                  sub("tssdk/packages/aimail-desktop-plugin/manifest.json", r'"version": ".*"', f'"version": "{pl_new}"', "plugin manifest version")
+
+          parts, tags = [], []
+          if do_sdk:
+              parts.append(f"pysdk {py_new}" if py_new != py_old else f"pysdk {py_new} (unchanged)")
+              parts.append(f"agent-aimail {npm_new}" if npm_new != npm_old else f"agent-aimail {npm_new} (unchanged)")
+              if bump != "none":
+                  tags.append(f"pysdk-v{py_new}")
+          if do_plugin:
+              parts.append(f"plugin {pl_new}" if pl_new != pl_old else f"plugin {pl_new} (unchanged)")
+              if bump != "none":
+                  tags.append(f"plugin-v{pl_new}")
+
+          changed = bump != "none" and (py_new != py_old or npm_new != npm_old or pl_new != pl_old)
+          summary = "; ".join(parts)
+          print(f"[version] target={target} bump={bump} -> {summary}")
+          if tags:
+              print(f"[version] tags: {' '.join(tags)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"pysdk={py_new}\nnpm={npm_new}\nplugin={pl_new}\n"
+                       f"changed={'true' if changed else 'false'}\nsummary={summary}\ntags={' '.join(tags)}\n")
+          PY
+
+      - name: Commit, tag and push (only when something was bumped and this is not a dry run)
+        if: ${{ steps.bump.outputs.changed == 'true' && inputs.dry_run != 'true' }}
+        # The commit is what every later job checks out, so a failure here must stop the release
+        # before anything reaches a registry.
+        run: |
+          git config user.name  "aimail-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git commit -am "chore(release): ${{ steps.bump.outputs.summary }}"
+          for t in ${{ steps.bump.outputs.tags }}; do git tag -a "$t" -m "$t"; done
+          git push origin "HEAD:${GITHUB_REF_NAME}" --follow-tags
+
+      - name: (dry run) versions were computed but nothing was committed
+        if: ${{ steps.bump.outputs.changed == 'true' && inputs.dry_run == 'true' }}
+        # Everything below still runs, but on the dispatched commit: a dry run proves the chain, it
+        # does not create a release commit.
+        run: echo "dry_run=true — computed versions were left in the workspace; no commit, tag or push"
+
+      - name: Pin the commit every later job checks out
+        id: pin
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   npm:
     # dry_run: pack/verify only, nothing is published (the npm script is idempotent and skips
     # versions that already exist, so a real run is safe to repeat).
-    needs: [gate]
-    if: ${{ always() && needs.gate.result == 'success' }}
+    needs: [gate, version]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
     runs-on: ubuntu-latest
     # TP binding pins this environment name; OIDC claims include it and npm
     # compares it exactly against the npmjs-side configuration.
@@ -156,7 +304,8 @@ jobs:
   # accept a reusable workflow as the binding object (warehouse#11096), and the Build Config URI in the certificate records the top-level caller
   # ⇒ the publish job must be in this file; the cloud-bound workflow name = publish.yml (see the file-header contract).
   pypi-build:
-    needs: [gate]
+    needs: [gate, version]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read   # audit D8: the build job only needs to read the repo (previously an undeclared default = overly broad permissions)
@@ -164,6 +313,8 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -286,8 +437,79 @@ jobs:
           echo "::error::agent-aimail@${ver} tarball still not served after 900s (last HTTP $code) — L3 would install a 404"
           exit 1
 
+  plugin:
+    # The .piplug desktop plugin: the artifact a user installs, so the gate judges the ARTIFACT
+    # (build → smoke → pack → re-read) before anything is attached to a Release. Moved here from
+    # plugin-gate.yml (2026-11-28): one release entry point, not two. The PR-time judgement of the
+    # same artifact lives in ci.yml, where a commit is judged.
+    needs: [gate, version]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # attach the artifact to the Release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tssdk/pnpm-lock.yaml
+
+      - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
+        # The plugin's own manifest ↔ package.json pair is the one that drifted once (0.2.1 manifest
+        # under a plugin-v0.2.2 tag), so it is checked on the plugin path as well.
+        run: bash "$GITHUB_WORKSPACE/scripts/check-versions.sh"
+
+      - name: gate (install, types, surface tests, build, smoke, pack)
+        run: bash tests/release/gate-pi-desktop-plugin.sh
+
+      - name: diagnose a red gate (toolchain + type resolution)
+        if: failure()
+        run: |
+          echo "node: $(node -v)  pnpm: $(pnpm -v)"
+          echo "tsc: $(node tssdk/node_modules/typescript/bin/tsc --version)"
+          cd tssdk
+          pnpm list typescript @sinclair/typebox --depth 1 || true
+          echo "--- declaration of the offending expression ---"
+          node node_modules/typescript/bin/tsc --noEmit --pretty false --strict packages/agent-aimail/src/core/tool-registry.ts 2>&1 | head -20 || true
+          echo "--- does the package build alone? ---"
+          node node_modules/typescript/bin/tsc -b packages/agent-aimail --force --verbose 2>&1 | tail -20 || true
+
+      - name: show artifact
+        run: ls -l dist-piplug && cat dist-piplug/*.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piplug-${{ needs.version.outputs.plugin_version }}
+          path: dist-piplug/*
+          if-no-files-found: error
+
+      - name: attach to the Release (tag plugin-v<version>)
+        if: ${{ inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ needs.version.outputs.plugin_version }}
+        run: |
+          # Created if absent; a tag is the record, the Release carries the artifact.
+          if ! git rev-parse -q --verify "refs/tags/plugin-v$VER" >/dev/null; then
+            git tag -a "plugin-v$VER" -m "plugin-v$VER"
+            git push origin "plugin-v$VER"
+          fi
+          tag="plugin-v$VER"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "PI-Desktop plugin $tag (see dist-piplug/*.sha256)"
+          gh release upload "$tag" dist-piplug/* --clobber
+
   l3:
+    # L3 reinstalls the released artifacts on 4 platforms × {dsh, pi}. A plugin-only release has
+    # nothing new on the registry, so L3 is not re-run for it.
     needs: [npm, pypi, registry-ready]
-    if: ${{ inputs.dry_run != 'true' }}
+    if: ${{ inputs.dry_run != 'true' && inputs.release-target != 'plugin' }}
     uses: ./.github/workflows/l3.yml
     secrets: inherit

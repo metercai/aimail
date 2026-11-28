@@ -11,7 +11,9 @@ name: ci
 #                       → registry-ready → L3. The publish file name is bound on the
 #                       npm/PyPI side (Trusted Publisher), so it must not be renamed.
 #   l3.yml            L3 matrix: schedule + manual + invoked by publish.yml.
-#   plugin-gate.yml   the .piplug desktop plugin artifact (tag plugin-v*).
+#   host-images.yml   the host test images (manual).
+# (plugin-gate.yml was folded into this file + publish.yml on 2026-11-28: it judged a commit AND
+#  made a release, so it belonged to neither file cleanly.)
 #
 # Retired with the CLI (owner 2026-11-25): the `cli-gates` job (cargo fmt/clippy/test +
 # tests/cli registry tests) and `platform-check` (3-platform cargo build). Both were kept
@@ -65,3 +67,32 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: L0 gate (contract single-source · zero-bridge · file-ownership · docs · pytest · tssdk build+vitest)
         run: bash tests/sdk/l0-gate-tests.sh
+
+  plugin-artifact:
+    # Judges the .piplug ARTIFACT a user installs (build → smoke → pack → re-read), not the source.
+    # Absorbed from plugin-gate.yml (2026-11-28): a commit is judged here, a release is made in
+    # publish.yml — one file each, instead of a third workflow doing both.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tssdk/pnpm-lock.yaml
+      - name: gate (install, types, surface tests, build, smoke, pack)
+        run: bash tests/release/gate-pi-desktop-plugin.sh
+      - name: diagnose a red gate (toolchain + type resolution)
+        if: failure()
+        run: |
+          echo "node: $(node -v)  pnpm: $(pnpm -v)"
+          echo "tsc: $(node tssdk/node_modules/typescript/bin/tsc --version)"
+          cd tssdk
+          pnpm list typescript @sinclair/typebox --depth 1 || true
+          echo "--- declaration of the offending expression ---"
+          node node_modules/typescript/bin/tsc --noEmit --pretty false --strict packages/agent-aimail/src/core/tool-registry.ts 2>&1 | head -20 || true
+          echo "--- does the package build alone? ---"
+          node node_modules/typescript/bin/tsc -b packages/agent-aimail --force --verbose 2>&1 | tail -20 || true
