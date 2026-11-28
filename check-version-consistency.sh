@@ -12,7 +12,7 @@
 #   (openclaw plugins install agent-aimail) work — host installers
 #   reject prerelease versions from bare-name resolution.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"  # this script lives at the repo root
 cd "$ROOT"
 # ── npm_version <pkg> [<ver>] ────────────────────────────────────────────────────
 # Distinguishes the two "npm view cannot get the version" cases (audit 2026-09-21):

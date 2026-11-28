@@ -5,7 +5,7 @@
 # this script: (1) rewrites workspace:^ deps to concrete registry versions,
 # (2) builds, (3) npm pack (bundles @aimail/* via bundleDependencies into
 # node_modules/ inside the tarball), (4) npm publish with provenance, (5)
-# restores package.json. Run from repo root: bash scripts/publish-npm.sh <pkg-dir> ...
+# restores package.json. Run from anywhere: bash publish-npm.sh <pkg-dir> ...
 #
 # Owner ruling 2026-10-11 (single source + loud failures):
 #   - the idempotency/skip logic lives only in this script (it was previously
@@ -23,8 +23,9 @@ set -uo pipefail
 PKGS=("$@")
 [ ${#PKGS[@]} -eq 0 ] && { echo "usage: $0 packages/mail-core [packages/mail] [packages/dsh-aimail] [packages/openclaw-aimail] [packages/pi-aimail]"; exit 1; }
 
-# Repo-level tooling single source (owner ruling 2026-10-11): dev/release tools live only in the repo-root scripts/.
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+# The release tooling sits at the repository root (scripts/ was folded into it on 2026-11-28):
+# `publish-npm.sh` and `check-version-consistency.sh` are the whole of it.
+repo="$(cd "$(dirname "$0")" && pwd)"
 root="$repo/tssdk"
 
 jver() { python3 -c "import json;print(json.load(open('$1'))['version'])"; }

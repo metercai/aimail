@@ -28,7 +28,7 @@ on:
       - "pysdk/**"
       - "tssdk/**"
       - "tests/**"
-      - "scripts/**"
+      - "*.sh"
       - "pyproject.toml"
       - ".github/workflows/gate.yml"
   pull_request:
@@ -36,7 +36,7 @@ on:
       - "pysdk/**"
       - "tssdk/**"
       - "tests/**"
-      - "scripts/**"
+      - "*.sh"
       - "pyproject.toml"
       - ".github/workflows/gate.yml"
   workflow_call:   # publish.yml gate job reuses this file (single source)

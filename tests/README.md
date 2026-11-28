@@ -1,7 +1,8 @@
 # tests/ — the verification harnesses
 
 Everything here exists to **judge** the product. Anything that exists to **produce or publish** it
-lives in `scripts/` (npm publish) or in the release dispatch itself (version bump). Both are invoked
+lives in the two release scripts at the repository root (`publish-npm.sh`) or in the release dispatch
+itself (version bump). Both are invoked
 by CI; the distinction is verdict vs. action, not who runs them.
 
 ## Layout
@@ -23,7 +24,7 @@ Entry points: `tests/sdk/l0-gate-tests.sh` (L0), `tests/host-acceptance/v2/run-m
 ## Rules
 
 1. **A test judges, it does not ship.** No harness may publish, bump a version, or create a tag.
-   The reverse is the same rule: `scripts/` must not assert product behaviour — if a failure there
+   The reverse is the same rule: those scripts must not assert product behaviour — if a failure there
    should turn a build red, it belongs in `tests/`.
 2. **Artifacts go to `tests/evidence/`.** The harnesses default there (`EV_ROOT`, `OUT`); a run
    directory is data, never imported by code.
