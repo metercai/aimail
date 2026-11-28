@@ -14,7 +14,29 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-. "$(dirname "${BASH_SOURCE[0]}")/_npmview.sh"   # distinguishes "not published" (E404) from "query failed"
+# ── npm_version <pkg> [<ver>] ────────────────────────────────────────────────────
+# Distinguishes the two "npm view cannot get the version" cases (audit 2026-09-21):
+#   · E404 / no match found                           → genuinely NOT published (normal state)
+#   · ETIMEDOUT / EAI_AGAIN / ENOTFOUND / permission… → **query failed** (hard failure)
+# The old `npm view … 2>/dev/null || true` collapsed both into an empty string, so a network blip
+# read as "not published" and the root cause was lost (the historical E415 incident was this class).
+# Inlined 2026-11-28: it used to be scripts/_npmview.sh sourced by several gate scripts; only this
+# one is left, and a 30-line shim with a single consumer is indirection, not sharing.
+#   published → prints the version, rc=0 · not published → empty, rc=0 · failed → empty, rc=2
+npm_version() {
+  local pkg="$1" ver="${2:-}" spec out
+  if [ -n "$ver" ]; then spec="$pkg@$ver"; else spec="$pkg"; fi
+  if out=$(npm view "$spec" version --prefer-online 2>&1); then
+    # --prefer-online: bypass the npm cache — an immediate post-publish recheck against the cache still
+    # reports E404 for the just-published version (measured 2026-09-21: published, yet unqueryable) ⇒ false red.
+    printf '%s' "$out"; return 0
+  fi
+  if printf '%s' "$out" | grep -qiE 'E404|no match found|not found|could not be found'; then
+    return 0
+  fi
+  printf '%s\n' "npm query failed for $spec: $out" >&2
+  return 2
+}
 
 TAG_ARG="${1:-}"
 python3 - "$TAG_ARG" <<'PYEOF'
@@ -130,7 +152,7 @@ fi
 for p in agent-aimail; do
   dir="tssdk/packages/$p"
   ver=$(python3 -c "import json;print(json.load(open('$dir/package.json'))['version'])")
-  # Audit P2: a query failure (network/registry) must be distinguished from "not published" (see _npmview.sh)
+  # Audit P2: a query failure (network/registry) must be distinguished from "not published" (see npm_version above)
   if ! published=$(npm_version "$p" "$ver"); then
     echo "[L1] FAIL: registry query failed for $p@$ver"; exit 1
   fi

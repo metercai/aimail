@@ -30,6 +30,70 @@ root="$repo/tssdk"
 jver() { python3 -c "import json;print(json.load(open('$1'))['version'])"; }
 jname() { python3 -c "import json;print(json.load(open('$1'))['name'])"; }
 
+# ── rewrite_ws_deps <workspace_root> <manifest_or_dir>... ───────────────────────
+# Rewrite `workspace:` dependency specs in a manifest to concrete semver ranges.
+# Every target has to pass through it: the package's own package.json AND the physical copies the
+# bundledDependencies deref produces (they are copies of the workspace original, so they still carry
+# `workspace:`). Missing copies is not cosmetic: the embedded manifest in the released tarball kept
+# "@aimail/mail-core": "workspace:^" and a pnpm-based host install died with EUNSUPPORTEDPROTOCOL
+# ("Unsupported URL Type workspace:").
+# Inlined 2026-11-28 from scripts/rewrite_ws_deps.py: one consumer, and this file already runs python
+# heredocs for the tarball fix — a separate module bought a second entry point, nothing else.
+rewrite_ws_deps() {
+  python3 - "$@" <<'WSDEPS'
+import json, os, sys
+
+def ws_versions(root):
+    """package name -> version inside the workspace (resolves workspace:^ to ^<ver>)."""
+    out = {}
+    ws_root = os.path.join(root, "packages")
+    if not os.path.isdir(ws_root):
+        ws_root = root  # standalone repo: packages live at the root
+    for sub in sorted(os.listdir(ws_root)):
+        sub_pkg = os.path.join(ws_root, sub, "package.json")
+        if os.path.isfile(sub_pkg):
+            try:
+                m = json.load(open(sub_pkg))
+                if "name" in m and "version" in m:
+                    out[m["name"]] = m["version"]
+            except Exception:
+                pass
+    return out
+
+def rewrite(root, target):
+    p = target if target.endswith(".json") else os.path.join(target, "package.json")
+    if not os.path.isfile(p):
+        return False
+    data = json.loads(open(p).read())
+    vers = ws_versions(root)
+    changed = False
+    for group in ("dependencies", "peerDependencies", "devDependencies"):
+        deps = data.get(group) or {}
+        for k, v in list(deps.items()):
+            if not isinstance(v, str) or not v.startswith("workspace:"):
+                continue
+            spec = v[len("workspace:"):]
+            ver = vers.get(k)
+            if ver is None:
+                raise SystemExit(f"ERROR: workspace dep {k} not found under {root}/packages")
+            if spec in ("", "*"):
+                deps[k] = ver
+            elif spec in ("^", "~"):
+                deps[k] = spec + ver
+            else:
+                deps[k] = spec
+            changed = True
+    if changed:
+        open(p, "w").write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    return changed
+
+root, targets = sys.argv[1], sys.argv[2:]
+for t in targets:
+    if rewrite(root, t):
+        print(f"  deps rewritten to concrete versions: {t}")
+WSDEPS
+}
+
 # Full pipeline for one package. Convention: a failure must return non-zero (do not rely on set -e — the bash manual
 # states that -e is ignored when a function runs inside a `||` list, so leaning on -e for error catching is unreliable). Success/already-published both return 0.
 publish_one() {
@@ -53,8 +117,8 @@ publish_one() {
   # 1) workspace:^ -> concrete registry range (^<dep version>). pnpm resolves
   #    workspace:^ locally, but the published manifest must carry a plain semver
   #    range npm understands — never a bare '^' or 'workspace:'.
-  #    Shared script: the same step 3 reuses it for the **bundled copies** (see the deref loop below).
-  python3 "$repo/scripts/rewrite_ws_deps.py" "$root" "$dir" || { echo "  ERROR: rewrite_ws_deps failed: $dir"; return 1; }
+  #    One function serves both: this manifest and the **bundled copies** (see the deref loop below).
+  rewrite_ws_deps "$root" "$dir" || { echo "  ERROR: rewrite_ws_deps failed: $dir"; return 1; }
 
   # 2) build — explicit and **never swallow errors** (audit P0 2026-09-21: the old `>/dev/null 2>&1 || true`
   #    silently swallowed build failures, publishing the new version number with the stale lib/dist).
@@ -87,7 +151,7 @@ publish_one() {
     # embedded package.json keeps "workspace:^" (measured 2026-09-21: the embedded @aimail/mail in pi-aimail /
     # openclaw-aimail carried workspace:^ ⇒ pnpm-based hosts hit
     # EUNSUPPORTEDPROTOCOL). The deref result is the workspace original and must be treated like the main manifest.
-    python3 "$repo/scripts/rewrite_ws_deps.py" "$root" "$link" \
+    rewrite_ws_deps "$root" "$link" \
       || { echo "  ERROR: rewrite_ws_deps failed (bundled): $link"; return 1; }
   done
   echo "  building+packing:"
