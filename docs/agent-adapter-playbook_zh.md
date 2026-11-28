@@ -20,7 +20,7 @@
    ping/pong 拦截 → 投递)。适配层只负责"把请求接到这个函数上"。
 4. **工具单一真源**:`MAIL_TOOLS`(`src/core/tool-registry.ts:66`,15 个工具)。
    适配层只做"registry 条目 → 宿主工具格式"的翻译,不各自维护工具表。
-5. **契约常量单一真源**:仓根 `contract/aimail-contract.json` →
+5. **契约常量单一真源**:仓根 `pysdk/aimail_contract.py` →
    `src/core/contract.ts`(硬编码 + L0 门禁断言相等)→
    `pysdk/aimail_contract.py`。适配层引用常量,不写字面量;
    新字面量须进常量模块或标 `contract-allowed`(L0 棘轮:
@@ -57,7 +57,7 @@
 | 契约常量 | `src/core/contract.ts`(硬编码 + L0 断言 == 清单) | `pysdk/aimail_contract.py`(同) |
 | 资源释放 | `src/core/release-resources.ts`(prepack 暂存进包) | wheel force-include `resources/` → `aimail/resources/` |
 
-**同构纪律**:两个包的 core 实现同一套契约(`contract/aimail-contract.json`
+**同构纪律**:两个包的 core 实现同一套契约(`pysdk/aimail_contract.py`
 单一真源,L0 门禁双向断言相等);注入点清单两侧一一对应(§2 P9);
 工具语义单一真源 `MAIL_TOOLS`,两侧各自翻译为宿主格式。
 适配层只做"宿主翻译 + 注入点赋值 + 注册"三件事,永不复制 core。

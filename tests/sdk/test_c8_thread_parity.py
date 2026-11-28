@@ -6,7 +6,7 @@ C8 is a PRODUCT CONTRACT requirement (docs/aimail-host-sse-contract-v2.md §16 C
 (tssdk runtime/session-router.ts, pysdk v2/thread.py) and both only had their own private
 unit expectations — a change on one side could silently break parity.
 
-This test reads contract/c8-thread-vectors.json, the single source of these cases, so the two
+This test reads tests/contract/c8-thread-vectors.json, the single source of these cases, so the two
 implementations are pinned to the SAME vectors. The tssdk suite should consume the same file
 (it currently keeps a private copy in test/core/runtime-router.test.ts).
 
@@ -23,7 +23,7 @@ import pytest
 from v2 import thread
 
 REPO = Path(__file__).resolve().parents[2]
-VECTORS = json.loads((REPO / "contract/c8-thread-vectors.json").read_text())
+VECTORS = json.loads((REPO / "tests/contract/c8-thread-vectors.json").read_text())
 
 
 @pytest.mark.parametrize("case", VECTORS["thread_root"], ids=[c["why"][:40] for c in VECTORS["thread_root"]])

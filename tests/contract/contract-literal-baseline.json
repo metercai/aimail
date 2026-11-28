@@ -1,34 +1,12 @@
 {
- "_comment": "Literal ratchet baseline (counted by file × manifest key). Rule = no new additions: count can only decrease, not increase; new locations must use constant module, or add `contract-allowed: <reason>` comment on that line (test-only escape hatch). Regenerate: python3 tests/contract/check-contract-single-source.py --update-baseline",
- "generated_at": "2026-10-23T14:56:08Z",
- "tracked_files": 374,
- "hits": 244,
+ "_comment": "Literal ratchet baseline (counted by file × manifest key). Rule = no new additions:counts may only decrease, not increase; new locations must use the constant module, or add a `contract-allowed: <reason>` comment on that line (test-only escape hatch).Regenerate: python3 tests/contract/check-contract-single-source.py --update-baseline",
+ "generated_at": "2026-11-28T16:03:32Z",
+ "tracked_files": 1124,
+ "hits": 108,
  "files": {
-  "bridge/aimail_routes.toml.example": {
-   "hermes_inbound_path": 1,
-   "hermes_route_name": 1
-  },
-  "cli/README.md": {
-   "binding_file": 5
-  },
-  "cli/README_zh.md": {
-   "binding_file": 5
-  },
-  "cli/src/hosts/hermes.rs": {
-   "agent_skill_name": 6
-  },
-  "cli/src/hosts/openclaw.rs": {
-   "agent_skill_name": 3
-  },
-  "cli/src/hosts/pi.rs": {
-   "agent_skill_name": 2,
-   "pointer_file": 1
-  },
   "pysdk/aimail_base.py": {
    "agent_skill_name": 1,
    "binding_file": 19,
-   "hermes_inbound_path": 1,
-   "hermes_route_name": 1,
    "pointer_file": 12
   },
   "pysdk/aimail_board.py": {
@@ -40,57 +18,10 @@
   "pysdk/aimail_tools.py": {
    "agent_skill_name": 1,
    "binding_file": 5,
-   "pointer_file": 2
-  },
-  "pysdk/deer-flow/aimail_deerflow.py": {
-   "binding_file": 3,
-   "inbound_path": 1,
-   "pointer_file": 3
-  },
-  "pysdk/deer-flow/aimail_inbound.py": {
-   "binding_file": 4,
-   "inbound_path": 2
-  },
-  "pysdk/deer-flow/install-skill.sh": {
-   "agent_skill_name": 3
-  },
-  "pysdk/deer-flow/manage.py": {
-   "binding_file": 14
-  },
-  "pysdk/hermes/aimail_hermes.py": {
-   "agent_skill_name": 3,
-   "binding_file": 6,
-   "hermes_route_name": 2
-  },
-  "pysdk/hermes/ensure_config.py": {
-   "agent_skill_name": 6,
-   "binding_file": 1,
-   "hermes_inbound_path": 1,
-   "hermes_route_name": 2
-  },
-  "pysdk/hermes/patch_webhook.py": {
    "pointer_file": 1
   },
-  "pysdk/hermes/register_profiles.py": {
-   "agent_skill_name": 1,
-   "hermes_inbound_path": 1,
-   "hermes_route_name": 2,
-   "pointer_file": 4
-  },
-  "pysdk/hermes/toolsets.py": {
-   "agent_skill_name": 1
-  },
-  "pysdk/install.py": {
-   "agent_skill_name": 8,
-   "hermes_route_name": 2,
-   "pointer_file": 3
-  },
   "resources/skills/SKILL.md": {
-   "agent_skill_name": 6
-  },
-  "tests/sdk/test_bridge_route_side.py": {
-   "binding_file": 1,
-   "inbound_path": 1
+   "agent_skill_name": 5
   },
   "tests/sdk/test_gateway_config_degrade.py": {
    "pointer_file": 3
@@ -108,14 +39,6 @@
   "tssdk/.gitignore": {
    "pointer_file": 1
   },
-  "tssdk/README.md": {
-   "binding_file": 1
-  },
-  "tssdk/docs/platform-adapter-guide.md": {
-   "binding_file": 4,
-   "inbound_path": 3,
-   "pointer_file": 1
-  },
   "tssdk/packages/agent-aimail/README.md": {
    "binding_file": 1
   },
@@ -123,14 +46,8 @@
    "binding_file": 2,
    "pointer_file": 2
   },
-  "tssdk/packages/agent-aimail/src/core/auto-bind.ts": {
-   "binding_file": 8
-  },
   "tssdk/packages/agent-aimail/src/core/config.ts": {
    "binding_file": 10
-  },
-  "tssdk/packages/agent-aimail/src/core/ensure-system.ts": {
-   "pointer_file": 2
   },
   "tssdk/packages/agent-aimail/src/core/resources-root.ts": {
    "agent_skill_name": 1
@@ -142,19 +59,13 @@
    "binding_file": 2
   },
   "tssdk/packages/agent-aimail/src/dsh/inbound.ts": {
-   "agent_skill_name": 2,
-   "binding_file": 2,
-   "inbound_path": 2
+   "agent_skill_name": 2
   },
   "tssdk/packages/agent-aimail/src/dsh/mail-service.ts": {
    "binding_file": 3
   },
   "tssdk/packages/agent-aimail/src/mail/index.ts": {
    "binding_file": 3
-  },
-  "tssdk/packages/agent-aimail/src/openclaw/commands.ts": {
-   "binding_file": 2,
-   "pointer_file": 1
   },
   "tssdk/packages/agent-aimail/src/openclaw/identity.ts": {
    "binding_file": 1,
@@ -164,15 +75,9 @@
    "agent_skill_name": 2,
    "binding_file": 1
   },
-  "tssdk/packages/agent-aimail/src/pi/identity.ts": {
-   "inbound_path": 1
-  },
   "tssdk/packages/agent-aimail/src/pi/index.ts": {
    "agent_skill_name": 2,
    "pointer_file": 2
-  },
-  "tssdk/packages/agent-aimail/src/pi/register-cli.ts": {
-   "pointer_file": 3
   },
   "tssdk/packages/agent-aimail/test/core/address-code.test.ts": {
    "binding_file": 2,
@@ -180,9 +85,6 @@
   },
   "tssdk/packages/agent-aimail/test/core/contacts.test.ts": {
    "binding_file": 1
-  },
-  "tssdk/packages/agent-aimail/test/core/ensure-system.test.ts": {
-   "pointer_file": 2
   },
   "tssdk/packages/agent-aimail/test/core/preprocess-align.test.ts": {
    "binding_file": 1

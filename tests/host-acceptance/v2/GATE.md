@@ -232,8 +232,8 @@ Measurement traps paid for here (do not repeat):
   session count.
 
 **Still to cover:** the openclaw verdict above, and the tssdk unit suite should consume
-`contract/c8-thread-vectors.json` instead of keeping a private copy of the C8 cases.
-Also outstanding: the tssdk unit suite should consume `contract/c8-thread-vectors.json` instead of
+`tests/contract/c8-thread-vectors.json` instead of keeping a private copy of the C8 cases.
+Also outstanding: the tssdk unit suite should consume `tests/contract/c8-thread-vectors.json` instead of
 keeping its own copy of the C8 cases.
 
 ### s7 — C17 first real measurement (dsh, 2026-11-25): RED, product defect

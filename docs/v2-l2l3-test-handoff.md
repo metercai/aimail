@@ -88,7 +88,7 @@ B5 背景:QA 独立质检(`tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` §4)
 | `b2bd057` | ✅ | ci:兄弟仓契约测试在仓缺席时 skip 不 fail |
 | `ac0d9c0` | ✅ | docs(qa):B5 判定记录入 findings |
 | **`1affaa1`** | ✅ **绿基线** | **L3 dsh cell V2 化**:`.github/workflows/l3.yml` 矩阵 13→9 cell(每平台 dsh 两入口合一,pi 保留);`tests/l3/run-l3.sh` dsh 早退接线(全依赖组 export + rc 透传,ENV GAP rc=2 也红)+ 删 ④/④b 死 dsh 分支;新增 `tests/l3/dsh-v2.sh`(自包含 [0]-[7] 旅程)。**L3 全矩阵 9/9 绿(run 45041546371)** |
-| **`9a4cf40`** | ✅ | 契约门禁修复:dsh-v2.sh 的绑定文件名从 manifest 单真源派生(`contract/aimail-contract.json` `binding_file`),消除字面量棘轮违规 |
+| **`9a4cf40`** | ✅ | 契约门禁修复:dsh-v2.sh 的绑定文件名从 manifest 单真源派生(`pysdk/aimail_contract.py` `binding_file`),消除字面量棘轮违规 |
 | `5db76e2` | ❌ **已回撤** | 夹具进程卫生(setsid 进程组清理 + 预扫 + 泄漏变红)。当时归因 CI 7/9 红于此,后被证伪(§5#2) |
 | **`d415e72`** | ⚠ **当前 HEAD** | revert 5db76e2。`tests/l3/` 与 9a4cf40 基线逐字节一致(`git diff 9a4cf40..d415e72 -- tests/l3/` = 0 行)。**注意:其 L3 矩阵仍红,原因不在本仓改动(§5#1)** |
 

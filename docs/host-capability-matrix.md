@@ -75,6 +75,6 @@ Current target: [`aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.m
 ## Toolset naming
 
 The host-facing toolset is one logical name: `agentmail` <!-- contract-allowed: toolset name -->
-(`contract/aimail-contract.json: agent_toolset_name`). The SKILL frontmatter
+(`pysdk/aimail_contract.py: agent_toolset_name`). The SKILL frontmatter
 depends on `toolset: agentmail`. <!-- contract-allowed: toolset name --> `MAIL_TOOLS` / `MAIL_BOARD` / `MAIL_ADMIN` are
 internal capability groups, not host toolset names.

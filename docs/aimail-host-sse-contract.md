@@ -4,7 +4,7 @@
 
 > Status: normative profile for Agent hosts that use **SSE pull only**.
 > Reference implementation: DSH (`tssdk/packages/agent-aimail/src/dsh/`).
-> Contract constants: [`contract/aimail-contract.json`](../contract/aimail-contract.json).
+> Contract constants: [`pysdk/aimail_contract.py`](../pysdk/aimail_contract.py).
 > Detailed DSH design: [`docs/dsh-mail-architecture-v2.md`](dsh-mail-architecture-v2.md).
 
 This document extracts the DSH SSE onboarding/activation closed loop into a
@@ -473,7 +473,7 @@ The DSH reference has two L2 profiles during the transition:
 
 - This profile is `aimail-host-sse-v1`.
 - Contract constants and file names are owned by
-  `contract/aimail-contract.json`; host implementations MUST consume them rather
+  `pysdk/aimail_contract.py`; host implementations MUST consume them rather
   than re-typing literals in new code.
 - Push-based hosts (legacy webhook/bridge) are a separate profile. An SSE host
   MUST NOT be required to implement the push profile, and vice versa.

@@ -30,7 +30,7 @@
    (`src/core/tool-registry.ts:66`, 15 tools). The adapter only translates
    "registry entry → host tool format"; it never keeps its own tool table.
 5. **Contract constants have a single source of truth**: repo-root
-   `contract/aimail-contract.json` → `src/core/contract.ts` (hardcoded +
+   `pysdk/aimail_contract.py` → `src/core/contract.ts` (hardcoded +
    L0 gate asserts equality) → `pysdk/aimail_contract.py`. Adapters import
    the constants, never write literals; new literals must go into the
    constants module or carry a `contract-allowed` marker (L0 ratchet:
@@ -72,7 +72,7 @@ host appears in exactly one package — never both.
 | Resource release | `src/core/release-resources.ts` (prepack stages into the package) | wheel force-include `resources/` → `aimail/resources/` |
 
 **Isomorphism discipline**: both packages' cores implement the same
-contract (`contract/aimail-contract.json` is the single source of truth,
+contract (`pysdk/aimail_contract.py` is the single source of truth,
 with L0 gates asserting equality both ways); the injection-point lists map
 one-to-one across the two sides (§2 P9); tool semantics have the single
 source `MAIL_TOOLS`, each side translating them into its host's format.

@@ -12,7 +12,7 @@
 | # | 主题 | 一句话 |
 |---|---|---|
 | 1 | **C16 判定** | 不签 N/A：E1（直接回复）原来完全不校验锚点 ⇒ 回信会被投进别的 workspace 的会话。已修（E1/E2 都比对锚点，弃边记 `anchor-moved`），并给了 dsh 的 `s8` 夹具 |
-| 2 | **命名契约裁剪** | `contract/aimail-contract.json` 从 push 时代清单裁到只剩**命名**值（version 4，4 个键）；端点键、hermes webhook 键全删 |
+| 2 | **命名契约裁剪** | `pysdk/aimail_contract.py` 从 push 时代清单裁到只剩**命名**值（version 4，4 个键）；端点键、hermes webhook 键全删 |
 | 3 | **v1 hermes 退役** | `pysdk/hermes/` 删除，hermes 只剩 `hermes_plugin`（`hermes_agent.plugins` 入口点） |
 | 4 | **本地端点退场** | `core/listen.ts`、pi 的监听、dsh 的 `createInboundHandler`、openclaw 的网关内路由、`inbound-notify` 全删；`INBOUND_PATH`/`INBOUND_PORT` 退出契约 |
 | 5 | **dsh 单一投递路径** | `mail-hub` 改调 `deliverInbound`（E1/E2/E3 + C16 + C17 + dispatch 行），`routeThread` 删除；SOUL/skills provider 从没被挂载的 `apply()` 移进 hub |

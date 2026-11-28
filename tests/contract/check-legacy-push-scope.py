@@ -28,7 +28,6 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-MANIFEST = REPO / "contract" / "aimail-contract.json"
 
 #: Keys that must never re-enter the naming contract.
 FORBIDDEN_KEYS = ("inbound_path", "inbound_port", "hermes_inbound_path", "hermes_route_name")
@@ -91,18 +90,19 @@ def strip_comments(text: str, suffix: str) -> str:
 
 
 def main() -> int:
-    try:
-        man = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001 — cannot judge is not a pass
-        print(f"[no-local-endpoint] CANNOT JUDGE: {MANIFEST.relative_to(REPO)} unreadable: {exc}")
-        return 2
-
     problems: list[str] = []
 
-    # 1) manifest: naming only.
-    for key in FORBIDDEN_KEYS:
-        if key in man:
-            problems.append(f"manifest declares `{key}` again — the naming contract carries no endpoint")
+    # 1) the naming constants: no endpoint key may come back (the mirrors are the contract since the
+    #    JSON manifest was deleted 2026-11-28).
+    for rel in MIRRORS:
+        try:
+            text = (REPO / rel).read_text(encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001 — cannot judge is not a pass
+            print(f"[no-local-endpoint] CANNOT JUDGE: {rel} unreadable: {exc}")
+            return 2
+        for key in FORBIDDEN_KEYS:
+            if re.search(r"(?m)^\s*(export\s+)?(const\s+)?%s\b" % re.escape(key), text):
+                problems.append(f"{rel} declares `{key}` — the naming contract carries no endpoint")
 
     # 2) mirrors: no endpoint constants.
     for rel in MIRRORS:
@@ -155,8 +155,8 @@ def main() -> int:
         return 1
 
     print(
-        f"[no-local-endpoint] clean: manifest keys = {sorted(k for k, v in man.items() if not str(k).startswith('_') and not isinstance(v, dict))} "
-        f"(naming only) · no endpoint constants in either mirror · {scanned} file(s) scanned · "
+        f"[no-local-endpoint] clean: naming contract = the two mirrors ({', '.join(MIRRORS)}) "
+        f"(naming only) · no endpoint constants · {scanned} file(s) scanned · "
         f"no listener symbol or endpoint literal · v1 paths absent ({', '.join(V1_PATHS)})"
     )
     return 0

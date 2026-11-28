@@ -16,7 +16,7 @@ echo "═══ [L0] python lint + unit tests ═══"
 bash tests/sdk/stage-resources.sh
 # Contract single true source gate (2026-09-27): agent internal contract surface (skill/toolset registration names, binding file names,
 # Single source of truth for (pointer filename, inbound path) =
-# contract/aimail-contract.json; guarded by ① two constant modules (pysdk/aimail_contract.py +
+# pysdk/aimail_contract.py; guarded by ① two constant modules (pysdk/aimail_contract.py +
 # tssdk/.../mail-core/src/contract.ts) item-by-item == checklist ② 5 SKILL.md frontmatter
 # name:/toolset: == checklist ③ literal location ratchet baseline (only decrease allowed, no increase) three rules. Rust side
 # (gateway/bridge) not covered in this batch, registered as GAP in script output (script item (a)).

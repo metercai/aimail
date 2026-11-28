@@ -35,7 +35,7 @@ Module layout inside the wheel mirrors the repository ``pysdk/`` directory
                              SDKs embed natively and do not use it.
     _aimail_bootstrap.py     location-agnostic sys.path bootstrap (runtime glue)
     aimail_agent.py          agent-level runtime helpers (toolset/skill/pull wiring)
-    aimail_contract.py       naming contract mirror (contract/aimail-contract.json)
+    aimail_contract.py       naming contract mirror (pysdk/aimail_contract.py)
     _resources_release.py    board/skills resource release
     v2/                      SSE-V2 core: binding / pull client / aggregate streams / thread
     hermes_plugin/           hermes plugin (discovered via hermes_agent.plugins)

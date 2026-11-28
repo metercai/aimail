@@ -2,14 +2,17 @@
 # -*- coding: utf-8 -*-
 """check-contract-single-source.py — AIMail agent-side contract "no drift" gate (L0).
 
-Single source of truth = repo root ``contract/aimail-contract.json``. This script implements four rules:
+Single source of truth = the Python constant module ``pysdk/aimail_contract.py`` (the naming surface is
+four values; the release wheel has no repository around it, so a JSON "manifest" could only ever be a
+mirror with no consumer — it was deleted 2026-11-28 together with the contract/ directory). The prose
+statement lives in docs/aimail-host-sse-contract-v2.md. This script implements four rules:
 
-  (a) Constants consistent with manifest: TS ``tssdk/packages/agent-aimail/src/core/contract.ts`` and
-      Each contract constant in Python ``pysdk/aimail_contract.py`` must be item-by-item == manifest.
+  (a) Constants consistent with the source: the TS mirror
+      ``tssdk/packages/agent-aimail/src/core/contract.ts`` must be item-by-item == the Python constants.
       **Rust side not covered in this batch** (gateway/bridge two repos left for next batch) ⇒ registered as GAP in output.
-  (b) Literal whitelist ratchet: literals in manifest are only allowed in whitelist (manifest itself, two
+  (b) Literal whitelist ratchet: the four contract values are only allowed in the whitelist (both
       constant modules, this gate directory, the adapter playbooks `DOCS_PLAYBOOK` (reason in their comments:
-      they must quote contract values verbatim, enforced by rule (d) below), and lines with
+      they must quote them verbatim, enforced by rule (d) below), and lines with
       ``contract-allowed: <reason>`` comment).
       Other locations counted by "file × literal", compared with baseline
       ``tests/contract/contract-literal-baseline.json`` comparison -- **only reductions allowed, no additions**;
@@ -59,7 +62,6 @@ REQUIRED_KEYS = (
 # ── Whitelist (files where literals are allowed; paths relative to repo root) ──────────────────────────────
 TS_CONTRACT = "tssdk/packages/agent-aimail/src/core/contract.ts"
 PY_CONTRACT = "pysdk/aimail_contract.py"
-MANIFEST_REL = "contract/aimail-contract.json"
 BASELINE_REL = "tests/contract/contract-literal-baseline.json"
 GATE_DIR = "tests/contract/"          # The gate's own directory (including baseline) is whitelisted as a whole
 # Run artifacts, not documentation: an evidence log quotes whatever the host printed
@@ -93,7 +95,7 @@ _DOCS_PLAYBOOK = ("docs/agent-adapter-playbook.md",
 #: Documents in the whitelist with "no equivalent verbatim fallback" —— must be explicitly registered, no silent downgrade.
 #: Empty because every document that quotes contract values is covered by rule (d).
 DOCS_WHITELIST_GAPS = ()
-WHITELIST_FILES = ((MANIFEST_REL, TS_CONTRACT, PY_CONTRACT, BASELINE_REL)
+WHITELIST_FILES = ((TS_CONTRACT, PY_CONTRACT, BASELINE_REL)
                    + DOCS_WHITELIST + _DOCS_PLAYBOOK)
 ALLOW_MARKER = "contract-allowed:"    # Inline escape hatch (must include reason)
 
@@ -147,26 +149,24 @@ def gap(rule: str, msg: str) -> None:
 
 
 # ── Manifest ───────────────────────────────────────────────────────────────────
-def load_manifest() -> tuple[dict, str]:
-    p = os.environ.get("AIMAIL_CONTRACT_MANIFEST", "").strip()
-    path = Path(p).expanduser() if p else None
-    if path is None:
-        path = REPO / MANIFEST_REL
+def load_constants() -> tuple[dict, str]:
+    """The naming surface as a dict keyed by the labels in CONST_MAP, read from the Python module.
+
+    Same shape the deleted JSON manifest had, so every rule below (literal ratchet, SKILL frontmatter,
+    playbook values) keeps working without knowing where the values come from.
+    """
+    path = REPO / PY_CONTRACT
     try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError as e:
-        raise CannotJudge(f"Manifest unreadable: {path} ({e.__class__.__name__}: {e})") from e
-    if not raw.strip():
-        raise CannotJudge(f"Manifest is empty: {path}")
-    try:
-        man = json.loads(raw)
-    except ValueError as e:
-        raise CannotJudge(f"Manifest is not valid JSON: {path} ({e})") from e
-    if not isinstance(man, dict):
-        raise CannotJudge(f"Manifest top-level is not an object: {path} ({type(man).__name__})")
-    missing = [k for k in REQUIRED_KEYS if k not in man]
-    if missing:
-        raise CannotJudge(f"Manifest missing contract keys: {path} missing {missing}")
+        consts = _py_consts(path)
+    except CannotJudge:
+        raise
+    except Exception as e:  # noqa: BLE001 — the source module itself is broken = undecidable
+        raise CannotJudge(f"{PY_CONTRACT} cannot be read ({e.__class__.__name__}: {e})") from e
+    man = {}
+    for key, (_ts_name, py_name) in CONST_MAP.items():
+        if py_name not in consts:
+            raise CannotJudge(f"{PY_CONTRACT} does not define {py_name} (contract key {key})")
+        man[key] = consts[py_name][0]
     return man, str(path)
 
 
@@ -212,7 +212,7 @@ def _py_consts(path: Path) -> dict:
 
 
 def check_constants(man: dict) -> None:
-    out("[contract] (a) constants == manifest")
+    out("[contract] (a) TS mirror == python source")
     for label, rel, loader in (("python", PY_CONTRACT, _py_consts),
                                ("ts", TS_CONTRACT, _ts_consts)):
         path = REPO / rel
@@ -231,17 +231,17 @@ def check_constants(man: dict) -> None:
             name = ts_name if label == "ts" else py_name
             want = man[key]
             if name not in consts:
-                viol("a", f"{rel}: contract constant {name} not found (manifest key {key})")
-                out(f"  ✗ {rel}: no constant {name} ← manifest key {key}")
+                viol("a", f"{rel}: contract constant {name} not found (contract key {key})")
+                out(f"  ✗ {rel}: no constant {name} ← contract key {key}")
                 bad += 1
                 continue
             got, line_no, src = consts[name]
             if got != want:
-                viol("a", f"{rel}:{line_no} {name} = {got!r} != manifest {want!r}")
-                out(f"  ✗ {rel}:{line_no} {name} = {got!r} != manifest {want!r} (source: {src})")
+                viol("a", f"{rel}:{line_no} {name} = {got!r} != python source {want!r}")
+                out(f"  ✗ {rel}:{line_no} {name} = {got!r} != python source {want!r} (source: {src})")
                 bad += 1
         if not bad:
-            out(f"  ✓ {rel} == manifest ({len(CONST_MAP)} items)")
+            out(f"  ✓ {rel} == python source ({len(CONST_MAP)} items)")
     # Rust side not done in this batch ⇒ register GAP (no silent omission)
     gap("a", "rust: gateway/bridge Rust constants in both repos not covered in this batch (next batch follows ⇒ see record "
              "aimail-contract-hardening-pending.md); contract source of truth **contains no bridge keys** (owner ruling "
@@ -485,11 +485,11 @@ def main(argv: list) -> int:
         else Path(__file__).resolve().parents[2]
 
     try:
-        man, man_path = load_manifest()
+        man, man_path = load_constants()
     except CannotJudge as e:
         out(f"[contract] CANNOT JUDGE (rc=2): {e}")
         return 2
-    out(f"[contract] manifest: {man_path}")
+    out(f"[contract] naming surface source: {man_path} (TS mirror must equal it)")
     out(f"[contract] Contract keys {len(REQUIRED_KEYS)}: " +
         ", ".join(f"{k}={man[k]!r}" for k in REQUIRED_KEYS))
 
@@ -530,7 +530,7 @@ def main(argv: list) -> int:
     if args.update_baseline:
         out("[contract] PASS (baseline rewritten)")
         return 0
-    out("[contract] PASS — contract single source of truth consistent, no new literal locations, frontmatter contract name correct")
+    out("[contract] PASS — TS mirror == python source, no new literal locations, frontmatter contract name correct")
     return 0
 
 

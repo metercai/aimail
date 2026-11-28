@@ -334,7 +334,7 @@ S 宿主"入站进当前会话"的实际落地。
 
 ## 6. 不在本次范围（明确边界）
 
-- 不改 `contract/aimail-contract.json`（push 时代的**命名**契约，已登记为相邻遗留，等 V2 彻底去 push 再裁）；
+- 不改 `pysdk/aimail_contract.py`（push 时代的**命名**契约，已登记为相邻遗留，等 V2 彻底去 push 再裁）；
 - 不做真机安装、不自助装插件；
 - 不动 `tests/l3/*`（归 verifier）；
 - 不改产品行为去"迁就"夹具：本轮唯一的代码改动是补 `failed` 字段（契约 C18 要求）。

@@ -1,10 +1,10 @@
-# 命名契约裁剪（`contract/aimail-contract.json`）— 影响面核查与落地
+# 命名契约裁剪（`pysdk/aimail_contract.py`）— 影响面核查与落地
 
 日期：2026-11-25 ｜ 触发：契约 v2.3 §18 第 21 条后记录的"未同步的相邻资产"
 
 ## 1. 原问题
 
-`contract/aimail-contract.json` 是 **v1 时代**的 agent 侧命名契约，把三件事混在一起：
+`pysdk/aimail_contract.py` 是 **v1 时代**的 agent 侧命名契约，把三件事混在一起：
 
 1. **命名边界**（skill/toolset 注册名、binding/pointer 文件名）——仍在役，且是真契约；
 2. **本地接收端点**（`inbound_path` = `/aimail/inbound`、`inbound_port` = 9099）；

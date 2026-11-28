@@ -87,11 +87,13 @@ archive_agent_state() {
 
 dump_failure_evidence() {
   local h g f found_am=0 skill pat
-  # Single source of truth for contract constants: SKILL names in search terms **are read from the manifest** — hardcoded literals will collide with contract literal ratchets
-  # (run-cli-gates step 1 shared boundary scan whole repo): source of truth = contract/aimail-contract.json.
-  skill="$(python3 - "${AIMAIL_REPO:-}/contract/aimail-contract.json" <<'PY'
-import json, sys
-print(json.load(open(sys.argv[1], encoding="utf-8"))["agent_skill_name"])
+  # The skill name in the search terms is read from the SDK's constant module, never hardcoded:
+  # pysdk/aimail_contract.py is the single machine copy of the naming surface.
+  skill="$(python3 - "${AIMAIL_REPO:-}/pysdk" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from aimail_contract import AGENT_SKILL_NAME
+print(AGENT_SKILL_NAME)
 PY
 )"
   pat="Response for webhook|toolset|not registered|unknown name|send_mail|ImportError|ModuleNotFound"

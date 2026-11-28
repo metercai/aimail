@@ -13,7 +13,8 @@ Three rules (all are negative assertions where "hit = 0"):
   (b) ``tssdk/packages/*/src/**/*.ts`` (release surface): strip block comments/line comments then scan;
       also scan ``tssdk/test/**/*.ts``, **excluding** ``startup-hook.test.ts``
       (it is the symbol table of the ratchet itself —— those literals are assertion data, not references).
-  (c) the contract source of truth must not contain bridge keys: the **keys** of ``contract/aimail-contract.json``, 
+  (c) the contract source of truth must not contain bridge keys: the constant **definitions** in the two
+      mirrors (`pysdk/aimail_contract.py`, `tssdk/.../core/contract.ts`), 
       ``pysdk/aimail_contract.py`` and
       constant names in ``tssdk/packages/agent-aimail/src/core/contract.ts``.
 
@@ -61,7 +62,6 @@ RETIRED_TS = (
 #: Bridge keys not allowed to appear in the contract source of truth (key names / constant names).
 FORBIDDEN_CONTRACT_KEYS = ("bridge_default_path", "BRIDGE_DEFAULT_PATH", "bridgeDefaultPath")
 TS_RATCHET_FILE = "tssdk/test/startup-hook.test.ts"
-CONTRACT_JSON = "contract/aimail-contract.json"
 CONTRACT_PY = "pysdk/aimail_contract.py"
 CONTRACT_TS = "tssdk/packages/agent-aimail/src/core/contract.ts"
 
@@ -147,10 +147,6 @@ def rule_b(repo: Path) -> list:
 
 def rule_c(repo: Path) -> list:
     hits: list = []
-    man = json.loads((repo / CONTRACT_JSON).read_text(encoding="utf-8"))
-    for key in man:
-        if key.lower() in FORBIDDEN_CONTRACT_KEYS or key in FORBIDDEN_CONTRACT_KEYS:
-            hits.append(f"{CONTRACT_JSON}: key {key} is a bridge key")
     py_txt = (repo / CONTRACT_PY).read_text(encoding="utf-8")
     ts_txt = _strip_ts_comments((repo / CONTRACT_TS).read_text(encoding="utf-8"))
     for sym in FORBIDDEN_CONTRACT_KEYS:

@@ -2,7 +2,7 @@
 
 Until 2026-11-25 `/aimail/inbound` was a **contract value** (`INBOUND_PATH`). It is not any more:
 SSE-V2 hosts deliver by pulling, so no adapter binds a local listener and the constant is gone from
-`aimail_contract` and from `contract/aimail-contract.json`.
+`aimail_contract` and from `pysdk/aimail_contract.py`.
 
 The v1 deer-flow adapter still ships its in-process FastAPI route, and several v1 tests build
 `webhook_url` fixtures from it. They need the string, so it lives here — in test support, marked as

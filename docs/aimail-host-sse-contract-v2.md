@@ -236,7 +236,7 @@ Gateway MUST：
     └── <GatewaySystemId>/
         ├── aimail_gateway.json          # 网关连接事实（agent 作用域，无管理密钥）
         └── <clean_addr>/
-            └── agentmail.json           # 地址 binding（§7.1）  <!-- contract-allowed: binding file name, single source = contract/aimail-contract.json -->
+            └── agentmail.json           # 地址 binding（§7.1）  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
     └── mail/<clean_addr>/
         ├── YYYYMM/in-*.json
         ├── YYYYMM/out-*.json
@@ -270,6 +270,22 @@ Gateway MUST：
 ### 7.2 权限
 
 目录 0700；binding/pointer 0600；邮件与附件 0600/0700；日志与状态不得输出密钥。
+
+### 7.3 命名面（naming surface）
+
+agent 内部命名面只有四个值。除此之外没有别的"契约常量"，投递语义（SSE、映射边、C1–C18）在正文里，
+不以常量的形式存在：
+
+| 名称 | 值 | 用在哪 |
+| --- | --- | --- |
+| skill 注册名 | `agentmail` | SKILL.md frontmatter `name:`；宿主按 `/{name}` 查表 | <!-- contract-allowed: normative statement of the naming surface, machine copy = pysdk/aimail_contract.py -->
+| toolset 注册名 | `agentmail` | SKILL.md frontmatter `toolset:` | <!-- contract-allowed: normative statement of the naming surface, machine copy = pysdk/aimail_contract.py -->
+| binding 文件名 | `agentmail.json` | `~/.aimail/systems/<ssid>/<addr>/` | <!-- contract-allowed: normative statement of the naming surface, machine copy = pysdk/aimail_contract.py -->
+| pointer 文件名 | `.agentmail` | `~/.hermes/.agentmail` 等宿主根目录 | <!-- contract-allowed: normative statement of the naming surface, machine copy = pysdk/aimail_contract.py -->
+
+机器可读副本只有一处：`pysdk/aimail_contract.py`（硬编码常量——装好的 wheel 没有仓库可读，
+所以不在运行期读文件）。`tssdk/packages/agent-aimail/src/core/contract.ts` 必须与之逐项相等，
+由 `tests/contract/check-contract-single-source.py` 在 L0 判定（差异会给到 file:line）。
 
 ---
 
@@ -593,7 +609,7 @@ M ⟺ L1 == stable ∧ L2 == yes ∧ 唤起 == stable ∧ 入站可达
 
 ## 14. 工具面
 
-一个逻辑 toolset（名字 `agentmail`，单一来源 `contract/aimail-contract.json`）包含 15 个工具：  <!-- contract-allowed: skill/toolset name, single source = contract/aimail-contract.json -->
+一个逻辑 toolset（名字 `agentmail`，单一来源 `pysdk/aimail_contract.py`）包含 15 个工具：  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
 
 | 组 | 工具 |
 |---|---|
@@ -624,7 +640,7 @@ M ⟺ L1 == stable ∧ L2 == yes ∧ 唤起 == stable ∧ 入站可达
 |---|---|---|
 | C1 | 单地址宿主 | 第二地址被拒绝，且不消耗激活码 |
 | C2 | 地址激活 | 仅靠 address code 完成绑定；响应含 `system_id` |
-| C3 | 目录分组 | `.aimail/systems/<system_id>/<address>/agentmail.json` |  <!-- contract-allowed: binding file name, single source = contract/aimail-contract.json -->
+| C3 | 目录分组 | `.aimail/systems/<system_id>/<address>/agentmail.json` |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
 | C4 | AgentSystemId | 同机稳定；home/硬件变化生成新 ID |
 | C5 | 单 Gateway 聚合 | 只投递该 AgentSystemId 激活时上报过的地址；一条投递 |
 | C6 | 多 Gateway | 每 Gateway 一条投递；不混 pending/ack |
@@ -713,8 +729,8 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 
 | SKILL | 名称（frontmatter） | 触发 | 职责 |
 |---|---|---|---|
-| 地址激活/生命周期 | `agentmail-activation` | `aimail_address` | bind、身份校准、pause/resume/unbind/move |  <!-- contract-allowed: skill/toolset name, single source = contract/aimail-contract.json -->
-| 邮件收发 | `agentmail` | 邮件/收发意图 | 收发、回复、联系人、摘要、搜索 |  <!-- contract-allowed: skill/toolset name, single source = contract/aimail-contract.json -->
+| 地址激活/生命周期 | `agentmail-activation` | `aimail_address` | bind、身份校准、pause/resume/unbind/move |  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
+| 邮件收发 | `agentmail` | 邮件/收发意图 | 收发、回复、联系人、摘要、搜索 |  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
 | board 协作（未发布） | `agentmail-board`（planned） | board/A2A 意图 | board 任务与角色协作 |
 
 包内位置：
@@ -723,7 +739,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 - `tssdk/packages/agent-aimail/resources/skills/SKILL.md`
 - 仓库根镜像：`resources/skills/{activation/SKILL.md,SKILL.md}`
 
-两个 SKILL 共享 toolset `agentmail`，但职责与触发条件不同；安装器 MUST 把激活 SKILL 装成独立 skill，  <!-- contract-allowed: toolset name, single source = contract/aimail-contract.json -->
+两个 SKILL 共享 toolset `agentmail`，但职责与触发条件不同；安装器 MUST 把激活 SKILL 装成独立 skill，  <!-- contract-allowed: toolset name, single source = pysdk/aimail_contract.py -->
 不得覆盖邮件 SKILL。
 
 禁止：用 URL 直接加载 SKILL；用 CLI/外部安装器完成地址激活；手写 binding；传 manager/raw key/system_code；
@@ -748,7 +764,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | 认证 | HMAC 三头 `X-Api-Identity`/`X-Api-Timestamp`/`X-Api-Signature` | gateway `auth.rs` |
 | welcome | `POST /api/v1/system/welcome` | gateway `welcome.rs` |
 | AgentSystemId 格式 | `asid_` + sha256(前缀+home+指纹) 前 32 hex | tssdk `agent-system-id.ts` |
-| binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `contract/aimail-contract.json` |  <!-- contract-allowed: binding file name, single source = contract/aimail-contract.json -->
+| binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `pysdk/aimail_contract.py` |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
 
 ---
 
@@ -783,7 +799,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | 20 | §11.4 矩阵重复 ack / AgentSystemId 等他人结论 | 矩阵只保留"判定 → 可用映射边" |
 | 21 | 上一稿把"创建"写成与"唤起"并列的硬性条件（"缺一不可"），会把"能唤起但不能新建"的宿主误判为 S | 按 owner 指正：**硬性 = 锚点 + 隔离 + 唤起**；创建是偏好，缺失时 E3 退化到该锚点内当前会话（§11.3 单列"仍 M 的偏好降级"） |
 
-相邻资产同步（2026-11-25，三步裁剪）：`contract/aimail-contract.json` 原把 push 时代的
+相邻资产同步（2026-11-25，三步裁剪）：`pysdk/aimail_contract.py` 原把 push 时代的
 `inbound_path`/`inbound_port`/webhook 三态当通用规则，与本契约的 V2 投递模型冲突。
 
 1. **先按事实分节**：`local_endpoint`（在役但有界：pi/dsh/openclaw 的本地接收端点）与 `legacy_push`
