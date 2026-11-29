@@ -1,5 +1,7 @@
 """aimail_base — Runtime: preprocessor, hooks, profile, templates."""
 from __future__ import annotations
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -374,6 +376,8 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
 # touch the file system. All three reflect the host's actual state: empty when the host injects nothing
 # or the value cannot be determined (no fallback to any static constant).
 _CONFIG_LOADER = None          # () -> Optional[dict]      agent config loader
+_CONFIG_SCOPE = contextvars.ContextVar("aimail_config_scope", default=None)   # dict | None  pinned per call
+_CONFIG_RESOLVER = None        # () -> Optional[dict]      per-turn resolver (multiplexed hosts)
 _PERSONAS_PROVIDER = None      # () -> dict                personas config
 _PROFILE_DIR_RESOLVER = None   # () -> Optional[str]       profile directory (gateway config location)
 _SOUL_PROVIDER = None          # (config) -> str           SOUL content (board ctx, resolved by agent identity)
@@ -417,11 +421,53 @@ def _read_toolset(config: Optional[dict] = None) -> str:
         return ""
 
 
+@contextlib.contextmanager
+def config_scope(cfg: Optional[dict]):
+    """Pin the config for the duration of one call (context-local, never process-wide).
+
+    A multiplexed host has no answer to "the config of this process": a reply belongs to the ADDRESS
+    the mail came in on, and concurrent turns must not see each other's binding. A contextvar is the
+    only safe carrier — ``_CONFIG_RESOLVER`` asks "which profile is executing", which the gateway's
+    reply path does not run inside (measured 2026-11-30: routed profile's reply failed with
+    "aimail not configured for this profile" while its inbound worked).
+    """
+    token = _CONFIG_SCOPE.set(cfg)
+    try:
+        yield cfg
+    finally:
+        _CONFIG_SCOPE.reset(token)
+
+def set_config_resolver(resolver) -> None:
+    """Install a resolver used when no profile context was set (multiplexed hosts).
+
+    ``_CONFIG_LOADER`` answers "the config of the address this process was activated with"; a
+    multiplexed gateway has no such single answer, so the platform injects a resolver that computes it
+    per turn (which profile is running → which address it owns). Called on every tool/adapter use.
+    """
+    global _CONFIG_RESOLVER
+    _CONFIG_RESOLVER = resolver
+
+
 def _load_profile_config() -> Optional[dict]:
     """agent config loader (injection point). Adapter layer injects platform implementation; returns None if not injected
-    (preprocess goes to 'not configured' branch)."""
+    (preprocess goes to 'not configured' branch).
+
+    Precedence: a config pinned for THIS call (``config_scope``) > the process/agent loader > the
+    per-turn resolver. The pinned one wins because it is the only answer that is not a guess: the
+    caller knows which address the mail belongs to.
+    """
+    scoped = _CONFIG_SCOPE.get()
+    if scoped:
+        return scoped
     if _CONFIG_LOADER is not None:
-        return _CONFIG_LOADER()
+        cfg = _CONFIG_LOADER()
+        if cfg:
+            return cfg
+    if _CONFIG_RESOLVER is not None:
+        try:
+            return _CONFIG_RESOLVER()
+        except Exception:  # noqa: BLE001 — a resolver failure is "not configured", never a crash
+            return None
     return None
 
 

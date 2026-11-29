@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
+from aimail_contract import BINDING_FILE as _BINDING_FILE
 from v2 import agent_system_id as _asid
 
 #: Env fallbacks. Called only when the plugin context cannot answer.
@@ -192,3 +193,105 @@ def get_config(ctx: Any, key: str, default: Optional[Any] = None) -> Any:
         except Exception:  # noqa: BLE001 — a broken config read must not break loading
             pass
     return default
+
+def current_profile_home() -> str:
+    """The profile home of the RUNNING turn (context-local), not of this process.
+
+    The multiplexed gateway serves every profile from one process and enters a profile scope per
+    turn (`_profile_runtime_scope`), publishing the home through a contextvar
+    (`hermes_constants.get_hermes_home_override`). Reading it here is what lets one plugin instance
+    resolve "my address" for whichever workspace is executing.
+    """
+    try:
+        from hermes_constants import get_hermes_home_override  # type: ignore
+
+        override = str(get_hermes_home_override() or "").strip()
+        if override:
+            return override
+    except Exception:  # noqa: BLE001
+        pass
+    return resolve_agent_home()
+
+
+def current_profile_name() -> str:
+    """Name of the running profile (``default`` when the home is the machine root)."""
+    home = os.path.normpath(current_profile_home())
+    root = os.path.normpath(machine_home())
+    if home == root:
+        return "default"
+    marker = os.path.join(root, "profiles") + os.sep
+    if home.startswith(marker):
+        return os.path.basename(home)
+    # Anything else is not a served profile (an OS home in a fixture, a stale env) — treat it as the
+    # default profile rather than inventing a name from a directory we do not control.
+    return "default"
+
+
+def binding_for_profile(profile: str) -> Optional[dict]:
+    """The binding this profile owns by ROUTE — the address a turn in it may send as.
+
+    With one agent system (乙) the bindings live in the shared AIMAIL_HOME while a turn runs in a
+    profile's own scope, where no pointer exists. ``gateway.profile_routes`` names the owner, so the
+    binding whose route target is this profile is exactly "my address".
+    """
+    import glob
+    import json
+
+    from aimail_base import aimail_home  # type: ignore
+
+    want = str(profile or "default").strip() or "default"
+    for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / "*" / _BINDING_FILE))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                cfg = json.load(fh)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(cfg, dict) or not cfg.get("email"):
+            continue
+        if route_profile(str(cfg["email"])) == want:
+            return cfg
+    return None
+
+
+def mail_dir_for(address: str) -> Any:
+    """Per-address mail leaf (where the thread/anchor records live), keyed by the ADDRESS.
+
+    ``aimail_log_path`` resolves the system id again, and a routed turn can resolve it differently from
+    the transport profile's turn — the anchor record would then land in a different directory, the
+    previous edge would look absent, and the move would silently look like a brand-new thread
+    (measured 2026-11-29: `moved: false`). The binding's own directory is the stable answer.
+    """
+    import glob
+
+    from aimail_base import aimail_home, aimail_log_path  # type: ignore
+
+    cleaned = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in str(address or ""))
+    if cleaned:
+        for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / cleaned / _BINDING_FILE))):
+            return os.path.join(os.path.dirname(path), "mail")
+            return os.path.join(os.path.dirname(path), "mail")
+    return aimail_log_path(address).parent / "mail"
+
+def config_for_address(address: str) -> Optional[dict]:
+    """The binding of ONE address (exact match), independent of routing and of the running profile.
+
+    The reply path names the mailbox it answers, so nothing has to be inferred: this is the config
+    ``send_mail`` must use, even though the call does not run inside a profile scope.
+    """
+    import glob
+    import json
+
+    from aimail_base import aimail_home  # type: ignore
+
+    want = str(address or "").strip().lower()
+    if not want:
+        return None
+    for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / "*" / _BINDING_FILE))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                cfg = json.load(fh)
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(cfg, dict) and str(cfg.get("email") or "").lower() == want:
+            return cfg
+    return None

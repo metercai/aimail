@@ -272,12 +272,18 @@ print(' '.join(sorted(s.keys())))
 PYW" 2>/dev/null
     }
     _keys_for() {  # _keys_for <runtime-profile> — session keys the gateway opened FOR that profile
+      # The launched profile keeps the host's HISTORICAL namespace `agent:main:` (measured 2026-11-29:
+      # routed profiles are `agent:l2b:`, the launch default is `agent:main:`), so "default" has to be
+      # translated rather than substituted — asking for `agent:default:` finds nothing and the probe
+      # reads as "not delivered" while the session plainly exists.
       docker exec "$name" bash -lc "python3 - /opt/l2home/sessions/sessions.json '$1' <<'PYK' 2>/dev/null
 import json, sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: d = {}
 s = d.get('sessions', d) if isinstance(d, dict) else {}
-pref = 'agent:%s:' % sys.argv[2]
+prof = sys.argv[2]
+prof = 'main' if prof in ('default', 'main', '') else prof
+pref = 'agent:%s:' % prof
 print(' '.join(sorted(k for k in s if k.startswith(pref))))
 PYK" 2>/dev/null
     }
@@ -363,13 +369,21 @@ except Exception: print("")' 2>/dev/null)"
     if [ "$_bound2" = 1 ]; then
       _inject "$addr" "<s8-mux-a@example.com>" "" "" "multiplex probe for the default profile" >/dev/null 2>&1
       _inject "$_mailbox2" "<s8-mux-b@example.com>" "" "" "multiplex probe for profile l2b" >/dev/null 2>&1
+      # Poll both sides each round: `break 2` on the first hit left the outer loop before the other
+      # workspace was ever asked, so a working multiplex reported `multiplex_b_delivered: false`
+      # (measured 2026-11-30 — the where-file proved B's session was there).
       for _i in $(seq 1 120); do
-        for _k in $(_keys_for default); do
-          case " $_a_before " in *" $_k "*) continue ;; esac; _mux_a=1; break 2
-        done
-        for _k in $(_keys_for "$_s8_prof"); do
-          case " $_b_before " in *" $_k "*) continue ;; esac; _mux_b=1; break 2
-        done
+        if [ "$_mux_a" = 0 ]; then
+          for _k in $(_keys_for default); do
+            case " $_a_before " in *" $_k "*) continue ;; esac; _mux_a=1; break
+          done
+        fi
+        if [ "$_mux_b" = 0 ]; then
+          for _k in $(_keys_for "$_s8_prof"); do
+            case " $_b_before " in *" $_k "*) continue ;; esac; _mux_b=1; break
+          done
+        fi
+        [ "$_mux_a" = 1 ] && [ "$_mux_b" = 1 ] && break
         sleep 1
       done
       # each probe must open its session under its OWN runtime profile
@@ -380,11 +394,27 @@ except Exception: print("")' 2>/dev/null)"
         echo "profile_before=[$_b_before] profile_new=[${_new_b:-}]"; } >>"$out/s8_mux_where.txt"
     fi
 
-    # 4) MOVE: re-point addr1 at l2b; the same stream must now serve it from the new workspace.
+    # 4) MOVE: the address unbinds from the default workspace and binds in l2b.
+    #    The thread has to exist in the OLD workspace FIRST, otherwise there is no edge to abandon and
+    #    the delivery is honestly "new" (measured 2026-11-30: reusing an s6 root gave `moved: false`
+    #    because s6 runs in phase 3 — after this hook — so no anchor record existed yet). The probe
+    #    therefore creates its own thread here, with its own Message-ID.
+    _mroot="s8-move-$RANDOM@example.com"
+    _a_before3="$(_keys_for default)"
+    _inject "$addr" "<$_mroot>" "" "" "anchor move probe, before the route change" >>"$out/inject.log" 2>&1
+    _pre_chat=""
+    for _i in $(seq 1 120); do
+      for _k in $(_keys_for default); do
+        case " $_a_before3 " in *" $_k "*) continue ;; esac
+        _pre_chat="$_k"; break 2
+      done
+      sleep 1
+    done
+    [ -n "$_pre_chat" ] && echo "pre_move_session=$_pre_chat root=$_mroot" >>"$out/s8_mux_where.txt"
     _routes "[('$_mailbox2', '$_s8_prof'), ('$addr', '$_s8_prof')]" >>"$out/s8_routes.log" 2>&1 || true
     _gw_reload || true
     _b_before2="$(_keys_for "$_s8_prof")"
-    _inject "$addr" "<s8-reply@example.com>" "<s6-a@example.com>" "<s6-a@example.com>" "anchor move probe after the route change" >>"$out/inject.log" 2>&1
+    _inject "$addr" "<s8-reply@example.com>" "<$_mroot>" "<$_mroot>" "anchor move probe after the route change" >>"$out/inject.log" 2>&1
     _moved_chat=""; _delivered=0
     for _i in $(seq 1 120); do
       for _k in $(_keys_for "$_s8_prof"); do
@@ -393,6 +423,11 @@ except Exception: print("")' 2>/dev/null)"
       done
       sleep 1
     done
+    # Hand the host back in a defined state for the later phases (s6 runs AFTER this hook): addr1
+    # returns to the default workspace, the second address keeps its own route. Without this a
+    # following stage inherits this hook's experiment and judges the wrong workspace.
+    _routes "[('$_mailbox2', '$_s8_prof')]" >>"$out/s8_routes.log" 2>&1 || true
+    _gw_reload || true
     # What the product recorded (operator-readable marker §9.3) + whether the OLD workspace kept it.
     docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger.txt" 2>/dev/null || true
     docker exec "$name" bash -lc 'find /opt/data/.aimail -path "*anchor*" -name "*.json" -exec sh -c "echo {}; cat {}" \; 2>/dev/null' >"$out/s8_anchor_records.txt" 2>/dev/null || true

@@ -22,7 +22,8 @@ exist (unit tests, wheel smoke checks, other hosts).
 from __future__ import annotations
 
 import logging
-from typing import Any, List
+import os
+from typing import Any, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,37 @@ def register(ctx: Any) -> None:
         })
     except Exception as e:  # noqa: BLE001 — degrade to a V1-shaped binding, never fail load
         log("[aimail-hermes] binding context provider not installed: %s" % e)
+
+    # ── "my address" per turn ────────────────────────────────────────────────────────────────
+    # A turn runs in a profile's own scope, where no pointer exists; the address that profile owns is
+    # the one routed to it (one agent system, many workspaces). Without this the tools answered
+    # "aimail not configured for this profile" inside every routed turn (measured 2026-11-29).
+    try:
+        import aimail_base as _base_for_resolver
+
+        def _resolve_config() -> Optional[dict]:
+            agent_home = _identity.resolve_agent_home(ctx)
+            from aimail_contract import POINTER_FILE as _POINTER_FILE
+
+            pointer = os.path.join(agent_home, _POINTER_FILE)
+            try:
+                with open(pointer, encoding="utf-8") as fh:
+                    import json as _json
+
+                    doc = _json.load(fh) or {}
+                if doc.get("email") and doc.get("system_id"):
+                    from aimail_base import load_agent_config  # type: ignore
+
+                    cfg = load_agent_config(str(doc["system_id"]), str(doc["email"]))
+                    if cfg:
+                        return cfg
+            except Exception:  # noqa: BLE001 — no pointer is the normal case under multiplexing
+                pass
+            return _identity.binding_for_profile(_identity.current_profile_name())
+
+        _base_for_resolver.set_config_resolver(_resolve_config)
+    except Exception as e:  # noqa: BLE001 — degrade to the pointer-only behaviour
+        log("[aimail-hermes] per-turn config resolver not installed: %s" % e)
 
     def _unload() -> None:
         for adapter in list(_ADAPTERS):

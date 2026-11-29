@@ -217,7 +217,7 @@ while [ -n "$_queue" ]; do
   for h in $_queue; do
     if [ "$_n" -lt "$CONC" ]; then _wave="$_wave $h"; _n=$((_n+1)); else _rest="$_rest $h"; fi
   done
-  echo "   wave:$ _wave"
+  echo "   wave:$_wave"
   pids=""
   for h in $_wave; do
     ( run_host "$h" ) >"$WORK/$h.console.log" 2>&1 &

@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from aimail_contract import BINDING_FILE  # single source of the binding file name
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "pysdk"))
@@ -127,3 +128,17 @@ def test_a_route_change_is_an_anchor_move(machine, monkeypatch):
     assert moved, "the abandonment must be recorded (a silent re-rank is unobservable to ops)"
     assert moved[-1]["edge"] == "thread"
     assert moved[-1]["moved_from"], "the marker must name the foreign anchor"
+
+
+def test_a_binding_is_found_by_its_exact_address(machine, monkeypatch):
+    """The reply path names the mailbox, so nothing has to be inferred from routing or the profile."""
+    home = machine / "aimail"
+    monkeypatch.setenv("AIMAIL_HOME", str(home))
+    leaf = home / "systems" / "system-1" / "owner_test.local"
+    leaf.mkdir(parents=True)
+    (leaf / BINDING_FILE).write_text(
+        json.dumps({"email": "owner@test.local", "system_id": "system-1",
+                    "api_key": "k", "gateway_url": "http://gw"}), encoding="utf-8")
+    assert identity.config_for_address("OWNER@test.local")["api_key"] == "k"
+    assert identity.config_for_address("nobody@test.local") is None
+    assert identity.config_for_address("") is None

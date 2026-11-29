@@ -117,7 +117,7 @@ class HermesRuntime:
         routed_workspace = _identity.profile_home(routed_profile, self._ctx)
         cur_anchor = _thread.anchor_of(address, routed_workspace)
         edge = _thread.resolve_session(
-            aimail_dir=_base.aimail_log_path(address).parent / "mail",
+            aimail_dir=_identity.mail_dir_for(address),
             root=root, current_anchor=cur_anchor,
             session_id_fn=lambda: _thread.chat_id_for(root, cur_anchor))
         chat_id = edge["session_id"]

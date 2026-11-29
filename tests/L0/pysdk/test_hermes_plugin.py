@@ -362,3 +362,49 @@ def test_render_inbound_marks_external_provenance():
     text = render_inbound({"subject": "s", "from": "x@ext", "body": "b"})
     assert text.startswith("[AIMail inbound]")
     assert "subject: s" in text and "from: x@ext" in text and text.rstrip().endswith("b")
+
+
+# ── reply: which mailbox a session answers as (multiplex) ──────────────────────
+
+def test_reply_answers_as_the_mailbox_that_received(home, monkeypatch):
+    """The reply must go out AS the address this session received mail for.
+
+    The gateway's reply path does not run inside a profile scope, so "the profile's address" is not
+    knowable there: measured 2026-11-30 on the multiplexed host, the routed profile's inbound worked
+    while its reply died twice with "aimail not configured for this profile" — the operator saw
+    nothing and the mail looked answered. The session's own address is the only honest source.
+    """
+    import aimail_tools
+    _seed_binding(email="owner@test.local")
+    Adapter = build_adapter_class(FakeBaseAdapter, event_module=fake_event_module)
+    adapter = Adapter(None)
+    asyncio.run(adapter.adeliver(text="hi", chat_id="aimail:abc",
+                                 meta={"aimail_email": "owner@test.local",
+                                       "aimail_message_id": "<m1@ext>"},
+                                 user_id="owner@test.local"))
+    seen = {}
+
+    def fake_send_mail(**kwargs):
+        seen.update(kwargs)
+        seen["cfg"] = base._load_profile_config()
+        return {"success": True}
+
+    monkeypatch.setattr(aimail_tools, "send_mail", fake_send_mail)
+    res = asyncio.run(adapter.send("aimail:abc", "the answer", to="ext@example.com"))
+    assert getattr(res, "ok", False) is True
+    assert (seen["cfg"] or {}).get("email") == "owner@test.local", seen["cfg"]
+    # §6.6: the reply is still threaded onto the mail it answers.
+    assert seen["message_id"] == "<m1@ext>"
+    # The pin is context-local and dies with the call: a second call cannot see the first one's.
+
+    with base.config_scope({"email": "other@test.local"}):
+        assert base._load_profile_config()["email"] == "other@test.local"
+
+
+def test_config_scope_pins_one_call_only(home):
+    with base.config_scope({"email": "a@test.local"}):
+        assert base._load_profile_config()["email"] == "a@test.local"
+    with base.config_scope({"email": "b@test.local"}):
+        assert base._load_profile_config()["email"] == "b@test.local"
+    # Nothing from either scope survives: no process-wide "current address" is left behind.
+    assert (base._load_profile_config() or {}).get("email") not in ("a@test.local", "b@test.local")

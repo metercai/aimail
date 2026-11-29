@@ -20,7 +20,9 @@ import asyncio
 import threading
 from typing import Any, Dict, Optional
 
-#: Delivery timeout when the pull thread waits for the gateway loop.
+from . import identity as _identity
+
+DELIVER_TIMEOUT_S = 120.0
 DELIVER_TIMEOUT_S = 120.0
 
 
@@ -66,6 +68,7 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             self._runtime_lock = threading.Lock()
             #: chat_id → Message-ID of its last inbound mail (outbound threading, §6.6).
             self._last_inbound: Dict[str, str] = {}
+            self._chat_address: Dict[str, str] = {}   # chat_id → the mailbox this session answers
             self._inbound_lock = threading.Lock()
 
         # ── lifecycle ───────────────────────────────────────────────────
@@ -112,13 +115,19 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             the reply-to-our-reply lands here again.
             """
             try:
+                import aimail_base as _base
                 import aimail_tools as _tools
                 parent_mid = (str(reply_to or "").strip()
                               or self._last_inbound_mid(str(chat_id or "")))
-                result = _tools.send_mail(to=str(_kwargs.get("to") or ""),
-                                          subject=str(_kwargs.get("subject") or ""),
-                                          body=content or "",
-                                          message_id=parent_mid or None)
+                # Answer AS the mailbox this session served, not as "whatever profile this process is":
+                # the reply path is not inside a profile scope (measured 2026-11-30: routed profile's
+                # reply died with "aimail not configured for this profile" while inbound worked).
+                cfg = _identity.config_for_address(self._chat_address_of(str(chat_id or "")))
+                with _base.config_scope(cfg):
+                    result = _tools.send_mail(to=str(_kwargs.get("to") or ""),
+                                              subject=str(_kwargs.get("subject") or ""),
+                                              body=content or "",
+                                              message_id=parent_mid or None)
                 ok = bool(isinstance(result, dict) and result.get("success", True))
                 detail = str((result or {}).get("error", "")) if isinstance(result, dict) else ""
             except Exception as e:  # noqa: BLE001 — a send failure must be reported, not raised
@@ -136,6 +145,11 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             with self._inbound_lock:
                 return str(self._last_inbound.get(chat_id) or "")
 
+        def _chat_address_of(self, chat_id: str) -> str:
+            """The mailbox this session answered (empty when it predates the map)."""
+            with self._inbound_lock:
+                return str(self._chat_address.get(chat_id) or "")
+
         async def get_chat_info(self, chat_id: str) -> dict:
             """Minimal chat facts for host logs/UI (no mail body, no secrets)."""
             return {"id": chat_id, "name": "AIMail %s" % chat_id, "type": "dm"}
@@ -147,9 +161,14 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             # Parent id for outbound threading (§6.6): recorded here because this is the
             # one place that sees both the session (chat_id) and the mail identity.
             _mid = str((meta or {}).get("aimail_message_id") or "").strip()
-            if _mid:
-                with self._inbound_lock:
+            _addr = str((meta or {}).get("aimail_email") or user_id or "").strip()
+            with self._inbound_lock:
+                if _mid:
                     self._last_inbound[str(chat_id or "")] = _mid
+                if _addr:
+                    # Which mailbox this session answers. The gateway's reply path runs OUTSIDE the
+                    # profile scope, so "the profile's address" is not knowable there; this map is.
+                    self._chat_address[str(chat_id or "")] = _addr
             event = MessageEvent(
                 text=text,
                 message_type=MessageType.TEXT,
