@@ -60,62 +60,81 @@ def inbox(gateway, email):
     return call(gateway, "GET", f"/api/v1/public/mock-inbox?{q}")[1]
 
 
-def cmd_apply(a):
-    # The gateway verifies name+email+code as one identity (unified activation
-    # reform): the code request carries the same name the submit will use.
-    st, _ = call(a.gateway, "POST", "/api/v1/public/email-verify/send",
-                 {"email": a.email, "name": a.name})
+def _codes_in(text):
+    """Six-digit codes, the one right after "verification code" FIRST.
+
+    A plain `\b\d{6}\b` sweep also matches timestamps/ids in the same body, and the check endpoint
+    burns an attempt per rejection — measured 2026-11-29: hermes failed verify-check with a single
+    candidate that was not the code while dsh/deerflow happened to get the right one first.
+    """
+    import re
+    ctx = re.findall(r"(?:verification code|code)\D{0,24}(\d{6})", text, re.I)
+    rest = [c for c in re.findall(r"\b\d{6}\b", text)]
+    out = []
+    for c in ctx + rest:
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def _apply_once(a):
+    """Send one code, then wait (bounded) for it to show up and pass the check.
+
+    Sources, in cost order: the SMTP sink spool (a local file the relay writes), then the gateway's
+    mock inbox (404 on this build — kept as a secondary, it is authoritative when a deployment has
+    it). The wait is DEADLINE based: an attempt counter multiplied by per-call timeouts turned one
+    stuck gateway into a 15-minute hang (measured 2026-11-29).
+    """
+    import re as _re, time as _t
+    st, body = call(a.gateway, "POST", "/api/v1/public/email-verify/send",
+                    {"email": a.email, "name": a.name})
     if st not in (200, 201, 204):
-        return {"ok": False, "stage": "verify-send", "status": st}
-    codes = []
-    # 1) mock inbox (authoritative when present)
-    box = inbox(a.gateway, a.email)
-    for m in box.get("messages", []):
-        if not isinstance(m, dict):
-            continue
-        for cand in (m.get("text"), m.get("body"), m.get("html")):
-            if cand:
-                import re
-                codes += re.findall(r"\b\d{6}\b", str(cand))
-    # 2) SMTP sink spool — only the block addressed to THIS email
-    if not codes and a.spool:
-        import re, time as _t
-        for _ in range(30):
+        # 429 here is the gateway's per-email send cooldown: re-sending cannot help, and doing it
+        # anyway turned one fixture hiccup into four GAPs (measured 2026-11-29).
+        return {"ok": False, "stage": "verify-send", "status": st, "body": body}
+    deadline = _t.time() + 60
+    box = {}
+    while _t.time() < deadline:
+        codes = []
+        if a.spool:
             try:
                 txt = open(a.spool, errors="replace").read()
             except FileNotFoundError:
                 txt = ""
-            for block in re.split(r"(?m)^(?=From |To |Received:)", txt):
+            # The sink separates records with `---AIMAIL-MESSAGE---` (tests/env/lib/smtp_sink.py).
+            # Splitting on header lines merged neighbouring messages, so codes from OTHER addresses
+            # leaked in and every candidate was wrong (measured 2026-11-29: three candidates, none
+            # accepted). Newest record first: the current code is the last one written.
+            for block in reversed(txt.split("---AIMAIL-MESSAGE---")):
                 if a.email in block:
-                    found = re.findall(r"\b\d{6}\b", block)
-                    if found:
-                        codes = found[-1:]
-                        break
-            if codes:
-                break
-            _t.sleep(0.5)
-    if not codes:
-        return {"ok": False, "stage": "inbox", "inbox": box}
-    seen, cands = set(), []
-    for c in reversed(codes):          # newest message first
-        if c not in seen:
-            seen.add(c); cands.append(c)
-    checked = None
-    for c in cands[:3]:                # the endpoint has a small attempt budget
-        st, _ = call(a.gateway, "POST", "/api/v1/public/email-verify/check",
-                     {"email": a.email, "name": a.name, "code": c})
-        if st in (200, 201, 204):
-            checked = c
-            break
-    if not checked:
-        return {"ok": False, "stage": "verify-check", "candidates": cands[:3], "inbox": box}
-    st, body = call(a.gateway, "POST", "/api/v1/public/apply-address",
-                    {"email": a.email, "name": a.name, "agentname": a.agentname,
-                     "domain": a.domain, "email_verify_code": checked})
-    if st != 201 or not body.get("activation_code"):
-        return {"ok": False, "stage": "apply", "status": st, "body": body}
-    return {"ok": True, "address": body["address"],
-            "activation_code": body["activation_code"]}
+                    codes += _codes_in(block)
+        if not codes:
+            box = inbox(a.gateway, a.email)
+            for m in box.get("messages", []):
+                if not isinstance(m, dict):
+                    continue
+                for cand in (m.get("text"), m.get("body"), m.get("html")):
+                    if cand:
+                        codes += _codes_in(str(cand))
+        seen, cands = set(), []
+        for c in codes:
+            if c not in seen:
+                seen.add(c); cands.append(c)
+        for c in cands[:3]:                # the endpoint has a small attempt budget
+            st2, body2 = call(a.gateway, "POST", "/api/v1/public/apply-address",
+                              {"email": a.email, "name": a.name, "agentname": a.agentname,
+                               "domain": a.domain, "email_verify_code": c})
+            if st2 == 201 and body2.get("activation_code"):
+                return {"ok": True, "address": body2["address"],
+                        "activation_code": body2["activation_code"]}
+            if st2 not in (400, 403, 422):     # a real error, not "wrong/expired code"
+                return {"ok": False, "stage": "apply", "status": st2, "body": body2}
+        _t.sleep(1)
+    return {"ok": False, "stage": "verify-check", "inbox": box, "candidates": cands[:3]}
+
+
+def cmd_apply(a):
+    return _apply_once(a)
 
 
 def cmd_wl(a):

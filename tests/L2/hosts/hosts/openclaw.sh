@@ -108,31 +108,35 @@ PY
       }
       # openclaw exposes plugin tools through the meta-tool surface: the model must
       # dispatch by id (dispatch_action), not call aimail_address directly.
-      _bind() {
+      _bind() {  # _bind <addr> <code> <want-count>
         # Three bounded attempts. Measured 2026-11-27: with one retry the host still lost the turn
         # (the model answered without dispatching at all -- aimail-logs stayed empty, so there was
         # not even a wrong code to compare). Each attempt is recorded; nothing is silent.
+        #
+        # The effect watched is the BINDING COUNT reaching <want-count>, not "a binding file exists":
+        # with the old watch the second bind returned immediately because the first address already
+        # satisfied it, and S4 reported "only 1 binding(s) after the second activation".
         local _a=0
         while [ "$_a" -lt 3 ]; do
           _a=$((_a+1))
-          local _watch="ls /app/.aimail/systems/*/*/agentmail.json"   # contract-allowed: in-container fixture glob
+          local _watch="test \"\$(ls -d /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l)\" -ge ${3:-1}"   # contract-allowed: in-container fixture counts the SDK binding files
           if [ "$_a" = 1 ]; then
             _turn "Dispatch exactly this tool call and nothing else -- tool id aimail_address, args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. The code has five dash-separated groups; copy it character by character. Report only the tool result." "$_watch"
           else
             echo "RETRY $_a: still no binding, asking again with the literal call" >> /tmp/turns.log
             _turn "You did not dispatch it. Use dispatch_action now with id aimail_address and args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. Copy the code character by character. Do not explain, just dispatch and report the raw result." "$_watch"
           fi
-          ls /app/.aimail/systems/*/*/agentmail.json >/dev/null 2>&1 && return 0  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
+          eval "$_watch" >/dev/null 2>&1 && return 0
         done
         echo "RETRY: $((_a-1)) retries exhausted without a binding" >> /tmp/turns.log
         return 1
       }
-      _bind "$AH" "$AC"
+      _bind "$AH" "$AC" 1
       _ph bind_done
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b1 2>/dev/null || echo 0 > /out/b1
       if [ -n "$SECOND" ]; then
         SADDR="${SECOND%%|*}"; SCODE="${SECOND##*|}"
-        _bind "$SADDR" "$SCODE"
+        _bind "$SADDR" "$SCODE" 2
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b2 2>/dev/null || echo 0 > /out/b2
       fi
       if [ "$LIFECYCLE" = "1" ]; then

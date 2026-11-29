@@ -199,13 +199,27 @@ except Exception: print("")' 2>/dev/null)"
 }
 
 # ── every host at once ──────────────────────────────────────────────────────────────────────────
-echo "── hosts: $HOSTS  (concurrent, one gateway)"
-pids=""
-for h in $HOSTS; do
-  ( run_host "$h" ) >"$WORK/$h.console.log" 2>&1 &
-  pids="$pids $!"
+# Bounded concurrency: every host shares ONE gateway and ONE LLM key, and five full host images on
+# one machine starve each other (measured 2026-11-29: a 5-wide run took 23 min and lost two hosts to
+# turn timeouts). L2_CONCURRENCY caps how many run at once; they are still parallel, just not all at
+# the same time, and the queue is deterministic (host order).
+CONC="${L2_CONCURRENCY:-3}"
+echo "── hosts: $HOSTS  (concurrent, one gateway, at most $CONC at a time)"
+_queue="$HOSTS"
+while [ -n "$_queue" ]; do
+  _wave=""; _rest=""; _n=0
+  for h in $_queue; do
+    if [ "$_n" -lt "$CONC" ]; then _wave="$_wave $h"; _n=$((_n+1)); else _rest="$_rest $h"; fi
+  done
+  echo "   wave:$ _wave"
+  pids=""
+  for h in $_wave; do
+    ( run_host "$h" ) >"$WORK/$h.console.log" 2>&1 &
+    pids="$pids $!"
+  done
+  for p in $pids; do wait "$p"; done
+  _queue="$_rest"
 done
-for p in $pids; do wait "$p"; done
 
 # Replay the per-host consoles in a stable order (a green is auditable from the CI log alone) and
 # aggregate the rows: a shared counter cannot work across subshells.
