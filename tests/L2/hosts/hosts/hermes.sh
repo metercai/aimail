@@ -253,13 +253,23 @@ PY' 2>/dev/null)"
       # empty, and a profile only gets its provider three-piece (model.provider/default/base_url/api_key)
       # once it has run. Copying it is what makes B a runnable profile at a different path — i.e. a
       # second anchor — instead of an empty shell that dies on "Or set OPENROUTER_API_KEY".
-      { docker exec "$name" bash -lc 'set -x; pkill -f "hermes --yolo gateway" 2>/dev/null; sleep 2; rm -rf /opt/data/profile-b; mkdir -p /opt/data/profile-b; cp /opt/l2home/config.yaml /opt/data/profile-b/config.yaml 2>&1; chown -R 10000:10000 /opt/data/profile-b; ls -la /opt/data/profile-b | head -8'; } >"$out/s8_b_build.log" 2>&1 || true
+      # B = A's WHOLE profile (the CLI's own initialisation, the resolved provider three-piece, the
+      # plugin/platform section) at a NEW path, minus its sessions. A hand-built directory is not an
+      # initialised profile: the CLI then falls back to "Or set OPENROUTER_API_KEY" (measured).
+      # NOTE the kill-by-PID: `pkill -f "hermes --yolo gateway"` also matches THIS exec's own command
+      # line (the pattern is in it), so it killed itself and everything after it never ran — the
+      # profile was never built and every later step looked like "hermes is not configured"
+      # (measured 2026-11-29: the build log held exactly one line, the pkill).
+      # Stop A's gateway with the PRODUCT's own command: the running process is not the CLI wrapper
+      # (`--yolo gateway run` is not in its cmdline), so pgrep/pkill missed it and B's gateway refused
+      # to start ("A gateway is already running (PID ...)" — measured 2026-11-29).
+      { docker exec "$name" bash -lc 'set -x; HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=/opt/l2home /opt/hermes/bin/hermes gateway stop >/dev/null 2>&1 || true; sleep 3; rm -rf /opt/data/profile-b; mkdir -p /opt/data/profile-b; (cd /opt/l2home && tar -cf - . 2>/dev/null) | (cd /opt/data/profile-b && tar -xf - 2>/dev/null); rm -rf /opt/data/profile-b/sessions; chown -R 10000:10000 /opt/data/profile-b; ls -la /opt/data/profile-b | head -8'; } >"$out/s8_b_build.log" 2>&1 || true
       # A's runtime config is the reference: it is what a working profile ends up with. Dump both
       # (redacted) so a failed setup is diagnosable without another run.
       docker exec "$name" bash -lc 'sed -E "s/(key|token|secret)[^:]*:.*/\1: <redacted>/I" /opt/l2home/config.yaml 2>/dev/null | head -40' >"$out/s8_a_config.txt" 2>&1 || true
       docker exec "$name" bash -lc 'sed -E "s/(key|token|secret)[^:]*:.*/\1: <redacted>/I" /opt/data/profile-b/config.yaml 2>/dev/null | head -40' >"$out/s8_b_config.txt" 2>&1 || true
       _prof "$_s8_b_home" "hermes --yolo -z 'Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"email\":\"$addr\",\"gateway_url\":\"$GW_URL\"}. Call it exactly once, then report the tool result verbatim.'" >"$out/s8_bind_b.log" 2>&1 || true
-      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/data/profile-b AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=/opt/data/profile-b; : > /tmp/gw2b.log; setsid nohup /opt/hermes/bin/hermes --yolo gateway run >/tmp/gw2b.log 2>&1 & sleep 8; true' >/dev/null 2>&1 || true
+      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/data/profile-b AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=/opt/data/profile-b; : > /tmp/gw2b.log; setsid nohup /opt/hermes/bin/hermes --yolo gateway run --replace >/tmp/gw2b.log 2>&1 & i=0; while [ $i -lt 60 ]; do grep -qE "SSE reconcile|No messaging platforms enabled" /tmp/gw2b.log 2>/dev/null && break; i=$((i+1)); sleep 2; done; true' >/dev/null 2>&1 || true
       # 6) reply on A's thread root: must be acked, must be recorded as anchor-moved.
       python3 - "$addr" "$((GW_SMTP + 1))" <<'PY8' >>"$out/inject.log" 2>&1
 import smtplib, sys
@@ -271,13 +281,34 @@ m["In-Reply-To"] = "<s6-a@example.com>"; m["References"] = "<s6-a@example.com>"
 m.set_content("anchor move probe after the profile move")
 s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("s8_sent")
 PY8
-      _s8_acks_before="$(ledger_count "$out/audit.log" ack)"
-      if l2_wait_ack "$out" 120 "$_s8_acks_before"; then _s8_ack=1; else _s8_ack=0; fi
+      # Delivery evidence = a NEW session in profile B (the session id carries B's anchor, so reusing
+      # A's session is impossible by construction; a new key IS the proof that B took the mail).
+      # Counting acks was unreliable: the ledger watcher flushes in batches, so a stale baseline plus
+      # one tick looks like a fresh ack (measured 2026-11-29 — "acked" while nothing had landed).
+      _s8_ack=0; _s8_b_chats=""
+      for _i in $(seq 1 120); do
+        _s8_b_chats="$(docker exec "$name" bash -lc 'python3 - <<PY 2>/dev/null
+import json
+try: d=json.load(open("/opt/data/profile-b/sessions/sessions.json"))
+except Exception: d={}
+s=d.get("sessions",d) if isinstance(d,dict) else {}
+print(" ".join(sorted(s.keys())))
+PY' 2>/dev/null)"
+        for _c in $_s8_b_chats; do
+          case " $_s8_a_chats " in *" $_c "*) continue ;; esac
+          _s8_ack=1; break 2
+        done
+        sleep 1
+      done
       docker exec "$name" bash -lc 'cat /tmp/gw2b.log 2>/dev/null' >"$out/s8_b_hostlog.txt" 2>/dev/null || true
       docker exec "$name" bash -lc 'cat /opt/data/profile-b/sessions/sessions.json 2>/dev/null' >"$out/s8_b_sessions.json" 2>/dev/null || true
+      # The scenario counts as SET UP only when profile B also attached its stream: a re-bound profile
+      # whose gateway never armed cannot judge the product (the mail would just sit pending), and the
+      # honest verdict there is GAP, not RED.
       _s8_bound_b=0
       if grep -qa '"action"[[:space:]]*:[[:space:]]*"bind"' "$out/s8_bind_b.log" 2>/dev/null \
-         && grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_b.log" 2>/dev/null; then
+         && grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_b.log" 2>/dev/null \
+         && grep -qaE "SSE reconcile|No messaging platforms enabled" "$out/s8_b_hostlog.txt" 2>/dev/null; then
         _s8_bound_b=1
       fi
       python3 - "$out" "$_s8_a_anchor" "$_s8_a_chats" "$_s8_ack" "$_s8_bound_b" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
