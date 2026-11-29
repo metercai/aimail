@@ -156,7 +156,12 @@ def test_deliver_creates_thread_then_run_with_idempotency_key(home, monkeypatch)
     assert calls[1][0].endswith("/runs")
     assert calls[1][1]["metadata"]["aimail_thread_root"] == "m1@ext"
     assert calls[1][2]["Idempotency-Key"] == "aimail:<m1@ext>"
-    assert calls[0][1]["thread_id"] == thread_mod.thread_id_for("system-1", "a@test.local", "m1@ext")
+    # The thread identity carries the ANCHOR (contract §9.2 I2): the same thread under another
+    # workspace must resolve to a different host thread, so the id is keyed by (…, anchor).
+    _anchor = thread_mod.anchor_of("a@test.local", rt.workspace_path)
+    assert _anchor, "this host has a workspace, so an anchor must be computed"
+    assert calls[0][1]["thread_id"] == thread_mod.thread_id_for(
+        "system-1", "a@test.local", "m1@ext", _anchor)
 
 
 def test_deliver_raises_when_the_run_is_refused(home, monkeypatch):
@@ -214,7 +219,9 @@ def test_deliver_reads_back_the_run_before_acking(home, monkeypatch):
                            "body": {"message_id": "<m11@x>"}})
     assert res["status"] == "accepted"
     assert gets and gets[-1].endswith("/api/threads/%s/runs/run-9"
-                                      % thread_mod.thread_id_for("system-1", "a@test.local", "m11@x"))
+                                      % thread_mod.thread_id_for(
+                                          "system-1", "a@test.local", "m11@x",
+                                          thread_mod.anchor_of("a@test.local", rt.workspace_path)))
 
 
 def test_deliver_does_not_ack_a_run_the_host_marked_failed(home, monkeypatch):

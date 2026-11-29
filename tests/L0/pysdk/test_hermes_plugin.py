@@ -261,7 +261,10 @@ def test_runtime_deliver_accepts_and_mentions_the_thread(home):
     assert result["status"] == "accepted"
     call = bridge.calls[0]
     assert "Hello" in call["text"] and "body text" in call["text"]
-    assert call["chat_id"] == thread_mod.chat_id_for("m1@ext")
+    # hermes is single-address, but an address can move between profiles: the session id carries the
+    # profile's anchor so a thread can never be reused across profiles (contract §9.2 I2 / C16).
+    assert call["chat_id"] == thread_mod.chat_id_for(
+        "m1@ext", thread_mod.anchor_of("a@test.local", rt.workspace_path))
     assert call["meta"]["aimail_email"] == "a@test.local"
 
 

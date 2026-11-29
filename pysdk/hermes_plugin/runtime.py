@@ -105,7 +105,28 @@ class HermesRuntime:
         # A reply to OUR reply carries our outbound Message-ID as references[0]; the
         # binding's alias index turns that back into the conversation it belongs to (§6.6).
         root = _outbound.resolve_root(payload, headers, _outbound.binding_dir(cfg))
-        chat_id = _thread.chat_id_for(root)
+        # ── anchor of THIS delivery (contract §9.2 I2 / §16 C16) ────────────────────────────────
+        # hermes is one profile = one address = one SSE, but an address can be unbound from profile A
+        # and bound to profile B: the thread's session then belongs to A's anchor. The edge must be
+        # abandoned, the mail re-ranked inside B, and the abandonment recorded (otherwise a silent
+        # re-rank is indistinguishable from "this thread is new").
+        address = str(cfg.get("email") or mail.get("email") or "")
+        cur_anchor = _thread.anchor_of(address, self.workspace_path)
+        edge = _thread.resolve_session(
+            aimail_dir=_base.aimail_log_path(address).parent / "mail",
+            root=root, current_anchor=cur_anchor,
+            session_id_fn=lambda: _thread.chat_id_for(root, cur_anchor))
+        chat_id = edge["session_id"]
+        if edge["kind"] == "anchor-moved":
+            self._log("[aimail-hermes] anchor-moved: thread %s belongs to another profile — "
+                      "edge=thread from=%s to=%s (contract §9.2 I2)"
+                      % (root or "(none)", edge["moved_from"][:12], (cur_anchor or "")[:12]))
+            try:
+                from v2 import events as _events
+                _events.log_event(address, "anchor", edge="thread", moved=True,
+                                  moved_from=edge["moved_from"][:16], anchor=cur_anchor[:16])
+            except Exception:  # noqa: BLE001
+                pass
 
         enriched = _base.process_inbound_mail(payload, headers)
         if enriched is None:

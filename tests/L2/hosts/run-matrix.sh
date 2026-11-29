@@ -156,7 +156,8 @@ run_host() {  # run_host <host>
     fresh="$(python3 "$V2/lib/gw.py" code --gateway "$GW_URL" --key "$GW_ADMIN" --identity "$GW_SID" \
         --system "$GW_SID" --domain test.local --addr "$addr" 2>&1 || true)"
     ncode="$(printf '%s' "$fresh" | python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("activation_code") or "")
+try:
+    d=json.load(sys.stdin); print(d.get("code") or d.get("activation_code") or "")
 except Exception: print("")' 2>/dev/null)"
     if [ -z "$ncode" ]; then
       echo "no binding and no fresh code could be minted ($fresh)" >> "$out/inject.log"

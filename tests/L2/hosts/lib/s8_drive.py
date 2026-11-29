@@ -21,6 +21,7 @@ writes that count into the evidence, so "0 rewritten" can never look like a pass
 from __future__ import annotations
 
 import argparse
+import hashlib
 import glob
 import json
 import os
@@ -67,6 +68,39 @@ def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float
                 % (os.path.basename(f), d["session_id"], foreign))
         except Exception as e:  # noqa: BLE001
             log("thread-meta rewrite failed: %s (%s)" % (f, e))
+    if hits:
+        return hits
+
+    # pysdk keeps the same fact in its own edge record ({aimail_dir}/anchor/<xx>/<hash>.json,
+    # v2/thread.py): one anchor per thread root. Same setup, different layout — the driver must not
+    # assume one SDK's file shape (that assumption is what left deerflow's C16 unprovable).
+    pattern2 = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "mail", "anchor",
+                            "*", "*.json")
+    files2 = glob.glob(pattern2)
+    while not files2 and time.monotonic() < deadline:
+        time.sleep(2.0)
+        files2 = glob.glob(pattern2)
+    log("anchor-record probe: %d file(s) matching %s" % (len(files2), pattern2))
+    for f in files2:
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except Exception as e:  # noqa: BLE001
+            log("anchor-record unreadable: %s (%s)" % (f, e))
+            continue
+        if not d.get("session_id"):
+            continue
+        was = d.get("anchor") or ""
+        d["workspace_path"] = foreign
+        # A marker the product can never produce itself: it only has to differ from the current one,
+        # and naming it `foreign:` keeps the evidence readable (moved_from=<this>).
+        d["anchor"] = "foreign:" + hashlib.sha256(foreign.encode("utf-8")).hexdigest()[:24]
+        try:
+            json.dump(d, open(f, "w", encoding="utf-8"), indent=2)
+            hits += 1
+            log("anchor-record %s: session_id=%s anchor %s -> %s"
+                % (os.path.basename(f), d["session_id"], (was or "-")[:12], d["anchor"][:20]))
+        except Exception as e:  # noqa: BLE001
+            log("anchor-record rewrite failed: %s (%s)" % (f, e))
     return hits
 
 
@@ -83,6 +117,12 @@ def dispatch_evidence(aimail_home: str) -> dict:
             try:
                 rec = json.loads(line)
             except Exception:  # noqa: BLE001
+                continue
+            if rec.get("event") == "anchor" and rec.get("moved"):
+                out["lines"] += 1
+                out["anchor"] = "anchor-moved"
+                out["edge"] = str(rec.get("edge") or "")
+                out["from"] = str(rec.get("moved_from") or "")
                 continue
             if rec.get("event") != "dispatch":
                 continue

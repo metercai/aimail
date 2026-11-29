@@ -107,16 +107,22 @@ ledger_flatten_final() {  # ledger_flatten_final <container> <out> <find-root>..
 
 # Wait for the ack event in the flattened ledger. Records the outcome (not the verdict) in
 # inject.log so a failure can be read afterwards: `ledger_ack=1 wait_s=N` / `ledger_ack=0 wait_s=N`.
-l2_wait_ack() {  # l2_wait_ack <out> [seconds]
-  local out="$1" n="${2:-120}" _i=0
+l2_wait_ack() {  # l2_wait_ack <out> [seconds] [baseline-count]
+  # A baseline makes the wait count-based: a probe sent after N acks must produce the (N+1)-th. Without
+  # it, any earlier ack in the same ledger satisfies the wait — measured 2026-11-29 on the hermes
+  # profile-move probe, which reported "acked" while nothing had been delivered at all.
+  local out="$1" n="${2:-120}" base="${3:-}" _i=0
   while [ "$_i" -lt "$n" ]; do
-    if ledger_has "$out/audit.log" ack; then
+    if [ -n "$base" ]; then
+      [ "$(ledger_count "$out/audit.log" ack)" -gt "$base" ] 2>/dev/null && {
+        echo "ledger_ack=1 wait_s=$_i acks_before=$base" >>"$out/inject.log"; return 0; }
+    elif ledger_has "$out/audit.log" ack; then
       echo "ledger_ack=1 wait_s=$_i" >>"$out/inject.log"
       return 0
     fi
     sleep 1; _i=$((_i+1))
   done
-  echo "ledger_ack=0 wait_s=$n" >>"$out/inject.log"
+  echo "ledger_ack=0 wait_s=$n${base:+ acks_before=$base}" >>"$out/inject.log"
   return 1
 }
 

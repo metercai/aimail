@@ -31,6 +31,7 @@ HOST_DELIVERY_CONFIRMATION=unconfirmed  # 附 E: pysdk 宿主，无落地确认�
 HOST_SESSION_MODEL=deterministic-thread      # session id is derived from the thread root; a new id cannot occur
 HOST_RISK_ACCEPTED="owner 2026-11-25: hermes 无公开落地 API；接受 ack-未落地风险"
 HOST_CAN_ALLOCATE_SESSION=0  # 单 profile=单会话（S）：入站无分配接口
+HOST_ANCHOR_EDGES=profile    # 但地址可从 profile A 解绑再绑到 profile B ⇒ 存在第二个锚点，C16 受判
 HOST_FRAME_EVIDENCE=0              # no dsh-style event frames; judge on journey_state
 HERMES_IMAGE="${HERMES_IMAGE:-aimail-host-hermes:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -197,6 +198,115 @@ PYINJ
   if [ -f "$out/phase2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
     l2_wait_ack "$out" 180 || true
   fi
+
+  # ── s8 (contract C16): the address is MOVED from profile A to profile B ───────────────────────
+  # hermes is single-address PER PROFILE (one profile = one address = one SSE), but an address can be
+  # unbound from profile A and bound to profile B — that is this host's "binding in A, session was in
+  # B". The product must not reuse A's session, must deliver inside B, and must record `anchor-moved`
+  # (edge=thread, foreign anchor). Both profiles share AIMAIL_HOME on purpose: that is what makes the
+  # move visible to the SDK; only the workspace (profile home) changes, i.e. only the anchor changes.
+  case " ${STAGES:-} " in
+  *" s8 "*)
+    _anchor_of() {  # _anchor_of <addr> <workspace>  — contract §7.1, same algorithm as the SDK
+      python3 - "$1" "$2" <<'PYA'
+import hashlib, sys
+print(hashlib.sha256((sys.argv[1].lower() + "\0" + sys.argv[2]).encode()).hexdigest())
+PYA
+    }
+    _prof() {  # _prof <home> <cmd...> — run one command under a profile (hermes reads HERMES_HOME)
+      local home="$1"; shift
+      # No provider env is injected: the relocated profile carries the working provider config, and
+      # exporting OPENAI_API_KEY/OPENROUTER_API_KEY made hermes pick OpenRouter with the test key
+      # ("this is not an OpenRouter API key", measured 2026-11-29).
+      docker exec "$name" bash -lc "export HERMES_HOME=$home AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=$home; $*" 2>&1
+    }
+    # A's anchor + A's chat ids (what a cross-anchor reuse would look like).
+    # The move is modelled the way a real one happens: the SAME profile directory is relocated
+    # (/opt/l2home → /opt/data/profile-b, whose parent the CLI user can write — /opt itself cannot,
+    # anchor (contract §7.1: sha256(email + workspace), and hermes's workspace IS the profile home) —
+    # changes. Building a second profile from scratch was wrong: it lost the custom provider config
+    # and pointed the bind turn at OpenRouter (401, measured 2026-11-29).
+    _s8_a_home=/opt/l2home; _s8_b_home=/opt/data/profile-b
+    _s8_a_anchor="$(_anchor_of "$addr" "$_s8_a_home")"
+    _s8_a_chats="$(docker exec "$name" bash -lc 'python3 - <<PY 2>/dev/null
+import json
+try: d=json.load(open("/opt/l2home/sessions/sessions.json"))
+except Exception: d={}
+s=d.get("sessions",d) if isinstance(d,dict) else {}
+print(" ".join(sorted(s.keys())))
+PY' 2>/dev/null)"
+    # 1) unbind in A (the product action). Its answer advertises the next step: the binding is
+    #    archived locally with the key bytes kept, so the same address can be re-bound without a code.
+    _prof "$_s8_a_home" "hermes --yolo -z 'Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$addr\"}. Call it exactly once, then report the tool result verbatim.'" >"$out/s8_unbind_a.log" 2>&1 || true
+    if ! grep -qa '"action"[[:space:]]*:[[:space:]]*"unbind"' "$out/s8_unbind_a.log" 2>/dev/null \
+       && ! grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_unbind_a.log" 2>/dev/null; then
+      echo "s8: profile A did not unbind (see s8_unbind_a.log) — scenario not set up" >"$out/s8.err"
+    else
+      # 2) stop A's gateway (profile A is gone), 3) relocate the profile (the anchor changes),
+      # 4) re-bind the same address in the relocated profile (code-less restore), 5) boot its gateway.
+      docker exec "$name" bash -lc 'pkill -f "hermes --yolo gateway" 2>/dev/null; sleep 2; rm -rf /opt/data/profile-b; mv /opt/l2home /opt/data/profile-b' >/dev/null 2>&1 || true
+      _prof "$_s8_b_home" "hermes --yolo -z 'Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"email\":\"$addr\",\"gateway_url\":\"$GW_URL\"}. Call it exactly once, then report the tool result verbatim.'" >"$out/s8_bind_b.log" 2>&1 || true
+      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/data/profile-b AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=/opt/data/profile-b; : > /tmp/gw2b.log; setsid nohup /opt/hermes/bin/hermes --yolo gateway run >/tmp/gw2b.log 2>&1 & sleep 8; true' >/dev/null 2>&1 || true
+      # 6) reply on A's thread root: must be acked, must be recorded as anchor-moved.
+      python3 - "$addr" "$((GW_SMTP + 1))" <<'PY8' >>"$out/inject.log" 2>&1
+import smtplib, sys
+from email.message import EmailMessage
+addr, port = sys.argv[1], int(sys.argv[2])
+m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr
+m["Subject"] = "Re: C8 threading probe"; m["Message-ID"] = "<s8-reply@example.com>"
+m["In-Reply-To"] = "<s6-a@example.com>"; m["References"] = "<s6-a@example.com>"
+m.set_content("anchor move probe after the profile move")
+s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("s8_sent")
+PY8
+      _s8_acks_before="$(ledger_count "$out/audit.log" ack)"
+      if l2_wait_ack "$out" 120 "$_s8_acks_before"; then _s8_ack=1; else _s8_ack=0; fi
+      docker exec "$name" bash -lc 'cat /tmp/gw2b.log 2>/dev/null' >"$out/s8_b_hostlog.txt" 2>/dev/null || true
+      docker exec "$name" bash -lc 'cat /opt/data/profile-b/sessions/sessions.json 2>/dev/null' >"$out/s8_b_sessions.json" 2>/dev/null || true
+      _s8_bound_b=0
+      if grep -qa '"action"[[:space:]]*:[[:space:]]*"bind"' "$out/s8_bind_b.log" 2>/dev/null \
+         && grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_b.log" 2>/dev/null; then
+        _s8_bound_b=1
+      fi
+      python3 - "$out" "$_s8_a_anchor" "$_s8_a_chats" "$_s8_ack" "$_s8_bound_b" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
+import json, os, sys
+out, a_anchor, a_chats, acked, bound_b = sys.argv[1:6]
+audit = os.path.join(out, "audit.log")
+moved, edge, frm = "", "", ""
+try:
+    for line in open(audit, encoding="utf-8", errors="replace"):
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if rec.get("event") == "anchor" and rec.get("moved"):
+            moved, edge, frm = "anchor-moved", rec.get("edge") or "", rec.get("moved_from") or ""
+except Exception:
+    pass
+b_chats = []
+try:
+    doc = json.load(open(os.path.join(out, "s8_b_sessions.json"), encoding="utf-8"))
+    s = doc.get("sessions", doc) if isinstance(doc, dict) else {}
+    b_chats = sorted(s.keys())
+except Exception:
+    pass
+a_list = a_chats.split()
+new_ids = [c for c in b_chats if c not in a_list]
+used = new_ids[0] if new_ids else (b_chats[0] if b_chats else "")
+print(json.dumps({
+    "acked": acked == "1", "moved": moved == "anchor-moved", "anchor": moved,
+    "edge": edge, "moved_from": frm,
+    # rewritten=0 ⇒ the fixture never completed the move (profile B did not bind), so the case must
+    # report GAP instead of blaming the product for a scenario it could not set up.
+    "rewritten": 1 if bound_b == "1" else 0,
+    "foreign_session": a_list[0] if a_list else "",
+    "used": used, "landed": used,
+    # A cross-anchor reuse would show up as B carrying A's very chat id.
+    "leaks": bool(b_chats) and all(c in a_list for c in b_chats),
+}, indent=2))
+PY8J
+    fi
+    ;;
+  esac
 
   # ── phase 3 (optional): contract C8 host side — same thread ⇒ same session ─────────
   # Runs inside the SAME container so the binding survives. Measured: the profile's session store

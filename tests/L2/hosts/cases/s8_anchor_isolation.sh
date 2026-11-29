@@ -24,8 +24,13 @@ CASE="S8 anchor isolation"   # never inherit the previous label
 
 # A host with no allocatable session has no anchor to isolate (pi: session identity belongs to the
 # CLI). Same capability bit the C8 allocation half uses — see contract §16 C8 证明范围 + 附 E.
-if [ "${HOST_CAN_ALLOCATE_SESSION:-1}" = "0" ]; then
-  na_scope "S8 anchor isolation — host cannot allocate sessions (contract §11 创建/§16 C8 证明范围): no second anchor exists to cross"
+# C16's proof scope needs a SECOND ANCHOR (a place a recorded session can belong to). A host can have
+# one without any session-allocation API: hermes is one profile = one address, but an address can be
+# unbound from profile A and bound to profile B — that is exactly "binding in A, session was in B"
+# (owner ruling 2026-11-29: verify it, do not file it as N/A). A host declares that dimension with
+# HOST_ANCHOR_EDGES (e.g. `profile`); without it AND without allocation there is nothing to cross.
+if [ "${HOST_CAN_ALLOCATE_SESSION:-1}" = "0" ] && [ -z "${HOST_ANCHOR_EDGES:-}" ]; then
+  na_scope "S8 anchor isolation — no second anchor: the host does not allocate sessions and has no other anchor dimension (contract §11 创建/§16 C16 证明范围)"
   return 0 2>/dev/null || exit 0
 fi
 
