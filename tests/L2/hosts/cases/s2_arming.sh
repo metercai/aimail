@@ -12,8 +12,16 @@ log="$out/host.log"
 audit="$out/audit.log"
 addr="${2:-}"
 
-if [ -s "$audit" ] && grep -qa '"event":"stream"' "$audit"; then
-  n=$(grep -ac '"event":"stream"' "$audit")
+# Adapters that flatten the ledger when their container finishes (py hosts) write audit.log AFTER
+# the journey returns: give the PRODUCT log a bounded moment to appear. Waiting on the product log is
+# not the same as polling the database.
+for _ in $(seq 1 90); do
+  ledger_has "$audit" stream && break
+  sleep 1
+done
+
+if ledger_has "$audit" stream; then
+  n=$(ledger_count "$audit" stream)
   pass "pull armed (SDK ledger: $n stream event(s))"
   # The ordering property is still worth having when the host log carries it: an arming line that
   # precedes the last "no agent-scope binding" complaint means the pull was armed before the binding

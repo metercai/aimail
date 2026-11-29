@@ -33,14 +33,12 @@ else
   return 0
 fi
 
-# A host whose adapter writes the ledger at collection time may not have flushed it yet: give the
-# product log a bounded moment (never a poll of the database) before calling a missing ack a defect.
-if [ -s "$out/audit.log" ] && ! grep -qa '"event":"ack"' "$out/audit.log"; then
-  for _ in $(seq 1 30); do
-    grep -qa '"event":"ack"' "$out/audit.log" && break
-    sleep 1
-  done
-fi
+# A host whose adapter flattens the ledger when its container finishes (py hosts) writes audit.log
+# AFTER the journey returns: wait for the PRODUCT log (bounded), never for the database.
+for _ in $(seq 1 90); do
+  ledger_has "$out/audit.log" ack && break
+  sleep 1
+done
 
 # Judged ONLY from the SDK ledger (`event=ack`, docs/qa/LOG-AUDIT-2026-11-29.md): the adapter
 # flattens every agentmail.log into $out/audit.log. There is deliberately no pending-table
@@ -48,13 +46,12 @@ fi
 # ~7 ms window between "email committed" and "pending row inserted", so an address that never
 # pulled was reported as acked; the row was still `pending` afterwards). A diagnostic count is
 # still recorded in inject.log as `pending_rows_now=`, never as a verdict.
-if [ -s "$out/audit.log" ] && grep -qa '\"event\":\"ack\"' "$out/audit.log"; then
-  ackline="$(grep -a '\"event\":\"ack\"' "$out/audit.log" | tail -1)"
-  pass "queued then acked (SDK ledger: ${ackline:0:120})"
-elif grep -qa '"event":"stream"' "$out/audit.log" 2>/dev/null; then
+if ledger_has "$out/audit.log" ack; then
+  pass "queued then acked (SDK ledger: $(ledger_last "$out/audit.log" ack))"
+elif ledger_has "$out/audit.log" stream; then
   # The pull client armed (ledger stream event) and the mail was stored, yet nothing was acked:
   # that is the product failing to deliver, not a fixture gap.
-  red "pull armed but no ack event in the SDK ledger — the delivery never completed ($(grep -a '"event":"stream"' "$out/audit.log" | tail -1 | cut -c1-120))"
+  red "pull armed but no ack event in the SDK ledger — the delivery never completed ($(ledger_last "$out/audit.log" stream))"
 elif grep -qa "arming_seen=0" "$out/inject.log"; then
   # No ledger event and no arming evidence: the fixture never saw the host's pull client attach,
   # so a missing ack cannot be blamed on the product. GAP with the reason, never green.

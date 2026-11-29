@@ -41,6 +41,16 @@ host_journey() {
     --entrypoint bash "$DF_IMAGE" -lc 'sleep infinity' >/dev/null \
     || { echo "container did not start" >"$out/rc"; return 0; }
 
+  # Tail the SDK ledger into $out/audit.log WHILE the journey runs. The only other extraction runs at
+  # collection time (after the journey), which is too late for a case that judges the log: the cases
+  # saw an empty file and fell back to the pending table / host stderr. Append-only — a duplicated
+  # event is harmless for an event grep, and the final extraction rewrites the file.
+  if [ ! -f "$out/.audit-watch" ]; then
+    : > "$out/.audit-watch"
+    ( _w=0; while [ "$_w" -lt 900 ] && docker inspect "$name" >/dev/null 2>&1; do
+        docker exec "$name" bash -lc 'find /app/.aimail /root/.aimail /opt/data/.aimail -name agentmail.log -exec cat {} +' >> "$out/audit.log" 2>/dev/null
+        sleep 3; _w=$((_w+3)); done ) >/dev/null 2>&1 &
+  fi
   # ── phase 1: install + enable the extension + boot + activation turns ─────────────
   docker exec "$name" bash -lc '
     # deerflow reads models[].api_key from config.yaml and never reads $LLM_API_KEY, so the

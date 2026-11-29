@@ -54,6 +54,17 @@ host_journey() {
     --entrypoint bash "$HERMES_IMAGE" -lc 'sleep infinity' >/dev/null \
     || { echo "container did not start" >"$out/rc"; return 0; }
 
+  # Tail the SDK ledger into $out/audit.log WHILE the journey runs. The only other extraction happens
+  # at collection time (after the journey), which is too late for a case that judges the log: the
+  # cases ran against an empty file and fell back to the pending table / host stderr. Append-only —
+  # a duplicated event is harmless for an event grep, and the final extraction rewrites the file.
+  if [ ! -f "$out/.audit-watch" ]; then
+    : > "$out/.audit-watch"
+    ( _w=0; while [ "$_w" -lt 900 ] && docker inspect "$name" >/dev/null 2>&1; do
+        docker exec "$name" bash -lc 'find /opt/data/.aimail /opt/l2home/.aimail /app/.aimail /root/.aimail -name agentmail.log -exec cat {} +' >> "$out/audit.log" 2>>"$out/audit-watch.log"
+        echo "tick=$_w bytes=$(stat -c %s "$out/audit.log" 2>/dev/null || echo 0)" >> "$out/audit-watch.log"
+        sleep 3; _w=$((_w+3)); done ) >/dev/null 2>&1 &
+  fi
   # ── phase 1: install + profile + activation turns (no gateway yet) ─────────────────
   docker exec "$name" bash -lc '
     set -u
@@ -369,7 +380,9 @@ PY7
   esac
 
   # collect logs from the still-running container, then drop it
-  docker exec "$name" bash -lc 'find /opt/l2home/.aimail /app/.aimail /root/.aimail -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true; cp /opt/l2home/logs/agent.log /out/agent.log 2>/dev/null || true; cp /opt/l2home/logs/gateway.log /out/gateway.log 2>/dev/null || true; tail -n 200 /tmp/gw.log >> /out/host.log 2>/dev/null || true; tail -n 300 /out/agent.log >> /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
+  # AIMAIL_HOME is /opt/data/.aimail on this host (see :91/:419), plus the two defaults other images
+  # use: the ledger lives under the product home, and a wrong guess silently yields an empty file.
+  docker exec "$name" bash -lc 'find /opt/data/.aimail /opt/l2home/.aimail /app/.aimail /root/.aimail -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true; cp /opt/l2home/logs/agent.log /out/agent.log 2>/dev/null || true; cp /opt/l2home/logs/gateway.log /out/gateway.log 2>/dev/null || true; tail -n 200 /tmp/gw.log >> /out/host.log 2>/dev/null || true; tail -n 300 /out/agent.log >> /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
 
   if grep -q "SSE reconcile: [1-9]" "$out/agent.log" 2>/dev/null; then
