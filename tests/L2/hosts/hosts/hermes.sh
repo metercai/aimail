@@ -221,7 +221,8 @@ PYA
       docker exec "$name" bash -lc "export HERMES_HOME=$home AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=$home; $*" 2>&1
     }
     # A's anchor + A's chat ids (what a cross-anchor reuse would look like).
-    # The move is modelled the way a real one happens: the SAME profile directory is relocated
+    # Profile B is a FRESH profile at a different path — the same recipe phase 1 uses for A (shared
+    # provider config + plugin/platform section + uid 10000) so it can actually run; a moved copy
     # (/opt/l2home → /opt/data/profile-b, whose parent the CLI user can write — /opt itself cannot,
     # anchor (contract §7.1: sha256(email + workspace), and hermes's workspace IS the profile home) —
     # changes. Building a second profile from scratch was wrong: it lost the custom provider config
@@ -244,7 +245,19 @@ PY' 2>/dev/null)"
     else
       # 2) stop A's gateway (profile A is gone), 3) relocate the profile (the anchor changes),
       # 4) re-bind the same address in the relocated profile (code-less restore), 5) boot its gateway.
-      docker exec "$name" bash -lc 'pkill -f "hermes --yolo gateway" 2>/dev/null; sleep 2; rm -rf /opt/data/profile-b; mv /opt/l2home /opt/data/profile-b' >/dev/null 2>&1 || true
+      # Build B exactly the way phase 1 builds A (same shared provider config, same plugin/platform
+      # section, same uid) but with NO sessions: a fresh profile at a different path ⇒ a different
+      # anchor. `mv` of A's profile did not work: the moved profile came up without usable provider
+      # credentials ("Or set OPENROUTER_API_KEY …"), which is a fixture problem, not a product one.
+      # B's config comes from A's RUNTIME config: the image template (/opt/data/.hermes/config.yaml) is
+      # empty, and a profile only gets its provider three-piece (model.provider/default/base_url/api_key)
+      # once it has run. Copying it is what makes B a runnable profile at a different path — i.e. a
+      # second anchor — instead of an empty shell that dies on "Or set OPENROUTER_API_KEY".
+      { docker exec "$name" bash -lc 'set -x; pkill -f "hermes --yolo gateway" 2>/dev/null; sleep 2; rm -rf /opt/data/profile-b; mkdir -p /opt/data/profile-b; cp /opt/l2home/config.yaml /opt/data/profile-b/config.yaml 2>&1; chown -R 10000:10000 /opt/data/profile-b; ls -la /opt/data/profile-b | head -8'; } >"$out/s8_b_build.log" 2>&1 || true
+      # A's runtime config is the reference: it is what a working profile ends up with. Dump both
+      # (redacted) so a failed setup is diagnosable without another run.
+      docker exec "$name" bash -lc 'sed -E "s/(key|token|secret)[^:]*:.*/\1: <redacted>/I" /opt/l2home/config.yaml 2>/dev/null | head -40' >"$out/s8_a_config.txt" 2>&1 || true
+      docker exec "$name" bash -lc 'sed -E "s/(key|token|secret)[^:]*:.*/\1: <redacted>/I" /opt/data/profile-b/config.yaml 2>/dev/null | head -40' >"$out/s8_b_config.txt" 2>&1 || true
       _prof "$_s8_b_home" "hermes --yolo -z 'Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"email\":\"$addr\",\"gateway_url\":\"$GW_URL\"}. Call it exactly once, then report the tool result verbatim.'" >"$out/s8_bind_b.log" 2>&1 || true
       docker exec "$name" bash -lc 'export HERMES_HOME=/opt/data/profile-b AIMAIL_HOME=/opt/data/.aimail HERMES_PROFILE_HOME=/opt/data/profile-b; : > /tmp/gw2b.log; setsid nohup /opt/hermes/bin/hermes --yolo gateway run >/tmp/gw2b.log 2>&1 & sleep 8; true' >/dev/null 2>&1 || true
       # 6) reply on A's thread root: must be acked, must be recorded as anchor-moved.
