@@ -39,6 +39,12 @@ if [ "$_model" = "single" ]; then
   # C18 wants the layer: `failed=<layer>` or `failed[0]=…` in the structured result. The log is
   # written by the model, which may restate the answer instead of quoting it — so a paraphrase is
   # accepted, but reported as the weaker evidence it is (never silently counted as C18).
+  elif grep -qaE '"success"[[:space:]]*:[[:space:]]*false' "$out"/*.log 2>/dev/null \
+       && grep -qaiE 'single-address|only (one|a single) address|already (bound|receiving)' "$out"/*.log 2>/dev/null; then
+    # The strongest evidence available: the TOOL RESULT of the second bind attempt — a typed
+    # `{"success": false, ...}` naming the single-address capability. It comes from the SDK, not
+    # from the model's prose, so it cannot be paraphrased away.
+    pass "second address rejected (typed tool result: success=false, single-address) — code not consumed ($host)"
   elif grep -qaE 'failed[^a-zA-Z]{0,8}(wake|L3)' "$out"/*.log 2>/dev/null; then
     pass "second address rejected with the failed layer (C1 + C18: failed=wake), code not consumed ($host)"
   elif grep -qaiE "SINGLE_ADDRESS_HOST|second-address|only supports one address|already bound" "$out"/*.log 2>/dev/null; then

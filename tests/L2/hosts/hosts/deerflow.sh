@@ -263,7 +263,7 @@ for _ in range(120):
   # reads THOSE rows. Discovery is deliberate: the schema is not part of the contract, so the
   # fixture finds the store instead of hard-coding a path (hermes cost me two runs by guessing).
   case " ${STAGES:-} " in
-  *" s6 "*|*" s7 "*)
+  *" s6 "*|*" s7 "*|*" s8 "*)
     _s6_inject() {
       python3 - "$addr" "$((GW_SMTP + 1))" "$1" "$2" "$3" <<'PY6' >>"$out/inject.log" 2>&1
 import smtplib, sys
@@ -414,6 +414,23 @@ print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "re
 PY7
         fi
       fi
+      ;;
+    esac
+    # ── s8 (contract C16): the thread's recorded session belongs to ANOTHER anchor ──────────
+    case " ${STAGES:-} " in
+    *" s8 "*)
+      # Same driver as dsh/openclaw (one implementation): it rewrites the SDK thread meta's
+      # workspace_path to a foreign anchor, sends a reply on that thread, and reads back whether the
+      # product acked it in the CURRENT anchor and recorded `anchor-moved`. deerflow's thread store
+      # lives in its app DB, so the session list comes from `threads_db.py list` (the enumerator its
+      # s6/s7 already use) instead of a directory glob.
+      docker exec "$name" python3 /opt/v2lib/s8_drive.py \
+        --addr "$addr" --smtp-port "$((GW_SMTP + 1))" \
+        --db /gw/storage/aimail.db --out /out \
+        --session-root /app/backend/.deer-flow/data \
+        --session-cmd "python3 /opt/v2lib/threads_db.py list /app/backend/.deer-flow/data/deerflow.db" \
+        --aimail-home /app/.aimail --settle 20 \
+        >> "$out/s8_drive.log" 2>&1 || true
       ;;
     esac
     ;;
