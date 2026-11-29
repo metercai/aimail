@@ -103,7 +103,10 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) TURN_WINDOW="${WELCOME_TIMEOUT:-600}" ;;
   *)                    TURN_WINDOW="${WELCOME_TIMEOUT:-300}" ;;
 esac
-SPOOL="$GW_HOME/mail.spool"
+# SINK/SPOOL may be owned by the session (one sink for every agent on the runner);
+# standalone cells fall back to their own workdir.
+SPOOL="${SPOOL:-$GW_HOME/mail.spool}"
+SINK_PORT="${SINK_PORT:-12528}"
 STATE="$WORK/dsh-v2.state"
 # the SDK's config/binding root — same value run-l3.sh ④b feeds the old dsh
 # host (AIMAIL_HOME=$HOME/.aimail); the host process must get it explicitly
@@ -121,7 +124,7 @@ export AIMAIL_HOME
 # contract-allowed: fixture reads the value from the constant module, this line only names the module
 BINDING_FILE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from aimail_contract import BINDING_FILE as b; sys.stdout.write(b)' "$AIMAIL_REPO/pysdk")"
 [ -n "$BINDING_FILE" ] || gap "cannot read BINDING_FILE from $AIMAIL_REPO/pysdk/aimail_contract.py"
-: > "$SPOOL"
+[ -n "${L3_GW_SHARED:-}" ] || : > "$SPOOL"
 GW_PID=""; SINK_PID=""; HOST_PID=""
 cleanup() {
   [ -n "${HOST_PID:-}" ] && kill "$HOST_PID" >/dev/null 2>&1 || true
@@ -152,10 +155,14 @@ except OSError as e:
 finally:
     s.close()
 PY
-python3 "$AIMAIL_REPO/tests/env/lib/smtp_sink.py" \
-  --port "$SINK_PORT" --spool "$SPOOL" > "$GW_HOME/sink.log" 2>&1 & SINK_PID=$!
-sleep 1
-kill -0 "$SINK_PID" 2>/dev/null || { bad "sink died: $(tail -5 "$GW_HOME/sink.log")"; exit 1; }
+. "$(dirname "${BASH_SOURCE[0]}")/lib/sink.sh"
+l3_sink_ensure || { bad "sink died: $(tail -5 "$GW_HOME/sink.log" 2>/dev/null)"; exit 1; }
+if [ -n "${L3_GW_SHARED:-}" ]; then
+  # The session owns the gateway: relay+retry are already in its config, and restarting it here
+  # would take every other agent under test down with it.
+  curl -fsS "$GW_URL/health" >/dev/null || gap "shared gateway $GW_URL is not healthy"
+  say "  shared gateway: session-owned (no restart, relay already wired)"
+else
 # gateway config: add [relay] + fast retry (mail must land in the spool within the test window)
 python3 - "$GW_HOME/config.toml" "$SINK_PORT" <<'PY'
 import sys
@@ -189,6 +196,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 curl -fsS "$GW_URL/health" >/dev/null || die "gateway not healthy after [relay] reconfig"
+fi
 # LLM preflight: the turn's REAL LLM call is the evidence (sessionStats.llmMs),
 # so the endpoint must answer BEFORE any host turn — a dead LLM would surface
 # as a closed turn with llmMs=0 (the host swallows adapter errors; run-l3.sh ③

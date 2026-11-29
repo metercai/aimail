@@ -18,7 +18,7 @@ name: l3-matrix
 #   formerly triggered by workflow_run of the three release workflows — one release fanned out 7 L3 runs (mostly
 #   skipped/cancelled), unreadable status, and it fired even on a failed release; now the caller controls it with needs/if.
 #
-# Matrix = 4 platforms x 1 agent cell (regression content identical, see run-l3.sh):
+# Matrix = 4 platforms x 1 JOB (regression content identical, see run-l3.sh):
 #   platforms: linux-amd64 / linux-arm64 (native ARM) / macos-arm64 / windows-amd64
 #   agent cell: dsh (SSE V2, activation-code journey) — the ONLY cell on the tssdk path.
 #     Owner ruling 2026-11-23: L3 = the published SDK, installed by the agent itself,
@@ -29,6 +29,8 @@ name: l3-matrix
 #       pi / openclaw  L2 scope (this machine's OS+CPU), not an L3 cell
 #     run-l3.sh refuses any other L3_AGENT, so a matrix edit cannot silently re-enable a
 #     retired path.
+#   Inside a job every agent runs in PARALLEL against ONE gateway (run-l3-matrix.sh): per-agent
+#   HOME, its own log archive and exit code, all verdicts read from that agent's own logs.
 #   dsh's V2 journey (run-l3.sh ④-⑤): applicant verifies email → applies an address
 #   code → the real host agent is driven over its web API through LLM turns; the
 #   plugin is installed by the (simulated) user via `dsh plugin add` + host restart
@@ -49,7 +51,7 @@ on:
   workflow_dispatch:       # explicit object (a null value makes GitHub not register the trigger: dispatch API 422)
     inputs:
       cell:
-        description: "只跑一格：<platform>/<agent>，如 linux-amd64/dsh；留空 = 全矩阵"
+        description: "只跑一个平台（该平台的宿主并发跑）：linux-amd64 / linux-arm64 / macos-arm64 / windows-amd64；留空 = 全矩阵"
         required: false
         default: ""
       welcome_timeout:
@@ -71,7 +73,7 @@ env:
 
 jobs:
   l3:
-    name: L3 ${{ matrix.platform }} / ${{ matrix.agent }}
+    name: L3 ${{ matrix.platform }} / ${{ matrix.agents }}
     runs-on: ${{ matrix.os }}
     # NOTE: the dispatch-cell filter has to stay INSIDE the job (the `matrix`
     # context is not available in a job-level `if`, and using it there makes the
@@ -82,17 +84,13 @@ jobs:
       fail-fast: false   # one red platform does not cancel the rest — verdicts from all cells must be visible
       matrix:
         include:
-          # dsh only (owner ruling 2026-11-23, tssdk path): 4 platforms x 1 cell = 4 cells.
-          # Windows included: the V2 dsh path has no CLI dependency.
-          - { platform: linux-amd64, os: ubuntu-latest,   agent: dsh }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm, agent: dsh }
-          - { platform: macos-arm64, os: macos-latest,        agent: dsh }
-          - { platform: windows-amd64, os: windows-latest, agent: dsh }
-          # pi: same doctrine, journey-pi.sh; passes locally on linux-amd64 (GATE.md §8.6)
-          - { platform: linux-amd64, os: ubuntu-latest,   agent: pi }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm, agent: pi }
-          - { platform: macos-arm64, os: macos-latest,        agent: pi }
-          - { platform: windows-amd64, os: windows-latest, agent: pi }
+          # ONE job per OS: the runner boots ONE gateway and runs every host under test in parallel
+          # (run-l3-matrix.sh). Booting a gateway (and re-downloading its pinned binary) per host was
+          # a minute of identical work per cell.
+          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "dsh pi" }
+          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "dsh pi" }
+          - { platform: macos-arm64,   os: macos-latest,     agents: "dsh pi" }
+          - { platform: windows-amd64, os: windows-latest,   agents: "dsh pi" }
 
     timeout-minutes: 45
     env:
@@ -105,12 +103,12 @@ jobs:
         shell: bash
         run: |
           CELL="${{ inputs.cell }}"
-          if [ -z "$CELL" ] || [ "$CELL" = "${{ matrix.platform }}/${{ matrix.agent }}" ]; then
+          if [ -z "$CELL" ] || [ "${CELL%%/*}" = "${{ matrix.platform }}" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "cell=${{ matrix.platform }}/${{ matrix.agent }} will run (filter='${CELL}')"
+            echo "platform=${{ matrix.platform }} will run (filter='${CELL}')"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::skipped by dispatch filter: filter='${CELL}', this cell=${{ matrix.platform }}/${{ matrix.agent }}"
+            echo "::notice::skipped by dispatch filter: filter='${CELL}', this platform=${{ matrix.platform }}"
           fi
 
       - name: Checkout aimail (scripts + L3 tests)
@@ -123,23 +121,21 @@ jobs:
       # llm-config.py, now self-contained in the aimail repo, pure stdlib) — no more cross-repo checkout: advanced is private,
       # and the triggering repo's GITHUB_TOKEN cannot access it (measured 404); also, L3's principle is that artifacts under test never come from the working tree.
 
-      - name: L3 gate (agent env → published gateway → dsh V2 closed loop)
+      - name: L3 gate (one gateway + every host under test, in parallel)
         if: steps.filter.outputs.run == 'true'
         shell: bash
         run: |
           # bash on windows-latest is git-bash; set PATH for the agent toolchains.
           export L3_PLATFORM="${{ matrix.platform }}"
-          export L3_AGENT="${{ matrix.agent }}"
           export AIMAIL_REPO="$GITHUB_WORKSPACE/aimail"
           export LLM_API_KEY="${{ secrets.XIAOMI_API_KEY }}"
-          # logs land in the workspace uniformly (valid in both contexts): env.HOME is the GitHub env context
-          # (not the OS HOME; empty inside the expression ⇒ the path becomes /l3-logs, file not found ⇒ 0 artifacts).
           export L3_LOG_ARCHIVE="$GITHUB_WORKSPACE/l3-logs"
           mkdir -p "$L3_LOG_ARCHIVE"
-          # capture all stdout (including child processes): when runner logs are unreadable this is the only evidence channel.
-          bash "$AIMAIL_REPO/tests/L3/run-l3.sh" 2>&1 | tee "$L3_LOG_ARCHIVE/l3-stdout.log"
+          # One gateway for the whole job; each host keeps its own HOME, logs and exit code and is
+          # judged from its own logs (see run-l3-matrix.sh).
+          bash "$AIMAIL_REPO/tests/L3/run-l3-matrix.sh" --agents "${{ matrix.agents }}" \
+            2>&1 | tee "$L3_LOG_ARCHIVE/l3-stdout.log"
           rc="${PIPESTATUS[0]}"
-          # self-check the on-disk log: it must exist, otherwise the upload step errors (instead of a silent 0 artifacts).
           echo "[l3] log archive: $L3_LOG_ARCHIVE"; ls -la "$L3_LOG_ARCHIVE" 2>&1
           exit "$rc"
 
@@ -147,7 +143,7 @@ jobs:
         if: always() && steps.filter.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: l3-${{ matrix.platform }}-${{ matrix.agent }}-logs
+          name: l3-${{ matrix.platform }}-logs
           # absolute path: a relative path in this job does not resolve to $GITHUB_WORKSPACE/l3-logs
           # (checkout path:aimail shifts the effective working directory ⇒ 0 artifacts). github.workspace is unambiguous.
           path: ${{ github.workspace }}/l3-logs

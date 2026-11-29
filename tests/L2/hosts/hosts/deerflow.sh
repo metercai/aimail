@@ -205,24 +205,12 @@ s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); pr
 PYINJ
   fi
 
-  # ── ack watcher: started BEFORE the second boot ──────────────────────────────────
-  # The drain happens the instant the extension installs, so a poller that starts after
-  # the boot can see only 0→0 and cannot tell "acked" from "never queued" (measured
-  # 2026-11-24: max=0 final=0 while the run had already been accepted). Watch across the
-  # boot instead: the row must be SEEN pending at least once and then gone.
-  _ackwatch="$out/.ackwatch"; rm -f "$_ackwatch"
-  (
-    _max=0; _final=0
-    for _i in $(seq 1 900); do
-      _n="$(gw_pending_rows "$addr")"; _n="${_n:-0}"
-      [ "$_n" -gt "$_max" ] 2>/dev/null && _max="$_n"
-      _final="$_n"
-      if [ "$_max" -gt 0 ] && [ "$_final" = 0 ]; then echo "acked_after_poll=$_i" >>"$_ackwatch"; break; fi
-      sleep 0.2
-    done
-    echo "observed max=$_max final=$_final" >>"$_ackwatch"
-  ) &
-  _ackwatch_pid=$!
+  # ── ledger feed: the drain signal is the SDK ledger (event=ack), never the pending table ────────
+  # The table has no window guarantee (a row is visible ~7 ms after the email commits, and a run that
+  # reads it in between reports "acked" for a host that never pulled). The watcher is started BEFORE
+  # the second boot because the ack happens the instant the extension loads.
+  ledger_watch_start "$name" "$out" /app/.aimail/systems /root/.aimail/systems
+  _ackwatch_pid=""
 
   # Kill the phase-1 listener by PROCESS NAME from outside the container: `$!` inside the exec body
   # was not the listener (port_free_after=60 proved the port never freed, so phase 2 hit EADDRINUSE
@@ -265,13 +253,9 @@ for _ in range(120):
     echo phase2_done > /out/phase2
   ' >"$out/phase2.log" 2>&1 || true
 
-  # The watcher spans the boot; wait for it to settle (it exits on ack or after ~6 min).
+  # The verdict is the SDK ledger; the adapter only waits for it.
   if [ "${LIFECYCLE:-0}" != "1" ]; then
-    wait "$_ackwatch_pid" 2>/dev/null || true
-    cat "$_ackwatch" >>"$out/inject.log" 2>/dev/null || true
-    echo "emails=$(gw_sql "SELECT COUNT(*) FROM emails;")" >>"$out/inject.log"
-  else
-    kill "$_ackwatch_pid" 2>/dev/null || true
+    l2_wait_ack "$out" 180 || true
   fi
 
   # ── phase 3 (optional): contract C8 host side — same thread ⇒ same host thread ─────
@@ -295,12 +279,10 @@ s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit()
 print("s6_sent " + mid)
 PY6
     }
-    _s6_wait_ack() {
-      local i n max=0
+    _s6_wait_ack() {  # pending drain read from the PRODUCT ledger, never from the table
+      local i
       for i in $(seq 1 900); do
-        n="$(gw_pending_rows "$addr")"; n="${n:-0}"
-        [ "$n" -gt "$max" ] 2>/dev/null && max="$n"
-        if [ "$max" -gt 0 ] && [ "$n" = 0 ]; then return 0; fi
+        ledger_has "$out/audit.log" ack && return 0
         sleep 0.2
       done
       return 1

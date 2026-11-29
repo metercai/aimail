@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# L2 matrix runner — dev-build SDK pre-installed into pinned host images,
-# against the PUBLISHED gateway binary (pins.env).
+# L2 matrix runner — dev-build SDK pre-installed into pinned host images, against the PUBLISHED
+# gateway binary (pins.env).
 #
-#   run-matrix.sh [--host dsh|pi|openclaw|all] [--stages "s1 s2"]
+#   run-matrix.sh [--host dsh|pi|openclaw|hermes|deerflow|all] [--stages "s1 s2 s3"] [--sdk ts|py|all]
 #
-# Round 1 covers S1 (activation) + S2 (arming). S3/S4/S5/negatives are listed
-# as not-yet-covered (INFO) rather than silently skipped.
+# Structure (owner ruling 2026-11-29): ONE dev build + ONE gateway for the whole run, and every host
+# runs CONCURRENTLY. Building the SDK and booting the gateway per host cost ~40 s × 5 for identical
+# work; hosts are isolated by address, container name and $WORK/<host>, so there is nothing left to
+# serialise. Each host writes its own evidence directory and its own results.txt, and the parent
+# aggregates — a shared counter would race between subshells.
+#
+# Judgement comes from the product log only (lib/ledger.sh): no database poll and no stderr fallback.
 set -uo pipefail
 V2="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AIMAIL_ROOT="$(cd "$V2/../.." && pwd)"
 # shellcheck source=lib/assert.sh
 . "$V2/lib/assert.sh"
 . "$V2/lib/evidence.sh"
+. "$V2/lib/ledger.sh"
 . "$V2/lib/gw.sh"
 
 HOSTS="all"; STAGES="${STAGES:-s1 s2 s3}"; SDK_KIND="${SDK_KIND:-ts}"
@@ -26,58 +32,76 @@ done
 case "$SDK_KIND" in
   ts) [ "$HOSTS" = all ] && HOSTS="dsh pi openclaw" ;;
   py) [ "$HOSTS" = all ] && HOSTS="hermes deerflow" ;;
-  none) [ "$HOSTS" = all ] && HOSTS="dsh pi openclaw hermes deerflow" ;;
-  *) echo "unknown --sdk $SDK_KIND (ts|py|none)"; exit 2 ;;
+  all) [ "$HOSTS" = all ] && HOSTS="dsh pi openclaw hermes deerflow" ;;
+  *) echo "unknown --sdk $SDK_KIND (ts|py|all)"; exit 2 ;;
 esac
+TS_HOSTS="dsh pi openclaw"; PY_HOSTS="hermes deerflow"
+need_ts=0; need_py=0
+for h in $HOSTS; do
+  case " $TS_HOSTS " in *" $h "*) need_ts=1 ;; esac
+  case " $PY_HOSTS " in *" $h "*) need_py=1 ;; esac
+done
 : "${LLM_API_KEY:?LLM_API_KEY (XIAOMI_API_KEY) must be exported for real-host L2}"
 WORK="$(mktemp -d -t aimail-l2-XXXXXX)"
 export GW_HTTP_PORT="${GW_HTTP_PORT:-18080}" GW_SMTP_PORT="${GW_SMTP_PORT:-12525}"
 
-# ── dev build (L2 = current dev SDK) ──────────────────────────────────────────────
-if [ "$SDK_KIND" = py ]; then
-  # pysdk hosts: the wheel IS the dev build (L2 rule: current working tree, pre-installed).
+# ── dev build: ONCE for the run (both SDK kinds when both are in scope) ────────────────────────
+if [ "$need_py" = 1 ]; then
   . "$V2/lib/pysdk.sh"
   pysdk_build "$WORK" || exit 2
-elif [ -z "${SDK_TARBALL_DIR:-}" ]; then
-  SDK_TARBALL_DIR="$WORK/sdkpack"; mkdir -p "$SDK_TARBALL_DIR"
+  echo "── L2 dev SDK $SDK_VER  ($(basename "$SDK_FILE"))  [pysdk]"
+fi
+TS_SDK_DIR="$WORK/ts-sdk"
+if [ "$need_ts" = 1 ]; then
+  mkdir -p "$TS_SDK_DIR"
   echo "── building dev SDK (pnpm build + pack)"
-  # Never swallow the reason: a frozen-lockfile mismatch or a tsc error must be readable
-  # in the log, otherwise the only output is "GAP: dev SDK build failed" (hit 2026-11-23
-  # when package.json dependencies changed but pnpm-lock.yaml did not).
+  # Never swallow the reason: a frozen-lockfile mismatch or a tsc error must be readable in the log,
+  # otherwise the only output is "GAP: dev SDK build failed" (hit 2026-11-23).
   _sdk_build_log="$WORK/sdk-build.log"
   ( cd "$AIMAIL_ROOT/tssdk" && pnpm install --frozen-lockfile && pnpm build ) >"$_sdk_build_log" 2>&1 \
     || { echo "GAP: dev SDK build failed — tail of pnpm install/build ($_sdk_build_log):"; tail -12 "$_sdk_build_log" | sed 's/^/    /'; exit 2; }
-  ( cd "$AIMAIL_ROOT/tssdk/packages/agent-aimail" && npm pack --pack-destination "$SDK_TARBALL_DIR" >/dev/null 2>&1 ) \
+  ( cd "$AIMAIL_ROOT/tssdk/packages/agent-aimail" && npm pack --pack-destination "$TS_SDK_DIR" >/dev/null 2>&1 ) \
     || { echo "GAP: npm pack failed for agent-aimail"; exit 2; }
 fi
-export SDK_TARBALL_DIR
-if [ "$SDK_KIND" = py ]; then
-  echo "── L2 dev SDK $SDK_VER  ($(basename "$SDK_FILE"))  [pysdk]"
-else
-  SDK_VER="$(cd "$AIMAIL_ROOT/tssdk/packages/agent-aimail" && node -p "require('./package.json').version")"
-  echo "── L2 dev SDK $SDK_VER  ($(ls "$SDK_TARBALL_DIR" | head -1))"
+if [ "$need_ts" = 1 ]; then
+  TS_SDK_VER="$(cd "$AIMAIL_ROOT/tssdk/packages/agent-aimail" && node -p "require('./package.json').version")"
+  echo "── L2 dev SDK $TS_SDK_VER  ($(ls "$TS_SDK_DIR" | head -1))  [tssdk]"
 fi
+PY_SDK_DIR="${SDK_TARBALL_DIR:-}"; PY_SDK_FILE="${SDK_FILE:-}"; PY_SDK_VER="${SDK_VER:-}"
 
-# ── published gateway (both layers, owner rule 5) ─────────────────────────────────
+# ── gateway: ONCE for the run (every host talks to 127.0.0.1:$GW_HTTP_PORT) ─────────────────────
 GATEWAY_VERSION="$(_gw_pin GATEWAY_VERSION)"
 echo "── published gateway $GATEWAY_VERSION ($(gw_platform))"
 gw_up "$WORK/gw" "$GW_HTTP_PORT" "$GW_SMTP_PORT" || exit 2
 trap 'gw_down' EXIT
 echo "   gateway=$GW_URL system=$GW_SID"
+export GW_URL GW_ADMIN GW_SID GW_WORK
 
 EV_ROOT="${EV_ROOT:-$AIMAIL_ROOT/tests/evidence/l2}"; export EV_ROOT
-for h in $HOSTS; do
-  # Host capability vars must not leak from the previous host: hosts are SOURCED into this shell,
-  # so a value set by pi (single-address) was silently used to judge openclaw (multi-address) and
-  # produced a false C1 RED (measured 2026-11-27: b1=1, b2=2 coexisted yet the case took the
-  # single-address branch). Reset the trio before each host adapter is loaded.
+
+# ── one host, in its own subshell ───────────────────────────────────────────────────────────────
+run_host() {  # run_host <host>
+  local h="$1" out addr code token apply_out attempt
+  # Host capability vars must not leak between hosts: adapters are SOURCED, and a value set by pi
+  # (single-address) was silently used to judge openclaw (multi-address) — a false C1 RED on
+  # 2026-11-27. Each host runs in its own subshell now, but reset the trio anyway: the subshell
+  # inherits the parent's environment.
   unset HOST_ADDRESS_MODEL HOST_CAN_ALLOCATE_SESSION HOST_DELIVERY_CONFIRMATION
+  # shellcheck source=/dev/null
   . "$V2/hosts/$h.sh"
   out="$WORK/$h"; mkdir -p "$out"
+  ev_init            # before any early GAP: a host that fails setup must still produce a result row
+  # Fixture setup, not product behaviour: serialized. The verification code travels through one
+  # shared sink and the verify endpoint has a per-IP attempt budget, so concurrent applies take each
+  # other's code (measured 2026-11-29: pi failed verify-check while hermes applied in parallel).
+  _lock_apply()   { if command -v flock >/dev/null 2>&1; then exec 9>"$WORK/.apply.lock"; flock 9; fi; }
+  _unlock_apply() { if command -v flock >/dev/null 2>&1; then flock -u 9; fi; }
+  _lock_apply
   apply_out="$(python3 "$V2/lib/gw.py" apply --gateway "$GW_URL" \
       --email "l2-$h-$RANDOM@example.com" --name "L2 $h" --agentname "l2$h" --domain test.local --spool "$WORK/gw/mail.spool")"
+  _unlock_apply
   if ! printf '%s' "$apply_out" | grep -q '"ok": true'; then
-    CASE="$h apply"; gap "/apply failed: $apply_out"; continue
+    CASE="$h apply"; gap "/apply failed: $apply_out"; return 0
   fi
   addr="$(printf '%s' "$apply_out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')"
   code="$(printf '%s' "$apply_out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
@@ -85,26 +109,21 @@ for h in $HOSTS; do
   S4_ADDR=""; S4_CODE=""; LIFECYCLE=0
   case " $STAGES " in *" s4 "*)
     # EVERY host gets a second code, including the single-address ones: C1 is exactly
-    # "refuse the second address WITHOUT consuming the code", and a host that is never
-    # asked cannot demonstrate it. pi used to be skipped here, so its s4 assertion was a
-    # trivial pass that never reached the refusal path.
-    if true; then
-      a2="$(python3 "$V2/lib/gw.py" apply --gateway "$GW_URL" --email "l2-$h-2-$RANDOM@example.com" \
-            --name "L2 $h 2" --agentname "l2${h}2" --domain test.local --spool "$WORK/gw/mail.spool")"
-      printf '%s' "$a2" | grep -q '"ok": true' || echo "   (S4 second claim failed: $a2)" >&2
-      printf '%s' "$a2" | grep -q '"ok": true' && {
-        S4_ADDR="$(printf '%s' "$a2" | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')"
-        S4_CODE="$(printf '%s' "$a2" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
-      }
+    # "refuse the second address WITHOUT consuming the code", and a host that is never asked cannot
+    # demonstrate it.
+    local a2
+    a2="$(python3 "$V2/lib/gw.py" apply --gateway "$GW_URL" --email "l2-$h-2-$RANDOM@example.com" \
+          --name "L2 $h 2" --agentname "l2${h}2" --domain test.local --spool "$WORK/gw/mail.spool")"
+    printf '%s' "$a2" | grep -q '"ok": true' || echo "   (S4 second claim failed: $a2)" >&2
+    if printf '%s' "$a2" | grep -q '"ok": true'; then
+      S4_ADDR="$(printf '%s' "$a2" | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')"
+      S4_CODE="$(printf '%s' "$a2" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
     fi ;;
   esac
   case " $STAGES " in *" s5 "*) LIFECYCLE=1 ;; esac
-  # LIFECYCLE=1 is a JOURNEY VARIANT: the adapters then skip the whitelist, the S3 injection and
-  # the gateway boot (they only run the pause/unbind turns). Asking for s5 together with any
-  # stage that needs delivery/threading/anchor in the same pass therefore cannot work -- and it
-  # fails silently as RED/GAP (measured 2026-11-27: S3 'journey never reached the mail stage',
-  # S6 'acked=0', S7/S8 'no evidence file', all in a run whose stage list also contained s5).
-  # Refuse instead of mis-reporting.
+  # LIFECYCLE=1 is a JOURNEY VARIANT: the adapters then skip the whitelist, the S3 injection and the
+  # gateway boot (they only run the pause/unbind turns). Asking for s5 together with any stage that
+  # needs delivery/threading/anchor in the same pass cannot work — refuse instead of mis-reporting.
   if [ "$LIFECYCLE" = 1 ]; then
     case " $STAGES " in
       *" s3 "*|*" s6 "*|*" s7 "*|*" s8 "*)
@@ -114,24 +133,26 @@ for h in $HOSTS; do
         exit 2 ;;
     esac
   fi
-  export S4_ADDR S4_CODE LIFECYCLE
+  export S4_ADDR S4_CODE LIFECYCLE STAGES
+  local sdk_kind sdk_ver
+  case " $PY_HOSTS " in *" $h "*) sdk_kind=py; sdk_ver="${PY_SDK_VER:-}"; export SDK_TARBALL_DIR="$PY_SDK_DIR" SDK_FILE="$PY_SDK_FILE" ;; *) sdk_kind=ts; sdk_ver="${TS_SDK_VER:-}"; export SDK_TARBALL_DIR="$TS_SDK_DIR" ;; esac
+  ev_init; ev_meta host "$h"; ev_meta sdk_version "$sdk_ver"; ev_meta sdk_kind "$sdk_kind"
+  ev_meta gateway_version "$GATEWAY_VERSION"; ev_meta address "$addr"
   echo "── $h → $addr"
-  ev_init; ev_meta host "$h"; ev_meta sdk_version "$SDK_VER"; ev_meta sdk_kind "$SDK_KIND"; ev_meta gateway_version "$GATEWAY_VERSION"; ev_meta address "$addr"
-  export STAGES   # adapters need to know whether s3 (live delivery) is in this journey
-  # A container left over from an earlier run keeps pulling and lands mail in *its own* session, which
-  # shows up as a phantom new session in s6 (seen 2026-11-25: two 37h-old containers, sessions 8->9->12).
+  # A container left over from an earlier run keeps pulling and lands mail in ITS OWN session, which
+  # shows up as a phantom new session in s6 (seen 2026-11-25). Clean this host's image only: other
+  # hosts are running right now.
   docker ps -q --filter "ancestor=aimail-host-$h" 2>/dev/null | xargs -r docker rm -f >/dev/null 2>&1 || true
-  # A live model occasionally mangles the long activation code (addr-xxxx-xxxx-xxxx-xxxx-xxxx)
-  # while re-serialising it into a tool argument: measured 2026-11-27 on openclaw, the turn got
-  # HTTP 410 CODE_GONE while the gateway showed the code UNCLAIMED and unexpired -- the code never
-  # arrived intact. That is not a product refusal, and it must not be judged as one: re-mint a code
-  # for the SAME address and run the journey again (bounded).
+  # A live model occasionally mangles the long activation code while re-serialising it into a tool
+  # argument (HTTP 410 CODE_GONE with the code still UNCLAIMED). That is not a product refusal: re-mint
+  # a code for the SAME address and run the journey again (bounded).
   attempt=0
   while : ; do
     host_journey "$out" "$addr" "$code" "$token"
     if [ -s "$out/binding.json" ] || [ "${LIFECYCLE:-0}" = 1 ]; then break; fi
     attempt=$((attempt+1))
     [ "$attempt" -le 2 ] || break
+    local fresh ncode
     fresh="$(python3 "$V2/lib/gw.py" code --gateway "$GW_URL" --key "$GW_ADMIN" --identity "$GW_SID" \
         --system "$GW_SID" --domain test.local --addr "$addr" 2>&1 || true)"
     ncode="$(printf '%s' "$fresh" | python3 -c 'import json,sys
@@ -149,6 +170,7 @@ except Exception: print("")' 2>/dev/null)"
     while [ "$i" -lt "$n" ]; do [ -s "$f" ] && return 0; i=$((i+1)); sleep 1; done
     return 1
   }
+  local st
   for st in $STAGES; do
     case "$st" in
       s1) . "$V2/cases/s1_activation.sh" "$out" ;;
@@ -156,29 +178,57 @@ except Exception: print("")' 2>/dev/null)"
       s3) . "$V2/cases/s3_delivery.sh" "$out" ;;
       s4) . "$V2/cases/s4_multiaddr.sh" "$out" "$h" ;;
       s5) . "$V2/cases/s5_lifecycle.sh" "$out" ;;
-      # s6/s7/s8 evidence is written by the host_journey INSIDE the container, which keeps running
-      # after /out/ready: the drivers come after it (they need the binding, the whitelist and a live
-      # session store). The cases used to run the moment s5 finished, so the files were not there yet
-      # and every such obligation came back as GAP even on hosts that produce them. Wait for the file
-      # (bounded), never for a fixed sleep.
-      s6) _wait_ev "$out/s6.json" 420; . "$V2/cases/s6_threading.sh" "$out" ;;   # contract C8 host side (evidence from host_journey)
-      s7) _wait_ev "$out/s7_gone.json" 420; . "$V2/cases/s7_session_gone.sh" "$out" ;;  # contract C17 session-gone downgrade (host hook)
-      s8) _wait_ev "$out/s8_anchor.json" 420; . "$V2/cases/s8_anchor_isolation.sh" "$out" ;;  # contract C16 anchor isolation (host hook)
+      # s6/s7/s8 evidence is written by host_journey INSIDE the container, which keeps running after
+      # /out/ready. Wait for the file (bounded), never for a fixed sleep.
+      s6) _wait_ev "$out/s6.json" 420; . "$V2/cases/s6_threading.sh" "$out" ;;
+      s7) _wait_ev "$out/s7_gone.json" 420; . "$V2/cases/s7_session_gone.sh" "$out" ;;
+      s8) _wait_ev "$out/s8_anchor.json" 420; . "$V2/cases/s8_anchor_isolation.sh" "$out" ;;
       neg) host_negative "$out" "$addr"; . "$V2/cases/negatives.sh" "$out" "$addr" ;;
     esac
   done
-  ev_results          # persist this host's PASS/RED/GAP rows (tests/evidence/l2/<ts>-<host>/results.txt)
-  RESULT_LINES=""
+  ev_results          # this host's rows only: the parent aggregates from results.txt
+  echo "$EV_DIR/results.txt" >"$WORK/$h/results.path"
   ev_log "$out/host.log" 300
-  # Phase marks (epoch) from the host adapter: the attribution a slow cell needs, kept with the run.
-  [ -f "$out/phases.txt" ] && cp "$out/phases.txt" "$EV_DIR/phases.txt" 2>/dev/null || true
+  [ -f "$out/phases.txt" ] && cp "$out/phases.txt" "$EV_DIR/phases.txt" 2>/dev/null
   # The product ledger the S2/S3 verdicts are read from: archived with the run, otherwise the
   # judgement is unreviewable after the fact (`event=ack` is the evidence, not a DB snapshot).
-  [ -f "$out/audit.log" ] && cp "$out/audit.log" "$EV_DIR/audit.log" 2>/dev/null || true
+  [ -f "$out/audit.log" ] && cp "$out/audit.log" "$EV_DIR/audit.log" 2>/dev/null
   ev_binding "$out/binding.json"
   host_stop || true
+  return 0
+}
+
+# ── every host at once ──────────────────────────────────────────────────────────────────────────
+echo "── hosts: $HOSTS  (concurrent, one gateway)"
+pids=""
+for h in $HOSTS; do
+  ( run_host "$h" ) >"$WORK/$h.console.log" 2>&1 &
+  pids="$pids $!"
+done
+for p in $pids; do wait "$p"; done
+
+# Replay the per-host consoles in a stable order (a green is auditable from the CI log alone) and
+# aggregate the rows: a shared counter cannot work across subshells.
+for h in $HOSTS; do
+  sed "s/^/[$h] /" "$WORK/$h.console.log" 2>/dev/null
+done
+
+N_PASS=0; N_RED=0; N_GAP=0; N_NA=0; N_RISK=0; RESULT_LINES=""
+for h in $HOSTS; do
+  f="$(cat "$WORK/$h/results.path" 2>/dev/null || true)"
+  [ -n "$f" ] && [ -f "$f" ] || continue
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    RESULT_LINES="${RESULT_LINES}${RESULT_LINES:+$'\n'}$line"
+    case "$line" in
+      PASS*)  N_PASS=$((N_PASS+1)) ;;
+      RED*)   N_RED=$((N_RED+1)) ;;
+      GAP*)   N_GAP=$((N_GAP+1)) ;;
+      N/A*)   N_NA=$((N_NA+1)) ;;
+      RISK-ACCEPTED*) N_RISK=$((N_RISK+1)) ;;
+    esac
+  done < "$f"
 done
 echo
-echo "stages run: $STAGES  (s3 needs a gateway release that contains the pull-mode ledger fix —"
-echo "see docs/qa/REQ1-ingress-evidence.md §4/§5; with pinned v1.0.11 it is expected RED)"
+echo "stages run: $STAGES"
 summary

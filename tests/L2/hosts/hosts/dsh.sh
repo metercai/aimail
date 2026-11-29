@@ -120,11 +120,14 @@ PY
       tar -cf /out/aimail-logs.tar -C /root/.aimail systems 2>/dev/null || true
       # Audit extract: the per-address SDK ledger, flattened so the cases can judge events
       # (ack/stream) from product logs instead of polling the gateway database.
-      find /root/.aimail/systems -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true
+      find /root/.aimail/systems -name agentmail.log -exec cat {} + >> /out/audit.log 2>/dev/null || true
       tail -n 400 /tmp/web.log /tmp/web2.log > /out/host.log 2>/dev/null || true
       tail -n 300 /tmp/act.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1 &
   local pid=$!
+  # Product log feed: the cases judge the SDK ledger, and the adapter needs the ack while the
+  # journey still runs — one watcher flattens it as it grows (lib/ledger.sh).
+  ledger_watch_start "l2dsh-$$" "$out" /root/.aimail/systems
   for i in $(seq 1 300); do [ -f "$out/ready" ] && break; sleep 2; done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
     # One sender is not enough: the s6/s7/s8 drivers send as s6-a@/s6-b@/s6-reply@/
@@ -138,20 +141,8 @@ PY
         >>"$out/whitelist.json" 2>&1 || true
     done
     grep -q '"ok": true' "$out/whitelist.json" || echo "whitelist failed: $(cat "$out/whitelist.json")" >>"$out/inject.log"
-    # Port fix (2026-11-23): the gateway's inbound listener is $((GW_SMTP + 1)); GW_SMTP
-    # itself is the sink (relay peer) — `gw.sh:63` binds the gateway at smtp+1 and
-    # `gw.sh:70` points [relay] at smtp. Sending to "$GW_SMTP" delivered the probe
-    # straight to the sink, which spooled the original and answered 250 while the
-    # gateway never saw the mail ⇒ S3 read emails=0/pending=0 and looked like the
-    # gateway was relaying inbound. Container side above already used +1.
-    # Attribution probe (env-gated, default off): the v2.4 gateway enforces the binding's anchor on
-    # every authenticated write. If a host pulls nothing while an anchor is recorded, dropping the
-    # anchor for this one run and re-injecting isolates "anchor enforcement" from every other cause.
-    if [ "${AIMAIL_L2_DROP_ANCHOR:-0}" = "1" ]; then
-      gw_sql "DELETE FROM address_anchor;" >/dev/null 2>&1 || true
-      echo "A/B: dropped address_anchor rows, now=$(gw_sql 'SELECT COUNT(*) FROM address_anchor;')" >>"$out/inject.log"
-    fi
-
+    # The gateway's inbound listener is $((GW_SMTP + 1)); GW_SMTP itself is the sink, and sending
+    # there spools the mail without the gateway ever seeing it (measured 2026-11-23).
     python3 - "$addr" "$token" "$((GW_SMTP + 1))" <<'PY' >>"$out/inject.log" 2>&1
 import smtplib, sys
 from email.message import EmailMessage
@@ -159,21 +150,13 @@ addr, token, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr
 m["Subject"] = "L2 delivery probe"; m["Message-ID"] = "<l2-s3@example.com>"
 m.set_content("delivery probe token " + token)
-s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("sent")
+try:
+    s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("sent")
+except Exception as e:
+    print(f"send failed: {type(e).__name__}: {e}")
 PY
-    _max=0; _final=0
-    # 150 x 0.2s = 30s was too short: measured 2026-11-27 on openclaw, the pending row was
-    # created (max=1) and still present at the deadline (final=1) while the same fixture passes
-    # on other runs -- a host that is mid-turn simply acks later. 600 x 0.2s = 120s, still bounded.
-    for _i in $(seq 1 600); do
-      _n="$(gw_pending_rows "$addr")"; _n="${_n:-0}"
-      [ "$_n" -gt "$_max" ] 2>/dev/null && _max="$_n"
-      _final="$_n"
-      if [ "$_max" -gt 0 ] && [ "$_final" = 0 ]; then echo "acked_after_poll=$_i" >>"$out/inject.log"; break; fi
-      sleep 0.2
-    done
-    echo "observed max=$_max final=$_final" >>"$out/inject.log"
-    echo "emails=$(gw_sql "SELECT COUNT(*) FROM emails;")" >>"$out/inject.log"
+    # The verdict is the SDK ledger; the adapter only waits for it (no table poll, no stderr grep).
+    l2_wait_ack "$out" 180 || true
   fi
 
   # s6: whitelist is in place now, so let the in-container driver run the three-mail probe.
@@ -185,6 +168,8 @@ PY
     ;;
   esac
   wait "$pid"
+  ledger_watch_stop "$out"
+  ledger_dedupe "$out"
   return 0
 }
 

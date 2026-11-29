@@ -49,22 +49,3 @@ summary() {
   echo "VERDICT: PASS"; return 0
 }
 
-# ── SDK ledger helpers ────────────────────────────────────────────────────────────────────────
-# Both SDKs write one JSON object per line, but with different separators: tssdk emits
-# `{"ts":"…","event":"ack"}` while pysdk uses json.dumps defaults, `{"ts": "…", "event": "ack"}`.
-# A fixture that hard-codes one spacing silently sees an EMPTY ledger on the other SDK — measured
-# 2026-11-29: hermes/deerflow were judged "not acked" for four runs while their ledger carried the
-# ack, and the fallback (pending table) hid it. Always go through these two helpers.
-_ledger_re() { printf '"event"[[:space:]]*:[[:space:]]*"%s"' "$1"; }
-
-ledger_has() {  # ledger_has <audit.log> <event>
-  [ -s "$1" ] && grep -qaE "$(_ledger_re "$2")" "$1"
-}
-
-ledger_count() {  # ledger_count <audit.log> <event>
-  [ -s "$1" ] && grep -acE "$(_ledger_re "$2")" "$1" || echo 0
-}
-
-ledger_last() {  # ledger_last <audit.log> <event>  (the line, truncated for a result row)
-  [ -s "$1" ] && grep -aE "$(_ledger_re "$2")" "$1" | tail -1 | cut -c1-160
-}

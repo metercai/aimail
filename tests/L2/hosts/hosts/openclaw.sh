@@ -190,7 +190,7 @@ PY
       # my first attempt copied a path that never exists and silently produced an empty directory)
       mkdir -p /out/aimail-logs 2>/dev/null || true
       find /app/.aimail/systems -name 'agentmail.log' -exec cp {} /out/aimail-logs/ \; 2>/dev/null || true
-      find /app/.aimail/systems -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true
+      find /app/.aimail/systems -name agentmail.log -exec cat {} + >> /out/audit.log 2>/dev/null || true
       # The arming lines are written by the EMBEDDED agent turns (openclaw agent --local), not by
       # the gateway: measured 2026-11-27, rc held "[aimail-pull] system l2openc..." while gw2.log
       # did not exist. Grepping only the gateway logs made S2 flip green or red depending on which
@@ -229,6 +229,9 @@ PY
       fi
     ' >"$out/rc" 2>&1 &
   local pid=$!
+  # Product log feed: the cases judge the SDK ledger, and the adapter needs the ack while the
+  # journey still runs — one watcher flattens it as it grows (lib/ledger.sh).
+  ledger_watch_start "l2oc-$$" "$out" /app/.aimail/systems
   # 900s, not 600s: measured cold start for this image was ~15 min (gateway "http server listening" at
   # 10:29 for a 10:14 run). The old 10-minute window expired first, so `ready` was absent when the
   # whitelist block was evaluated and every later mail was rejected 550 "Sender not whitelisted".
@@ -255,19 +258,8 @@ m["Subject"] = "L2 delivery probe"; m["Message-ID"] = "<l2-s3@example.com>"
 m.set_content("delivery probe token " + token)
 s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("sent")
 PY
-    _max=0; _final=0
-    # 150 x 0.2s = 30s was too short: measured 2026-11-27 on openclaw, the pending row was
-    # created (max=1) and still present at the deadline (final=1) while the same fixture passes
-    # on other runs -- a host that is mid-turn simply acks later. 600 x 0.2s = 120s, still bounded.
-    for _i in $(seq 1 600); do
-      _n="$(gw_pending_rows "$addr")"; _n="${_n:-0}"
-      [ "$_n" -gt "$_max" ] 2>/dev/null && _max="$_n"
-      _final="$_n"
-      if [ "$_max" -gt 0 ] && [ "$_final" = 0 ]; then echo "acked_after_poll=$_i" >>"$out/inject.log"; break; fi
-      sleep 0.2
-    done
-    echo "observed max=$_max final=$_final" >>"$out/inject.log"
-    echo "emails=$(gw_sql "SELECT COUNT(*) FROM emails;")" >>"$out/inject.log"
+    # The verdict is the SDK ledger; the adapter only waits for it (no table poll, no stderr grep).
+    l2_wait_ack "$out" 180 || true
     : > "$out/inject_done"   # release the container's pull client (see the handshake above)
   fi
 
@@ -284,6 +276,8 @@ PY
     ;;
   esac
   wait "$pid"
+  ledger_watch_stop "$out"
+  ledger_dedupe "$out"
   # aggregate state for the cases
   local maxb final p
   maxb="$(cat "$out/b2" 2>/dev/null || cat "$out/b1" 2>/dev/null || echo 0)"

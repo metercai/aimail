@@ -193,18 +193,9 @@ PYINJ
     echo phase2_done > /out/phase2
   ' >"$out/phase2.log" 2>&1 || true
 
-  # ── host: watch the queue drain ───────────────────────────────────────────────────
+  # ── host: the verdict is the SDK ledger, the adapter only waits for it ─────────────
   if [ -f "$out/phase2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
-    _max=0; _final=0
-    for _i in $(seq 1 900); do
-      _n="$(gw_pending_rows "$addr")"; _n="${_n:-0}"
-      [ "$_n" -gt "$_max" ] 2>/dev/null && _max="$_n"
-      _final="$_n"
-      if [ "$_max" -gt 0 ] && [ "$_final" = 0 ]; then echo "acked_after_poll=$_i" >>"$out/inject.log"; break; fi
-      sleep 0.2
-    done
-    echo "observed max=$_max final=$_final" >>"$out/inject.log"
-    echo "emails=$(gw_sql "SELECT COUNT(*) FROM emails;")" >>"$out/inject.log"
+    l2_wait_ack "$out" 180 || true
   fi
 
   # ── phase 3 (optional): contract C8 host side — same thread ⇒ same session ─────────
@@ -230,12 +221,10 @@ s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit()
 print("s6_sent " + mid)
 PY6
     }
-    _s6_wait_ack() {
-      local i n max=0
+    _s6_wait_ack() {  # pending drain read from the PRODUCT ledger, never from the table
+      local i
       for i in $(seq 1 600); do
-        n="$(gw_pending_rows "$addr")"; n="${n:-0}"
-        [ "$n" -gt "$max" ] 2>/dev/null && max="$n"
-        if [ "$max" -gt 0 ] && [ "$n" = 0 ]; then return 0; fi
+        ledger_has "$out/audit.log" ack && return 0
         sleep 0.2
       done
       return 1

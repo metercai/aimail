@@ -1,65 +1,53 @@
 #!/usr/bin/env bash
-# S3 — delivery. Troubleshooting ladder (owner rule): internal-host sender first,
-# then whitelist, then the inbound ledger (emails), then the pull queue
-# (pending_deliveries). SSE-V2 does not change the inbound flow; it only changes the
-# final push/pull transport, so an empty ledger means inbound never completed.
+# S3 — delivery: one external mail must reach the host's session and be acked.
+#
+# ONE source of truth (owner rule 2026-11-29): the SDK ledger. `dir/event: inbound` proves the mail
+# entered the host's inbound chain; `event=ack` proves the delivery was handed to the session (the
+# SDK only acks what the host took). No pending-table poll, no stderr grep, no `emails=` count:
+#   * the table read 0 inside the ~7 ms window between "email committed" and "pending row inserted",
+#     which reported an address that never pulled as acked (measured 2026-11-29);
+#   * the row count is the GATEWAY's state, not the host's behaviour.
 set -uo pipefail
 CASE="S3 delivery"
 out="$1"
+audit="$out/audit.log"
 
-# The probe is sent by the host adapter asynchronously; on openclaw it can land AFTER the
-# journey returns (measured 2026-11-23: inject.log with `emails=0` appeared post-hoc while
-# the case had already reported GAP). Wait for the evidence, then judge — do not GAP early.
-for _ in $(seq 1 90); do
-  [ -f "$out/inject.log" ] && grep -qa "emails=" "$out/inject.log" && break
+# The probe is sent by the host adapter; wait for its own outcome line (fixture fact: did our SMTP
+# hand-off work?). A failed hand-off is a fixture GAP, never a product verdict.
+for _ in $(seq 1 150); do
+  grep -qa "sent" "$out/inject.log" 2>/dev/null && break
+  grep -qa "send failed" "$out/inject.log" 2>/dev/null && break
   sleep 2
 done
-[ -f "$out/inject.log" ] || { gap "no injection evidence after 180s — journey never reached the mail stage"; return 0; }
-grep -qa "emails=" "$out/inject.log" || { gap "injection started but the ledger probe never finished (see $out/inject.log)"; return 0; }
 
-if grep -qa "whitelist failed" "$out/inject.log"; then
-  red "whitelist entry missing: $(grep -a 'whitelist failed' "$out/inject.log" | head -1)"
-else
-  pass "sender whitelisted before inbound"
+if grep -qa "send failed" "$out/inject.log" 2>/dev/null; then
+  gap "the probe never reached the gateway SMTP port: $(grep -a 'send failed' "$out/inject.log" | head -1)"
+  return 0
 fi
-
-emails="$(sed -n 's/.*emails=\([0-9]*\).*/\1/p' "$out/inject.log" | tail -1)"
-if [ -z "$emails" ]; then
-  gap "inbound ledger not captured"
-elif [ "$emails" -ge 1 ]; then
-  pass "inbound stored (emails=$emails) — the inbound flow completed"
-else
-  red "inbound never stored (emails=0) — the inbound flow did not complete (not a pull/SSE issue)"
+if ! grep -qa "sent" "$out/inject.log" 2>/dev/null; then
+  gap "no injection evidence after 300s — the journey never reached the mail stage"
   return 0
 fi
 
-# A host whose adapter flattens the ledger when its container finishes (py hosts) writes audit.log
-# AFTER the journey returns: wait for the PRODUCT log (bounded), never for the database.
-for _ in $(seq 1 90); do
-  ledger_has "$out/audit.log" ack && break
+# Inbound: the mail entered the host's inbound chain (tssdk `event: inbound`, pysdk `dir: inbound`).
+if ledger_has_delivered "$audit"; then
+  pass "inbound stored (SDK ledger: $(ledger_delivered_last "$audit"))"
+else
+  red "the mail never entered the inbound chain (no inbound/dispatch line in the SDK ledger) — last line: $(tail -1 "$audit" 2>/dev/null | cut -c1-140)"
+  return 0
+fi
+
+# Ack: the delivery was handed to the session. The adapter already waited; wait again (bounded) in
+# case the case runs before the adapter's own window closes.
+for _ in $(seq 1 60); do
+  ledger_has "$audit" ack && break
   sleep 1
 done
 
-# Judged ONLY from the SDK ledger (`event=ack`, docs/qa/LOG-AUDIT-2026-11-29.md): the adapter
-# flattens every agentmail.log into $out/audit.log. There is deliberately no pending-table
-# fallback — that check produced a measured FALSE PASS (2026-11-29: the table read 0 inside the
-# ~7 ms window between "email committed" and "pending row inserted", so an address that never
-# pulled was reported as acked; the row was still `pending` afterwards). A diagnostic count is
-# still recorded in inject.log as `pending_rows_now=`, never as a verdict.
-if ledger_has "$out/audit.log" ack; then
-  pass "queued then acked (SDK ledger: $(ledger_last "$out/audit.log" ack))"
-elif ledger_has "$out/audit.log" stream; then
-  # The pull client armed (ledger stream event) and the mail was stored, yet nothing was acked:
-  # that is the product failing to deliver, not a fixture gap.
-  red "pull armed but no ack event in the SDK ledger — the delivery never completed ($(ledger_last "$out/audit.log" stream))"
-elif grep -qa "arming_seen=0" "$out/inject.log"; then
-  # No ledger event and no arming evidence: the fixture never saw the host's pull client attach,
-  # so a missing ack cannot be blamed on the product. GAP with the reason, never green.
-  gap "probe stored but not acked, and no arming evidence (arming_seen=0 / no ledger stream event) — fixture never attached the pull client"
-elif grep -qa "^observed " "$out/inject.log"; then
-  # Arming was observed and the mail was stored, yet the ledger has no ack: product-shaped RED.
-  red "armed but not acked: $(grep -a '^observed' "$out/inject.log" | head -1) $(grep -a 'pending_rows_now=' "$out/inject.log" | head -1)"
+if ledger_has "$audit" ack; then
+  pass "queued then acked (SDK ledger: $(ledger_last "$audit" ack))"
+elif ledger_has "$audit" stream; then
+  red "delivered into the session but never acked — the pull loop armed and the mail is in the ledger ($(ledger_last "$audit" stream))"
 else
-  # No observed line at all => the probe never finished: fixture GAP, not product.
-  gap "delivery probe never finished (see $out/inject.log) — not a product verdict"
+  red "delivered into the session but never acked (no stream event either — the pull never armed)"
 fi

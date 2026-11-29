@@ -48,3 +48,20 @@ The three published artifacts and where each is judged:
    marks an obligation that genuinely does not apply to a host (contract §16 C17).
 5. **The verdict comes from a capability probe**, not from the host's name: `L2/hosts/hosts/<host>.sh`
    is the only place a host name may appear.
+6. **One source per verdict: the product log.** `L2` judges from the SDK ledger (`L2/hosts/lib/ledger.sh`,
+   `audit.log`) and L3 from the host's own logs. There is no database fallback and no stderr fallback:
+   the pending-table poll produced a measured false PASS (it read 0 inside the ~7 ms between "email
+   committed" and "pending row inserted"), and a host may reword its own stderr. If the log does not
+   say it, it did not happen — the cell says RED (product) or GAP (the fixture produced no log at all).
+7. **One gateway and one build per run, hosts in parallel.** Both layers boot the gateway once and
+   run every host under test concurrently:
+   * L2 — `tests/L2/hosts/run-matrix.sh --sdk all` : one dev build (ts tarball + py wheel), one
+     gateway, then `dsh pi openclaw hermes deerflow` at once. Each host has its own `$WORK/<host>`,
+     evidence dir, container name and exit rows; the parent aggregates from `results.txt`.
+   * L3 — `tests/L3/run-l3-matrix.sh --agents "dsh pi"` : one pinned gateway + one SMTP sink for the
+     job, then one `run-l3.sh` process per agent with its own `HOME` (so the SDK the agent installs
+     for itself cannot collide) and its own log/archive/exit code.
+   Concurrency rules the fixtures must keep: no shared mutable file without an owner (the L2 apply
+   phase is serialised with `flock` because the verify code travels through one sink), no
+   truncation of a spool another host reads, and no gateway restart by a host that does not own it
+   (`L3_GW_SHARED=1`).

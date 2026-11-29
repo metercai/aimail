@@ -7,7 +7,6 @@
 #
 # provides: gw_up <workdir> [http_port] [smtp_port]   -> exports GW_URL GW_ADMIN GW_SID GW_WORK
 #           gw_down
-#           gw_pending_rows <email>   (sqlite: pending|acked rows still queued)
 #           gw_sql <query>
 set -uo pipefail
 
@@ -159,4 +158,3 @@ gw_down() {
 gw_sql() { sqlite3 "${GW_WORK:-}/storage/aimail.db" "$1" 2>/dev/null; }
 
 # rows still queued for an address (ack removes the row)
-gw_pending_rows() { gw_sql "SELECT COUNT(*) FROM pending_deliveries WHERE email='$1';"; }

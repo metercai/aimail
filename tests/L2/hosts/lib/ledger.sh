@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Ledger helpers — the ONE source of L2/L3 product judgement.
+#
+# Owner rule (2026-11-29): the verdict comes from the product's own audit log. There is no
+# database fallback and no stderr fallback anywhere: a 2 s poll of `pending_deliveries` produced a
+# measured false PASS (it read 0 inside the ~7 ms window between "email committed" and "pending row
+# inserted"), and a host may swallow or reword its stderr. If the log does not say it, it did not
+# happen — and the case says so instead of hedging with a second source.
+#
+# Two shapes must both work: tssdk writes `{"ts":"…","event":"ack"}` (no spaces) while pysdk uses
+# json.dumps defaults, `{"ts": "…", "event": "ack"}`. Hard-coding one spacing silently saw an empty
+# ledger on the other SDK (four hermes/deerflow runs, 2026-11-29), so every match goes through the
+# `[[:space:]]*` helpers below.
+set -uo pipefail
+
+_ledger_re() { printf '"event"[[:space:]]*:[[:space:]]*"%s"' "$1"; }
+
+ledger_has() {  # ledger_has <audit.log> <event>
+  [ -s "$1" ] && grep -qaE "$(_ledger_re "$2")" "$1"
+}
+
+ledger_count() {  # ledger_count <audit.log> <event>
+  if [ -s "$1" ]; then grep -acE "$(_ledger_re "$2")" "$1"; else echo 0; fi
+}
+
+ledger_last() {  # ledger_last <audit.log> <event>  (one line, truncated for a result row)
+  [ -s "$1" ] && grep -aE "$(_ledger_re "$2")" "$1" | tail -1 | cut -c1-160
+}
+
+# "The mail entered the host's inbound chain" — one product signal, two spellings:
+#   tssdk  `event: inbound`      (preprocess on the pull path)
+#   pysdk  `dir: inbound`        (shared preprocess — hermes) OR `event: dispatch, status: delivered`
+#          (deerflow's plugin takes the pull path without the shared preprocess; its delivery record
+#          is the dispatch line, keyed by delivery id). Using only the first form marked a delivered
+#          and acked deerflow RED, so both forms are accepted — still 100% product log, no DB.
+ledger_has_delivered() {
+  [ -s "$1" ] || return 1
+  grep -qaE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" && return 0
+  grep -qaE '"event"[[:space:]]*:[[:space:]]*"dispatch".*"status"[[:space:]]*:[[:space:]]*"delivered"' "$1"
+}
+
+ledger_delivered_last() {
+  [ -s "$1" ] || return 1
+  grep -aE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" | tail -1 | cut -c1-160 && return 0
+  grep -aE '"event"[[:space:]]*:[[:space:]]*"dispatch"' "$1" | tail -1 | cut -c1-160
+}
+
+# ── one watcher per host ──────────────────────────────────────────────────────────────────────
+# The ledger lives inside the host container, so somebody has to bring it out. Doing that only at
+# collection time is too late for the adapter (which waits for the ack) and for the cases (which run
+# before the container is collected) — measured 2026-11-29 on the py hosts: empty audit.log, and the
+# old fallbacks hid it. So one background tail feeds $out/audit.log while the journey runs, and the
+# final flatten appends the rest. Lines are deduplicated on the way in (the tail re-reads the whole
+# file each tick), which also keeps `ledger_count` honest.
+ledger_watch_start() {  # ledger_watch_start <container> <out> <find-root>...
+  local c="$1" out="$2"; shift 2
+  local roots="$*"
+  [ -f "$out/.ledger-watch" ] && return 0
+  : > "$out/.ledger-watch"
+  ( seen=0; misses=0
+    while :; do
+      [ -f "$out/.ledger-stop" ] && break
+      if docker inspect "$c" >/dev/null 2>&1; then
+        seen=1; misses=0
+      else
+        # `docker run ... &` registers the name a moment after this helper is called (measured
+        # 2026-11-29: the watcher declared "gone" at t=0 and the whole stage waited out its ack
+        # window in vain). Give the name 30 s to appear, then trust "gone" only after it was seen.
+        misses=$((misses+1))
+        if [ "$seen" = 1 ] || [ "$misses" -gt 30 ]; then
+          echo "watch: container $c is gone — stop (seen=$seen misses=$misses)" >>"$out/ledger-watch.log"
+          break
+        fi
+        sleep 1; continue
+      fi
+      # stderr is kept: a wrong ledger root or a permission problem must be visible, not silent.
+      if docker exec "$c" bash -lc "find $roots -name agentmail.log -exec cat {} +" \
+           >"$out/.ledger-tick" 2>>"$out/ledger-watch.log"; then
+        if [ -s "$out/.ledger-tick" ]; then
+          { cat "$out/audit.log" 2>/dev/null; cat "$out/.ledger-tick"; } \
+            | awk '!seen[$0]++' > "$out/audit.log.d" 2>/dev/null && mv "$out/audit.log.d" "$out/audit.log"
+        fi
+      fi
+      sleep 2
+    done ) >/dev/null 2>&1 &
+  echo $! > "$out/.ledger-watch.pid"
+}
+
+ledger_watch_stop() {  # ledger_watch_stop <out> — stop feeding before the final flatten
+  local out="$1"
+  : > "$out/.ledger-stop"
+  [ -f "$out/.ledger-watch.pid" ] && kill "$(cat "$out/.ledger-watch.pid")" 2>/dev/null
+  sleep 1
+  return 0
+}
+
+ledger_flatten_final() {  # ledger_flatten_final <container> <out> <find-root>...
+  local c="$1" out="$2"; shift 2
+  local roots="$*"
+  [ -n "$c" ] && [ -n "$roots" ] || return 0
+  { cat "$out/audit.log" 2>/dev/null
+    docker exec "$c" bash -lc "find $roots -name agentmail.log -exec cat {} +" 2>/dev/null
+  } | awk '!seen[$0]++' > "$out/audit.log.new" 2>/dev/null || return 0
+  [ -s "$out/audit.log.new" ] && mv "$out/audit.log.new" "$out/audit.log"
+  return 0
+}
+
+# Wait for the ack event in the flattened ledger. Records the outcome (not the verdict) in
+# inject.log so a failure can be read afterwards: `ledger_ack=1 wait_s=N` / `ledger_ack=0 wait_s=N`.
+l2_wait_ack() {  # l2_wait_ack <out> [seconds]
+  local out="$1" n="${2:-120}" _i=0
+  while [ "$_i" -lt "$n" ]; do
+    if ledger_has "$out/audit.log" ack; then
+      echo "ledger_ack=1 wait_s=$_i" >>"$out/inject.log"
+      return 0
+    fi
+    sleep 1; _i=$((_i+1))
+  done
+  echo "ledger_ack=0 wait_s=$n" >>"$out/inject.log"
+  return 1
+}
+
+ledger_dedupe() {  # ledger_dedupe <out> — collapse the watcher's re-reads into one line each
+  local out="$1"
+  [ -s "$out/audit.log" ] || return 0
+  awk '!seen[$0]++' "$out/audit.log" > "$out/audit.log.d" 2>/dev/null && mv "$out/audit.log.d" "$out/audit.log"
+  return 0
+}

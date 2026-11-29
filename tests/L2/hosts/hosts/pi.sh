@@ -93,15 +93,10 @@ PY
       cp /out/last.log "/out/turn_$n.log" 2>/dev/null || true
     ' >"$out/run.log" 2>&1
 }
-# The SDK's per-address ledger, flattened — read as the container's root (see the caller).
-_pi_ledger() {  # _pi_ledger  (live delivery container only)
-  docker exec "l2pi-live-$$" bash -lc 'find /root/.aimail -name agentmail.log -exec cat {} + 2>/dev/null' 2>/dev/null || true
-}
 _pi_delivery() {  # _pi_delivery <out> <addr> <token>
-
   # Long-lived session: `pi --mode rpc` keeps the extension (and therefore its SSE pull)
-  # alive while the probe is injected. Evidence written to $out/inject.log in the format
-  # cases/s3_delivery.sh reads: sent / emails= / observed max= / ledger_ack_wait_s=.
+  # alive while the probe is injected. The product ledger is fed into $out/audit.log by the shared
+  # watcher; the adapter only records whether the probe was sent (see cases/s3_delivery.sh).
   local out="$1" addr="$2" token="$3"
   local hdir="$out/home"; mkdir -p "$hdir"
   : > "$out/inject.log"
@@ -130,22 +125,19 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       exec pi --mode rpc
     ' >"$out/pi-live.log" 2>&1 <"$out/pi.fifo" &
   local pid=$!
-  # Readiness = the PRODUCT says it armed: the SDK ledger gets `event=stream` when the extension
-  # loads (the pull is armed on load; no turn needed). Waiting on a gateway log line could never
-  # match a released gateway, and a fixed sleep cannot tell "loaded" from "silent".
-  local up=0 _i
-  for _i in $(seq 1 12); do
+  ledger_watch_start "l2pi-live-$$" "$out" /root/.aimail/systems
+  # Readiness = the PRODUCT says it armed: the ledger gets `event=stream` when the extension loads
+  # (the pull is armed on load; no turn needed). A fixed sleep could not tell "loaded" from "silent".
+  for _i in $(seq 1 30); do
     kill -0 "$pid" 2>/dev/null || break
-    if _pi_ledger | grep -qa '"event":"stream"'; then up=1; break; fi
-    sleep 5
+    ledger_has "$out/audit.log" stream && break
+    sleep 2
   done
   if ! kill -0 "$pid" 2>/dev/null; then
-    # never injected: no `observed` line, so s3 reports GAP (fixture), not a product RED
+    # never injected: s3 sees no inbound line, which is a fixture GAP (the session died), not a RED
     echo "live session exited during boot (see $out/pi-live.log)" >> "$out/inject.log"
-    echo "emails=" >> "$out/inject.log"
     return 0
   fi
-  [ "$up" = 1 ] || echo "arming_hint=absent (no ledger stream event after boot; see $out/pi-live.log)" >> "$out/inject.log"
   # One sender is not enough: the s6/s7/s8 drivers send as s6-a@/s6-b@/s6-reply@/
   # s7-a@/s7-reply@/s8-a@/s8-reply@, and an un-whitelisted sender makes every driver mail
   # bounce with 550 "Sender not whitelisted" (measured 2026-11-27: s6 acked=[false,false,false],
@@ -175,31 +167,10 @@ try:
 except Exception as e:
     print(f"send failed: {type(e).__name__}: {e}")
 PY
-  # The ack verdict comes from the SDK ledger, never from the pending table (owner rule, and a
-  # measured false PASS: on 2026-11-29 the table read 0 while the row was still `pending`, because
-  # the fixture caught the ~7 ms window in which the email is committed but the pending row is not
-  # — an address that never pulled was reported as "queued then acked").
-  #
-  # The ledger directory is root-owned (0700) inside the container, so read it AS the container's
-  # root via docker exec — the host user cannot traverse $out/home/.aimail (measured: EACCES).
-  local acked=0 max=1 _i
-  for _i in $(seq 1 120); do
-    if _pi_ledger "$out" | grep -qa '"event":"ack"'; then acked="$_i"; break; fi
-    sleep 1
-  done
-  local emails final
-  final="$(gw_pending_rows "$addr" 2>/dev/null || echo 1)"
-  emails="$(gw_sql "SELECT COUNT(*) FROM emails;" 2>/dev/null || echo 0)"
-  # Flatten every ledger file so the cases judge from the product log (S2 stream / S3 ack).
-  _pi_ledger > "$out/audit.log" 2>/dev/null || true
-  {
-    echo "observed max=$max final=${final:-1}"
-    echo "emails=${emails:-0}"
-    echo "arming_seen=${up:-0}"
-    # Diagnostics only — a pending-row count is NOT ack evidence (see above).
-    echo "ledger_ack_wait_s=$acked"
-    echo "pending_rows_now=${final:-1}"
-  } >> "$out/inject.log"
+  # The verdict is the SDK ledger; the adapter only waits for it (no table poll, no stderr grep).
+  l2_wait_ack "$out" 180 || true
+  ledger_watch_stop "$out"
+  ledger_flatten_final "l2pi-live-$$" "$out" /root/.aimail/systems
   kill "$pid" 2>/dev/null || true
   sleep 1
   docker rm -f "l2pi-live-$$" >/dev/null 2>&1 || true
@@ -314,7 +285,7 @@ PYTH
     _th_send "<s7-reply@example.com>" "<s6-a@example.com>" "<s6-a@example.com>"
     _th_turn
     _th_snap > "$out/th_3.txt"
-    a2="$(gw_pending_rows "$addr" 2>/dev/null || echo 1)"
+    if ledger_has "$out/audit.log" ack; then a2=0; else a2=1; fi   # product ledger, not the table
     python3 - "$out" "$victim" "$a2" <<'PYJ' > "$out/s7_gone.json" 2>"$out/s7.err" || true
 import json, os, sys
 out, victim, pending = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -337,7 +308,7 @@ PYJ
     _th_send "<s6-b@example.com>" "" ""
     _th_turn
     _th_snap > "$out/th_3.txt"
-    a2="$(gw_pending_rows "$addr" 2>/dev/null || echo 1)"
+    if ledger_has "$out/audit.log" ack; then a2=0; else a2=1; fi   # product ledger, not the table
     python3 - "$out" "$a2" <<'PYJ' > "$out/s6.json" 2>"$out/s6.err" || true
 import json, os, sys
 out, pending = sys.argv[1], sys.argv[2]
