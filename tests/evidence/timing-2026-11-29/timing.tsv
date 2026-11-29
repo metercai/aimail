@@ -5,6 +5,10 @@ L2 hermes(s1 s2 s3,py)	L2	hermes	109	PASS	15	0	0
 L2 deerflow(s1 s2 s3,py)	L2	deerflow	129	PASS	15	0	0
 L3 linux-amd64/dsh	L3	dsh	463	PASS	-	-	-
 L3 linux-amd64/pi	L3	pi	232	PASS	-	-	-
-L2 openclaw(s1 s2 s3)	L2	openclaw	98	PASS	15	0	0
-L2 openclaw(s1 s2 s3) 复跑	L2	openclaw	94	PASS	15	0	0
-L2 openclaw(s5 lifecycle)	L2	openclaw	123	PASS	2	0	0
+L2 openclaw(s1 s2 s3) run1	L2	openclaw	95	PASS	15	0	0
+L2 openclaw(s1 s2 s3) run2	L2	openclaw	94	PASS	15	0	0
+L2 openclaw(s1 s2 s3) run3	L2	openclaw	97	PASS	15	0	0
+L2 openclaw(s1 s2 s3) run4	L2	openclaw	96	PASS	15	0	0
+L2 openclaw(s1 s2 s3) run5	L2	openclaw	95	PASS	15	0	0
+L2 openclaw(s5 lifecycle)	L2	openclaw	128	PASS	2	0	0
+L2 openclaw(model did not dispatch bind — before/after both RED)	L2	openclaw	266	RED	1	4	0

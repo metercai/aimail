@@ -1,0 +1,10 @@
+t=1795913715 phase=container_start 
+t=1795913737 phase=plugin_installed 
+t=1795913739 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1795913777 phase=turn_effect_seen ms=38000
+t=1795913778 phase=turn_done ms=39000
+t=1795913778 phase=bind_done 
+t=1795913778 phase=gateway_boot_start 
+t=1795913800 phase=gateway_ready waited_s=18
+t=1795913804 phase=ack_wait_done waited_s=4
+t=1795913804 phase=journey_end 

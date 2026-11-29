@@ -170,6 +170,8 @@ except Exception: print("")' 2>/dev/null)"
   ev_results          # persist this host's PASS/RED/GAP rows (tests/evidence/l2/<ts>-<host>/results.txt)
   RESULT_LINES=""
   ev_log "$out/host.log" 300
+  # Phase marks (epoch) from the host adapter: the attribution a slow cell needs, kept with the run.
+  [ -f "$out/phases.txt" ] && cp "$out/phases.txt" "$EV_DIR/phases.txt" 2>/dev/null || true
   ev_binding "$out/binding.json"
   host_stop || true
 done

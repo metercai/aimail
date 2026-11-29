@@ -1,0 +1,10 @@
+t=1795914598 phase=container_start 
+t=1795914618 phase=plugin_installed 
+t=1795914620 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1795914652 phase=turn_done ms=32000
+t=1795914652 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1795914685 phase=turn_done ms=33000
+t=1795914685 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1795914714 phase=turn_done ms=29000
+t=1795914714 phase=bind_done 
+t=1795914714 phase=journey_end 

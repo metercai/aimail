@@ -161,25 +161,20 @@ PY
         done
         _ph gateway_ready "waited_s=$(( $(date +%s) - _gw_t0 ))"
         date +%s > /out/ready
-        python3 - <<PY
-import sqlite3, os, time
-db="/gw/storage/aimail.db"; addr=os.environ["AH"]; seen=0
-for i in range(120):
-    try:
-        n=sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute(
-            "select count(*) from pending_deliveries where email=?", (addr,)).fetchone()[0]
-    except Exception:
-        n=-1
-    seen=max(seen,n)
-    if seen>0 and n==0:
-        print("acked_after_s=%d" % (i*2)); break
-    time.sleep(2)
-else:
-    print("not_acked seen=%d" % seen)
-PY
+        # This container IS the pull client: if it exits, the host-side ack probe below can never see
+        # the ack (measured 2026-11-29: exiting right after gateway_ready left `final=1` for the full
+        # 120 s window). It used to stay alive by polling pending_deliveries for up to 240 s, but that
+        # poll ran every 2 s while the ack lands in 1-2 s, so it either caught it (4 s) or missed the
+        # whole window and burned 240 s — same verdict, two very different run times.
+        # Handshake instead: the host writes /out/inject_done when its probe finishes, this waits for it.
+        _ph gateway_up_for_inject
+        _inj=0
+        while [ ! -f /out/inject_done ] && [ "$_inj" -lt 180 ]; do _inj=$((_inj+1)); sleep 1; done
+        _ph inject_done_seen "waited_s=$_inj"
       else
         date +%s > /out/ready
       fi
+      _ph journey_end
       # the plugin keeps a per-agent JSONL (core/log.ts) that records, per dispatch,
       # sessionKeyRequested + the sessionKey it asked the host for — without it, "did the plugin
       # even ask for session reuse?" is unanswerable from the outside.
@@ -264,6 +259,7 @@ PY
     done
     echo "observed max=$_max final=$_final" >>"$out/inject.log"
     echo "emails=$(gw_sql "SELECT COUNT(*) FROM emails;")" >>"$out/inject.log"
+    : > "$out/inject_done"   # release the container's pull client (see the handshake above)
   fi
 
   # The handover MUST obey the same gate as the whitelist above: with LIFECYCLE=1 (second boot) the
