@@ -187,6 +187,11 @@ except Exception: print("")' 2>/dev/null)"
       neg) host_negative "$out" "$addr"; . "$V2/cases/negatives.sh" "$out" "$addr" ;;
     esac
   done
+  # A crashed adapter emits no rows, and an empty results file used to read as "nothing failed".
+  # Silence is a GAP: the fixture must say something about every host it ran.
+  if [ -z "${RESULT_LINES:-}" ]; then
+    CASE="$h adapter"; gap "the host adapter produced no assertion rows (crash?) — see the console log"
+  fi
   ev_results          # this host's rows only: the parent aggregates from results.txt
   echo "$EV_DIR/results.txt" >"$WORK/$h/results.path"
   ev_log "$out/host.log" 300

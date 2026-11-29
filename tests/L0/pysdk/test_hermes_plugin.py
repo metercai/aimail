@@ -246,8 +246,11 @@ class FakeBridge:
         self.accepted = accepted
         self.calls = []
 
-    def deliver(self, *, text, chat_id, meta=None):
-        self.calls.append({"text": text, "chat_id": chat_id, "meta": meta or {}})
+    def deliver(self, *, text, chat_id, meta=None, user_id=""):
+        # user_id carries the MAILBOX ADDRESS: the multiplexed gateway routes an inbound event to a
+        # profile by user_id (§ profile_routing), so the bridge must receive it.
+        self.calls.append({"text": text, "chat_id": chat_id, "meta": meta or {},
+                           "user_id": user_id})
         return self.accepted
 
 
@@ -263,8 +266,11 @@ def test_runtime_deliver_accepts_and_mentions_the_thread(home):
     assert "Hello" in call["text"] and "body text" in call["text"]
     # hermes is single-address, but an address can move between profiles: the session id carries the
     # profile's anchor so a thread can never be reused across profiles (contract §9.2 I2 / C16).
+    # No profile_routes in this fixture ⇒ the mailbox is executed by the default profile, whose
+    # workspace is the machine home; the session id is keyed by (root, that anchor).
     assert call["chat_id"] == thread_mod.chat_id_for(
-        "m1@ext", thread_mod.anchor_of("a@test.local", rt.workspace_path))
+        "m1@ext", thread_mod.anchor_of("a@test.local", identity_mod.profile_home("default")))
+    assert call["user_id"] == "a@test.local", "the address must travel as user_id for profile_routes"
     assert call["meta"]["aimail_email"] == "a@test.local"
 
 

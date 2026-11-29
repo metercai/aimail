@@ -142,7 +142,7 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
 
         # ── inbound bridge ──────────────────────────────────────────────
         async def adeliver(self, *, text: str, chat_id: str,
-                           meta: Optional[dict] = None) -> bool:
+                           meta: Optional[dict] = None, user_id: str = "") -> bool:
             """Deliver one mail into the gateway; True only when the host accepted it."""
             # Parent id for outbound threading (§6.6): recorded here because this is the
             # one place that sees both the session (chat_id) and the mail identity.
@@ -153,9 +153,12 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             event = MessageEvent(
                 text=text,
                 message_type=MessageType.TEXT,
+                # user_id carries the MAILBOX ADDRESS: the multiplexed gateway routes an inbound
+                # event to a profile by user_id/chat_id/thread_id (gateway/profile_routing.py), and
+                # the address is the one identity an operator can put in `profile_routes`.
                 source=self.build_source(chat_id=chat_id, chat_type="dm",
                                          chat_name="AIMail %s" % chat_id,
-                                         user_id=chat_id, user_name="aimail"),
+                                         user_id=(user_id or chat_id), user_name="aimail"),
                 internal=True,
                 allow_gateway_control=False,
                 metadata=dict(meta or {}),
@@ -163,9 +166,10 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             await self.handle_message(event)
             return bool(getattr(event, "_gateway_accepted", False))
 
-        def deliver(self, *, text: str, chat_id: str, meta: Optional[dict] = None) -> bool:
+        def deliver(self, *, text: str, chat_id: str, meta: Optional[dict] = None,
+                    user_id: str = "") -> bool:
             """Thread-safe bridge for the pull loop (runs outside the gateway loop)."""
-            coro = self.adeliver(text=text, chat_id=chat_id, meta=meta)
+            coro = self.adeliver(text=text, chat_id=chat_id, meta=meta, user_id=user_id)
             loop = self._loop
             if loop is not None and loop.is_running():
                 try:

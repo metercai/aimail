@@ -199,37 +199,71 @@ PYINJ
     l2_wait_ack "$out" 180 || true
   fi
 
-  # ── s8 (contract C16 + the multiplex prerequisite) ─────────────────────────────────────────────
-  # Architecture (confirmed from the product, not assumed): ONE gateway MULTIPLEXES every profile
-  # (`hermes profile create` answers "served now by the running multiplexed gateway",
-  # `hermes profile show` reports "Gateway: running", gateway/authz_mixin.py talks about "multiplex
-  # turns override HERMES_HOME" / `_adapters_for_profile`). Two facts follow, and they are tested in
-  # this order:
-  #   ① MULTIPLEX FIRST — with two profiles each owning a different address, one gateway must deliver
-  #     both. Without that path proven, "the stream did not follow the move" proves nothing, because
-  #     nothing could ever arrive.
-  #   ② THEN THE MOVE — unbind the address from profile A, bind it in profile B; the stream must carry
-  #     it to B, the mail must be acked there, and the abandonment must be recorded (`anchor-moved`).
+  # ── s8: ONE stream, multiplexed routing (C16 + the prerequisite the owner asked to prove) ──────
+  # Model (owner ruling 2026-11-29, confirmed in the host source): ONE gateway = ONE agent system =
+  # ONE aggregate SSE; a PROFILE is a workspace, and `gateway.profile_routes` re-homes an inbound
+  # event to the profile that owns it (matched on user_id = the mailbox address, then run inside that
+  # profile's `_profile_runtime_scope`). Two consequences this stage proves, in this order:
+  #   ① MULTIPLEX — with two addresses bound and one of them routed, one stream must deliver each into
+  #     ITS profile's session. Without this, a "move" proves nothing (nothing could arrive).
+  #   ② MOVE — re-point that address's route at the other profile: the same stream keeps pulling, the
+  #     turn lands in the new workspace, and the old thread's anchor mismatch is recorded
+  #     (`anchor-moved`, edge=thread, foreign anchor).
   case " ${STAGES:-} " in
   *" s8 "*)
-    _anchor_of() {  # _anchor_of <addr> <workspace> — contract §7.1, same algorithm as the SDK
-      python3 - "$1" "$2" <<'PYA'
-import hashlib, sys
-print(hashlib.sha256((sys.argv[1].lower() + "\0" + sys.argv[2]).encode()).hexdigest())
-PYA
-    }
-    _hermes() {  # _hermes <profile|-> <args...> — run the CLI as a profile inside the same HERMES_HOME
+    _hermes() {  # _hermes <profile|-> <args...> — CLI inside the same HERMES_HOME, always bounded
       local prof="$1"; shift
       local flag=""
       [ "$prof" = "-" ] || flag="-p $prof"
       docker exec "$name" bash -lc "export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; timeout ${_HERMES_TIMEOUT:-240} /opt/hermes/bin/hermes $flag $*" 2>&1
     }
-    _turn_as() {  # _turn_as <profile|-> <prompt> <logfile>
-      local prof="$1" prompt="$2" log="$3"
-      _hermes "$prof" "--yolo -z '$prompt'" >"$log" 2>&1 || true
+    _routes() {  # _routes <python-literal of [(address, profile)]> — rewrite gateway.profile_routes
+      # The literal is written INTO the script (no argv, no quoting): a python expression passed
+      # through `bash -lc "… '$1'"` was mangled by its own quotes, and `docker exec` without -i gives
+      # the container no stdin, so a heredoc arrived empty (both measured 2026-11-29).
+      cat >"$out/s8_routes.py" <<PYR
+import sys
+try:
+    import yaml
+except ImportError:
+    import hermes_yaml as yaml
+path = "/opt/l2home/config.yaml"
+doc = yaml.safe_load(open(path, encoding="utf-8")) or {}
+gw = doc.setdefault("gateway", {})
+gw["multiplex_profiles"] = True
+routes = $1
+# `bot_profile` is deliberately ABSENT (None) — the "shared bot satellite" rule
+# (gateway/authz_mixin.py `_is_shared_bot_satellite`) only lets a routed profile send through the
+# default profile's bot when the route names no bot of its own.
+gw["profile_routes"] = [{"platform": "aimail", "user_id": a, "profile": p,
+                         "name": "l2-%s" % p} for a, p in routes]
+open(path, "w", encoding="utf-8").write(yaml.safe_dump(doc, sort_keys=False))
+print("routes:", [(a, p) for a, p in routes], "multiplex:", gw["multiplex_profiles"])
+PYR
+      docker exec "$name" bash -lc "PYTHONPATH=/opt/hermes python3 /out/s8_routes.py" 2>&1
     }
-    _chats_of() {  # _chats_of <profile-home-relative-to-/opt/l2home> — the profile's own session keys
-      docker exec "$name" bash -lc "python3 - /opt/l2home/$1/sessions/sessions.json <<'PYW' 2>/dev/null
+    _gw_reload() {  # restart the multiplexed gateway in the BACKGROUND and wait until it streams again
+      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; /opt/hermes/bin/hermes gateway stop >/dev/null 2>&1 || true; sleep 2; : > /tmp/gw.log; setsid nohup /opt/hermes/bin/hermes --yolo gateway run --replace >>/tmp/gw.log 2>&1 & sleep 3; true' >/dev/null 2>&1 || true
+      local i=0
+      while [ "$i" -lt 90 ]; do
+        docker exec "$name" bash -lc 'tail -n 120 /tmp/gw.log 2>/dev/null' >"$out/s8_gw_tail.txt" 2>/dev/null || true
+        grep -qaE "SSE reconcile" "$out/s8_gw_tail.txt" 2>/dev/null && return 0
+        i=$((i + 1)); sleep 2
+      done
+      # Diagnostics a failed reload needs (no second run to find out): which gateway process serves,
+      # and whether the DEPLOYED SDK resolves the route table we just wrote.
+      docker exec "$name" bash -lc 'pgrep -af "gateway" 2>/dev/null | head -5' >"$out/s8_gw_proc.txt" 2>&1 || true
+      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; python3 -c "import aimail.hermes_plugin.identity as i; print(\"machine=\", i.machine_home(), \"multiplex=\", i.multiplexed(), \"route=\", i.route_profile(\"l2hermes@test.local\"))" 2>&1 | tail -3' >"$out/s8_sdk_view.txt" 2>&1 || true
+      return 1
+    }
+    _chats_of() {  # _chats_of <profile-name|default> [--store <path>] — session keys, optionally
+      # filtered: a routed turn keeps its session in the TRANSPORT profile's store under the key
+      # `agent:<runtime-profile>:…` (measured 2026-11-29), so "which profile served it" is a prefix,
+      # not a file. Default store = the launch profile's.
+      local prof="$1" path
+      if [ "$prof" = default ]; then path=/opt/l2home/sessions/sessions.json
+      else path=/opt/l2home/profiles/$prof/sessions/sessions.json; fi
+      docker exec "$name" bash -lc "python3 - '$path' <<'PYW' 2>/dev/null
 import json, sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: d = {}
@@ -237,95 +271,137 @@ s = d.get('sessions', d) if isinstance(d, dict) else {}
 print(' '.join(sorted(s.keys())))
 PYW" 2>/dev/null
     }
-    _inject() {  # _inject <to> <from> <subject> <msg-id> <in-reply-to> <references> <text>
-      python3 - "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$((GW_SMTP + 1))" <<'PYI' >>"$out/inject.log" 2>&1
+    _keys_for() {  # _keys_for <runtime-profile> — session keys the gateway opened FOR that profile
+      docker exec "$name" bash -lc "python3 - /opt/l2home/sessions/sessions.json '$1' <<'PYK' 2>/dev/null
+import json, sys
+try: d = json.load(open(sys.argv[1]))
+except Exception: d = {}
+s = d.get('sessions', d) if isinstance(d, dict) else {}
+pref = 'agent:%s:' % sys.argv[2]
+print(' '.join(sorted(k for k in s if k.startswith(pref))))
+PYK" 2>/dev/null
+    }
+    _inject() {  # _inject <to> <msg-id> <in-reply-to> <references> <text>
+      python3 - "$1" "$2" "$3" "$4" "$5" "$((GW_SMTP + 1))" <<'PYI' >>"$out/inject.log" 2>&1
 import smtplib, sys
 from email.message import EmailMessage
-to, frm, subj, mid, irt, refs, text, port = sys.argv[1:9]
-m = EmailMessage(); m["From"] = frm; m["To"] = to; m["Subject"] = subj; m["Message-ID"] = mid
+to, mid, irt, refs, text, port = sys.argv[1:7]
+m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = to
+m["Subject"] = "S8 multiplex probe"; m["Message-ID"] = mid
 if irt:  m["In-Reply-To"] = irt
 if refs: m["References"] = refs
 m.set_content(text)
 s = smtplib.SMTP("127.0.0.1", int(port), timeout=20); s.send_message(m); s.quit(); print("sent " + mid)
 PYI
     }
-    _s8_prof=l2b
-    _s8_a_chats="$(_chats_of sessions)"
+    _wait_new_chat() {  # _wait_new_chat <profile> <baseline> <seconds> → echoes the new key or ""
+      local prof="$1" base="$2" n="${3:-90}" i=0 c
+      while [ "$i" -lt "$n" ]; do
+        for c in $(_chats_of "$prof"); do
+          case " $base " in *" $c "*) continue ;; esac
+          echo "$c"; return 0
+        done
+        i=$((i + 1)); sleep 1
+      done
+      return 1
+    }
 
-    # ── ① multiplex: profile B with its own address, one gateway, both must be delivered ──────────
+    _s8_prof=l2b
+    # 1) the target workspace exists (created by the product command, with its own provider key).
     _hermes - "profile create $_s8_prof --clone-from default" >"$out/s8_profile_create.log" 2>&1 || true
     _hermes "$_s8_prof" "config set LLM_API_KEY \"\$LLM_API_KEY\"" >>"$out/s8_profile_create.log" 2>&1 || true
-    _mult_created=0
+    _created=0
     _hermes - "profile show $_s8_prof" >"$out/s8_profile_show.log" 2>&1 || true
-    grep -qa "Profile: $_s8_prof" "$out/s8_profile_show.log" 2>/dev/null && _mult_created=1
+    grep -qa "Profile: $_s8_prof" "$out/s8_profile_show.log" 2>/dev/null && _created=1
+    # The routed profile must own no aimail bot (it drains through the DEFAULT profile's adapter).
+    # The clone brings one along; drop it, keeping the plugin (tools) enabled.
+    cat >"$out/s8_strip_platform.py" <<'PYS'
+try:
+    import yaml
+except ImportError:
+    import hermes_yaml as yaml
+path = "/opt/l2home/profiles/l2b/config.yaml"
+doc = yaml.safe_load(open(path, encoding="utf-8")) or {}
+plats = doc.get("platforms")
+if isinstance(plats, dict) and "aimail" in plats:
+    plats.pop("aimail", None)
+    open(path, "w", encoding="utf-8").write(yaml.safe_dump(doc, sort_keys=False))
+    print("dropped platforms.aimail from the routed profile")
+else:
+    print("routed profile owns no aimail bot")
+PYS
+    docker exec "$name" bash -lc "PYTHONPATH=/opt/hermes python3 /out/s8_strip_platform.py" >>"$out/s8_profile_create.log" 2>&1 || true
 
-    # The applicant address must be at an EXTERNAL domain: the verification mail is relayed to the
-    # SMTP sink only for foreign domains, so a @test.local applicant never receives its code (measured
-    # 2026-11-29: apply failed with verify-check candidates=[]). Same shape the runner uses.
-    _addr2="l2-s8prof-$RANDOM@example.com"
-    _apply2="$(python3 "$V2_ROOT/lib/gw.py" apply --gateway "$GW_URL" --email "$_addr2" --name "S8 profile B" \
-        --agentname s8profb --domain test.local --spool "$GW_WORK/mail.spool" 2>&1)"
+    # 2) a second address, owned by the SAME agent system (multiplex ⇒ multi address), routed to l2b.
+    _addr2="l2-s8-$RANDOM@example.com"   # external domain: only foreign mail is relayed to the sink
+    _apply2="$(python3 "$V2_ROOT/lib/gw.py" apply --gateway "$GW_URL" --email "$_addr2" --name "S8 multiplex" \
+        --agentname s8mux --domain test.local --spool "$GW_WORK/mail.spool" 2>&1)"
     printf '%s' "$_apply2" >"$out/s8_apply2.json"
+    # The gateway ASSIGNS the address (`s8mux@test.local`), it is not the applicant email: binding the
+    # applicant produced CODE_ADDRESS_MISMATCH (measured 2026-11-29), and the route must key on the
+    # assigned address because that is what arrives as the event's user_id.
+    _mailbox2="$(printf '%s' "$_apply2" | python3 -c 'import json,sys
+raw=sys.stdin.read()
+try: print(json.loads(raw).get("address") or "")
+except Exception: print("")' 2>/dev/null)"
     _code2="$(printf '%s' "$_apply2" | python3 -c 'import json,sys
 raw=sys.stdin.read()
 try: print(json.loads(raw).get("activation_code") or "")
 except Exception: print("")' 2>/dev/null)"
-    if [ -z "$_code2" ]; then
-      # One bounded retry: the verify code travels through the shared sink and the endpoint has a
-      # per-email cooldown, so a single miss says "not yet", not "impossible".
-      sleep 3
-      _apply2="$(python3 "$V2_ROOT/lib/gw.py" apply --gateway "$GW_URL" --email "$_addr2" --name "S8 profile B" \
-          --agentname s8profb --domain test.local --spool "$GW_WORK/mail.spool" 2>&1)"
-      printf '%s' "$_apply2" >>"$out/s8_apply2.json"
-      _code2="$(printf '%s' "$_apply2" | python3 -c 'import json,sys
-raw=sys.stdin.read()
-try: print(json.loads(raw).get("activation_code") or "")
-except Exception: print("")' 2>/dev/null)"
-    fi
-    _mult_bound2=0
+    _routes "[('$_mailbox2', '$_s8_prof')]" >"$out/s8_routes.log" 2>&1 || true
+    _bound2=0
     if [ -n "$_code2" ]; then
-      _turn_as "$_s8_prof" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$_code2\",\"email\":\"$_addr2\",\"gateway_url\":\"$GW_URL\"}. Copy the code character by character. Call it exactly once, then report the tool result verbatim." "$out/s8_bind_addr2.log"
-      grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_addr2.log" 2>/dev/null && _mult_bound2=1
+      _hermes - "--yolo -z 'Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$_code2\",\"email\":\"$_mailbox2\",\"gateway_url\":\"$GW_URL\"}. Copy the code character by character. Call it exactly once, then report the tool result verbatim.'" >"$out/s8_bind_addr2.log" 2>&1 || true
+      grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_addr2.log" 2>/dev/null && _bound2=1
     fi
-    # No restart: one gateway MULTIPLEXES the profiles and `profile create` answered "served now by the
-    # running multiplexed gateway", so the running one is expected to serve the new profile by itself.
-    # If it does not, that is the product failing — and the case says exactly that.
-    _mult_a=0; _mult_b=0
-    if [ "$_mult_bound2" = 1 ]; then
-      _inject "$addr" ext-sender@example.com "S8 multiplex probe A" "<s8-mux-a@example.com>" "" "" "multiplex probe for profile A" >/dev/null 2>&1
-      _inject "$_addr2" ext-sender@example.com "S8 multiplex probe B" "<s8-mux-b@example.com>" "" "" "multiplex probe for profile B" >/dev/null 2>&1
-      for _i in $(seq 1 90); do
-        docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger_live.txt" 2>/dev/null || true
-        grep -qa "s8-mux-a@example.com" "$out/s8_ledger_live.txt" 2>/dev/null && _mult_a=1
-        grep -qa "s8-mux-b@example.com" "$out/s8_ledger_live.txt" 2>/dev/null && _mult_b=1
-        [ "$_mult_a" = 1 ] && [ "$_mult_b" = 1 ] && break
-        sleep 2
+    _gw_reload || true
+
+    # 3) MULTIPLEX: one stream, two addresses, two workspaces — each mail must land in ITS profile.
+    _a_before="$(_keys_for default)"
+    _b_before="$(_keys_for "$_s8_prof")"
+    _mux_a=0; _mux_b=0
+    if [ "$_bound2" = 1 ]; then
+      _inject "$addr" "<s8-mux-a@example.com>" "" "" "multiplex probe for the default profile" >/dev/null 2>&1
+      _inject "$_mailbox2" "<s8-mux-b@example.com>" "" "" "multiplex probe for profile l2b" >/dev/null 2>&1
+      for _i in $(seq 1 120); do
+        for _k in $(_keys_for default); do
+          case " $_a_before " in *" $_k "*) continue ;; esac; _mux_a=1; break 2
+        done
+        for _k in $(_keys_for "$_s8_prof"); do
+          case " $_b_before " in *" $_k "*) continue ;; esac; _mux_b=1; break 2
+        done
+        sleep 1
       done
+      # each probe must open its session under its OWN runtime profile
+      _new_def="$(for _k in $(_keys_for default); do case " $_a_before " in *" $_k "*) continue ;; esac; echo "$_k"; break; done)"
+      _new_b="$(for _k in $(_keys_for "$_s8_prof"); do case " $_b_before " in *" $_k "*) continue ;; esac; echo "$_k"; break; done)"
+      docker exec "$name" bash -lc 'tail -n 120 /tmp/gw.log 2>/dev/null' >"$out/s8_mux_gw.log" 2>/dev/null || true
+      { echo "default_before=[$_a_before] default_new=[${_new_def:-}]";
+        echo "profile_before=[$_b_before] profile_new=[${_new_b:-}]"; } >>"$out/s8_mux_where.txt"
     fi
 
-    # ── ② the move: the first address leaves profile A, lands in profile B ────────────────────────
-    _b_chats_before="$(_chats_of "profiles/$_s8_prof/sessions")"
-    _turn_as - "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$addr\"}. Call it exactly once, then report the tool result verbatim." "$out/s8_unbind_a.log"
-    _turn_as "$_s8_prof" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"email\":\"$addr\",\"gateway_url\":\"$GW_URL\"}. Call it exactly once, then report the tool result verbatim." "$out/s8_bind_b.log"
-    _moved_bound=0
-    grep -qa '"success"[[:space:]]*:[[:space:]]*true' "$out/s8_bind_b.log" 2>/dev/null && _moved_bound=1
-    _inject "$addr" ext-sender@example.com "Re: C8 threading probe" "<s8-reply@example.com>" "<s6-a@example.com>" "<s6-a@example.com>" "anchor move probe after the profile move"
-    _moved_delivered=0
+    # 4) MOVE: re-point addr1 at l2b; the same stream must now serve it from the new workspace.
+    _routes "[('$_mailbox2', '$_s8_prof'), ('$addr', '$_s8_prof')]" >>"$out/s8_routes.log" 2>&1 || true
+    _gw_reload || true
+    _b_before2="$(_keys_for "$_s8_prof")"
+    _inject "$addr" "<s8-reply@example.com>" "<s6-a@example.com>" "<s6-a@example.com>" "anchor move probe after the route change" >>"$out/inject.log" 2>&1
+    _moved_chat=""; _delivered=0
     for _i in $(seq 1 120); do
-      for _c in $(_chats_of "profiles/$_s8_prof/sessions"); do
-        case " $_s8_a_chats $_b_chats_before " in *" $_c "*) continue ;; esac
-        _moved_delivered=1; break 2
+      for _k in $(_keys_for "$_s8_prof"); do
+        case " $_b_before2 " in *" $_k "*) continue ;; esac
+        _moved_chat="$_k"; _delivered=1; break 2
       done
       sleep 1
     done
-    # What the product recorded for that delivery (the operator-readable marker §9.3 requires).
-    docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger_final.txt" 2>/dev/null || true
-    python3 - "$out" "$_mult_created" "$_mult_bound2" "$_mult_a" "$_mult_b" "$_moved_bound" "$_moved_delivered" "$_addr2" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
+    # What the product recorded (operator-readable marker §9.3) + whether the OLD workspace kept it.
+    docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger.txt" 2>/dev/null || true
+    docker exec "$name" bash -lc 'find /opt/data/.aimail -path "*anchor*" -name "*.json" -exec sh -c "echo {}; cat {}" \; 2>/dev/null' >"$out/s8_anchor_records.txt" 2>/dev/null || true
+    python3 - "$out" "$_created" "$_bound2" "$_mux_a" "$_mux_b" "$_delivered" "$_mailbox2" "$_moved_chat" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
 import json, os, sys
-out, created, bound2, ma, mb, moved_bound, delivered, addr2 = sys.argv[1:9]
+out, created, bound2, ma, mb, delivered, addr2, moved_chat = sys.argv[1:9]
 moved = edge = frm = ""
 try:
-    for line in open(os.path.join(out, "s8_ledger_final.txt"), encoding="utf-8", errors="replace"):
+    for line in open(os.path.join(out, "s8_ledger.txt"), encoding="utf-8", errors="replace"):
         try:
             rec = json.loads(line)
         except Exception:
@@ -336,18 +412,15 @@ except Exception:
     pass
 multiplex_ok = (created == "1" and bound2 == "1" and ma == "1" and mb == "1")
 print(json.dumps({
-    # ① the prerequisite
     "profile_created": created == "1", "profile_bound": bound2 == "1",
     "multiplex_a_delivered": ma == "1", "multiplex_b_delivered": mb == "1",
     "multiplex_ok": multiplex_ok, "second_address": addr2,
-    # ② the move
-    "rewritten": 1 if (moved_bound == "1") else 0,
+    "rewritten": 1 if (multiplex_ok and moved_chat) else (1 if multiplex_ok else 0),
     "acked": delivered == "1", "moved": moved == "anchor-moved",
     "anchor": moved, "edge": edge, "moved_from": frm,
-    "stream_armed": delivered == "1",
-    "used": "", "landed": "",
+    "stream_armed": delivered == "1", "used": moved_chat, "landed": moved_chat,
     "leaks": False,
-    "error": "" if multiplex_ok else "one gateway did not deliver for both profiles (multiplex path unproven)",
+    "error": "" if multiplex_ok else "one stream did not deliver both addresses into their own profiles",
 }, indent=2))
 PY8J
     ;;

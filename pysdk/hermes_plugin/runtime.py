@@ -24,6 +24,7 @@ from v2 import binding as _binding
 from v2 import outbound as _outbound
 from v2 import system_pull as _system_pull
 from v2 import thread as _thread
+from . import identity as _identity
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +60,6 @@ class HermesRuntime:
                  log: Optional[Callable[[str], None]] = None,
                  client_for: Optional[Callable[[dict], Any]] = None,
                  agent_system_id: str = "") -> None:
-        from . import identity as _identity
-
         self._bridge = bridge
         self._ctx = ctx
         self._log = log or (lambda line: logger.info("%s", line))
@@ -111,7 +110,12 @@ class HermesRuntime:
         # abandoned, the mail re-ranked inside B, and the abandonment recorded (otherwise a silent
         # re-rank is indistinguishable from "this thread is new").
         address = str(cfg.get("email") or mail.get("email") or "")
-        cur_anchor = _thread.anchor_of(address, self.workspace_path)
+        # The workspace is the PROFILE that owns this mailbox *now* (gateway.profile_routes), not the
+        # profile this adapter happens to run in: one stream serves the whole gateway, and a route
+        # change is how an address moves between workspaces (contract §7.1 / §9.2 I2).
+        routed_profile = _identity.route_profile(address, self._ctx)
+        routed_workspace = _identity.profile_home(routed_profile, self._ctx)
+        cur_anchor = _thread.anchor_of(address, routed_workspace)
         edge = _thread.resolve_session(
             aimail_dir=_base.aimail_log_path(address).parent / "mail",
             root=root, current_anchor=cur_anchor,
@@ -121,6 +125,8 @@ class HermesRuntime:
             self._log("[aimail-hermes] anchor-moved: thread %s belongs to another profile — "
                       "edge=thread from=%s to=%s (contract §9.2 I2)"
                       % (root or "(none)", edge["moved_from"][:12], (cur_anchor or "")[:12]))
+            self._log("[aimail-hermes] %s -> profile %s (workspace %s)"
+                      % (address, routed_profile, routed_workspace))
             try:
                 from v2 import events as _events
                 _events.log_event(address, "anchor", edge="thread", moved=True,
@@ -148,6 +154,7 @@ class HermesRuntime:
                 "aimail_gateway": str(cfg.get("gateway_url") or ""),
                 "aimail_delivery_id": mail.get("id"),
             },
+            user_id=address,
         )
         if accepted is not True:
             raise RuntimeError("host did not accept delivery id=%s (chat_id=%s)"

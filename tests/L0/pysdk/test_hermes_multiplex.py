@@ -1,0 +1,129 @@
+"""hermes multiplex = one agent system, many workspaces (owner ruling 2026-11-29).
+
+A multiplexed gateway serves several profiles in one process and routes an inbound event to the profile
+that owns it (`gateway.profile_routes`: `user_id` 16 / `thread_id` 8 / `chat_id` 4 / `guild_id` 2, most
+specific wins, then `_profile_runtime_scope` runs the turn there). Consequences the SDK must honour:
+
+* the AgentSystemId is the MACHINE's (one per gateway), not the profile's — otherwise each profile
+  would be its own agent system and need its own stream;
+* an address belongs to a profile by ROUTE, so the anchor of a delivery is the routed profile's
+  workspace, resolved per event (not once at plugin register);
+* the address travels in the event's `user_id`, which is the field `profile_routes` matches;
+* an address moving to another profile is a route change: the same stream keeps pulling, the turn
+  lands in the new workspace, and the old thread's anchor mismatch is recorded as `anchor-moved`.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "pysdk"))
+
+from hermes_plugin import identity  # noqa: E402
+from hermes_plugin.runtime import HermesRuntime  # noqa: E402
+from v2 import thread as thread_mod  # noqa: E402
+
+
+@pytest.fixture()
+def machine(tmp_path, monkeypatch):
+    """A machine home with a gateway config: multiplex on, one address routed to `l2b`."""
+    monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        "gateway:\n"
+        "  multiplex_profiles: true\n"
+        "  profile_routes:\n"
+        "    - {platform: aimail, user_id: owner@test.local, profile: l2b}\n"
+        "    - {platform: telegram, user_id: someone, profile: l2b}\n"
+        "    - {platform: aimail, user_id: off@test.local, profile: l2b, enabled: false}\n",
+        encoding="utf-8")
+    return tmp_path
+
+
+class Bridge:
+    def __init__(self, accepted=True):
+        self.accepted = accepted
+        self.calls = []
+
+    def deliver(self, *, text, chat_id, meta=None, user_id=""):
+        self.calls.append({"chat_id": chat_id, "user_id": user_id, "meta": meta or {}})
+        return self.accepted
+
+
+def _deliver(rt, address, message_id="<m1@ext>"):
+    payload = {"subject": "Hi", "from": "x@ext", "body": "b", "message_id": message_id}
+    return rt.deliver({"email": address, "gateway_url": "http://gw"},
+                      {"id": 1, "email": address, "headers": {}, "body": payload})
+
+
+def test_asid_is_the_machines_not_the_profiles(machine):
+    a = identity.agent_system_id(None, str(machine))
+    b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
+    assert a == b, "one gateway ⇒ one agent system; a per-profile id forces a stream per profile"
+    assert a.startswith("asid_")
+
+
+def test_routes_are_read_from_the_owner_config(machine):
+    assert identity.multiplexed() is True
+    assert identity.route_profile("OWNER@test.local") == "l2b"
+    assert identity.route_profile("nobody@test.local") == "default"
+    # A route for another platform must not re-home our mail.
+    assert identity.route_profile("someone") == "default"
+    # A disabled route is inert.
+    assert identity.route_profile("off@test.local") == "default"
+    assert identity.profile_home("l2b") == str(machine / "profiles" / "l2b")
+    assert identity.profile_home("default") == str(machine)
+
+
+def test_a_single_profile_gateway_stays_single(machine):
+    (machine / "config.yaml").write_text("gateway:\n  multiplex_profiles: false\n", encoding="utf-8")
+    assert identity.multiplexed() is False
+    assert identity.route_profile("owner@test.local") == "default"
+
+
+def test_delivery_runs_in_the_routed_workspace(machine):
+    bridge = Bridge()
+    rt = HermesRuntime(bridge, agent_home=str(machine), agent_system_id="asid_x")
+    _deliver(rt, "owner@test.local")
+    routed_anchor = thread_mod.anchor_of("owner@test.local", str(machine / "profiles" / "l2b"))
+    assert bridge.calls[0]["user_id"] == "owner@test.local"
+    assert bridge.calls[0]["chat_id"] == thread_mod.chat_id_for("m1@ext", routed_anchor)
+    other = Bridge()
+    _deliver(HermesRuntime(other, agent_home=str(machine), agent_system_id="asid_x"),
+             "nobody@test.local")
+    default_anchor = thread_mod.anchor_of("nobody@test.local", str(machine))
+    assert other.calls[0]["chat_id"] == thread_mod.chat_id_for("m1@ext", default_anchor)
+
+
+def test_a_route_change_is_an_anchor_move(machine, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(machine / "aimail"))
+    address = "owner@test.local"
+    # First the address lives in the default profile (no route yet).
+    (machine / "config.yaml").write_text("gateway:\n  multiplex_profiles: true\n", encoding="utf-8")
+    rt = HermesRuntime(Bridge(), agent_home=str(machine), agent_system_id="asid_x")
+    _deliver(rt, address, "<m1@ext>")
+    first = rt._bridge.calls[0]["chat_id"]  # noqa: SLF001 - the evidence is the call
+
+    # Then it is routed to profile l2b: same stream, different workspace ⇒ the old edge is abandoned.
+    (machine / "config.yaml").write_text(
+        "gateway:\n  multiplex_profiles: true\n  profile_routes:\n"
+        "    - {platform: aimail, user_id: owner@test.local, profile: l2b}\n", encoding="utf-8")
+    bridge = Bridge()
+    rt2 = HermesRuntime(bridge, agent_home=str(machine), agent_system_id="asid_x")
+    # Same thread root (the mail is a reply in that thread), new workspace.
+    _deliver(rt2, address, "<m1@ext>")
+    assert bridge.calls[0]["chat_id"] != first, "a routed move must not reuse the old workspace's session"
+
+    ledger = machine / "aimail"
+    moved = []
+    for path in ledger.rglob("agentmail.log"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            if rec.get("event") == "anchor" and rec.get("moved"):
+                moved.append(rec)
+    assert moved, "the abandonment must be recorded (a silent re-rank is unobservable to ops)"
+    assert moved[-1]["edge"] == "thread"
+    assert moved[-1]["moved_from"], "the marker must name the foreign anchor"

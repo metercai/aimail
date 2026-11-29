@@ -47,9 +47,112 @@ def resolve_agent_home(ctx: Any = None, explicit: str = "") -> str:
     return os.path.expanduser("~")
 
 
+def machine_home(ctx: Any = None) -> str:
+    """The MACHINE home — the gateway's own root, stable across every profile.
+
+    Hermes lays a named profile at ``<root>/profiles/<name>`` (``hermes_cli.profiles.get_profile_dir``),
+    so the root IS the machine and therefore the right scope for "one agent system per gateway". A
+    per-profile id made each profile its own agent system, which is what forced one stream per profile
+    (see docs/qa/HERMES-MULTIPLEX-INVESTIGATION-2026-11-29.md).
+
+    Order: explicit override (fixtures/tests) → host API → the profile home (single-profile installs,
+    where the two coincide anyway).
+    """
+    explicit = str(os.environ.get("AIMAIL_MACHINE_HOME") or "").strip()
+    if explicit:
+        return explicit
+    try:
+        from hermes_constants import get_default_hermes_root  # type: ignore
+
+        root = str(get_default_hermes_root() or "").strip()
+        if root:
+            return root
+    except Exception:  # noqa: BLE001 — a host without the seam still works (single profile)
+        pass
+    return resolve_agent_home(ctx)
+
+
+def owner_gateway_config(ctx: Any = None) -> dict:
+    """``gateway:`` of the OWNER (default) profile's config — where routing lives.
+
+    ``multiplex_profiles`` and ``profile_routes`` are owner keys (hermes_cli/profile_channels.py); a
+    secondary profile's config does not carry them. Read defensively: a missing/odd file means "no
+    multiplex, no routes", never an exception on the delivery path.
+    """
+    path = os.path.join(machine_home(ctx), "config.yaml")
+    try:
+        try:
+            import yaml  # type: ignore
+        except ImportError:  # the host vendors its own: hermes_cli/config.py does `import hermes_yaml as yaml`
+            import hermes_yaml as yaml  # type: ignore
+        with open(path, encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    gw = doc.get("gateway")
+    if isinstance(gw, dict):
+        return gw
+    # Tolerate a flat config (older/hand-written): the keys at the top level.
+    return {k: v for k, v in doc.items()
+            if k in ("multiplex_profiles", "profile_routes", "auto_multiplex_migration")}
+
+
+def multiplexed(ctx: Any = None) -> bool:
+    """True when this gateway serves several profiles (one stream, routed per event)."""
+    return bool(owner_gateway_config(ctx).get("multiplex_profiles"))
+
+
+def route_profile(address: str, ctx: Any = None) -> str:
+    """Which PROFILE executes this address's mail (``gateway.profile_routes``).
+
+    The gateway routes inbound events by user_id/chat_id/thread_id (§ docs above); the mailbox address
+    is what we put in ``user_id``, so an address-keyed route is exactly "this mailbox lives in that
+    workspace". No match ⇒ ``default``.
+    """
+    addr = str(address or "").strip().lower()
+    if not addr:
+        return "default"
+    routes = owner_gateway_config(ctx).get("profile_routes") or []
+    best, best_spec = "default", -1
+    for r in routes if isinstance(routes, list) else []:
+        if not isinstance(r, dict) or r.get("enabled") is False:
+            continue
+        platform = str(r.get("platform") or "").strip().lower()
+        if platform and platform != "aimail":
+            continue
+        uid = str(r.get("user_id") or "").strip().lower()
+        if not uid or uid != addr:
+            continue
+        # Only address-keyed routes are meaningful here (specificity 16); a broader chat/thread rule
+        # says nothing about which workspace owns the mailbox.
+        if 16 > best_spec:
+            best, best_spec = str(r.get("profile") or "default").strip() or "default", 16
+    return best
+
+
+def profile_home(name: str, ctx: Any = None) -> str:
+    """Home of a profile name — the workspace (= anchor) its turns run in."""
+    prof = str(name or "").strip()
+    if not prof or prof == "default":
+        return machine_home(ctx)
+    try:
+        from hermes_cli.profiles import get_profile_dir  # type: ignore
+
+        return str(get_profile_dir(prof))
+    except Exception:  # noqa: BLE001 — the documented layout, when the host API is unavailable
+        return os.path.join(machine_home(ctx), "profiles", prof)
+
+
 def agent_system_id(ctx: Any = None, explicit_home: str = "") -> str:
-    """AgentSystemId of THIS profile (contract §5)."""
-    home = resolve_agent_home(ctx, explicit_home)
+    """AgentSystemId of THIS machine (contract §5) — one id per gateway, not per profile.
+
+    ``explicit_home`` is accepted for callers that still pass a profile home; it is ignored on purpose:
+    deriving from a profile would give every profile its own agent system and its own stream, which the
+    multiplexed gateway does not need (routes re-home events instead).
+    """
+    home = machine_home(ctx)
     # Install the resolver so every later call inside this process agrees, even if a
     # host code path asks without passing the context.
     _asid.set_agent_home_resolver(lambda: home)

@@ -172,9 +172,12 @@ def register(ctx: Any) -> None:
         _base_for_ctx.set_binding_context_provider(lambda: {
             "agent_system_id": _identity.agent_system_id(ctx),
             "workspace_path": _identity.workspace_path(ctx),
-            # Contract §11.2 / C1: one profile = one address. The activation path reads
-            # this and refuses a second mailbox locally (code not consumed).
-            "address_model": "single",
+            # Contract §11.2 / C1. A SINGLE-profile gateway is one address per host, and the
+            # activation path refuses a second mailbox locally (code not consumed). A MULTIPLEXED
+            # gateway is one agent system with one address per profile (gateway.profile_routes): the
+            # addresses legitimately coexist in one AIMAIL_HOME, so the model is `multi` there — the
+            # per-profile ownership is the route table's job, not a hard refusal.
+            "address_model": "multi" if _identity.multiplexed(ctx) else "single",
         })
     except Exception as e:  # noqa: BLE001 — degrade to a V1-shaped binding, never fail load
         log("[aimail-hermes] binding context provider not installed: %s" % e)
