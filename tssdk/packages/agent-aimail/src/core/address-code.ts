@@ -21,6 +21,7 @@ import { getAgentSystemId } from './agent-system-id.js'
 import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
 import { BINDING_SOURCE_ACTIVATION } from './binding-provenance.js'
 import { anchorId } from './anchor-id.js'
+import { logAimailEvent } from './log.js'
 import {
   PULL_HOLD_MAX_MS,
   PULL_MODE_ENV,
@@ -489,6 +490,12 @@ export interface StartPollingOptions {
   onAuthFailure?: (status: number, streak: number) => void
   /** Live stats object the caller can read while the loop runs (C3). */
   stats?: PollStats
+  /**
+   * Address the TRANSPORT events of this loop are attributed to in the per-address ledger
+   * (`stream_end` / `poll_round` / `poll_error`). The loop itself only knows a system id, and the
+   * ledger is keyed per address, so the caller names it. Absent ⇒ no transport lines (never guess).
+   */
+  logEmail?: string
 }
 
 /** Consecutive 401/403 failures before a pull loop goes fatal (PullAuthError). */
@@ -533,6 +540,9 @@ async function deliverBatches(
   stats: PollStats,
 ): Promise<void> {
   const delivered: number[] = []
+  // Which address each acked id belonged to: the ledger is per address, and the ack event is what
+  // the L2 delivery stage judges (it used to poll pending_deliveries and could miss the window).
+  const byAddr = new Map<string, number[]>()
   for (const batch of batches) {
     let body: unknown = batch.body
     if (typeof body === 'string') {
@@ -556,6 +566,12 @@ async function deliverBatches(
           // later round re-evaluates it (REQ-4).
           if (r.status === 'accepted' || r.status === 'intercepted') {
             delivered.push(d.id)
+            const addr = String(d.email ?? '').toLowerCase()
+            if (addr) {
+              const ids = byAddr.get(addr) ?? []
+              ids.push(Number(d.id))
+              byAddr.set(addr, ids)
+            }
             stats.pulled++
           } else {
             seen.delete(d.id)
@@ -565,6 +581,14 @@ async function deliverBatches(
         }
         // void/undefined → accepted (backward-compatible hosts).
         delivered.push(d.id)
+        {
+          const addr = String(d.email ?? '').toLowerCase()
+          if (addr) {
+            const ids = byAddr.get(addr) ?? []
+            ids.push(Number(d.id))
+            byAddr.set(addr, ids)
+          }
+        }
         stats.pulled++
       } catch {
         // un-acked on purpose: re-pulls next round
@@ -575,7 +599,18 @@ async function deliverBatches(
   }
   if (delivered.length) {
     const ack = await pullAck(client, delivered)
-    if (ack.success) stats.acked += ack.acked ?? 0
+    if (ack.success) {
+      stats.acked += ack.acked ?? 0
+      // Audit: one line per address that had something acked. `acked` is the server's count for the
+      // whole batch; `ids` is what this address contributed, so a partial ack stays visible.
+      for (const [addr, ids] of byAddr) {
+        await logAimailEvent(addr, 'ack', {
+          ids: ids.length,
+          acked: ack.acked ?? 0,
+          transport: 'poll-or-stream',
+        })
+      }
+    }
   }
 }
 
@@ -644,6 +679,16 @@ export async function startPolling(
     authStreak++
     opts.onAuthFailure?.(status, authStreak)
   }
+  // Transport events go to the per-address ledger when the caller named one (audit: a loop that
+  // armed and then went silent is exactly what an operator needs to see). Hard-capped so a broken
+  // link cannot flood the audit file.
+  const ledgerAddr = (opts.logEmail ?? '').trim().toLowerCase()
+  let transportLines = 0
+  const lx = async (event: string, fields: Record<string, unknown> = {}): Promise<void> => {
+    if (!ledgerAddr || transportLines >= 40) return
+    transportLines++
+    await logAimailEvent(ledgerAddr, event, fields)
+  }
   for (;;) {
     if (opts.signal?.aborted) break
     // ── Poll state: due re-probe of the stream endpoint ────────────
@@ -667,11 +712,15 @@ export async function startPolling(
         opts.signal,
         opts.streamPingTimeoutMs,
       )
+      // Audit (per address): the stream outcomes that carry a decision of their own. `stay` is a
+      // healthy max-life rotation; a plain drop/error is logged where the state machine decides
+      // what comes next, so the reason names that decision rather than the raw result.
       if (res === 'stop') break
       if (isAuthResult(res)) {
         // Key rejected (401/403): a config problem, not a transport failure.
         // Report (first strike ⇒ group-failure line) and pace retries via the
         // Poll backoff; AUTH_FATAL_STREAK consecutive ⇒ fatal (throw).
+        await lx('stream_end', { reason: 'auth', status: res.auth, round: rounds })
         handleAuthFailure(res.auth)
         if (authStreak >= AUTH_FATAL_STREAK) throw new PullAuthError(res.auth)
         inPoll = true
@@ -697,6 +746,7 @@ export async function startPolling(
         const backoff = pullStreamBackoffSecs(occupiedStreak + 1)
         occupiedStreak++
         if (backoff > 0) await sleep(backoff * 1000)
+        await lx('stream_end', { reason: 'occupied', round: rounds })
         continue
       }
       if (res === 'error') {
@@ -708,7 +758,9 @@ export async function startPolling(
           streamStreak = 0
           inPoll = true
           lastReprobe = Date.now()
+          await lx('stream_end', { reason: 'error_to_poll', round: rounds })
         } else {
+          await lx('stream_end', { reason: 'error', streak: streamStreak, round: rounds })
           if (backoff > 0) await sleep(backoff * 1000)
           continue
         }
@@ -717,6 +769,7 @@ export async function startPolling(
         // the Poll-state re-probe recovers later.
         inPoll = true
         lastReprobe = Date.now()
+        await lx('stream_end', { reason: 'drop_to_poll', round: rounds })
       }
     } else if (!inPoll) {
       // Poll-only client (no stream methods): straight to Poll.
@@ -730,6 +783,11 @@ export async function startPolling(
     try {
       const lst = await pullList(client, limit)
       if (!lst.success) {
+        await lx('poll_error', {
+          status: lst.status ?? 0,
+          error: String(lst.error ?? '').slice(0, 120),
+          round: rounds,
+        })
         // Auth rejection (401/403) is FATAL-ish: report it and, at
         // AUTH_FATAL_STREAK consecutive, stop the loop (throw). Other
         // failures (5xx/404/transport) keep the legacy exponential
@@ -761,6 +819,9 @@ export async function startPolling(
       }
       // Non-empty round: NO sleep — straight to the next round so a
       // continuous mail flow is not throttled by the poll interval.
+      // Logged BEFORE delivery so the ordering in the ledger is round-then-ack (the ack is written
+      // by deliverBatches, one line per address).
+      await lx('poll_round', { batches: batches.length, round: rounds })
       await deliverBatches(client, batches, onEmail, seen, stats)
     } catch (e) {
       // A PullAuthError from the loop's own fatal check must propagate

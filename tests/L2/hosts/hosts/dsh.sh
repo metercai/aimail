@@ -118,6 +118,9 @@ PY
           >> /out/s8_drive.log 2>&1 || true
       fi
       tar -cf /out/aimail-logs.tar -C /root/.aimail systems 2>/dev/null || true
+      # Audit extract: the per-address SDK ledger, flattened so the cases can judge events
+      # (ack/stream) from product logs instead of polling the gateway database.
+      find /root/.aimail/systems -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true
       tail -n 400 /tmp/web.log /tmp/web2.log > /out/host.log 2>/dev/null || true
       tail -n 300 /tmp/act.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1 &

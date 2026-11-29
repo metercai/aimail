@@ -140,7 +140,7 @@ PY
           "python3 /opt/v2lib/dsh_state.py /app/.aimail paused | grep -qix true"
         python3 /opt/v2lib/dsh_state.py /app/.aimail paused > /out/paused 2>/dev/null || echo unknown > /out/paused
         _turn "Use the dispatch_action tool with id \"aimail_address\" and args {\"action\":\"unbind\",\"email\":\"$AH\"}. Copy the code character by character (it contains dashes). Do not ask questions; just dispatch it and report the result." \
-          "! ls /app/.aimail/systems/*/*/agentmail.json >/dev/null 2>&1"
+          "! ls /app/.aimail/systems/*/*/agentmail.json >/dev/null 2>&1"   # contract-allowed: in-container fixture glob (unbind watch)
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b3 2>/dev/null || echo 0 > /out/b3
       fi
       B=$(ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: fixture globs the SDK binding file; the repo contract is not mounted inside the host image
@@ -168,9 +168,17 @@ PY
         # whole window and burned 240 s — same verdict, two very different run times.
         # Handshake instead: the host writes /out/inject_done when its probe finishes, this waits for it.
         _ph gateway_up_for_inject
+        # The container is the pull client, so it must outlive the ack. Two release conditions:
+        # (a) the SDK ledger already carries `event=ack` — that is the product saying it happened
+        #     (usually within 1-2 s); (b) the host probe finished (fallback, e.g. no ledger write).
         _inj=0
-        while [ ! -f /out/inject_done ] && [ "$_inj" -lt 180 ]; do _inj=$((_inj+1)); sleep 1; done
-        _ph inject_done_seen "waited_s=$_inj"
+        while [ "$_inj" -lt 180 ]; do
+          if grep -qa '"event":"ack"' /app/.aimail/systems/*/*/agentmail.log 2>/dev/null; then
+            _ph ledger_ack_seen "waited_s=$_inj"; break
+          fi
+          [ -f /out/inject_done ] && { _ph inject_done_seen "waited_s=$_inj"; break; }
+          _inj=$((_inj+1)); sleep 1
+        done
       else
         date +%s > /out/ready
       fi
@@ -182,6 +190,7 @@ PY
       # my first attempt copied a path that never exists and silently produced an empty directory)
       mkdir -p /out/aimail-logs 2>/dev/null || true
       find /app/.aimail/systems -name 'agentmail.log' -exec cp {} /out/aimail-logs/ \; 2>/dev/null || true
+      find /app/.aimail/systems -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true
       # The arming lines are written by the EMBEDDED agent turns (openclaw agent --local), not by
       # the gateway: measured 2026-11-27, rc held "[aimail-pull] system l2openc..." while gw2.log
       # did not exist. Grepping only the gateway logs made S2 flip green or red depending on which

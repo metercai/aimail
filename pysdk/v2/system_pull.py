@@ -122,8 +122,30 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
             members = []
     client = client or _pull_client.build_agent_system_client(
         gw, api_key, asid, identity=rep, members=members)
+    # Audit: one ledger line per address this process arms (the L2 arming stage used to grep the
+    # host's stderr for this, which a host may swallow).
+    try:
+        from v2 import events as _events
+        for _m in (members or []):
+            _events.log_event(str(_m.get("email") or ""), "stream",
+                              streams=len(members or []), transport="sse", gateway=gw,
+                              agent_system_id=asid)
+    except Exception:  # noqa: BLE001 - the ledger never gates arming
+        pass
     stop_event = stop_event if stop_event is not None else threading.Event()
     handle._stop = stop_event
+
+    try:
+        from v2 import events as _events
+        from v2 import anchor as _anchor_mod
+        for _m in (members or []):
+            _addr = str(_m.get("email") or "").lower()
+            _id = _anchor_mod.anchor_id(_addr, str(_m.get("workspace_path") or ""))
+            if _addr and _id:
+                _events.log_event(_addr, "anchor", sent=_id[:12],
+                                  workspace=str(_m.get("workspace_path") or ""))
+    except Exception:  # noqa: BLE001 - evidence only
+        pass
 
     def _deliver(mail: dict):
         """Fresh binding lookup → on_email → typed result (the client acks on it)."""

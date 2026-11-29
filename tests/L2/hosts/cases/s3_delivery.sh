@@ -33,16 +33,36 @@ else
   return 0
 fi
 
-if grep -qa "acked_after_poll=" "$out/inject.log"; then
-  pass "queued then acked (host accepted the mail)"
+# A host whose adapter writes the ledger at collection time may not have flushed it yet: give the
+# product log a bounded moment (never a poll of the database) before calling a missing ack a defect.
+if [ -s "$out/audit.log" ] && ! grep -qa '"event":"ack"' "$out/audit.log"; then
+  for _ in $(seq 1 30); do
+    grep -qa '"event":"ack"' "$out/audit.log" && break
+    sleep 1
+  done
+fi
+
+# Judged ONLY from the SDK ledger (`event=ack`, docs/qa/LOG-AUDIT-2026-11-29.md): the adapter
+# flattens every agentmail.log into $out/audit.log. There is deliberately no pending-table
+# fallback — that check produced a measured FALSE PASS (2026-11-29: the table read 0 inside the
+# ~7 ms window between "email committed" and "pending row inserted", so an address that never
+# pulled was reported as acked; the row was still `pending` afterwards). A diagnostic count is
+# still recorded in inject.log as `pending_rows_now=`, never as a verdict.
+if [ -s "$out/audit.log" ] && grep -qa '\"event\":\"ack\"' "$out/audit.log"; then
+  ackline="$(grep -a '\"event\":\"ack\"' "$out/audit.log" | tail -1)"
+  pass "queued then acked (SDK ledger: ${ackline:0:120})"
+elif grep -qa '"event":"stream"' "$out/audit.log" 2>/dev/null; then
+  # The pull client armed (ledger stream event) and the mail was stored, yet nothing was acked:
+  # that is the product failing to deliver, not a fixture gap.
+  red "pull armed but no ack event in the SDK ledger — the delivery never completed ($(grep -a '"event":"stream"' "$out/audit.log" | tail -1 | cut -c1-120))"
 elif grep -qa "arming_seen=0" "$out/inject.log"; then
-  # injected, but the fixture never observed the host's pull client attaching: a missing
-  # ack cannot be blamed on the product. GAP with the reason, never green.
-  gap "probe stored but not acked, and no arming evidence (arming_seen=0) — fixture never attached the pull client"
+  # No ledger event and no arming evidence: the fixture never saw the host's pull client attach,
+  # so a missing ack cannot be blamed on the product. GAP with the reason, never green.
+  gap "probe stored but not acked, and no arming evidence (arming_seen=0 / no ledger stream event) — fixture never attached the pull client"
 elif grep -qa "^observed " "$out/inject.log"; then
-  # arming was observed and the queue still did not drain: product-shaped RED
-  red "$(grep -a '^observed' "$out/inject.log" | head -1)"
+  # Arming was observed and the mail was stored, yet the ledger has no ack: product-shaped RED.
+  red "armed but not acked: $(grep -a '^observed' "$out/inject.log" | head -1) $(grep -a 'pending_rows_now=' "$out/inject.log" | head -1)"
 else
-  # no observed line at all => the probe/arming never finished: fixture GAP, not product
-  gap "queue state was never observed (see $out/inject.log) — probe/arming did not complete"
+  # No observed line at all => the probe never finished: fixture GAP, not product.
+  gap "delivery probe never finished (see $out/inject.log) — not a product verdict"
 fi

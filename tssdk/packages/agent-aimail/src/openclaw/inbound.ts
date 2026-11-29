@@ -42,6 +42,7 @@ import type { WorkspaceRef } from '../runtime/types.js'
 import type { OpenClawPluginApi } from 'openclaw/plugin-sdk/plugin-entry'
 import { resolveByRecipient } from '../mail/index.js'
 import { getAgentSystemId } from '../core/agent-system-id.js'
+import { logAimailEvent } from '../core/log.js'
 import { threadRoot } from '../runtime/session-router.js'
 import { createHash } from 'node:crypto'
 import {
@@ -637,6 +638,19 @@ export async function startInboundPull(
     opts.log?.(
       `[aimail-pull] SSE reconcile: ${handles.length} gateway stream(s) from ${bindings} binding(s)`,
     )
+    // Audit: the structured event the L2 arming stage judges (the human line above is unchanged).
+    // One ledger line per streamed address, so "armed for THIS address" is answerable from the log.
+    for (const h of handles) {
+      const addr = String(h.email ?? '').toLowerCase()
+      if (addr) {
+        await logAimailEvent(addr, 'stream', {
+          streams: handles.length,
+          bindings,
+          transport: 'sse',
+          reason: String(h.reason ?? ''),
+        })
+      }
+    }
   }
   return handles
 }

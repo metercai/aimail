@@ -24,7 +24,8 @@ import type { AgentConfig } from './types.js'
 import { GatewayClient, type GatewayFetchImpl } from './gateway.js'
 import { listAgentConfigs } from './config.js'
 import { listSystemDirs } from './system-config.js'
-import { anchorHeader } from './anchor-id.js'
+import { anchorHeader, anchorId } from './anchor-id.js'
+import { logAimailEvent } from './log.js'
 import { PULL_HTTP_TIMEOUT_MS } from './pull-contract.js'
 
 /** V2 predicate: the binding is activated under an AgentSystemId. */
@@ -52,6 +53,16 @@ export function buildAgentSystemClient(
   opts: { fetchImpl?: GatewayFetchImpl } = {},
 ): GatewayClient {
   const anchors = anchorHeader(members)
+  // Audit trail for the anchor claim: which token went out for which address (a mismatch the
+  // gateway refuses is otherwise only visible in the 4xx body, which the host may swallow).
+  // Fire-and-forget: the ledger write is non-fatal by contract.
+  for (const m of members) {
+    const addr = String(m.email ?? '').toLowerCase()
+    const id = addr ? anchorId(addr, String(m.workspace_path ?? '')) : ''
+    if (addr && id) {
+      void logAimailEvent(addr, 'anchor', { sent: id.slice(0, 12), workspace: String(m.workspace_path ?? '') })
+    }
+  }
   return new GatewayClient(gatewayUrl, apiKey, PULL_HTTP_TIMEOUT_MS, identity, {
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     streamPath: '/api/v1/agent-system/pending/stream',

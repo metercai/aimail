@@ -27,6 +27,7 @@ import { countActiveAgentSystemBindings } from '../core/index.js'
 import { setAgentHomeResolver } from '../core/index.js'
 import { resolveByRecipient } from '../mail/index.js'
 import { getAgentSystemId } from '../core/agent-system-id.js'
+import { logAimailEvent } from '../core/log.js'
 import { agentIdentity, initIdentity, readPointer } from './identity.js'
 import { buildPiTools } from './tools.js'
 import { setAddressModel } from '../core/host-capabilities.js'
@@ -287,6 +288,17 @@ export async function startInboundPull(
     opts.log?.info(
       `[aimail-pull] SSE reconcile: ${handles.length} gateway stream(s) from ${bindings} binding(s)`,
     )
+    for (const h of handles) {
+      const addr = String(h.email ?? '').toLowerCase()
+      if (addr) {
+        await logAimailEvent(addr, 'stream', {
+          streams: handles.length,
+          bindings,
+          transport: 'sse',
+          reason: String(h.reason ?? ''),
+        })
+      }
+    }
   }
   return handles
 }

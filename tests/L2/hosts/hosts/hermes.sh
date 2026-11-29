@@ -369,7 +369,7 @@ PY7
   esac
 
   # collect logs from the still-running container, then drop it
-  docker exec "$name" bash -lc 'cp /opt/l2home/logs/agent.log /out/agent.log 2>/dev/null || true; cp /opt/l2home/logs/gateway.log /out/gateway.log 2>/dev/null || true; tail -n 200 /tmp/gw.log >> /out/host.log 2>/dev/null || true; tail -n 300 /out/agent.log >> /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
+  docker exec "$name" bash -lc 'find /opt/l2home/.aimail /app/.aimail /root/.aimail -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true; cp /opt/l2home/logs/agent.log /out/agent.log 2>/dev/null || true; cp /opt/l2home/logs/gateway.log /out/gateway.log 2>/dev/null || true; tail -n 200 /tmp/gw.log >> /out/host.log 2>/dev/null || true; tail -n 300 /out/agent.log >> /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
 
   if grep -q "SSE reconcile: [1-9]" "$out/agent.log" 2>/dev/null; then

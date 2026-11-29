@@ -26,6 +26,22 @@ import urllib.parse
 
 
 logger = logging.getLogger(__name__)
+
+# Audit surface (v2/events.py). Imported defensively so the module stays usable when the SDK is
+# vendored as flat files; _audit() is then a no-op instead of an AttributeError mid-delivery.
+try:
+    from v2 import events as _events
+except Exception:  # pragma: no cover - flat-module layout
+    _events = None
+
+
+def _audit(email: str, event: str, **fields) -> None:
+    if _events is None:
+        return
+    try:
+        _events.log_event(email, event, **fields)
+    except Exception:  # noqa: BLE001 - never break delivery for a log line
+        pass
 _TOOLSET = "agentmail"
 
 # Stable-per-process client identity for the gateway single-slot mailbox
@@ -970,6 +986,7 @@ class _GatewayClient:
         defect the TS client fixed when ``skip`` was introduced.
         """
         deliveries = []
+        by_addr = {}  # address -> ids it contributed (the ledger is per address)
         for batch in batches:
             body_obj = batch.get("body")
             if isinstance(body_obj, str):
@@ -1001,13 +1018,24 @@ class _GatewayClient:
                     seen.discard(did)
                     stats.setdefault("skipped", 0)
                     stats["skipped"] += 1
+                    _audit(str(d.get("email", "")), "dispatch",
+                           status="skip", reason=str(res.get("reason", "")), id=did)
                     continue
                 deliveries.append(did)
                 stats["pulled"] += 1
+                addr = str(d.get("email", "")).lower()
+                if addr:
+                    by_addr.setdefault(addr, []).append(did)
+                # The host callback took the mail: this is the pysdk analogue of the TS
+                # `event=dispatch, status=delivered` line (the host does the session mapping).
+                _audit(addr, "dispatch", status="delivered", id=did)
         if deliveries:
             ack = self.pull_ack([i for i in deliveries if i is not None])
             if ack.get("success"):
                 stats["acked"] += ack.get("acked", 0)
+                for addr, ids in by_addr.items():
+                    _audit(addr, "ack", ids=len(ids),
+                           acked=ack.get("acked", 0), transport="poll-or-stream")
 
     def start_polling(self, on_email: Callable[[dict], Any], interval: float = 30.0,
                       limit: int = 20, max_rounds: Optional[int] = None,

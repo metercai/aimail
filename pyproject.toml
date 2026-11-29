@@ -118,6 +118,7 @@ packages = []
 "pysdk/v2/pull_client.py" = "aimail/v2/pull_client.py"
 "pysdk/v2/system_pull.py" = "aimail/v2/system_pull.py"
 "pysdk/v2/outbound.py" = "aimail/v2/outbound.py"
+"pysdk/v2/events.py" = "aimail/v2/events.py"
 # v1 hermes adapter retired 2026-11-25 (owner go-ahead): no `aimail/hermes/` in the wheel, so no
 # `aimail.hermes.aimail_hermes` import path exists any more. The v2 surface is `hermes_plugin`
 # (above) + the `hermes_agent.plugins` entry point.

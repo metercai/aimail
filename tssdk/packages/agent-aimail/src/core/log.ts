@@ -13,6 +13,39 @@ import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
 
+// ── level switch ────────────────────────────────────────────────────────────────────────────
+// The ledger (agentmail.log) is the AUDIT surface: it is written regardless of level, because a
+// test or an operator judges product behaviour from it (see docs/qa/LOG-AUDIT-2026-11-29.md).
+// AIMAIL_LOG_LEVEL only governs the human-readable lines this SDK prints to the host stderr:
+// `debug` adds per-poll / per-mail detail, `info` (default) keeps events and warnings, `error`
+// keeps only failures. Tests set AIMAIL_LOG_LEVEL=debug.
+const LEVELS: Record<string, number> = { debug: 10, info: 20, warn: 30, error: 40 }
+
+export function logLevel(): string {
+  const raw = String(process.env.AIMAIL_LOG_LEVEL ?? 'info').trim().toLowerCase()
+  return raw in LEVELS ? raw : 'info'
+}
+
+export function levelAllows(level: 'debug' | 'info' | 'warn' | 'error'): boolean {
+  return LEVELS[level] >= (LEVELS[logLevel()] ?? LEVELS.info)
+}
+
+/** Structured event line in the per-address ledger (never suppressed by AIMAIL_LOG_LEVEL). */
+export async function logAimailEvent(
+  email: string,
+  event: string,
+  fields: Record<string, unknown> = {},
+): Promise<void> {
+  await appendLog(email, { event, ...fields })
+}
+
+/** Host-visible line, gated by AIMAIL_LOG_LEVEL. Prefix stays `[aimail-pull]` for the existing
+ *  fixtures that grep it; the ledger line is the authoritative one. */
+export function hostLog(level: 'debug' | 'info' | 'warn' | 'error', msg: string): void {
+  if (!levelAllows(level)) return
+  console.error(`[aimail-pull] ${msg}`)
+}
+
 export function aimailLogPath(email: string): string {
   const sid = systemIdForEmail(email) || '_unassigned'
   return path.join(AIMAIL_HOME(), 'systems', sid, cleanAddr(email), 'agentmail.log')

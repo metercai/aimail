@@ -93,11 +93,15 @@ PY
       cp /out/last.log "/out/turn_$n.log" 2>/dev/null || true
     ' >"$out/run.log" 2>&1
 }
-
+# The SDK's per-address ledger, flattened — read as the container's root (see the caller).
+_pi_ledger() {  # _pi_ledger  (live delivery container only)
+  docker exec "l2pi-live-$$" bash -lc 'find /root/.aimail -name agentmail.log -exec cat {} + 2>/dev/null' 2>/dev/null || true
+}
 _pi_delivery() {  # _pi_delivery <out> <addr> <token>
+
   # Long-lived session: `pi --mode rpc` keeps the extension (and therefore its SSE pull)
   # alive while the probe is injected. Evidence written to $out/inject.log in the format
-  # cases/s3_delivery.sh reads: sent / emails= / observed max= final= / acked_after_poll=.
+  # cases/s3_delivery.sh reads: sent / emails= / observed max= / ledger_ack_wait_s=.
   local out="$1" addr="$2" token="$3"
   local hdir="$out/home"; mkdir -p "$hdir"
   : > "$out/inject.log"
@@ -108,23 +112,31 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   # fifo keeps the session alive.
   docker run --rm -i --network host --name "l2pi-live-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
+    -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${SDK_TARBALL_DIR:?}:/tmp/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
+      # The extension MUST be installed in THIS container: `pi install` (the turn path) leaves a
+      # settings.json entry pointing at the extracted package, and /tmp/sdk is a read-only mount of
+      # the tarball directory here — no package/ inside it. Without this unpack the rpc session
+      # loads no extension at all (measured 2026-11-29: silent session, empty ledger, the pull
+      # never armed while the S1 turn had armed it) — the whole delivery stage was measuring air.
+      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
     ' >"$out/pi-live.log" 2>&1 <"$out/pi.fifo" &
   local pid=$!
-  # boot + extension load (the pull is armed by the extension on load; no turn needed)
-  # `pi --mode rpc` is silent until it receives an rpc command (measured 2026-11-23:
-  # 0 bytes of output, process alive), so a log-based readiness test can never match.
-  # Give the extension its boot time, then look for a pull hint in the GATEWAY log, which
-  # is the side that actually accepts the stream.
+  # Readiness = the PRODUCT says it armed: the SDK ledger gets `event=stream` when the extension
+  # loads (the pull is armed on load; no turn needed). Waiting on a gateway log line could never
+  # match a released gateway, and a fixed sleep cannot tell "loaded" from "silent".
   local up=0 _i
-  for _i in $(seq 1 8); do
+  for _i in $(seq 1 12); do
     kill -0 "$pid" 2>/dev/null || break
+    if _pi_ledger | grep -qa '"event":"stream"'; then up=1; break; fi
     sleep 5
   done
   if ! kill -0 "$pid" 2>/dev/null; then
@@ -133,16 +145,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
     echo "emails=" >> "$out/inject.log"
     return 0
   fi
-  if grep -qaE "pull|stream|agent.scope|asid_" "${GW_WORK:-/nonexistent}/gateway.log" 2>/dev/null; then up=1; fi
-  if [ "$up" != 1 ]; then
-    # No gateway-side pull hint. Do NOT skip the probe (that would leave pi's delivery
-    # path uncovered again) and do NOT call a missing ack a product defect either: inject,
-    # and let the ack outcome plus this flag decide the attribution:
-    #   acked                          -> PASS
-    #   not acked + arming seen        -> RED   (the host pulled, so it should have acked)
-    #   not acked + no arming evidence -> GAP   (fixture never got the client attached)
-    echo "arming_hint=absent (no pull line in the gateway log; see $out/pi-live.log)" >> "$out/inject.log"
-  fi
+  [ "$up" = 1 ] || echo "arming_hint=absent (no ledger stream event after boot; see $out/pi-live.log)" >> "$out/inject.log"
   # One sender is not enough: the s6/s7/s8 drivers send as s6-a@/s6-b@/s6-reply@/
   # s7-a@/s7-reply@/s8-a@/s8-reply@, and an un-whitelisted sender makes every driver mail
   # bounce with 550 "Sender not whitelisted" (measured 2026-11-27: s6 acked=[false,false,false],
@@ -172,22 +175,30 @@ try:
 except Exception as e:
     print(f"send failed: {type(e).__name__}: {e}")
 PY
-  local acked=0 max=1
-  for _i in $(seq 1 90); do
-    local final emails
-    final="$(gw_pending_rows "$addr" 2>/dev/null || echo 1)"
-    emails="$(gw_sql "SELECT COUNT(*) FROM emails;" 2>/dev/null || echo 0)"
-    if [ "${final:-1}" = "0" ] && [ "${emails:-0}" -ge 1 ]; then acked="$_i"; break; fi
-    sleep 2
+  # The ack verdict comes from the SDK ledger, never from the pending table (owner rule, and a
+  # measured false PASS: on 2026-11-29 the table read 0 while the row was still `pending`, because
+  # the fixture caught the ~7 ms window in which the email is committed but the pending row is not
+  # — an address that never pulled was reported as "queued then acked").
+  #
+  # The ledger directory is root-owned (0700) inside the container, so read it AS the container's
+  # root via docker exec — the host user cannot traverse $out/home/.aimail (measured: EACCES).
+  local acked=0 max=1 _i
+  for _i in $(seq 1 120); do
+    if _pi_ledger "$out" | grep -qa '"event":"ack"'; then acked="$_i"; break; fi
+    sleep 1
   done
   local emails final
   final="$(gw_pending_rows "$addr" 2>/dev/null || echo 1)"
   emails="$(gw_sql "SELECT COUNT(*) FROM emails;" 2>/dev/null || echo 0)"
+  # Flatten every ledger file so the cases judge from the product log (S2 stream / S3 ack).
+  _pi_ledger > "$out/audit.log" 2>/dev/null || true
   {
     echo "observed max=$max final=${final:-1}"
     echo "emails=${emails:-0}"
     echo "arming_seen=${up:-0}"
-    [ "${acked:-0}" -gt 0 ] && echo "acked_after_poll=$acked"
+    # Diagnostics only — a pending-row count is NOT ack evidence (see above).
+    echo "ledger_ack_wait_s=$acked"
+    echo "pending_rows_now=${final:-1}"
   } >> "$out/inject.log"
   kill "$pid" 2>/dev/null || true
   sleep 1

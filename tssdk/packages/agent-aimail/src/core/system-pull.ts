@@ -93,6 +93,9 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     else signal.addEventListener('abort', onAbort, { once: true })
   }
   const stats: PollStats = { pulled: 0, acked: 0, errors: 0 }
+  // Transport events (stream_end / poll_round / poll_error) go to the account's ledger: `systemId`
+  // is the address for the agent-scope hosts, so the audit line lands next to the mail it concerns.
+  const logEmail = opts.systemId
   const done = startPolling(
     client,
     async (mail) => {
@@ -107,6 +110,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     },
     {
       stats,
+      logEmail,
       signal: controller.signal,
       ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
       ...(opts.limit !== undefined ? { limit: opts.limit } : {}),

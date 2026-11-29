@@ -172,6 +172,9 @@ except Exception: print("")' 2>/dev/null)"
   ev_log "$out/host.log" 300
   # Phase marks (epoch) from the host adapter: the attribution a slow cell needs, kept with the run.
   [ -f "$out/phases.txt" ] && cp "$out/phases.txt" "$EV_DIR/phases.txt" 2>/dev/null || true
+  # The product ledger the S2/S3 verdicts are read from: archived with the run, otherwise the
+  # judgement is unreviewable after the fact (`event=ack` is the evidence, not a DB snapshot).
+  [ -f "$out/audit.log" ] && cp "$out/audit.log" "$EV_DIR/audit.log" 2>/dev/null || true
   ev_binding "$out/binding.json"
   host_stop || true
 done

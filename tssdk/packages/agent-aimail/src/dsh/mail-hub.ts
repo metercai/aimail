@@ -28,6 +28,7 @@ import {
   type InboundResult,
 } from '../core/index.js'
 import { getAgentSystemId, setAgentHomeResolver } from '../core/agent-system-id.js'
+import { logAimailEvent } from '../core/log.js'
 import { isV2AgentScopeBinding } from '../core/poll-entry.js'
 import { deliverInbound, installDshInboundProviders, toInboundResult } from './inbound.js'
 import { agentHome, statusPath } from './workspace.js'
@@ -200,6 +201,21 @@ export class MailHub {
     }
     const streams = v2ByGateway.size + legacy.length
     console.error(`[agent-aimail] SSE reconcile: ${streams} gateway stream(s) from ${activeBindings} binding(s)`)
+    // Audit (same event the fixtures judge): one ledger line per gathered binding, so "was the
+    // stream armed for THIS address" no longer needs a stderr grep.
+    for (const members of v2ByGateway.values()) {
+      for (const b of members) {
+        const addr = String(b.email ?? '').toLowerCase()
+        if (addr) {
+          await logAimailEvent(addr, 'stream', {
+            streams,
+            bindings: activeBindings,
+            transport: 'sse',
+            gateway: String(b.gateway_url ?? ''),
+          })
+        }
+      }
+    }
     for (const [gatewayUrl, members] of v2ByGateway) {
       const rep = members[0]
       this.handles.push(this.startStream({
@@ -390,6 +406,14 @@ export class MailHub {
       try {
         await pullAck(client, ack)
         this.lastEventAt = new Date().toISOString()
+        // Audit: same event the poll/stream path writes (address-code.ts), so a dsh host is judged
+        // from the ledger instead of from a DB poll.
+        for (const d of deliveries) {
+          const addr = str(d.email).toLowerCase()
+          if (addr && ack.includes(Number(d.id))) {
+            await logAimailEvent(addr, 'ack', { ids: 1, acked: ack.length, transport: 'dsh-hub' })
+          }
+        }
       } catch (e) {
         this.lastError = e instanceof Error ? e.message : String(e)
       }
