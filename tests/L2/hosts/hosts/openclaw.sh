@@ -33,6 +33,10 @@ host_journey() {
     --entrypoint bash "$OC_IMAGE" -lc '
       set -u
       export HOME=/app
+      # Phase marks (epoch seconds) so a run can be attributed without guesswork: the container
+      # writes /out/phases.txt and the matrix copies it into the evidence dir.
+      _ph() { echo "t=$(date +%s) phase=$1 ${2:-}" >> /out/phases.txt; }
+      _ph container_start
       python3 - <<PY
 import json, os, pathlib
 p = pathlib.Path("/app/.openclaw/openclaw.json")
@@ -68,11 +72,37 @@ PY
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "plugin install failed"; tail -8 /tmp/plugin.log; exit 3; }
       openclaw plugins enable agent-aimail --accept-capabilities >/tmp/enable.log 2>&1 || true
       fi
+      _ph plugin_installed
       pkill -f "openclaw gateway" 2>/dev/null; sleep 2
       echo "boot: embedded agent mode (no gateway during turns)" >/tmp/gw.log
+      # _turn <message> [<done-condition>]
+      #
+      # A turn is judged by the effect it produces (a binding lands, the address pauses, the binding
+      # goes away) — not the CLI exiting. `openclaw agent --local` does NOT exit after the tool call:
+      # measured 2026-11-29, the bind turn ran until `timeout 420` killed it (422 s of a 488 s cell)
+      # while the binding file had appeared long before. So the turn is run in the background and
+      # killed the moment its effect is observable; the 420 s budget stays as the upper bound for a
+      # turn that produces nothing (then the bounded retries record why).
       _turn() {
+        local _msg="$1" _when="${2:-}"
+        _ph turn_start "$(echo "$_msg" | cut -c1-40 | tr " " "_")"
+        local _ts; _ts=$(date +%s)
         pkill -f "openclaw gateway" 2>/dev/null; sleep 2
-        timeout 420 openclaw agent --local --message "$1" >/tmp/turn.log 2>&1 || true
+        timeout 420 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
+        local _pid=$! _i=0
+        if [ -n "$_when" ]; then
+          while [ "$_i" -lt 210 ]; do
+            if eval "$_when" >/dev/null 2>&1; then
+              kill -TERM "$_pid" 2>/dev/null
+              _ph turn_effect_seen "ms=$(( ($(date +%s) - _ts) * 1000 ))"
+              break
+            fi
+            kill -0 "$_pid" 2>/dev/null || break
+            sleep 1; _i=$((_i+1))
+          done
+        fi
+        wait "$_pid" 2>/dev/null || true
+        _ph turn_done "ms=$(( ($(date +%s) - _ts) * 1000 ))"
         cat /tmp/turn.log >> /tmp/turns.log 2>/dev/null || true
         echo "turn: $(tail -3 /tmp/turn.log | tr "\n" " " | cut -c1-200)"
       }
@@ -85,11 +115,12 @@ PY
         local _a=0
         while [ "$_a" -lt 3 ]; do
           _a=$((_a+1))
+          local _watch="ls /app/.aimail/systems/*/*/agentmail.json"   # contract-allowed: in-container fixture glob
           if [ "$_a" = 1 ]; then
-            _turn "Dispatch exactly this tool call and nothing else -- tool id aimail_address, args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. The code has five dash-separated groups; copy it character by character. Report only the tool result."
+            _turn "Dispatch exactly this tool call and nothing else -- tool id aimail_address, args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. The code has five dash-separated groups; copy it character by character. Report only the tool result." "$_watch"
           else
             echo "RETRY $_a: still no binding, asking again with the literal call" >> /tmp/turns.log
-            _turn "You did not dispatch it. Use dispatch_action now with id aimail_address and args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. Copy the code character by character. Do not explain, just dispatch and report the raw result."
+            _turn "You did not dispatch it. Use dispatch_action now with id aimail_address and args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. Copy the code character by character. Do not explain, just dispatch and report the raw result." "$_watch"
           fi
           ls /app/.aimail/systems/*/*/agentmail.json >/dev/null 2>&1 && return 0  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
         done
@@ -97,6 +128,7 @@ PY
         return 1
       }
       _bind "$AH" "$AC"
+      _ph bind_done
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b1 2>/dev/null || echo 0 > /out/b1
       if [ -n "$SECOND" ]; then
         SADDR="${SECOND%%|*}"; SCODE="${SECOND##*|}"
@@ -104,26 +136,30 @@ PY
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b2 2>/dev/null || echo 0 > /out/b2
       fi
       if [ "$LIFECYCLE" = "1" ]; then
-        _turn "Use the dispatch_action tool with id \"aimail_address\" and args {\"action\":\"pause\",\"email\":\"$AH\"}. Copy the code character by character (it contains dashes). Do not ask questions; just dispatch it and report the result."
+        _turn "Use the dispatch_action tool with id \"aimail_address\" and args {\"action\":\"pause\",\"email\":\"$AH\"}. Copy the code character by character (it contains dashes). Do not ask questions; just dispatch it and report the result." \
+          "python3 /opt/v2lib/dsh_state.py /app/.aimail paused | grep -qix true"
         python3 /opt/v2lib/dsh_state.py /app/.aimail paused > /out/paused 2>/dev/null || echo unknown > /out/paused
-        _turn "Use the dispatch_action tool with id \"aimail_address\" and args {\"action\":\"unbind\",\"email\":\"$AH\"}. Copy the code character by character (it contains dashes). Do not ask questions; just dispatch it and report the result."
+        _turn "Use the dispatch_action tool with id \"aimail_address\" and args {\"action\":\"unbind\",\"email\":\"$AH\"}. Copy the code character by character (it contains dashes). Do not ask questions; just dispatch it and report the result." \
+          "! ls /app/.aimail/systems/*/*/agentmail.json >/dev/null 2>&1"
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b3 2>/dev/null || echo 0 > /out/b3
       fi
       B=$(ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: fixture globs the SDK binding file; the repo contract is not mounted inside the host image
       [ -n "$B" ] && { install -m 644 "$B" /out/binding.json; stat -c %a "$B" > /out/mode; }
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/bindings_count 2>/dev/null || echo 0 > /out/bindings_count
       if [ -n "$B" ] && [ "$LIFECYCLE" != "1" ]; then
+        _ph gateway_boot_start
         pkill -f "openclaw gateway" 2>/dev/null; sleep 4
         setsid nohup openclaw gateway >/tmp/gw2.log 2>&1 &
         # A fixed sleep is wrong here: this image takes ~96s to finish its gateway startup
         # (measured 2026-11-27: startup-maintenance total=96064ms), so 25s made the arming line
         # look absent and S2/S3/S4-reconcile went RED for a host that arms fine. Wait for the
         # plugin line itself, bounded.
-        i=0
+        i=0; _gw_t0=$(date +%s)
         while [ $i -lt 120 ]; do
           grep -qaE "agent-aimail|aimail-pull" /tmp/gw2.log 2>/dev/null && break
           i=$((i+1)); sleep 2
         done
+        _ph gateway_ready "waited_s=$(( $(date +%s) - _gw_t0 ))"
         date +%s > /out/ready
         python3 - <<PY
 import sqlite3, os, time

@@ -1,0 +1,3 @@
+RED    S1 activation                no binding written (see /tmp/aimail-l2-CyXRsl/openclaw/rc) 
+GAP    S2 arming                    no host log captured     
+GAP    S3 delivery                  injection started but the ledger probe never finished (see /tmp/aimail-l2-CyXRsl/openclaw/inject.log) 

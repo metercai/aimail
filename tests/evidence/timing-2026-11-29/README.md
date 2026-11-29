@@ -14,22 +14,28 @@ hermes v0.20.1; node 24.15.0, pnpm 12.21.0, python 3.11.5).
 | --- | --- | ---: | --- | --- |
 | `run-matrix.sh --host dsh --stages "s1 s2 s3"` | L2 | **73** | PASS | 16/0/0 |
 | `run-matrix.sh --host pi --stages "s1 s2 s3"` | L2 | **79** | PASS | 15/0/0 |
-| `run-matrix.sh --host openclaw --stages "s1 s2 s3"` | L2 | **486** | PASS | 15/0/0 |
+| `run-matrix.sh --host openclaw --stages "s1 s2 s3"` | L2 | **98** (was 486) | PASS | 15/0/0 |
 | `run-matrix.sh --sdk py --host hermes --stages "s1 s2 s3"` | L2 | **109** | PASS | 15/0/0 |
 | `run-matrix.sh --sdk py --host deerflow --stages "s1 s2 s3"` | L2 | **129** | PASS | 15/0/0 |
 | `L3_PLATFORM=linux-amd64 L3_AGENT=dsh tests/L3/run-l3.sh` | L3 | **463** | PASS | — |
 | `L3_PLATFORM=linux-amd64 L3_AGENT=pi tests/L3/run-l3.sh` | L3 | **232** | PASS | — |
 
-L2 total (5 hosts): **876 s**. L2 median host: 109 s. L3 total (2 linux cells): **695 s**.
+L2 total (5 hosts): **876 s → 488 s** after the openclaw fix below. L2 median host: 98 s.
+L3 total (2 linux cells): **695 s** (unchanged; nothing was optimised there yet).
 
 ## Where the time goes
 
 - **L2, one host ≈ 75 s** of which ~40 s is the frame (`pnpm build` + `npm pack` of the dev SDK,
   gateway download if not cached, gateway boot, host image start) and the rest the stages.
-- **L2 openclaw = 486 s** is the outlier: openclaw boots its gateway and re-scans plugins on every
-  turn, ~8× the other hosts for the same three stages. This is the single biggest fixable cost in
-  L2 (candidate: one host process reused across stages instead of one per stage — needs a probe of
-  whether openclaw tolerates a live process between stages).
+- **L2 openclaw was 486 s, now 98 s.** The guess in the first pass (a host restart per stage) was
+  wrong — there is only one journey per host. Phase marks showed the real cost: the bind turn ran
+  until `timeout 420` killed it (**422 s of the 488 s cell**), because `openclaw agent --local` does
+  not exit after the tool call. The binding file had appeared at second 32. Turns now run in the
+  background and are stopped the moment their effect is observable (`turn_effect_seen ms=32000`),
+  with the 420 s budget kept as the upper bound for a turn that produces nothing.
+  Lifecycle (`s5`, pause/unbind) uses the same mechanism and went 522 s → **123 s**.
+  Residual split at 98 s: 22 s plugin install, ~33 s bind turn, ~22 s gateway cold start, ~20 s
+  frame/assertions.
 - **L3 dsh = 463 s**, of which **238 s is LLM time** (`llmMs: 237810` from the cell's own evidence):
   the turn itself dominates, not the harness. Frame (gateway fetch+verify+boot, env prepare, host
   boot) is ~60 s; the rest is turn wait and the post-turn assertions.
