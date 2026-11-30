@@ -36,7 +36,7 @@
 | `anchor/<xx>/<sha256(root)>.json` | `Store::thread_edge_path`（两位分片） |
 
 **与总纲 §5.3 的差异（登记）**：总纲图里 `mail/<clean_addr>/…` 挂在 `~/.aimail/` 顶层，且
-`did/`、`agentmail.json` 挂在 `systems/<sid>/<clean_addr>/`。实现（以及 2026-09-23 的三层收敛）
+`did/`、绑定文件挂在 `systems/<sid>/<clean_addr>/`。实现（以及 2026-09-23 的三层收敛）
 把两者合并进**同一个地址叶**：`systems/<sid>/<clean_addr>/` 下的 `mail/`、`did/`、绑定、台账、
 别名、nonce、anchor。顶层 `mail/` 已废弃。冻结按**实现**执行；总纲图属文字滞留，改图不改码
 （改图是文档修复，不需要 abi）。
