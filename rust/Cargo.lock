@@ -61,6 +61,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-preprocess"
+version = "0.0.0"
+dependencies = [
+ "aimail-types",
+]
+
+[[package]]
 name = "aimail-protocol"
 version = "0.0.0"
 dependencies = [
