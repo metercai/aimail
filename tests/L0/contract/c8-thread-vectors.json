@@ -1,5 +1,5 @@
 {
-  "_comment": "Contract C8 thread-identity vectors (docs/aimail-host-sse-contract-v2.md §9.1). Test DATA, not a spec: each case is a payload plus the expected thread root, and both SDK suites must run the same cases. That is why it is JSON — a markdown table cannot be loaded by two language suites. pysdk: tests/L0/pysdk/test_c8_thread_parity.py reads it. tssdk: packages/agent-aimail/test/core/runtime-router.test.ts still keeps a private copy of the cases and should read this file instead (outstanding).",
+  "_comment": "Contract C8 thread-identity vectors (docs/aimail-host-sse-contract-v2.md §9.1). Test DATA, not a spec: each case is a payload plus the expected thread root, and both SDK suites must run the same cases. That is why it is JSON — a markdown table cannot be loaded by two language suites. pysdk: tests/L0/python/aimail/test_c8_thread_parity.py reads it. tssdk: packages/agent-aimail/test/core/runtime-router.test.ts still keeps a private copy of the cases and should read this file instead (outstanding).",
   "thread_root": [
     {
       "why": "references[0] wins over in_reply_to and message_id",

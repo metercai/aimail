@@ -718,7 +718,7 @@ class _GatewayClient:
                 _abm.existing_binding_webhook_secret(sid, email)
                 or _abm.new_webhook_secret())
         # Provenance (2026-11-25): this is the ONLY place a binding is minted. A hand-written
-        # agentmail.json cannot produce a key the gateway accepts, and pysdk/v2/binding.py reports
+        # agentmail.json cannot produce a key the gateway accepts, and python/aimail/v2/binding.py reports
         # any file that lacks this stamp (strict mode refuses it outright).
         cfg["binding_source"] = "activate-address-code"
         cfg["activated_at"] = datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z")

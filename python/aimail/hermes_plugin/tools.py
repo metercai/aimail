@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tool registration for the Hermes plugin (contract §14).
 
-The tool surface is the shared JSON spec (``pysdk/tool-spec.json`` via
+The tool surface is the shared JSON spec (``python/aimail/tool-spec.json`` via
 ``aimail_agent.agent_toolset()``) — never a second hand-written list, so the MCP surface,
 the hermes schemas and this registry cannot drift.
 

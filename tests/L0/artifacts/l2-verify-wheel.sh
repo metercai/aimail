@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify-wheel.sh — build the aimail wheel and smoke-test it in a clean venv
-# (three layouts: repo pysdk/ is exercised implicitly by the build; pip
+# (three layouts: repo python/aimail/ is exercised implicitly by the build; pip
 # site-packages is the target here; bundle layout is covered by
 # `cli/runtime_bundle.py check` at deploy time).
 #

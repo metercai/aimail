@@ -1,7 +1,7 @@
 /**
  * Tool function implementations (mail-core) — thin wrappers over GatewayClient mirroring
  * Python aimail_tools.py. Contract: DSH-PREPROCESS-CONTRACT.md §3 + the
- * shared AIMail tool spec (materialized in pysdk/aimail_mcp_server.py;
+ * shared AIMail tool spec (materialized in python/aimail/aimail_mcp_server.py;
  * names/descriptions/params identical). No MCP service is involved on the
  * TS side — tools are embedded natively.
  */

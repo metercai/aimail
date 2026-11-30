@@ -17,12 +17,12 @@ import sys
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[3]
-_REPO_DIRS = [str(_REPO / "pysdk")]
+_REPO_DIRS = [str(_REPO / "python/aimail")]
 # Self-contained environment isolation (same bootstrap as
 # test_identity_header_contract.py): an earlier test in the same pytest run
 # may have loaded the INSTALLED `agent-aimail` wheel, whose __init__ re-
 # inserts site-packages/aimail at sys.path[0] and caches `gateway_api` in
-# sys.modules — silently shadowing this repo's pysdk/. Drop those copies so
+# sys.modules — silently shadowing this repo's python/aimail/. Drop those copies so
 # this test exercises the REPO source.
 _SP_MARK = "/site-packages/aimail"
 for _name in ("gateway_api", "aimail_base"):
@@ -43,7 +43,7 @@ import gateway_api  # noqa: E402
 assert str(gateway_api.__file__).startswith(str(_REPO)), (
     f"gateway_api resolved to {gateway_api.__file__} — the installed "
     "agent-aimail package is shadowing the repo sources; this test must "
-    f"run against {_REPO / 'pysdk'}"
+    f"run against {_REPO / 'python/aimail'}"
 )
 
 

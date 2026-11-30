@@ -88,7 +88,7 @@ def test_existing_copies_match_canonical():
 
 def test_sdk_reads_the_canonical_dir_in_a_checkout():
     """pysdk side closed loop: in repo checkout, resource root is the repo root true source (does not depend on any copy/materialization step)."""
-    sys.path.insert(0, str(REPO / "pysdk"))
+    sys.path.insert(0, str(REPO / "python/aimail"))
     try:
         import _resources_release as R  # noqa: PLC0415 — solely to trigger repository state resolution
     finally:

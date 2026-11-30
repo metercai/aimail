@@ -1,7 +1,7 @@
 """SSOT parity gate (Python side) — the Py projections must equal the spec.
 
 2026-11-03: the 15 mail-tool semantic definitions have a single source,
-``pysdk/tool-spec.json``. Every Py registration surface projects from it:
+``python/aimail/tool-spec.json``. Every Py registration surface projects from it:
 
   - MCP fallback:  ``aimail_mcp_server.TOOLS`` == ``tool_spec.mcp_tools()``
   - hermes:        ``tool_spec.hermes_schemas()`` (consumed by the adapter's
@@ -20,8 +20,8 @@ import json
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]  # tests/L0/pysdk/<this file>
-sys.path.insert(0, str(REPO_ROOT / "pysdk"))
+REPO_ROOT = Path(__file__).resolve().parents[3]  # tests/L0/python/aimail/<this file>
+sys.path.insert(0, str(REPO_ROOT / "python/aimail"))
 
 import tool_spec  # noqa: E402
 from tool_spec import load_tool_spec, mcp_tools, hermes_schemas, tool_names  # noqa: E402
@@ -29,7 +29,7 @@ from tool_spec import load_tool_spec, mcp_tools, hermes_schemas, tool_names  # n
 import aimail_mcp_server  # noqa: E402
 
 SPEC = load_tool_spec()
-SPEC_PATH = REPO_ROOT / "pysdk" / "tool-spec.json"
+SPEC_PATH = REPO_ROOT / "python/aimail" / "tool-spec.json"
 
 
 def _raw_spec():

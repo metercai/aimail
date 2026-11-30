@@ -2,7 +2,7 @@
 
 Single source of truth for the 15 mail-tool semantic definitions (names,
 descriptions, parameter schemas, required arrays) = ``tool-spec.json``,
-shipped alongside this module (repo: ``pysdk/tool-spec.json``; pip wheel:
+shipped alongside this module (repo: ``python/aimail/tool-spec.json``; pip wheel:
 ``aimail/tool-spec.json`` via force-include).
 
 This module is the ONLY place that reads the spec file. Every registration

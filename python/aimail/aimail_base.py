@@ -366,8 +366,8 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     return None
 
 
-# ── Injection point (set by adapter layer; Hermes → pysdk/hermes/aimail_hermes.py,
-#             DeerFlow → pysdk/deer-flow/aimail_deerflow.py）────────────
+# ── Injection point (set by adapter layer; Hermes → python/aimail/hermes/aimail_hermes.py,
+#             DeerFlow → python/aimail/deer-flow/aimail_deerflow.py）────────────
 # Platform differences (config source/personas/profile directory/board registration) are injected by the adapter layer,
 # the common core remains platform-agnostic. Safe defaults (None/empty/no-op) are used when not injected.
 # _SOUL/_SKILLS/_TOOLSET_PROVIDER receive the current agent's config (agent identity: email/agent_id/

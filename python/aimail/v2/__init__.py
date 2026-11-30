@@ -19,7 +19,7 @@ cross-language test asserts them item by item.
 
 Import form: this subpackage is imported BOTH bare (`import v2`, repo/pysdk layout)
 and as part of the installed package (`from aimail.v2 import ...`), exactly like
-`pysdk/hosts`. The bootstrap below makes the flat core modules importable in either
+`python/aimail/hosts`. The bootstrap below makes the flat core modules importable in either
 layout without duplicating them.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ import sys
 
 _CORE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.isfile(os.path.join(_CORE_DIR, "aimail_base.py")):
-    # repo / bundle layout: pysdk/ (or aimail/) holds the flat core modules
+    # repo / bundle layout: python/aimail/ (or aimail/) holds the flat core modules
     if _CORE_DIR not in sys.path:
         sys.path.insert(0, _CORE_DIR)
 

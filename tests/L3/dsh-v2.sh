@@ -114,16 +114,16 @@ STATE="$WORK/dsh-v2.state"
 AIMAIL_HOME="${AIMAIL_HOME:-$HOME/.aimail}"
 export AIMAIL_HOME
 # The binding filename is a CONTRACT value (binding_file in
-# pysdk/aimail_contract.py — single source of truth). Derive it from the
+# python/aimail/aimail_contract.py — single source of truth). Derive it from the
 # manifest instead of hardcoding the literal: this test asserts "the file the
 # contract says the SDK must write was written", and a contract rename would
 # then re-target this assertion automatically (the literal ratchet in
 # tests/L0/contract/ forbids new hardcoded occurrences).
-# The binding file name comes from the SDK's own constants (pysdk/aimail_contract.py is the single
+# The binding file name comes from the SDK's own constants (python/aimail/aimail_contract.py is the single
 # machine copy of the naming surface); a fixture never hardcodes it.
 # contract-allowed: fixture reads the value from the constant module, this line only names the module
-BINDING_FILE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from aimail_contract import BINDING_FILE as b; sys.stdout.write(b)' "$AIMAIL_REPO/pysdk")"
-[ -n "$BINDING_FILE" ] || gap "cannot read BINDING_FILE from $AIMAIL_REPO/pysdk/aimail_contract.py"
+BINDING_FILE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from aimail_contract import BINDING_FILE as b; sys.stdout.write(b)' "$AIMAIL_REPO/python/aimail")"
+[ -n "$BINDING_FILE" ] || gap "cannot read BINDING_FILE from $AIMAIL_REPO/python/aimail/aimail_contract.py"
 [ -n "${L3_GW_SHARED:-}" ] || : > "$SPOOL"
 GW_PID=""; SINK_PID=""; HOST_PID=""
 cleanup() {

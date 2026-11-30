@@ -19,8 +19,8 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-if str(ROOT / "pysdk") not in sys.path:
-    sys.path.insert(0, str(ROOT / "pysdk"))
+if str(ROOT / "python/aimail") not in sys.path:
+    sys.path.insert(0, str(ROOT / "python/aimail"))
 
 import aimail_base  # noqa: E402
 

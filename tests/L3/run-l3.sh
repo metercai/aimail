@@ -91,8 +91,8 @@ archive_agent_state() {
 dump_failure_evidence() {
   local h g f found_am=0 skill pat
   # The skill name in the search terms is read from the SDK's constant module, never hardcoded:
-  # pysdk/aimail_contract.py is the single machine copy of the naming surface.
-  skill="$(python3 - "${AIMAIL_REPO:-}/pysdk" <<'PY'
+  # python/aimail/aimail_contract.py is the single machine copy of the naming surface.
+  skill="$(python3 - "${AIMAIL_REPO:-}/python/aimail" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 from aimail_contract import AGENT_SKILL_NAME

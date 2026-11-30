@@ -16,7 +16,7 @@ import hashlib
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
 
 import v2.anchor as A  # noqa: E402
 import v2.pull_client as pc  # noqa: E402
@@ -83,7 +83,7 @@ def test_aggregate_client_omits_the_header_when_nothing_to_claim():
 def test_activation_sends_the_anchor_id_and_no_record_is_written():
     """The claim is registered with the gateway; nothing local is written alongside the binding."""
     here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.join(here, "..", "..", "..", "pysdk")  # tests/L0/pysdk -> repo root -> pysdk/
+    root = os.path.join(here, "..", "..", "..", "python/aimail")  # tests/L0/pysdk -> repo root -> python/aimail/
     tools = open(os.path.join(root, "aimail_tools.py"), encoding="utf-8").read()
     assert 'body["anchor_id"]' in tools
     anchor_src = open(os.path.join(root, "v2", "anchor.py"), encoding="utf-8").read()

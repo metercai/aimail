@@ -26,7 +26,7 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "pysdk/**"
+      - "python/**"
       - "tssdk/**"
       - "rust/**"
       - "tests/**"
@@ -35,7 +35,7 @@ on:
       - ".github/workflows/gate.yml"
   pull_request:
     paths:
-      - "pysdk/**"
+      - "python/**"
       - "tssdk/**"
       - "rust/**"
       - "tests/**"
@@ -65,7 +65,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
       - name: Install gate deps (pinned — gate deps pinned; upstream behavior changes must not silently change the verdict)
-        run: python3 -m pip install --quiet pytest==9.1.1 pytest-xdist==3.8.0 pyflakes==3.4.0 PyYAML==6.0.2
+        run: python3 -m pip install --quiet pytest==9.1.1 pytest-xdist==3.8.0 pyflakes==3.4.0 PyYAML==6.0.2 "maturin==1.16.0"
       - name: pnpm install (tssdk workspace)
         working-directory: tssdk
         run: pnpm install --frozen-lockfile

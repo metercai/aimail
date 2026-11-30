@@ -21,7 +21,7 @@ re-exports the curated public API below. The legacy flat path (insert
 works and is what the host adapters' bootstrap relies on — it is preserved,
 not replaced.
 
-Module layout inside the wheel mirrors the repository ``pysdk/`` directory
+Module layout inside the wheel mirrors the repository ``python/aimail/`` directory
 (single source of truth), so the runtime's flat imports keep working:
 
   aimail/
@@ -35,7 +35,7 @@ Module layout inside the wheel mirrors the repository ``pysdk/`` directory
                              SDKs embed natively and do not use it.
     _aimail_bootstrap.py     location-agnostic sys.path bootstrap (runtime glue)
     aimail_agent.py          agent-level runtime helpers (toolset/skill/pull wiring)
-    aimail_contract.py       naming contract mirror (pysdk/aimail_contract.py)
+    aimail_contract.py       naming contract mirror (python/aimail/aimail_contract.py)
     _resources_release.py    board/skills resource release
     v2/                      SSE-V2 core: binding / pull client / aggregate streams / thread
     hermes_plugin/           hermes plugin (discovered via hermes_agent.plugins)
@@ -95,7 +95,7 @@ def core_dir() -> str:
         import aimail_base
 
     In an installed wheel the flat modules are force-included into the package
-    dir, so this equals ``root()``. In a raw repo checkout pysdk/ is the
+    dir, so this equals ``root()``. In a raw repo checkout python/aimail/ is the
     single source of truth and mirrors the wheel layout 1:1, so this equals
     ``root()`` there as well. Either way, the returned dir is guaranteed to
     contain ``aimail_base.py``.
@@ -131,7 +131,7 @@ def _resolve_core_dir() -> str:
 
     Resolution order (most specific first):
       1. installed layout / repo pysdk — flat modules sit directly in the
-         package dir (pysdk/ is the single source of truth; the wheel
+         package dir (python/aimail/ is the single source of truth; the wheel
          mirrors it 1:1 inside site-packages/aimail/)
       2. AIMAIL_RUNTIME_DIR env override (explicit)
 

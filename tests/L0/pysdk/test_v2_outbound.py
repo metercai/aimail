@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "pysdk"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python/aimail"))
 
 from v2 import outbound  # noqa: E402
 from v2 import thread  # noqa: E402

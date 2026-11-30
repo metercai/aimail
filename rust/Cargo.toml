@@ -1,9 +1,14 @@
 [workspace]
-# Language-neutral shared kernel. Lives at the repo root because `pysdk/` and `tssdk/`
-# must stay single-language (tests/L0/pysdk/test_sdk_language_boundary.py); the root is
+# Language-neutral shared kernel. Lives at the repo root because `python/aimail/` and `tssdk/`
+# must stay single-language (tests/L0/python/aimail/test_sdk_language_boundary.py); the root is
 # explicitly the neutral tool area.
 resolver = "2"
-members = ["crates/aimail-contract", "crates/aimail-types", "crates/aimail-host"]
+members = [
+    "crates/aimail-contract",
+    "crates/aimail-types",
+    "crates/aimail-host",
+    "bindings/aimail-py",
+]
 
 [workspace.package]
 version = "0.0.0"

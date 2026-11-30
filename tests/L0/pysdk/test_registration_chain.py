@@ -13,7 +13,7 @@ manager='' ⇒ the following call sites are supplemented with manager per the ne
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "pysdk"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python/aimail"))
 
 import aimail_base  # noqa: E402
 

@@ -9,7 +9,7 @@ authenticated with it. So a hand-written file buys nothing —
   * a forged ``email`` fetches nothing, because the gateway resolves the address from the key.
 
 What was missing is the diagnostic half: a half-invented file armed silently. The activation chain
-now stamps ``binding_source`` + ``activated_at``, and ``pysdk/v2/binding.py`` refuses any binding
+now stamps ``binding_source`` + ``activated_at``, and ``python/aimail/v2/binding.py`` refuses any binding
 that lacks them — unconditionally (nothing has shipped yet, so an unstamped file is hand-written or
 a writer bug, never a legacy artefact) — and says why. This suite pins both halves.
 """
@@ -18,7 +18,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
 
 import v2.binding as B  # noqa: E402
 from _anchor import ANCHOR_PATH  # noqa: E402

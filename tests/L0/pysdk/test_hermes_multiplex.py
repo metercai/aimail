@@ -22,7 +22,7 @@ import pytest
 from aimail_contract import BINDING_FILE  # single source of the binding file name
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "pysdk"))
+sys.path.insert(0, str(REPO / "python/aimail"))
 
 from hermes_plugin import identity  # noqa: E402
 from hermes_plugin.runtime import HermesRuntime  # noqa: E402

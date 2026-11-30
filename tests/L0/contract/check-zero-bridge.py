@@ -8,17 +8,17 @@ owner adjudication 2026-09-28 (**SDK de-bridging**): environment (bridge/routing
 
 Three rules (all are negative assertions where "hit = 0"):
 
-  (a) ``pysdk/**/*.py``: AST scan identifiers (variables/properties/functions/classes/parameters/import aliases)——
+  (a) ``python/aimail/**/*.py``: AST scan identifiers (variables/properties/functions/classes/parameters/import aliases)——
       **comments and docstrings do not count as references** (retirement notes are documentation, not references).
   (b) ``tssdk/packages/*/src/**/*.ts`` (release surface): strip block comments/line comments then scan;
       also scan ``tssdk/test/**/*.ts``, **excluding** ``startup-hook.test.ts``
       (it is the symbol table of the ratchet itself —— those literals are assertion data, not references).
   (c) the contract source of truth must not contain bridge keys: the constant **definitions** in the two
-      mirrors (`pysdk/aimail_contract.py`, `tssdk/.../core/contract.ts`), 
-      ``pysdk/aimail_contract.py`` and
+      mirrors (`python/aimail/aimail_contract.py`, `tssdk/.../core/contract.ts`), 
+      ``python/aimail/aimail_contract.py`` and
       constant names in ``tssdk/packages/agent-aimail/src/core/contract.ts``.
 
-  (d) **Reference side** (added 2026-09-28, the missed surface of the definition side): in ``pysdk/**`` ``tssdk/**``
+  (d) **Reference side** (added 2026-09-28, the missed surface of the definition side): in ``python/aimail/**`` ``tssdk/**``
       in ``cli/**`` ``tests/**``, retired symbols must not be **referenced** ——
       import / alias / member access / definition name / parameter name / dynamic call name (``getattr(x, "sym")`` form).
       Scan surface = whitelist extensions **.py/.ts/.sh/.md** **∪ extensionless executable/shebang scripts**
@@ -62,12 +62,12 @@ RETIRED_TS = (
 #: Bridge keys not allowed to appear in the contract source of truth (key names / constant names).
 FORBIDDEN_CONTRACT_KEYS = ("bridge_default_path", "BRIDGE_DEFAULT_PATH", "bridgeDefaultPath")
 TS_RATCHET_FILE = "tssdk/test/startup-hook.test.ts"
-CONTRACT_PY = "pysdk/aimail_contract.py"
+CONTRACT_PY = "python/aimail/aimail_contract.py"
 CONTRACT_TS = "tssdk/packages/agent-aimail/src/core/contract.ts"
 
  #: ── (d) Reference side ────────────────────────────────────────────────────────────────
 #: Scan scope: **where** retired symbols are **referenced** (definition side only guards the SDK itself, here guards "who is importing/calling it").
-REF_SCAN_DIRS = ("pysdk", "tssdk", "cli", "tests")
+REF_SCAN_DIRS = ("python/aimail", "tssdk", "cli", "tests")
 REF_SCAN_EXT = (".py", ".ts", ".sh", ".md")
 #: **Extensionless scripts** (second miss 2026-09-28, added surface): extension whitelist will skip main entries without suffix
 #: Skip directly —— CLI main entry ``cli/aimail`` (no extension, shebang ``#!/usr/bin/env python3``)
@@ -116,7 +116,7 @@ def _py_identifiers(tree: ast.AST) -> set:
 
 def rule_a(repo: Path) -> list:
     hits: list = []
-    for f in sorted((repo / "pysdk").rglob("*.py")):
+    for f in sorted((repo / "python" / "aimail").rglob("*.py")):
         if "__pycache__" in f.parts:
             continue
         try:
@@ -455,8 +455,8 @@ def main(argv: list) -> int:
     update_baseline = "--update-baseline" in argv
     argv = [a for a in argv if a != "--update-baseline"]
     repo = Path(argv[1] if len(argv) > 1 else ".").resolve()
-    if not (repo / "pysdk").is_dir():
-        print(f"CANNOT JUDGE: {repo}/pysdk not found", file=sys.stderr)
+    if not (repo / "python" / "aimail").is_dir():
+        print(f"CANNOT JUDGE: {repo}/python/aimail not found", file=sys.stderr)
         return 2
     # 2026-11-25: cli/ retired by owner ruling. Its absence is expected, not "cannot judge"; if it ever
     # reappears it is still scanned (never quietly dropped from the roots).
@@ -534,7 +534,7 @@ def main(argv: list) -> int:
             if _hit_key(h) in {o.split(": ", 1)[0] for o in over}:
                 print(f"  ✘ {h}", file=sys.stderr)
         return 1
-    print(f"[zero-bridge] clean (definitions=0): pysdk/*.py identifiers ∩ "
+    print(f"[zero-bridge] clean (definitions=0): python/aimail/*.py identifiers ∩ "
           f"{len(RETIRED_PY)} retired = 0; tssdk packages/*/src + test/*.ts ∩ "
           f"{len(RETIRED_TS)} retired = 0; contract truth source carries no bridge key")
     print(f"[zero-bridge/references] clean: {scanned} file(s) scanned in "

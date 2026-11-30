@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-sys.path.insert(0, "pysdk")  # ensure repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import aimail_base as base  # noqa: E402
 from aimail_tools import _GatewayClient, _SseParser  # noqa: E402

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "pysdk"))
+sys.path.insert(0, str(REPO / "python/aimail"))
 
 os.environ.setdefault("AIMAIL_HOME", "")
 

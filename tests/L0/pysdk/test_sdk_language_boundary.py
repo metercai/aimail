@@ -1,5 +1,5 @@
 """SDK language boundary contract (owner ruling 2026-10-11): pysdk and tssdk are independent ——
-``pysdk/`` must not contain nodejs code, ``tssdk/`` must not contain python code.
+``python/aimail/`` must not contain nodejs code, ``tssdk/`` must not contain python code.
 
 Why hardcoded at code level: "independence" drifts if relied on memory. Each side is consumed by its own language toolchain (pip wheel / npm
 tarball), mixing in the other language introduces dependencies on the other toolchain (install node to run pysdk? install python to
@@ -29,16 +29,16 @@ def _files_under(root: Path, suffixes: tuple[str, ...] | set[str]) -> list[str]:
 
 def test_no_node_code_in_pysdk():
     node_ext = {".js", ".mjs", ".cjs", ".ts", ".tsx"}
-    hits = _files_under(REPO / "pysdk", node_ext)
-    hits += [str(p.relative_to(REPO)) for p in (REPO / "pysdk").rglob("package.json")
-             if not any(part in SKIP_DIRS for part in p.relative_to(REPO / "pysdk").parts[:-1])]
+    hits = _files_under(REPO / "python/aimail", node_ext)
+    hits += [str(p.relative_to(REPO)) for p in (REPO / "python/aimail").rglob("package.json")
+             if not any(part in SKIP_DIRS for part in p.relative_to(REPO / "python/aimail").parts[:-1])]
     assert not hits, (
-        "pysdk/ contains nodejs code (should be moved to tssdk/ or the repo root):\n  "
+        "python/aimail/ contains nodejs code (should be moved to tssdk/ or the repo root):\n  "
         + "\n  ".join(sorted(hits)))
 
 
 def test_no_python_code_in_tssdk():
     hits = _files_under(REPO / "tssdk", {".py"})
     assert not hits, (
-        "tssdk/ contains python code (should be moved to pysdk/ or the repo root):\n  "
+        "tssdk/ contains python code (should be moved to python/aimail/ or the repo root):\n  "
         + "\n  ".join(hits))

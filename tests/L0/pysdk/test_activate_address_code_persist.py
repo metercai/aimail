@@ -39,7 +39,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, "pysdk")  # ensure repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import aimail_base as base  # noqa: E402
 import aimail_mcp_server as mcp  # noqa: E402
@@ -201,7 +201,7 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
         "webhook_secret": cfg["webhook_secret"],
         "expires_at": "2026-12-31T00:00:00Z",
         # Provenance stamp (2026-11-25): activation is the only path that mints a binding, and the
-        # stamp is what lets pysdk/v2/binding.py report a hand-written file.
+        # stamp is what lets python/aimail/v2/binding.py report a hand-written file.
         "binding_source": "activate-address-code",
         "activated_at": cfg["activated_at"],
     }

@@ -72,7 +72,7 @@ def _cfg(**over):
     """A binding as the ACTIVATION chain writes it (provenance stamp included).
 
     `is_armable` refuses anything without the stamp — that is the point of
-    tests/L0/pysdk/test_binding_provenance.py; fixtures here model the real thing.
+    tests/L0/python/aimail/test_binding_provenance.py; fixtures here model the real thing.
     """
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a", "api_key": "sk-x",

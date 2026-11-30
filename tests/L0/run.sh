@@ -121,11 +121,12 @@ fi
 # Core runtime modules: strict (no unused/undefined). Deploy-time patch
 # v2 runtime modules: strict (no unused/undefined). The whole v1 push/CLI surface (hermes adapter,
 # install.py, sdk_ops.py, deer-flow adapter, hosts registry) was retired on 2026-11-25.
-python3 -m pyflakes pysdk/aimail_base.py pysdk/aimail_board.py pysdk/aimail_tools.py \
-  pysdk/aimail_mcp_server.py pysdk/aimail_agent.py pysdk/aimail_contract.py \
-  pysdk/v2/*.py pysdk/hermes_plugin/*.py pysdk/deerflow_plugin/*.py 2>/dev/null \
+python3 -m pyflakes python/aimail/aimail_base.py python/aimail/aimail_board.py python/aimail/aimail_tools.py \
+  python/aimail/aimail_mcp_server.py python/aimail/aimail_agent.py python/aimail/aimail_contract.py \
+  python/aimail/_ffi.py \
+  python/aimail/v2/*.py python/aimail/hermes_plugin/*.py python/aimail/deerflow_plugin/*.py 2>/dev/null \
   || { echo "[L0] FAIL: pyflakes (core)"; exit 1; }
-for f in $(find pysdk -name '*.py' -not -path '*__pycache__*'); do
+for f in $(find python/aimail -name '*.py' -not -path '*__pycache__*'); do
   python3 -m py_compile "$f" || { echo "[L0] FAIL: py_compile $f"; exit 1; }
 done
 

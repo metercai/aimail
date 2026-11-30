@@ -838,7 +838,7 @@ export async function startPolling(
 // ────────────────────── address lifecycle (bind/pause/resume/unbind) ──────────────────────
 //
 // Parity port of the Python `aimail_address(action=...)` single entry
-// (pysdk/aimail_tools.py + aimail_base.py lifecycle helpers). Pure local
+// (python/aimail/aimail_tools.py + aimail_base.py lifecycle helpers). Pure local
 // file operations + one direct gateway call for the cloud-activation
 // mode — the file IS the signal a cross-process CLI flips (owner plan
 // 2026-10-27, D2/D3/D5):

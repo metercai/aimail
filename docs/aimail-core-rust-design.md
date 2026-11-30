@@ -640,6 +640,24 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 2. wheel 内存在 `aimail/_core.<abi>.so`（或 `.pyd`），且 `import aimail._core` 成功、`abi_version()` 可读；
 3. wheel 的 platform tag 不是 `any`（防止误发纯 Python 包，装到宿主里才炸）。
 
+**落地记录（2026-12-01，已完成）**
+
+- 实测 `pysdk/` 路径引用是 **56 个文件**，不是文中估的 15 个：约定里只数了"路径常量"，
+  实际还有 29 个测试的 `sys.path.insert(...)` 与 `REPO / "pysdk"` 形式。机械替换脚本跑两遍
+  （先 `pysdk/`，再目录名字面量 `"pysdk"`），并单独改了 `_resources_release` 的 repo-checkout 判定
+  （它原来靠 `basename == "pysdk"`，已改为按内容判定 + 仓库根上移一层）。
+- **资源副本问题**：hatchling 用 `"resources" = "aimail/resources"` 一行把仓库根 `resources/`
+  映射进包内；maturin 没有重命名能力，而且**尊重 `.gitignore`**——把副本忽略掉的第一次构建，
+  打出来的 wheel 里 `resources/` 是 **0 个文件**（用户装上就没有 skills/board）。现在的做法：
+  `tests/L0/stage-resources.sh` 把仓库根 `resources/` 舞台到 `python/aimail/resources/`，
+  **该目录刻意不忽略**（maturin 才看得见），并由 `test_wheel_layout.py` 断言它**没有被提交**
+  （权威源仍是仓库根，副本必须保持生成物）。
+- 实测：`maturin build` → wheel 内含 `aimail/_core.abi3.so` + 9 个资源文件 + 34 个包内文件；
+  `pip install --no-index` 后 `aimail._ffi.abi_version() == (1,0)`、四个能力位全 false；
+  `maturin sdist` → 解包后**离线**重建出同样的 wheel（含 abi3 .so 与 9 个资源）。
+- 旧 `test_wheel_manifest.py`（判 hatch force-include 表 38 行）退役，换成
+  `test_wheel_layout.py`：包文件集 == 树、`_core` 在且可导入、平台 tag 非 `any`、副本未提交。
+
 **sdist 必须能重建 wheel**（新增 P0.5 验收）：在干净容器里 `pip install ./dist/agent_aimail-*.tar.gz`，
 要求“无网络 + 无 git + 有 rust 工具链”三条同时成立。若 `sdist-include` 覆盖不全，就在 CI 里显式
 `cargo vendor` 后打包。这一条不做，PyPI 上会出现“本地能装、用户装不了”的 sdist。

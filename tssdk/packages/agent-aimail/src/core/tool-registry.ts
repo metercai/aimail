@@ -2,12 +2,12 @@
  * AIMail tool semantic definitions, grouped by capability and projected from
  * the shared SSOT spec.
  *
- * Single source of truth (2026-11-03): `pysdk/tool-spec.json` — one text,
+ * Single source of truth (2026-11-03): `python/aimail/tool-spec.json` — one text,
  * three projections:
  *   - TS (this file):  scripts/gen-tool-spec.mjs emits src/generated/tool-spec.ts
  *                      (build artifact), grouped definitions = projection + handler binding.
- *   - Python MCP:      pysdk/tool_spec.mcp_tools() → aimail_mcp_server.TOOLS
- *   - hermes adapter:  pysdk/tool_spec.hermes_schemas() → registry.register schemas
+ *   - Python MCP:      python/aimail/tool_spec.mcp_tools() → aimail_mcp_server.TOOLS
+ *   - hermes adapter:  python/aimail/tool_spec.hermes_schemas() → registry.register schemas
  * Drift is structurally impossible; test/core/tool-registry.test.ts asserts
  * this projection equals the spec file (and the Py side asserts its two
  * projections against the same file).

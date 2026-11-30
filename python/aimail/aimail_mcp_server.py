@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aimail_base as _base            # noqa: E402
 import aimail_tools as _tools          # noqa: E402
 import aimail_board as _board          # noqa: E402
-import tool_spec as _tool_spec         # noqa: E402  (SSOT: pysdk/tool-spec.json)
+import tool_spec as _tool_spec         # noqa: E402  (SSOT: python/aimail/tool-spec.json)
 
 # Platform identity injection: shared MCP server does not import platform adaptation layer (platform-agnostic),
 # identity is injected by platform install scripts (install-mcp.sh etc.) via env with real detection results
@@ -86,7 +86,7 @@ def _agent_ctx(agent_id: str = "") -> str:
     """Determine current agentId (explicit parameter > env) and switch context (shared set_agent_context).
 
     system_id taken from env ``AIMAIL_SYSTEM_ID`` (written by install-mcp.sh via mcpServers.env,
-    supplied by the assembly step pysdk/install.py::_assembly_env): multiple systems under the same home often have same-named
+    supplied by the assembly step python/aimail/install.py::_assembly_env): multiple systems under the same home often have same-named
     agent_id, pinning the system at install time prevents ``_scan_systems_for_agent``'s "first match by directory order"
     first match" picks a different address. If not found in the pinned system (binding moved/stale env) ⇒ **loud fallback** to
     full systems scan (i.e., original behavior of this function), one line warning on stderr (stdout is MCP protocol, no mixing allowed).
@@ -250,7 +250,7 @@ def tool_board_roles(args: dict) -> dict:
 
 # ── Tool registry ──────────────────────────────────────────────────
 # SSOT (2026-11-03): semantic text no longer lives here. TOOLS is a
-# projection of the shared spec (pysdk/tool-spec.json via tool_spec.py) —
+# projection of the shared spec (python/aimail/tool-spec.json via tool_spec.py) —
 # the same file the hermes adapter and the TS SDK project from, so the
 # three registration surfaces can never drift.
 

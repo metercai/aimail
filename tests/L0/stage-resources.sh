@@ -21,3 +21,11 @@ command -v node >/dev/null 2>&1 || { echo "✗ stage-resources: node required" >
 node "$STAGER" --dest "$REPO/tssdk/packages/agent-aimail/resources" >/dev/null \
   || { echo "✗ stage-resources: agent-aimail staging failed" >&2; exit 1; }
 echo "staged: agent-aimail ← $REPO/resources"
+
+# Python wheel (M1.1): maturin has no equivalent of hatchling's `"resources" = "aimail/resources"`
+# mapping — it packages whatever sits under python-source. So the package copy is staged here, the
+# same way the npm package stages its own. Runtime reads repo-root resources/ in a checkout
+# (_resources_release._is_repo_checkout) and this copy in an installed wheel.
+node "$STAGER" --dest "$REPO/python/aimail/resources" >/dev/null \
+  || { echo "✗ stage-resources: python package staging failed" >&2; exit 1; }
+echo "staged: python/aimail/resources ← $REPO/resources"

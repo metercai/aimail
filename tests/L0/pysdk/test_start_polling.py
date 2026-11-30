@@ -8,7 +8,7 @@ MockClient pins the polling loop contract:
 """
 import sys
 
-sys.path.insert(0, "pysdk")  # ensure repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import pytest
 

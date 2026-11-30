@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, "pysdk")  # ensure repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import aimail_base as base  # noqa: E402
 import aimail_contract as contract  # noqa: E402
@@ -851,11 +851,11 @@ def test_replay_target_prefers_the_live_route_secret_when_the_host_verifies_out_
 
 
 # The v1 adapter's `_pull_replay_target(prefer_route_secret=True)` wiring pin left with the adapter
-# (retired 2026-11-25). The v2 plugin resolves the secret through pysdk/v2/binding.py, and that
-# precedence is covered there (tests/L0/pysdk/test_v2_binding_and_identity.py).
+# (retired 2026-11-25). The v2 plugin resolves the secret through python/aimail/v2/binding.py, and that
+# precedence is covered there (tests/L0/python/aimail/test_v2_binding_and_identity.py).
 
 
 # ── 7. adapter seam ────────────────────────────────────────────────────────
 # The v1 hermes adapter's `ensure_agent_pull_started()` seam was retired with the adapter
-# (2026-11-25). The v2 equivalent is covered end-to-end by tests/L0/pysdk/test_hermes_plugin.py, which
+# (2026-11-25). The v2 equivalent is covered end-to-end by tests/L0/python/aimail/test_hermes_plugin.py, which
 # drives the real `hermes_plugin` entry point against a stub host instead of importing a seam.

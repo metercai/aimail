@@ -13,7 +13,7 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-for _d in (ROOT / "pysdk",):
+for _d in (ROOT / "python/aimail",):
     if str(_d) not in sys.path:
         sys.path.insert(0, str(_d))
 

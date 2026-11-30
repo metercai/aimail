@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, "pysdk")  # ensure repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import aimail_base as base  # noqa: E402
 import aimail_mcp_server as mcp  # noqa: E402

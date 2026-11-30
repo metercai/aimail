@@ -1,7 +1,7 @@
 /**
  * contract.ts — AIMail agent-side naming contract (sole copy on the TS side).
  *
- * ⚠ Values must equal the repo root `pysdk/aimail_contract.py` (single source of truth).
+ * ⚠ Values must equal the repo root `python/aimail/aimail_contract.py` (single source of truth).
  * This file is **hardcoded constants + gate assertions** (it never reads the manifest at runtime):
  * npm artifacts are self-contained (the files glob does not include the repo root `contract/`), so
  * reading it in a released package would be ENOENT. `tests/L0/contract/check-contract-single-source.py`

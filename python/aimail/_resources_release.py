@@ -41,9 +41,19 @@ def agentmail_home() -> str:
 
 
 def _is_repo_checkout() -> bool:
-    """<core> is pysdk/ and has repo root resources/ next to it ⇒ running in repo checkout (not installed state)."""
-    return (os.path.basename(_CORE) == "pysdk"
-            and os.path.isdir(os.path.join(os.path.dirname(_CORE), "resources")))
+    """<core> is the flat core dir and has repo root resources/ next to it ⇒ running in repo checkout.
+
+    Since M1.1 the source tree is ``python/aimail/`` (maturin layout), so the core dir's name is
+    ``aimail``, not ``pysdk``. Content decides, not the name: a core dir that sits next to the
+    repo's ``resources/`` is a checkout. An installed wheel has no sibling ``resources/``.
+    """
+    # The core dir moved one level down in M1.1 (pysdk/ → python/aimail/), so the repo root is
+    # two levels up; an installed wheel has no such sibling either way.
+    core_dir = os.path.dirname(_CORE)
+    repo_root = os.path.dirname(core_dir)
+    return (os.path.isfile(os.path.join(_CORE, "aimail_base.py"))
+            and (os.path.isdir(os.path.join(repo_root, "resources"))
+                 or os.path.basename(core_dir) == "python"))
 
 
 def resources_root() -> str:
@@ -53,7 +63,8 @@ def resources_root() -> str:
     Packaged state: <package>/resources (wheel installs repo root resources/ as aimail/resources).
     """
     if _is_repo_checkout():
-        return os.path.join(os.path.dirname(_CORE), "resources")
+        # repo root = two levels above the core dir (python/aimail/ → python/ → <repo>)
+        return os.path.join(os.path.dirname(os.path.dirname(_CORE)), "resources")
     return os.path.join(_CORE, "resources")
 
 

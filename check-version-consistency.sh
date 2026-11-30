@@ -51,7 +51,7 @@ fail = []
 VERS = {}
 DEPS = {}
 pyproj = re.search(r'^version = "([^"]+)"', open('pyproject.toml').read(), re.M).group(1)
-pyinit = re.search(r'__version__ = "([^"]+)"', open('pysdk/__init__.py').read()).group(1)
+pyinit = re.search(r'__version__ = "([^"]+)"', open('python/aimail/__init__.py').read()).group(1)
 if pyproj != pyinit:
     fail.append(f'PyPI dual-source drift: pyproject={pyproj} pysdk={pyinit}')
 print(f'[L1] pyproject={pyproj} pysdk={pyinit}')

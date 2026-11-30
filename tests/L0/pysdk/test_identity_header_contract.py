@@ -27,16 +27,16 @@ from pathlib import Path
 # preinstalled environment). An earlier test file in the same pytest run may
 # have loaded the INSTALLED `agent-aimail` wheel, whose __init__ inserts
 # site-packages/aimail at sys.path[0] and caches its flat modules in
-# sys.modules — silently shadowing this repo's pysdk/. That is exactly the
+# sys.modules — silently shadowing this repo's python/aimail/. That is exactly the
 # "depend on a preinstalled environment" trap the D1 bug came from. So before
 # importing any core module: drop cached site-packages copies and force the
 # repo dirs ahead of the installed package. (Repo dirs at index 0 is also what
-# tests/L0/pysdk/conftest.py does for a fresh run.)
+# tests/L0/python/aimail/conftest.py does for a fresh run.)
 _REPO = Path(__file__).resolve().parents[3]
 _REPO_DIRS = [
-    str(_REPO / "pysdk"),
-    str(_REPO / "pysdk" / "hermes"),
-    str(_REPO / "pysdk" / "deer-flow"),
+    str(_REPO / "python/aimail"),
+    str(_REPO / "python/aimail" / "hermes"),
+    str(_REPO / "python/aimail" / "deer-flow"),
 ]
 _SP_MARK = "/site-packages/aimail"
 for _name in ("aimail_base", "aimail_tools", "aimail_board", "sdk_ops",
@@ -59,7 +59,7 @@ import aimail_tools as T
 
 
 REPO = _REPO
-HERMES_PLUGIN = REPO / "pysdk" / "hermes_plugin"  # v1 adapter (pysdk/hermes/) retired 2026-11-25
+HERMES_PLUGIN = REPO / "python/aimail" / "hermes_plugin"  # v1 adapter (python/aimail/hermes/) retired 2026-11-25
 
 # Guard: this test must exercise the REPO sources, not a pip-installed
 # agent-aimail wheel. Fail loudly instead of silently testing old code.
@@ -275,10 +275,10 @@ def test_board_client_agent_key_passes_identity_email(monkeypatch, tmp_path):
 
 # ── 4. Hermes v2 plugin: identity invariants ─────────────────────────────────
 #
-# The v1 adapter (`pysdk/hermes/aimail_hermes.py`) was retired 2026-11-25, so its source-level pins
+# The v1 adapter (`python/aimail/hermes/aimail_hermes.py`) was retired 2026-11-25, so its source-level pins
 # are gone with it. What must still hold: the v2 plugin never re-implements the gateway client and
 # never registers a webhook endpoint of its own (endpoint scope is gated by
-# tests/L0/contract/check-legacy-push-scope.py; delivery behaviour by tests/L0/pysdk/test_hermes_plugin.py).
+# tests/L0/contract/check-legacy-push-scope.py; delivery behaviour by tests/L0/python/aimail/test_hermes_plugin.py).
 
 
 def test_hermes_v2_plugin_reuses_the_shared_gateway_client():
