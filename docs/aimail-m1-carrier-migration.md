@@ -243,7 +243,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | M1.9 | 🟡 | 预处理管线（四阶段、吞掉终止、策略门控） | preprocess 5 测试 | `f082fce5` |
 | M1.9 | ✅ 15/15 | `aimail-tools`：tool spec 单源迁入 `aimail-contract`（Python 副本由 `xtask gen` 生成）；15 工具语义全齐 —— board 6 / contacts 3 / summary 2 / search 1 / send / role_calibrator / `aimail_address` 生命周期（bind 三态顺序、单地址宿主在花码前拒绝、pause/resume/unbind 原因表、激活七类错误码） | `cargo xtask vectors` → `tools.json` 154 例（全部由已发布 Python 生成，其中 address 24 例）+ crate 58 单测 | `d3536a4e` / `655711aa` / `284255a0` |
 | M1.10 | ✅ | 冻结声明签署：七项逐条落成 `docs/aimail-m1-freeze.md`（含两处文档漂移与一条 GAP 登记）；ABI 落定为 1.0；双轨开关 0 个（模式扫描） | `cargo xtask freeze`（已入 L0）：七表面 + 开关扫描，破了打印表面名/期望/实际 | `de92e8ef` |
-| M1.10 | ⬜ | `publish.yml` maturin 构建 dry-run | CI 实跑（可提前，降低发版风险） | — |
+| M1.10 | ✅ | `publish.yml` maturin dry-run 通过（run `46503555186`）：wheel `cp39-abi3-manylinux_2_34_x86_64` + sdist + 干净 venv 验证 PASS；pypi/plugin/l3 按 dry_run 跳过 | 该 run 之前连修四个真缺陷：YAML 非法（工作流从未注册 ⇒ `workflow_dispatch` 不存在）、验证器缺 `build` 前端、验证器模块清单含已退役 `gateway_api`、wheel 未 staging 资源（干净 checkout 无 skills） | `9fcfd089` / `3ded0eb7` / `b0b23944` / `11c62516` |
 
 **接手第一步**：`cd rust && cargo test && cargo xtask gen --check && cargo xtask vectors`，
 然后 `bash tests/L0/run.sh`；这三条绿了再改代码。
