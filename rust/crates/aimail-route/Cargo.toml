@@ -1,0 +1,16 @@
+[package]
+name = "aimail-route"
+description = "Where a delivery goes: the decision, with no I/O and no host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aimail-contract.workspace = true
+aimail-types.workspace = true
+serde.workspace = true
