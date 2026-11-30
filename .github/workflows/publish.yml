@@ -183,6 +183,12 @@ jobs:
                   sub("pysdk/__init__.py", r'__version__ = ".*"', f'__version__ = "{py_new}"', "pysdk __version__")
                   npm_new = bump_ver(npm_old, bump)
                   sub("tssdk/packages/agent-aimail/package.json", r'"version": ".*"', f'"version": "{npm_new}"', "npm package version")
+                  # L0 pins the release coordinate on purpose (a bump must be deliberate). The bump
+                  # therefore has to move that pin too — otherwise the bump commit makes the NEXT
+                  # run's gate red at a version assertion the release itself wrote (measured
+                  # 2026-11-30: pysdk 0.4.2 / agent-aimail 0.6.2 left "0.6.1" in the gate).
+                  sub("tests/L0/pysdk/test_v2_contract_surface.py", r'assert pkg\["version"\] == ".*"',
+                      f'assert pkg["version"] == "{npm_new}"', "L0 SDK version pin")
               if do_plugin:
                   pl_new = bump_ver(pl_old, bump)
                   sub("tssdk/packages/aimail-desktop-plugin/package.json", r'"version": ".*"', f'"version": "{pl_new}"', "plugin package version")

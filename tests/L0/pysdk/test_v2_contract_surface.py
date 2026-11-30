@@ -89,8 +89,11 @@ def test_sdk_is_v2_and_no_system_tool():
     import json
     pkg = json.loads(_read(REPO / "tssdk/packages/agent-aimail/package.json"))
     # The gate asserts the exact release coordinate, so a bump is deliberate and visible.
-    # Moves with each release: 0.5.0 (never published) -> 0.5.1 -> 0.5.2.
-    assert pkg["version"] == "0.6.1"
+    # The release flow keeps this line in sync (publish.yml "Resolve versions" rewrites it): when it
+    # did not, the bump commit turned the NEXT run's gate red (measured 2026-11-30 —
+    # "chore(release): pysdk 0.4.2; agent-aimail 0.6.2" left "0.6.1" here, so run 46334395417 failed
+    # before npm could publish 0.6.2).
+    assert pkg["version"] == "0.6.2"
     manifest = json.loads(_read(REPO / "tssdk/packages/agent-aimail/openclaw.plugin.json"))
     tools = manifest["contracts"]["tools"]
     assert "aimail_address" in tools
