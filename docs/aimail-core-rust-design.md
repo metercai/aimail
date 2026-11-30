@@ -742,6 +742,13 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > §8.3 的**目标值**由 `--targets` 在 M1.10 强制执行（今天适配层还远高于目标，提前硬卡只会全红）。
 > 文本里的豁免注记是 `boundary-allowed: <reason>`，被单独列出、从不静默丢弃。
 >
+> **存储地基已落地**（2026-12-01，F7–F9）：`aimail-store` 负责 `did/keys/<keyid>/{seed,meta.json}`、
+> `did/keys/primary.json`（按用途的当前键）、`nonce-index.json`（按 `(from, nonce)` + TTL，过期即清）、
+> `did/rejected/<mail_id>.json`。三条性质写在代码里而不是约定里：路径单点构造（适配层不许自造目录）、
+> **权限在创建时设定**（seed 0600 / 父目录 0700，不留 write-then-chmod 窗口）、写入原子（tmp + rename）。
+> 损坏的文件是错误而不是空——把损坏读成"没有"正是这里最贵的 bug。6 个单测覆盖：两地址互不覆盖、
+> 轮换后旧键仍可读、nonce 重放与过期、拒收副本权限、恶意 mail_id 无法逃逸目录。
+>
 > **尚未落地**：`xtask vectors` 只有清单能力（无向量时 rc=2 明说"无可判定"，故意不接进 L0），
 > 等 M1.4 的 DID 向量集一起进闸门。
 

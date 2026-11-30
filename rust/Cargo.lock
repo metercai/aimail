@@ -30,6 +30,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-store"
+version = "0.0.0"
+dependencies = [
+ "aimail-contract",
+ "aimail-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aimail-types"
 version = "0.0.0"
 dependencies = [
