@@ -136,3 +136,30 @@ registry-ready 全绿，bump 提交 `f522fa1d`、tag `pysdk-v0.4.2`。
 结论：L3 剩下的红**不是产品判定**，是"同一 IP 上两个宿主 + 该模型在 dsh 上不肯调用工具"。
 下一步应（a）把 verify 步骤在宿主间**串行化**（`flock`，一份共享 IP 就一个申请在飞），
 （b）给 dsh cell 换更强的模型或把 turn-2 的指令写得更硬（当前 prompt 是"用户说装好了，继续"）。
+
+## 追加 2：按 owner 口径（1 网关多宿主并发 / 不换模型 / 同一激活 prompt / 无额外交互）后的结果
+
+**约束落地**
+
+* 网关仍是一条会话、多宿主并发（生产形态）；
+* dsh 模型不变，四宿主的**第二句话统一为一份** `tests/L3/lib/activation.sh`
+  （"Continue with the activation I sent you earlier — here is the activation prompt again:" + 激活邮件正文逐字），
+  dsh 那句 "I restarted the app after your setup step." 已删除——重启是机械动作，不该由用户说出来；
+* 我之前加的 bind 催促**已删除**（那是额外交互）；
+* 申请步骤（`/public/email-verify` send+check）在宿主之间用文件锁**串行化**：一台 runner 就是一个公网 IP，
+  网关按 IP 限流，两个宿主同时申请会让对方的验证码失效。锁在 harness 内部，模型看不到，不改交互。
+
+**本机（1 网关，dsh+pi 并发）**：pi **整格 PASS**（绑定 → welcome 校准 → persona/签名回读）。
+
+**CI（run 46354792877，四平台）**：两个 cell 都红，且都**不是夹具**：
+
+* **pi**：`❌ role_calibrator — not present`，而同一次 `✅ aimail_address — present`、`✅ normal mail tools — present`。
+  模型的反应是正确且克制的（拒绝伪造校准、要求通过宿主正常插件机制补全）。**同一个流程本机是通的**，
+  说明**工具集在不同环境下不一致** —— 这是产品侧要查的（工具集暴露/门控），不是判据问题。
+* **dsh**：与 pi **同一句 prompt、同一模型**，插件已加载（`mail tools: 15`）、`SSE reconcile: 0 streams from 0 bindings`、
+  `llmMs: 82427`（300s 窗口内只用了 82s 就结束）——那一轮模型**没有调用任何工具**。
+  turn-2 是**新会话**，旧归档的 transcript 属于 turn 1（那里有 4 次 tool/call），所以我加了"绑定未落地时保留
+  turn-2 transcript"的证据步骤，下一次运行可以直接读到模型看到了什么。
+
+结论：L3 剩下的红已经从"夹具读不懂"收敛到**两个产品侧问题**（角色校准工具的暴露一致性、dsh 新会话里模型不调工具），
+判据本身（绑定落地、welcome 入账、persona/签名回读）没有放宽，也没有为了变绿而加交互。
