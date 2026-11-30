@@ -62,3 +62,52 @@ VERDICT: PASS
 
 L0：454 pytest + tssdk vitest 全绿（新增 `test_reply_answers_as_the_mailbox_that_received`、
 `test_config_scope_pins_one_call_only`、`test_a_binding_is_found_by_its_exact_address`）。
+
+---
+
+# 附录：发版（0.6.2 / 0.4.2）与 L3 CI 现状
+
+## 已发布
+
+| 产物 | 版本 | 证据 |
+|---|---|---|
+| npm `agent-aimail` | **0.6.2** | `registry.npmjs.org/agent-aimail` `dist-tags.latest = 0.6.2` |
+| PyPI `agent-aimail` | **0.4.2** | `pypi.org/pypi/agent-aimail/json` `info.version`，tag `pysdk-v0.4.2` |
+
+流程：`publish.yml` dispatch `release-target=sdk` `bump=patch`（run 46331361839）→ gate/version/npm/pypi/
+registry-ready 全绿，bump 提交 `f522fa1d`、tag `pysdk-v0.4.2`。
+
+## 发版流程里发现并修掉的两个真缺陷
+
+1. **npm job 发的是 bump 前的树**（`4eaf…`→`c1b234ae`）：`pypi-build` / `plugin` 都钉
+   `needs.version.outputs.sha`，**npm 没钉**，于是读到 bump 前的 `0.6.1`、判"已在注册表"→ `SKIP` 并把 job 记绿，
+   而 PyPI 真发了 0.4.2（npm latest 停在 0.6.1）。已修：npm 的 checkout 钉到 bump 后的 sha。
+2. **bump 没同步 L0 的版本棘轮**（`8d5d1a4f`）：`tests/L0/pysdk/test_v2_contract_surface.py` 硬断言
+   `pkg["version"] == "0.6.1"`，bump 只改 pyproject / `__version__` / package.json ⇒ bump 提交把**下一次**的
+   gate 弄红（run 46334395417 挂在 gate，npm 0.6.2 根本没出去）。已修：断言更新为 0.6.2，并让
+   `publish.yml` 的 "Resolve versions" 一并改写这条棘轮。
+
+## L3（GitHub runner）已修 / 仍红
+
+修掉：
+* **judge 编码崩溃**（`13a68cea`）：Windows runner 的 cp1252 stdout 打不出 `✓/✗`，异常抛在**判定器内部**，
+  于是 cell 以 rc=1 结束却没有任何结论。两个入口脚本导出 `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`。
+  （同一次改动我误删了 `HERE=`，四个 cell 立刻全红 —— 已由 `493754dc` 复原。）
+* **并发下的前置检查污染**（`b54c2d5d`）：只搬 HOME 不够，npm 的**全局前缀**在 CI 上跟着 node 安装走（共享），
+  于是 pi 一装公开包，dsh 的"环境里没有我们的东西"就判红
+  （`✗ tssdk present: agent-aimail@0.6.1`，而 pi 是 PASS）。现每宿主 `NPM_CONFIG_PREFIX=…/agent-<host>/npm-global`
+  + 其 bin 进 PATH。**本机复现验证**：本机共享前缀里确实有 `agent-aimail@0.6.1`，改后 dsh cell 打印
+  `✓ no @aimail/* npm package installed globally` / `AGENT-ENV VERIFY: PASS`。
+
+仍红（run 46335575853，4/4 cell），两个症状都指向**共享资源竞争**，非产品判定：
+
+* **pi**：`manager [CMD] approve persona SMTP send failed: port 12526 not accepting after 20s (listening: 1)`。
+  pi 本身已经通过到"binding landed + welcome queued"，倒在网关 SMTP 端口探活。
+* **dsh**：`the agent never bound: no complete agentmail.json within 300s (llmMs: 188069)`；宿主侧
+  `[agent-aimail] mail tools: 15`、`SSE reconcile: 0 gateway stream(s) from 0 binding(s)` —— 插件正常加载，
+  是那一轮模型在 188s 里没有调用 bind。
+
+对照：上一轮（`dsh` 在 verify 阶段早死后）pi **单独 PASS**；两个宿主真正并跑时 pi 才倒在 12526 —— 
+"一个宿主先把机器占满/先失败" 与 "两个都跑" 之间差的是共享端口与时钟。下一步应先查 12526 的监听地址
+（`listening: 1` 与 connect 失败并存）与 `lib/gateway-session.sh` 写 `[relay]` 的那侧，再决定 dsh 的 bind 预算
+（300s 对 188s 的模型耗时太紧，且是"等 LLM"不是"等产品"）。
