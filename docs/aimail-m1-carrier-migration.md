@@ -235,7 +235,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | M1.1 | ✅ | maturin 单 wheel；`pysdk/`→`python/aimail/`；`_core` 可导入 | wheel 布局门禁 5 条；sdist 离线重建 | `f1e7be01` |
 | M1.2 | ✅ | provisioning 退役（−1133 行） | L2 s1 `PASS=31 RED=0`（`…T180218Z-*`） | `87c5fd71` |
 | M1.3 | ✅ | `xtask gen/vectors`、命名面单源、边界 ratchet | L0 内四条门禁；咬合测试已验 | `2d495d1` / `6029b955` / `f46dd970` |
-| M1.4 | 🟡 20/24 | F1–F9、F10–F14、F16、F17/F18、F20–F24 | 121 单测 + 40 向量 | `f99ef0d0`… |
+| M1.4 | ✅ 24/24 | F1–F14、F16–F24 全部落地（F15 不在清单内：只在设计文档 §crate 归属里作 `aimail-protocol` 字节项出现） | 逐条判据见 `docs/aimail-m1-freeze.md` §1/§4/§8；`cargo test` 183 例 + 向量 194 例。补两处缺口：`VerdictPolicy` 默认 `Off` 与 `AuthScheme` 线值/往返（此前只有定义，没人断言） | `f99ef0d0`… / `95d018b8` |
 | M1.5 | ✅ | `aimail-ident`、`aimail-auth` | `ident.json` 18 例 / `hmac_v1.json` 5 例（现行为生成） | `8db01858` / `d749a469` |
 | M1.6 | ✅ | binding / alias / thread 台账 / snapshot / 台账 / FTS | 249 份现场 binding 往返；store 34 测试 | `b5116559`…`fe78861c` |
 | M1.7 | ✅ | SSE 分帧、聚合接线、节奏、计数、ack 决策 | transport 33 测试 | `5b01e107`…`af2e422e` |
