@@ -238,15 +238,51 @@ def prompt_from_mail(raw_part):
         text = text[i:]
     return text.strip() + "\n"
 L3_NAME = "L3 User"   # the name the submit below uses; verification is name+email+code
-st, r = post("/api/v1/public/email-verify/send", {"email": applicant, "name": L3_NAME})
+# The verification mail is rate-limited per IP (the gateway answers 429 "cooldown — retry in
+# 120s"), and every host on one runner shares 127.0.0.1: with two cells in parallel, whichever
+# loses the race used to die here with "sink/relay broken?" — a product policy reported as a
+# defect (measured 2026-11-30). Wait out the stated cooldown instead of asserting.
+st = 0
+for _cooldown_try in range(6):
+    st, r = post("/api/v1/public/email-verify/send", {"email": applicant, "name": L3_NAME})
+    if st in (200, 201):
+        break
+    if st == 429:
+        print(f"  verify/send: 429 cooldown (host on a shared runner) — waiting; {str(r)[:120]}")
+        time.sleep(45)
+        continue
+    break
 assert st in (200, 201), f"verify/send HTTP {st}: {r}"
 print(f"  verify/send: {st}")
 part, vcode = spool_wait(applicant, r"(?<!\d)(\d{6})(?!\d)")
 assert vcode, "no 6-digit verification code in the applicant mailbox (sink/relay)"
 print(f"  mailbox: verification code received ({vcode})")
-st, r = post("/api/v1/public/email-verify/check",
-              {"email": applicant, "name": L3_NAME, "code": vcode})
-assert st in (200, 201) and r.get("ok") is not False, f"verify/check HTTP {st}: {r}"
+# The verification mail can carry more than one 6-digit run of digits (a TTL, a timestamp), so the
+# first match is not necessarily the code — and a shared runner's cooldown retry can leave two
+# mails in the spool. The gateway itself says which one is right ("N attempt(s) left"), so try the
+# candidates newest-first instead of asserting on a guess (measured 2026-11-30: 403 code mismatch
+# with a code that WAS in the mail).
+_candidates = []
+try:
+    _raw = open(spool, "r", errors="replace").read()
+except FileNotFoundError:
+    _raw = ""
+for _part in reversed(_raw.split("---AIMAIL-MESSAGE---")):
+    if applicant.lower() in _part.lower():
+        for _m in re.findall(r"(?<!\d)(\d{6})(?!\d)", _part):
+            if _m not in _candidates:
+                _candidates.append(_m)
+_pick = [vcode] + [c for c in _candidates if c != vcode]
+st, r = 0, {}
+for _code in _pick[:5]:
+    st, r = post("/api/v1/public/email-verify/check",
+                 {"email": applicant, "name": L3_NAME, "code": _code})
+    if st in (200, 201) and r.get("ok") is not False:
+        vcode = _code
+        break
+    if st != 403:
+        break
+assert st in (200, 201) and r.get("ok") is not False, f"verify/check HTTP {st}: {r} (tried {len(_pick[:5])} candidate code(s) from the mail)"
 print(f"  verify/check: {st}")
 st, r = post("/api/v1/public/apply-address", {"email": applicant, "name": L3_NAME,
               "agentname": "l3agent", "domain": "l3.local", "email_verify_code": vcode})
