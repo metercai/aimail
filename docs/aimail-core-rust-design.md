@@ -867,10 +867,13 @@ MUST NOT 因打包差异改变判定结果（规范 N32）。
 | D10 | 出站身份头 `X-Aimail-Agent`（pi/openclaw 的 `host/version`）是否进契约 | 需 owner 拍板：进则内核生成（宿主只报 `host/version`），不进则保留在适配层 |
 | D11 | DID 的工具面（并入 `aimail_address` vs 独立 skill/toolset） | 建议独立 skill/toolset，不动 §3.1 参数面棘轮（命名面取值由 `aimail-contract` 单源决定，见总纲 §4.2） |
 | D12 | DID 打包门控（编译进 vs 双 wheel） | **已决**：编译进同一 wheel + 运行时能力门控 + `[did]` 空 extra 别名（maturin 单 wheel 不支持安装时决定，见 §9.2.1） |
-| D13 | 邮件层字节归属 & 锚点层跨仓共享 | **已决**：邮件层字节与锚点层都归 `aimail-protocol`（本仓 L1，网关与 SDK 共用）；did-sdk 只做通用原语，不收邮件字节（总纲 §4.1、规范 §0.3/§4） |
+| D13 | 邮件层字节归属 & 锚点层跨仓共享 | **已决（owner 2026-12-01）**：邮件层字节与锚点层都归 `aimail-protocol`（本仓 L1，网关与 SDK 共用）；did-sdk 只做通用原语，且**必须退出邮件层**（见 D17） |
 | D14 | sealed 无槽位邮件处置 | **已决**：存密文 + 不投递给 LLM + 标记（规范 N28/§6.7） |
 | D15 | `did_bindings` 本地镜像 | 建议只读缓存，权威在网关 |
 | D16 | CLI 是否持有 agent 密钥 | **已决**：**不持有**，密钥只在宿主进程（规范 N29） |
+| D17 | did-sdk 已经实现过另一套邮件层字节（`DID-Signature-v1.` JSON 头 + 六字段无尾随 `\n` 的对象 + 无 `Content-v1`），怎么处理 | **已决（owner 2026-12-01）：做减法**——删除其邮件面并从导出/绑定撤下，只保留通用原语（Ed25519 / `did:key` / VC / VP / keystore）。理由：收件方要重建信封（`body_signed`/`attachments`/`rcpt_*_raw`）才能重算 `payload_hash`（N21），信封是 aimail 私有形态，上游不该知道；同时避免同一对象两份实现（A3）。判据：`grep -r "DID-Signature-v1\." ~/did-sdk` 只出现在 CHANGELOG |
+| D18 | keyvault 缺 `rotate`、命名轴是 `KeyNamespace` 而非 `KeyPurpose` | **已决**：`rotate` 由 `aimail-host` 的 File 实现完成（"换 `primary` 指针"属 aimail 目录语义 F7），**不阻塞** did-sdk；`KeyPurpose` 在端口层定义，内部映射到 `KeyNamespace` 或直接按 purpose 分目录 |
+| D19 | did-sdk 的 pin 方式 | **已决**：`rust/Cargo.toml` 与 `COMPATIBILITY.md` 同时钉 git tag + rev；不允许浮动分支；上游发版窗口与 M1 批次无关（M1.0 只要求 pin 到位 + 邮件面已撤） |
 
 ---
 

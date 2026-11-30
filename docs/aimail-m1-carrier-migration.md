@@ -117,6 +117,8 @@
 ```text
 M1.0 基线锁定（验收 §0.1：L0 绿 / L2 绿 / L3 部分红，已实测）
   │
+  ├─▶ M1.0' 上游就位（**阻塞**：did-sdk 退出邮件层 + pin 到位，设计 D17–D19）
+  ▼
 M1.1 打包与源码树（原生模块空壳：能装、能加载、abi_version 可读）
   │                    └─ M1.2 退役 provisioning（与 M1.1 并行，不占主链）
   ▼
@@ -140,6 +142,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | 依赖 | 理由 | 违反的后果 |
 |---|---|---|
 | M1.1 必须最先（M1.2 可并行） | 没有可加载的原生模块，后面每一步都无处落代码 | 内核只能先写在 Python/TS 里，等于第二份实现（违反 A3） |
+| **M1.0' 必须早于 M1.4（不阻塞 M1.1）** | did-sdk v0.2.1 已经实现过另一套邮件层字节（JSON 头、无尾随 `\n`、无 `Content-v1`）。不先让它退场，M1.4 的向量没有唯一实现可对，M2 会在两套字节之间摇摆 | 两份邮件层实现并存（违反 A3/N21），且"哪套是权威"靠口头约定 |
 | M1.3 必须早于任何下沉 | `gen --check` / `vectors --check` 是"只加不改"的唯一机械判据 | 下沉期间没有闸门，类型漂移只能靠人眼发现 |
 | **M1.4 必须早于 M1.5–M1.9、且一次性做完** | 地基是公共契约：类型、端口、枚举、审计行一旦被下游调用就不能再改（A5） | 改一次类型 ⇒ 抬 `abi.major` ⇒ 四前端必须同版本重发 |
 
@@ -150,6 +153,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | 步 | 覆盖 | 交付物（可指名） | 判据（可执行） | DID 侧在这一步拿到什么 | 回滚 |
 |---|---|---|---|---|---|
 | **M1.0** | — | 基线记录 `tests/evidence/baseline/2026-11-30/`（`meta.json` + `l0.txt`） | 验收 §0.1 的三行数字与本机一致 | 一条"没有回归"的对照线；L3 的两条未闭红成为上限 | 无（只读） |
+| **M1.0'** | — | **did-sdk 减法版本**：删除 `src/did_signature.rs`、`sign_with_did_key`、`verify_did_signature_header`、`keyvault-core::signing_input::did_signature_v1`、bindings（py/node）两个方法、example 与相关测试；`rust/Cargo.toml` 与 `COMPATIBILITY.md` 钉 tag+rev | 代码文件（`.rs/.py/.ts/.js/.json`）里 `DID-Signature-v1.` 与 `did_signature` **0 命中**（只在文档历史说明中出现）；`cargo test --workspace` 绿且只少掉邮件面那几条测试；aimail 侧 `cargo tree` 拿不到邮件面符号 | M2 的签/验只有一套字节可依（规范 §3） | 上游 revert 到 v0.2.1（本仓无耦合，M1.4 尚未开始） |
 | **M1.1** | P0.5 | `python/aimail/`、maturin 后端、15 处路径替换、`test_wheel_layout.py`、CI matrix | `pip install ./dist/*.whl` 后 `aimail._core.abi_version() == (1,0)`；sdist 无网可重建；六宿主能加载空壳 | 后续所有 DID 代码的落点（`aimail-crypto` 以后也编进同一个 wheel） | 回退 hatchling 一个发布周期 |
 | **M1.2** | P0.6 | 删除 `register/deregister/rename/cleanup/manager` 家族与 `gateway_api.py` | 附录 E §19.1 符号 grep 归零；`check-legacy-push-scope` 绿 | 去掉"服务商可代用户签名"的路径依赖（G3 的前提） | 单独回滚，与主链无耦合 |
 | **M1.3** | P0 / P1 | workspace、`aimail-contract`、`aimail-conformance`、`xtask gen|vectors` | `cargo xtask gen --check`、`xtask vectors --check` 绿；两侧 shim 变生成物 | 契约字面值单源（DID 头名/错误码的唯一出处） | 回退本步；下游未开始 |
@@ -185,6 +189,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 
 | 批次 | 含步 | 出口判据 | 可并行 |
 |---|---|---|---|
+| **0 上游就位** | M1.0' | did-sdk 邮件面归零（代码文件 0 命中）+ 版本 pin 落纸；与批 A 并行，**但必须早于批 C** | 与批 A 并行 |
 | **A 能装** | M1.1 + M1.2 | 六宿主装上含空壳原生模块的 SDK；L0/L2 全绿；provisioning 符号归零 | M1.1 与 M1.2 并行 |
 | **B 有闸门** | M1.3 | `gen --check` / `vectors --check` 在 CI 跑起来（此时向量集还只有存量项） | 不可并行（B 不开，C 无判据） |
 | **C 定地基** | M1.4 a–g | 24 项全部有单测或向量；**冻结预演**：按 §6 清单逐条对照 diff | a→b→c/d/e 可并行；f、g 依赖 a |
