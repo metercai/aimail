@@ -388,13 +388,15 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 
 ## 10. 里程碑验收总索引
 
-每份里程碑文档都以"检验"章结尾，验收文档把它们汇总成可执行清单。三条硬规则：
+每份里程碑文档都以"检验"章结尾，验收文档把它们汇总成可执行清单。四条硬规则：
 
 1. **未实现的能力必须显式报错**（`sealed_unsupported` / `kem_no_slot` / `did_unavailable` / `not_verifiable`），
    不允许"静默降级成看起来通过"；
 2. **每个里程碑结束都要重跑六个宿主**（dsh/openclaw/pi/PI-Desktop/hermes/deer-flow）的 L2，
    任何"只在我这侧过了"的结论一律不算；
-3. **地基解冻需 ADR**（§5.5），任何 PR 若改 §5.3/§5.4/§5.5 的冻结对象，先写 ADR 再改代码。
+3. **地基解冻需 ADR**（§5.5），任何 PR 若改 §5.3/§5.4/§5.5 的冻结对象，先写 ADR 再改代码；
+4. **判定对着基线**：开工前的 L0/L2/L3 实测数字钉在 [`aimail-core-acceptance.md`](aimail-core-acceptance.md) §0.1
+   与 `tests/evidence/baseline/2026-11-30/`；"没有回归"只能相对它而言。
 
 ---
 

@@ -49,7 +49,7 @@
 
 ## 3. 地基清单（24 项，M1 必须全部落地）
 
-分组与本文件的检验对应；编号沿用总纲与专项文档（F1–F24）。
+本节是**清单**（有什么、怎么验）；**落地顺序与消费方见 §4.3**（a–g 七组），两处编号同一套（F1–F24）。
 
 ### 3.1 类型（`aimail-types`）
 
@@ -107,24 +107,116 @@
 
 ---
 
-## 4. 实施步骤（M1 内部顺序）
+## 4. 执行计划（步骤 / 依赖 / 每步判据）
 
-> 施工细节（每个阶段的删除标准、门禁、验收命令）见 [`aimail-core-rust-design.md`](aimail-core-rust-design.md) §11；
-> 这里只给里程碑视角的子步骤与判据。
+> 施工细节见 [`aimail-core-rust-design.md`](aimail-core-rust-design.md) §11（P0–P6）与附录 C（PR checklist）；
+> 本节是**里程碑视图**：谁先谁后、每步交什么、怎么判、DID 特性在这一步拿到什么。
 
-| 步 | 内容 | 判据 |
+### 4.1 主线与依赖
+
+```text
+M1.0 基线锁定（验收 §0.1：L0 绿 / L2 绿 / L3 部分红，已实测）
+  │
+M1.1 打包与源码树（原生模块空壳：能装、能加载、abi_version 可读）
+  │                    └─ M1.2 退役 provisioning（与 M1.1 并行，不占主链）
+  ▼
+M1.3 内核骨架 + 契约单源（gen / vectors 两道闸门就位 —— 其余步骤的门）
+  │
+  ▼
+M1.4 地基 24 项（**DID 的类型、端口、存储、引擎、传输、证据位全部在这一步定型**）
+  │
+  ├─▶ M1.5 纯函数下沉（ident / auth / tool-spec）
+  ├─▶ M1.6 本地状态下沉（store：binding/meta/thread/alias/snapshot/FTS/台账）
+  ├─▶ M1.7 传输与 pull（transport / SSE / ack）
+  ├─▶ M1.8 路由与引擎（route / engine，`Dropped` 三态就位）
+  └─▶ M1.9 预处理与工具（preprocess 阶段枚举 / 15 工具）
+        │
+        ▼
+M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
+```
+
+**为什么是这个顺序（三条硬依赖）**
+
+| 依赖 | 理由 | 违反的后果 |
 |---|---|---|
-| **M1.1** 打包与源码树 | maturin 后端、`python/aimail/`、15 处路径替换、`test_wheel_layout.py`、CI matrix | wheel 装得上、`abi_version()` 可读、sdist 无网可重建、六宿主能加载（原生模块为空壳） |
-| **M1.2** 退役 provisioning | 系统/域作用域接口与 `register/deregister/rename/cleanup/manager` 家族 | 符号 grep 归零；L0 门禁绿 |
-| **M1.3** 内核骨架 + 契约单源 | workspace、`aimail-contract`、`aimail-conformance`、`xtask gen` | `xtask gen --check` 绿；两侧 shim 为生成物 |
-| **M1.4** 地基 24 项 | §3 全部 | 每项有单测/向量；**只加不改**由 diff 审查确认 |
-| **M1.5** 纯函数下沉 | ident / auth / tool-spec | C8 与签名向量三语言一致 |
-| **M1.6** 本地状态下沉 | store（binding/meta/thread/alias/snapshot/FTS/台账） | 字段集/权限/原子写/provenance 逐项不变（不修改断言） |
-| **M1.7** 传输与 pull | transport / SSE / 状态机 / ack | L2 的证据行字节不变 |
-| **M1.8** 路由与引擎 | route / engine（含 `Dropped` 三态就位） | C16/C17 证据行出现；PY 内联路由删除 |
-| **M1.9** 预处理与工具 | preprocess（阶段枚举）/ 15 工具 | persona/align/tool-spec 系列绿 |
-| **M1.10** 收口与冻结 | 删双轨开关、行数上限、**冻结声明**（总纲 §5.5） | 冻结清单签字；ABI 版本落定 |
+| M1.1 必须最先（M1.2 可并行） | 没有可加载的原生模块，后面每一步都无处落代码 | 内核只能先写在 Python/TS 里，等于第二份实现（违反 A3） |
+| M1.3 必须早于任何下沉 | `gen --check` / `vectors --check` 是"只加不改"的唯一机械判据 | 下沉期间没有闸门，类型漂移只能靠人眼发现 |
+| **M1.4 必须早于 M1.5–M1.9、且一次性做完** | 地基是公共契约：类型、端口、枚举、审计行一旦被下游调用就不能再改（A5） | 改一次类型 ⇒ 抬 `abi.major` ⇒ 四前端必须同版本重发 |
 
+---
+
+### 4.2 步骤明细
+
+| 步 | 覆盖 | 交付物（可指名） | 判据（可执行） | DID 侧在这一步拿到什么 | 回滚 |
+|---|---|---|---|---|---|
+| **M1.0** | — | 基线记录 `tests/evidence/baseline/2026-11-30/`（`meta.json` + `l0.txt`） | 验收 §0.1 的三行数字与本机一致 | 一条"没有回归"的对照线；L3 的两条未闭红成为上限 | 无（只读） |
+| **M1.1** | P0.5 | `python/aimail/`、maturin 后端、15 处路径替换、`test_wheel_layout.py`、CI matrix | `pip install ./dist/*.whl` 后 `aimail._core.abi_version() == (1,0)`；sdist 无网可重建；六宿主能加载空壳 | 后续所有 DID 代码的落点（`aimail-crypto` 以后也编进同一个 wheel） | 回退 hatchling 一个发布周期 |
+| **M1.2** | P0.6 | 删除 `register/deregister/rename/cleanup/manager` 家族与 `gateway_api.py` | 附录 E §19.1 符号 grep 归零；`check-legacy-push-scope` 绿 | 去掉"服务商可代用户签名"的路径依赖（G3 的前提） | 单独回滚，与主链无耦合 |
+| **M1.3** | P0 / P1 | workspace、`aimail-contract`、`aimail-conformance`、`xtask gen|vectors` | `cargo xtask gen --check`、`xtask vectors --check` 绿；两侧 shim 变生成物 | 契约字面值单源（DID 头名/错误码的唯一出处） | 回退本步；下游未开始 |
+| **M1.4** | P0 | 见 §4.3 的 a–g 七组 | 每组自带单测/向量；diff 审查确认"只加不改" | **DID 全部静态面**：`BodyForm`/`Binding` 5 字段/`Reason` 14+4/`Keystore`/`AnchorResolver`/密钥目录/nonce/`DeliverOutcome`/`AuthScheme`/审计行/能力位/四组向量 | 回退本步（尚未被下游调用） |
+| **M1.5** | P1 | `aimail-ident`、`aimail-auth` 纯函数下沉 | C8 与签名向量三语言一致；`auth` 存量 HMAC 字节不变 | 锚点 id / thread root 的派生实现（M2 的 `payload_hash` 依赖它） | 回退到 Python/TS 实现（临时第二份实现，须当周清除） |
+| **M1.6** | P2 | `aimail-store` 全覆盖 | 字段集/权限/原子写/provenance **逐项不变**（不修改断言） | 密钥目录、`nonce-index.json`、`did/rejected/` 真正落盘（M2/M3 直接用） | 恢复备份目录；保留"只读旧布局"开关一个版本 |
+| **M1.7** | P3 | `aimail-transport`（SSE / pull / ack / 错误分类） | L2 的证据行字节不变 | 能力探测位、`DID-Auth-Results` 的只记录语义（M3 的鉴权切换点） | 回退该阶段 |
+| **M1.8** | P4 | `aimail-route`、`aimail-engine` | C16/C17 证据行出现；PY 内联路由删除 | `Dropped` 三态与 ack 闸门（N33 的执行点） | 回退该阶段 |
+| **M1.9** | P5/P6 | `aimail-preprocess`（阶段枚举）、`aimail-tools`（15 工具） | persona/align/tool-spec 系列绿 | `DidVerdict` 阶段的 pass-through 位置（M2 填实现，不改结构） | 回退该阶段 |
+| **M1.10** | — | 冻结声明（§6）、ABI 版本落定、双轨开关删除、行数上限 | 冻结清单签字；`capabilities()` 全 false；L0/L2 绿 | 进入 M2 的入场券：地基不可再改 | 见 §7 |
+
+---
+
+### 4.3 M1.4 内部：DID 地基的七组与落地顺序
+
+顺序不是随意的：**类型 → 端口 → 存储 → 引擎 → 传输 → 证据位 → 向量**。前一组是后一组的编译前提（`Keystore` 返回 `KeyRef`，`KeyRef` 定义在类型里；审计行模板引用 `Reason` 词表）。
+
+| 组 | crate | 地基 | 判据 | 谁在 M2/M3 消费 |
+|---|---|---|---|---|
+| **a 类型** | `aimail-types` | F1 `BodyForm`/`DeliveryBody`、F2 `DidEnvelope`、F3 `body`≠`body_signed`、F4 `rcpt_*_raw`、F5 `OutboundMessage`、F6 `Binding` +5 可选字段、F12 `Reason` 14+4 + `verdict_of`、F14 `KemSlot`/`CapabilitySet` | 往返序列化；旧 binding 文件读取不报错；每个 reason 的判定与总纲 §6.1 表一致 | M2 的 `verified` 判定完全建立在这八项上 |
+| **b 端口** | `aimail-host` | F20 `Keystore`（三用途）、F21 `AnchorResolver`（Delegated 默认、不联网）、F22 `RecipientKeyResolver`（恒 `Unsupported`）+ `Confirm`（恒 true） | 假实现单测；`Unsupported` 映射 `kem_no_slot` 不 panic；`Delegated` 不发请求 | M2 签名/验签、M3 私密与鉴权，全部只经这三个端口 |
+| **c 存储** | `aimail-store` | F7 密钥目录 + `primary` 指针、F8 `nonce-index.json`、F9 `did/rejected/`、布局归位 | 两地址互不覆盖；轮换后旧键可读；0600/0700；过期清理 | M2 拒收副本（N33）、M3 密钥轮换与 nonce 防重放（N27） |
+| **d 引擎** | `aimail-engine` | F10 `DeliverOutcome` 三态 + ack 闸门、F11 `VerdictPolicy{Off,Record,Enforce}`（M1 固定 `Off`）、F19 阶段枚举、F13 `enc=` 版本位（只认 `none`） | `Dropped` 会 ack、`Refused` 不 ack；`sealed-v1` ⇒ `sealed_unsupported` | M2 的 enforce 开关、M3 的密封入口 |
+| **e 传输** | `aimail-transport` | F16 `AuthScheme{Hmac,DidSignature}`（M1 恒 `Hmac`）、F17 能力探测位、F18 `DID-Auth-Results` 只记录 | 存量 HMAC 签名向量不变；缺字段 ⇒ `did_auth=false`；篡改该头不影响判定 | M3/M4 的双轨与退役（按地址切 `did`） |
+| **f 证据位** | `aimail-contract` + bindings | F23 审计行模板（6 条 DID/锚定/封套预留行）、F24 `capabilities()` 四位全 false 且与 `abi_version()` 同批上报 | 生成物闸门 + 常量表比对；四前端一致性断言 | M2 起"填占位"，M3 起"开位" |
+| **g 向量** | `aimail-conformance` + `vectors/` | `did-signature.json`（规范 §3 字节）、`did_verdict.json`（14 reason 映射）、`did_constants.json`（头名/前缀/错误码）、`sealed_refuse.json` | 三语言同结果；每个向量带 `why`；契约编号 → 向量覆盖表无缺口 | M2 签/验的最小可证伪点；网关侧同跑同一批 |
+
+**g 组是 M1 唯一"允许产出 DID 字节"的地方**：它只把规范 §3 的字节做成向量，不接入任何运行时路径。
+
+---
+
+### 4.4 批次与节奏（每批独立可发布）
+
+| 批次 | 含步 | 出口判据 | 可并行 |
+|---|---|---|---|
+| **A 能装** | M1.1 + M1.2 | 六宿主装上含空壳原生模块的 SDK；L0/L2 全绿；provisioning 符号归零 | M1.1 与 M1.2 并行 |
+| **B 有闸门** | M1.3 | `gen --check` / `vectors --check` 在 CI 跑起来（此时向量集还只有存量项） | 不可并行（B 不开，C 无判据） |
+| **C 定地基** | M1.4 a–g | 24 项全部有单测或向量；**冻结预演**：按 §6 清单逐条对照 diff | a→b→c/d/e 可并行；f、g 依赖 a |
+| **D 换载体** | M1.5–M1.9 | 每阶段合入即跑 L2 冒烟；证据行字节不变；旧实现 grep 归零 | 顺序执行（共享 store/transport） |
+| **E 冻结** | M1.10 | 冻结声明签字 + `capabilities()` 全 false + L0/L2 绿 | — |
+
+批 C 结束前不进批 D：地基没定完就开始下沉，等于一边盖楼一边改图纸。
+
+---
+
+### 4.5 每个 PR 的开工/收工清单
+
+开工前先认领一条地基编号（F*）或一个阶段（P*），PR 描述里写明：
+
+```text
+[ ] 本 PR 属于哪一步（M1.x / 批 A–E），覆盖哪个 F 编号
+[ ] 只加不改：本 PR 没有修改任何已合并的地基形状（有则必须先写 ADR）
+[ ] cargo test --workspace / xtask gen --check / xtask vectors --check
+[ ] tests/L0/run.sh 绿（含改造后的 contract 与 boundary 门禁）
+[ ] 触及 store/transport/route 的 PR 追加一次 L2 冒烟（--host dsh --stages "s1 s2 s3"）
+[ ] 本 PR 删除的旧实现已 grep 归零；证据路径（设计附录 F）已更新
+```
+
+---
+
+### 4.6 M1 期间不许偷跑（DID 提前实现的三种典型形态）
+
+| 形态 | 为什么不行 | 正确位置 |
+|---|---|---|
+| 在 M1 里真的签一封邮件（哪怕只在测试里） | 行为一旦进运行时，验签、吊销、锚定查询都要一起就位，等于把 M2 塞进 M1 | M2.1 起；M1 只到"向量能算对字节" |
+| 把 `capabilities()` 的某一位改成 true 以便调试 | 四前端能力位是跨仓契约，改一位就是改契约 | M1 全 false；调试走单测与向量 |
+| 为了让 DID 好写而调整 `Binding`/`DeliverOutcome` 形状 | 形状在批 C 已冻结预演，改一次就是 `abi.major` | 批 C 之前提，批 C 之后走 ADR |
 ---
 
 ## 5. 里程碑检验（M1 出口）
