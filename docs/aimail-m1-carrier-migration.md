@@ -224,6 +224,30 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | 为了让 DID 好写而调整 `Binding`/`DeliverOutcome` 形状 | 形状在批 C 已冻结预演，改一次就是 `abi.major` | 批 C 之前提，批 C 之后走 ADR |
 ---
 
+## 4.7 执行台账（滚动更新，接手先看这里）
+
+> 目的：不靠记忆交接。每行的"判据"都能在仓库里复跑；提交号指向该块的落地提交。
+
+| 步 | 状态 | 落地内容 | 判据 / 证据 | 提交 |
+|---|---|---|---|---|
+| M1.0 | ✅ | 基线钉死（L0/L2/L3 + 6 条判定规则） | `tests/evidence/baseline/2026-11-30/`、验收 §0.1 | `f70432ed` |
+| M1.0' | ✅ | did-sdk 邮件面删除（−459 行）、0.3.0 | 代码文件 0 命中；did-sdk `c2c69ce` | `8b2e17c5` 起 |
+| M1.1 | ✅ | maturin 单 wheel；`pysdk/`→`python/aimail/`；`_core` 可导入 | wheel 布局门禁 5 条；sdist 离线重建 | `f1e7be01` |
+| M1.2 | ✅ | provisioning 退役（−1133 行） | L2 s1 `PASS=31 RED=0`（`…T180218Z-*`） | `87c5fd71` |
+| M1.3 | ✅ | `xtask gen/vectors`、命名面单源、边界 ratchet | L0 内四条门禁；咬合测试已验 | `2d495d1` / `6029b955` / `f46dd970` |
+| M1.4 | 🟡 20/24 | F1–F9、F10–F14、F16、F17/F18、F20–F24 | 121 单测 + 40 向量 | `f99ef0d0`… |
+| M1.5 | ✅ | `aimail-ident`、`aimail-auth` | `ident.json` 18 例 / `hmac_v1.json` 5 例（现行为生成） | `8db01858` / `d749a469` |
+| M1.6 | ✅ | binding / alias / thread 台账 / snapshot / 台账 / FTS | 249 份现场 binding 往返；store 34 测试 | `b5116559`…`fe78861c` |
+| M1.7 | ✅ | SSE 分帧、聚合接线、节奏、计数、ack 决策 | transport 33 测试 | `5b01e107`…`af2e422e` |
+| M1.8 | 🟡 | 路由决策表、投递链（skip 语义已裁决） | route 5 / engine 6 测试 | `442dd4f9` / `7e3d3bd9` |
+| M1.9 | 🟡 | 预处理管线（四阶段、吞掉终止、策略门控） | preprocess 5 测试 | `f082fce5` |
+| M1.9 | ⬜ | **15 工具面**（`aimail-tools`） | 待建：以 `tool-spec.json` + 现行为向量为判据 | — |
+| M1.10 | ⬜ | 冻结声明、ABI 落定、双轨开关删除 | §6 清单逐条对 diff | — |
+| M1.10 | ⬜ | `publish.yml` maturin 构建 dry-run | CI 实跑（可提前，降低发版风险） | — |
+
+**接手第一步**：`cd rust && cargo test && cargo xtask gen --check && cargo xtask vectors`，
+然后 `bash tests/L0/run.sh`；这三条绿了再改代码。
+
 ## 5. 里程碑检验（M1 出口）
 
 ### 5.1 功能门禁
