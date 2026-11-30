@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aggregate;
+pub mod pull;
 pub mod sse;
 
 use aimail_types::Reason;
