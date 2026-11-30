@@ -1,0 +1,16 @@
+[package]
+name = "aimail-engine"
+description = "Delivery chain: route decision -> host verdict -> outcome -> ack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aimail-route.workspace = true
+aimail-transport.workspace = true
+aimail-types.workspace = true

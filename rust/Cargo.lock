@@ -32,6 +32,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-engine"
+version = "0.0.0"
+dependencies = [
+ "aimail-route",
+ "aimail-transport",
+ "aimail-types",
+]
+
+[[package]]
 name = "aimail-host"
 version = "0.0.0"
 dependencies = [
