@@ -205,6 +205,13 @@ fn generated() -> Vec<Generated> {
             path: root.join("tssdk/packages/agent-aimail/src/core/contract-generated.ts"),
             body: ts_shim(),
         },
+        // The tool spec (M1.9): `aimail-contract/tool-spec.json` is the one text; the Python
+        // package copy is generated so `tool_spec.py`, the MCP server, the hermes adapter and
+        // the wheel all keep reading the same path without a second authored copy.
+        Generated {
+            path: root.join("python/aimail/tool-spec.json"),
+            body: aimail_contract::tool_spec_json().to_string(),
+        },
     ]
 }
 

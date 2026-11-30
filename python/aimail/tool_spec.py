@@ -1,9 +1,9 @@
 """tool_spec — SSOT projection of the shared AIMail tool spec.
 
 Single source of truth for the 15 mail-tool semantic definitions (names,
-descriptions, parameter schemas, required arrays) = ``tool-spec.json``,
-shipped alongside this module (repo: ``python/aimail/tool-spec.json``; pip wheel:
-``aimail/tool-spec.json`` via force-include).
+descriptions, parameter schemas, required arrays) = ``tool-spec.json``, shipped
+alongside this module (repo + wheel path). Since M1.9 it is *generated* by ``cargo xtask gen``
+from ``rust/crates/aimail-contract/tool-spec.json`` (``gen --check`` fails on drift).
 
 This module is the ONLY place that reads the spec file. Every registration
 surface projects from here:

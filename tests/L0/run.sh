@@ -191,14 +191,15 @@ done
 echo "[L0] orphan-artifact guard: all lib/dist artifacts have corresponding src"
 
 # generated code (tool-spec.ts) must never be tracked — the canonical source is
-# pysdk/tool-spec.json, and the package copy is produced at build/prepack time
-# exactly like the staged resources/. A tracked copy would drift from the spec.
+# rust/crates/aimail-contract/tool-spec.json (M1.9; the Python copy in python/aimail/ is
+# generated from it by `cargo xtask gen`), and the package copy is produced at
+# build/prepack time exactly like the staged resources/. A tracked copy would drift.
 tracked_gen=$(git ls-files "tssdk/packages/agent-aimail/src/generated" | wc -l)
 [ "$tracked_gen" -eq 0 ] || {
-    echo "  ✗ generated artifact is tracked ($tracked_gen file(s)) — canonical is pysdk/tool-spec.json"
+    echo "  ✗ generated artifact is tracked ($tracked_gen file(s)) — canonical is rust/crates/aimail-contract/tool-spec.json"
     exit 1
 }
-echo "[L0] generated-artifact guard: src/generated is untracked (canonical = pysdk/tool-spec.json)"
+echo "[L0] generated-artifact guard: src/generated is untracked (canonical = aimail-contract/tool-spec.json)"
 pnpm test 2>&1 | tail -2
 
 echo "═══ [L0] PASS — all gates green ═══"

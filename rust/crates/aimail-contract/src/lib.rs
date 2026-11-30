@@ -6,11 +6,11 @@
 //! codes), the reserved audit templates, and the capability-bit names. These are values the
 //! kernel, the gateway and the four frontends must agree on byte for byte.
 //!
-//! DOES NOT OWN YET: the naming surface (skill/toolset name, binding file name, pointer file
-//! name) and the tool spec. Today their single source is `pysdk/aimail_contract.py`, guarded by
-//! `tests/L0/contract/check-contract-single-source.py`; M1 §4.2 step M1.3 moves them here and
-//! makes the Python/TS copies generated. Until that step lands, nothing in this crate may
-//! restate those four values — a second copy is exactly the drift this migration removes.
+//! OWNS: the tool spec (`tool-spec.json`, M1.9). The 15 tool definitions used to live in
+//! `python/aimail/tool-spec.json` and were projected by hand into four registration surfaces;
+//! the file now sits here and is embedded at compile time, so the Python copy is generated
+//! (`cargo xtask gen`) exactly like the naming shim, and the TypeScript codegen reads the
+//! generated copy — one text, one place to edit.
 //!
 //! Byte-level rules (seven-line signing object, `Content-v1`, anchor preimages) live in the
 //! protocol spec, not here; this crate carries only the names and codes they are addressed by.
@@ -149,6 +149,19 @@ pub const AUDIT_TEMPLATES_DID: [&str; 6] = [
     "[aimail-did] rotate addr={addr} purpose={purpose} from={old8} to={new8}",
 ];
 
+/// The shared tool spec: the 15 mail-tool definitions, byte for byte (M1.9).
+///
+/// Parsing is deliberately *not* here: this crate has no dependencies, and the spec is a
+/// JSON document whose consumers all already speak JSON. `aimail-tools` parses it and
+/// asserts the 15 entries match its `Tool` enum one for one.
+pub const TOOL_SPEC_JSON: &str = include_str!("../tool-spec.json");
+
+/// The tool spec as text — the value the generator writes back to the Python copy.
+#[must_use]
+pub const fn tool_spec_json() -> &'static str {
+    TOOL_SPEC_JSON
+}
+
 #[cfg(test)]
 mod tests {
     // Test code may assert hard: a failed expectation is the point.
@@ -237,5 +250,49 @@ mod tests {
         assert_eq!(DID_SIGNATURE_PARAM_RCPT, "rh");
         assert_eq!(CONTENT_V1_FIRST_LINE, "Content-v1");
         assert_eq!(codes::DID_ABSENT, "did_absent");
+    }
+
+    /// Structural facts about the embedded spec. The tool *names* are pinned by
+    /// `aimail-tools` (its `Tool` enum must equal them one for one); here we only assert
+    /// what every consumer depends on: 15 entries, unique non-empty names, object schemas.
+    #[test]
+    fn the_tool_spec_carries_fifteen_well_formed_entries() {
+        let spec = TOOL_SPEC_JSON;
+        assert!(
+            spec.starts_with("[\n  {\n    \"name\": "),
+            "tool spec is no longer a JSON array of objects: a Python/TS consumer would fail to parse it"
+        );
+        assert!(spec.ends_with("]\n"), "tool spec lost its trailing newline");
+        assert!(
+            !spec.contains("\\\\u"),
+            "tool spec must stay UTF-8 literal (no \\u escapes): descriptions are read by models"
+        );
+
+        let names: Vec<&str> = spec
+            .lines()
+            .filter_map(|line| {
+                let rest = line.trim_start().strip_prefix("\"name\": \"")?;
+                rest.strip_suffix("\",")
+            })
+            .collect();
+        assert_eq!(names.len(), 15, "the tool surface is 15 tools: {names:?}");
+        let unique: BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len(), "duplicate tool name");
+        for name in &names {
+            assert!(
+                !name.is_empty() && !name.contains(' '),
+                "tool name {name:?} is not a bare identifier"
+            );
+        }
+        assert_eq!(
+            spec.matches("    \"parameters\": {").count(),
+            names.len(),
+            "every tool must carry a parameters object"
+        );
+        assert_eq!(
+            spec.matches("      \"required\": [").count(),
+            names.len(),
+            "every tool must declare its required array (empty is fine)"
+        );
     }
 }
