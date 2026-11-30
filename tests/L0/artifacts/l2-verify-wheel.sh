@@ -39,12 +39,18 @@ echo "== 3/5 import surface (all pip-layout modules)"
 import importlib, os, sys
 import aimail
 
+# The import surface the wheel must provide. Kept explicit (not derived from the tree) so a
+# module that silently stops shipping is a red here; `gateway_api` left with the v1 push
+# surface and `tool_spec`/`_ffi` joined with the M1 carrier (2026-11-30, found by a dry-run:
+# the verifier still listed the retired module and failed on a wheel that was correct).
 modules = [
     "aimail.aimail_base", "aimail.aimail_tools", "aimail.aimail_board",
-    "aimail.gateway_api", "aimail.aimail_mcp_server", "aimail.aimail_agent",
-    "aimail.aimail_contract",
+    "aimail.aimail_mcp_server", "aimail.aimail_agent", "aimail.aimail_contract",
+    "aimail.tool_spec", "aimail._ffi", "aimail._contract_generated",
     "aimail._resources_release", "aimail._aimail_bootstrap",
-    "aimail.v2.binding", "aimail.hermes_plugin", "aimail.deerflow_plugin",
+    "aimail.v2.binding", "aimail.v2.anchor", "aimail.v2.thread",
+    "aimail.v2.events", "aimail.v2.agent_system_id",
+    "aimail.hermes_plugin", "aimail.deerflow_plugin",
 ]
 for m in modules:
     importlib.import_module(m)

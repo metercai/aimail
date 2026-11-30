@@ -362,7 +362,11 @@ jobs:
           done
 
       - name: Install build tooling (maturin = the backend now; pinned like every other gate tool)
-        run: python3 -m pip install "maturin==1.16.0"
+        # `build` is the *frontend* the wheel verifier drives (tests/L0/artifacts/l2-verify-wheel.sh
+        # → `python -m build`), and it resolves the backend from pyproject.toml. Installing only
+        # maturin made the verifier fail at step 1/5 with "need: python3 -m pip install build",
+        # which is exactly the kind of red the dry-run exists to surface.
+        run: python3 -m pip install "maturin==1.16.0" "build==1.5.0"
 
       - uses: dtolnay/rust-toolchain@master
         with:
