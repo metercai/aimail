@@ -27,15 +27,13 @@
         "tests/evidence/l2/20261130T000409Z-dsh-x",
         "tests/evidence/l2/20261130T000409Z-openclaw-x",
         "tests/evidence/l2/20261130T000409Z-pi-x",
+        "tests/evidence/l2/20261130T001643Z-deerflow-x",
+        "tests/evidence/l2/20261130T001643Z-hermes-x",
         "tests/evidence/l2/20261130T003521Z-dsh-x",
         "tests/evidence/l2/20261130T003521Z-openclaw-x",
         "tests/evidence/l2/20261130T003521Z-pi-x",
         "tests/evidence/l2/20261130T004002Z-deerflow-x",
         "tests/evidence/l2/20261130T004002Z-hermes-x"
-      ],
-      "evidence_untracked": [
-        "tests/evidence/l2/20261130T001643Z-deerflow-x",
-        "tests/evidence/l2/20261130T001643Z-hermes-x"
       ],
       "detail": "5 hosts (dsh, openclaw, pi, hermes, deerflow) x S1 S2 S3 S4 S6 S7 S8 + negatives all PASS; S5 lifecycle PASS for all 5 in a separate run; 5 N/A rows where the host allocates no session (pi S6 identity/count x4, hermes S6 same, both under contract §16 C17); 2 RISK-ACCEPTED rows (openclaw + hermes S7: no public landing API)"
     },
