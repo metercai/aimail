@@ -242,6 +242,13 @@ ok "fixture ready"
 say "[1/7] applicant verifies email + applies an address (D1: everything from the mail)"
 TS="$(date +%s | tail -c 5)"
 APPLICANT="l3user-${TS}@example.com"
+# One runner is ONE public IP, and the gateway rate-limits /email-verify per IP with a cooldown:
+# two hosts verifying at the same moment make each other's code stale (measured 2026-11-30, 429
+# "cooldown — retry in 120s" then "verification code mismatch"). Serialise ONLY the applicant step
+# across hosts with a file lock — harness plumbing, nothing the agent can see or react to.
+_verify_lock="${L3_SESSION_DIR:-$WORK}/verify.lock"
+mkdir -p "$(dirname "$_verify_lock")" 2>/dev/null || true
+if command -v flock >/dev/null 2>&1; then exec 8>"$_verify_lock"; flock 8; fi
 python3 - "$GW_URL" "$SPOOL" "$APPLICANT" "$STATE" <<'PY' || die "email verify + apply-address failed (sink/relay broken? check sink.log + boot.log)"
 import sys, re, time, json, urllib.request, urllib.error
 gw, spool, applicant = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -359,6 +366,11 @@ open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={ad
 PY
 source "$STATE"
 [ -n "${ADDR:-}" ] || die "apply step did not produce an address (state: $STATE)"
+# Release the cross-host applicant lock. NOTE: never write `exec 8>&- 2>/dev/null` — an `exec`
+# with no command applies its redirections to THIS shell permanently, so fd 2 would stay
+# /dev/null and every later ✗ (bad() writes to stderr) would vanish into a silent rc=1
+# (measured 2026-11-30: two cells "failed" with no message at all).
+if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
 
 # ═══ web API helpers (verified against the pinned 0.2.2-rc.1 host, 2026-11-22) ═
@@ -688,12 +700,8 @@ say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
 # (the previous session's agent surface was composed from the old tree).
 SID2="$(web_create_session)" || die "session/create (post-restart) failed"
 say "session: $SID2"
-cat > "$WORK/turn2-prompt.txt" <<PROMPT
-I restarted the app after your setup step. Continue with the activation I sent
-you earlier — here is the activation prompt again:
-
-$(cat "$SPOOL.prompt.txt")
-PROMPT
+. "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
+l3_turn2_prompt "$SPOOL.prompt.txt" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $SPOOL.prompt.txt"
 web_send_prompt "$SID2" "$WORK/turn2-prompt.txt" || die "turn 2 prompt injection failed"
 ok "turn 2 prompt injected (user: installed, continue + the activation prompt)"
 # LLM-time delta evidence: snapshot the host-wide total BEFORE the bind turn;
@@ -719,38 +727,19 @@ PY
   kill -0 "$HOST_PID" 2>/dev/null || { bad "dsh host died during the bind turn: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' ')"; exit 1; }
   sleep 2
 done
-# The window above is a BUDGET for waiting on the model, not an assertion about the product: a turn
-# that ends after talking instead of calling the tool leaves no binding and says nothing about
-# aimail (measured 2026-11-30 on a shared runner: llmMs 188 s inside a 300 s window, plugin loaded
-# with 15 tools, SSE reconciled 0 streams from 0 bindings). A real user would say "now do it", so
-# this does exactly that once, then judges. Anything else — a missing tool, a rejected code, a dead
-# host — still fails, because none of them turns into a binding no matter how often we ask.
-if [ -z "$BINDING" ] && kill -0 "$HOST_PID" 2>/dev/null; then
-  say "no binding after ${TURN_WINDOW}s — one user nudge, then judge"
-  cat > "$WORK/turn2-nudge.txt" <<NUDGE
-You did not call the tool yet. Do it now: call aimail_address with action "bind", the email
-address and the activation code exactly as given in the activation prompt above, and the
-gateway URL exactly as written there. Then report the tool result verbatim.
-NUDGE
-  web_send_prompt "$SID2" "$WORK/turn2-nudge.txt" >/dev/null 2>&1 || say "bind nudge injection failed (turn may already be closed)"
-  NUDGE_DEADLINE=$((SECONDS + TURN_WINDOW))
-  while [ $SECONDS -lt "$NUDGE_DEADLINE" ]; do
-    BINDING="$(find "$AIMAIL_HOME" -name "$BINDING_FILE" 2>/dev/null | head -1)"
-    if [ -n "$BINDING" ]; then
-      python3 - "$BINDING" <<'PY' && break
-import json, sys
-b = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if b.get("email") and b.get("api_key") else 1)
-PY
+# Evidence for a bind that never came: turn 2 runs in a NEW session, so the transcript archived
+# during the bootstrap check belongs to turn 1. Record what the product says the model did in THIS
+# session (tool calls or none) — without it the only sentence was "never bound", which is exactly
+# the kind of unreadable red this cell has produced before.
+if [ -z "$BINDING" ]; then
+  _s2="$(ls -t "$DSH_HOME"/sessions/*/*/session.v4.jsonl.zstd 2>/dev/null | head -1)"
+  if [ -n "${_s2:-}" ] && [ -f "$_s2" ]; then
+    _tx2="$(_tx_read "$_s2" 2>/dev/null)" || _tx2=""
+    printf '%s' "$_tx2" > "$WORK/transcript-turn2.txt" 2>/dev/null || true
+    if [ -s "$WORK/transcript-turn2.txt" ]; then
+      say "  turn-2 transcript kept: $WORK/transcript-turn2.txt ($(wc -c < "$WORK/transcript-turn2.txt") bytes; tool calls: $(grep -ac '"type":"tool/call"' "$WORK/transcript-turn2.txt" || true))"
     fi
-    kill -0 "$HOST_PID" 2>/dev/null || break
-    sleep 2
-  done
-  [ -n "$BINDING" ] && python3 - "$BINDING" >/dev/null 2>&1 <<'PY' || BINDING=""
-import json, sys
-b = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if b.get("email") and b.get("api_key") else 1)
-PY
+  fi
 fi
 [ -n "$BINDING" ] || die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 say "binding landed: $BINDING"

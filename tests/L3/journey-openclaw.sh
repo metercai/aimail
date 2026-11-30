@@ -190,6 +190,13 @@ ok "fixture ready"
 say "[1/7] applicant verifies email + applies an address (D1: everything from the mail)"
 TS="$(date +%s | tail -c 5)"
 APPLICANT="l3user-${TS}@example.com"
+# One runner is ONE public IP, and the gateway rate-limits /email-verify per IP with a cooldown:
+# two hosts verifying at the same moment make each other's code stale (measured 2026-11-30, 429
+# "cooldown — retry in 120s" then "verification code mismatch"). Serialise ONLY the applicant step
+# across hosts with a file lock — harness plumbing, nothing the agent can see or react to.
+_verify_lock="${L3_SESSION_DIR:-$WORK}/verify.lock"
+mkdir -p "$(dirname "$_verify_lock")" 2>/dev/null || true
+if command -v flock >/dev/null 2>&1; then exec 8>"$_verify_lock"; flock 8; fi
 python3 - "$GW_URL" "$SPOOL" "$APPLICANT" "$STATE" <<'PY' || die "email verify + apply-address failed (sink/relay broken? check sink.log + boot.log)"
 import sys, re, time, json, urllib.request, urllib.error
 gw, spool, applicant = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -307,6 +314,11 @@ open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={ad
 PY
 source "$STATE"
 [ -n "${ADDR:-}" ] || die "apply step did not produce an address (state: $STATE)"
+# Release the cross-host applicant lock. NOTE: never write `exec 8>&- 2>/dev/null` — an `exec`
+# with no command applies its redirections to THIS shell permanently, so fd 2 would stay
+# /dev/null and every later ✗ (bad() writes to stderr) would vanish into a silent rc=1
+# (measured 2026-11-30: two cells "failed" with no message at all).
+if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
 
 # ═══ [2] turn 1: clean pi environment receives the activation mail body ══════════════
@@ -357,11 +369,8 @@ say "[4/7] install applies on the next pi process (no daemon to restart)"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
-cat > "$WORK/turn2-prompt.txt" <<PROMPT
-Continue with the activation I sent you earlier — here is the activation prompt again:
-
-$(cat "$SPOOL.prompt.txt")
-PROMPT
+. "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
+l3_turn2_prompt "$SPOOL.prompt.txt" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $SPOOL.prompt.txt"
 oc_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
 BINDING=""
 for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done

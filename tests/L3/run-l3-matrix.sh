@@ -95,14 +95,17 @@ for a in $AGENTS; do
     _h="$SESSION/agent-$a/home"; _pfx="$SESSION/agent-$a/npm-global"
     mkdir -p "$_h" "$_pfx/bin"
     export HOME="$_h"
-    # …and its own npm GLOBAL PREFIX. Moving HOME is not enough: npm's default prefix on a CI runner
     # lives beside the node install (shared), so one host installing the published SDK globally made
     # the OTHER host's "nothing of ours is pre-installed" precondition red — measured 2026-11-30,
     # linux-amd64: `✗ tssdk present: agent-aimail@0.6.1` while pi passed, and the cell never got to
     # judge the product. A per-agent prefix is also how a non-root user installs globally anyway.
     export NPM_CONFIG_PREFIX="$_pfx"
     export PATH="$_pfx/bin:$PATH"
+
     export L3_PLATFORM="$PLATFORM" L3_AGENT="$a"
+    # The applicant step is serialised across hosts (one runner = one public IP, and the gateway
+    # rate-limits /email-verify per IP); the lock must live where every host can see it.
+    export L3_SESSION_DIR="$SESSION"
     export L3_LOG_ARCHIVE="${L3_LOG_ARCHIVE:-$_h/l3-logs}/$a"
     bash "$HERE/run-l3.sh" >"$SESSION/$a.log" 2>&1
     echo "$?" >"$SESSION/$a.rc"
