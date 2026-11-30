@@ -1151,7 +1151,8 @@ P1 起追加（内核）：
 [x] 激活只有一条路径（aimail_address(bind) → activate_address_code_persist → 写 binding）
 [x] check-file-ownership / check-legacy-push-scope 绿（L0 内）
 [x] 退役 5 个只测死代码的用例 + 删 3 个整文件用例（gateway_api/registration_chain/deregister_whitelist）
-[ ] L2 hermes/deerflow、dsh 地址激活用例（本轮另跑 s1 验证，见提交信息）
+[x] L2 hermes/deerflow、dsh 地址激活用例：**PASS=31 / RED=0 / GAP=0**
+    （`tests/evidence/l2/20261130T180218Z-{dsh,hermes,deerflow}-x`，gateway v1.0.22，dev sdk 0.6.2/0.4.2）
 ```
 
 顺带修掉 §19.3 两条：`system-core.ts` 的 `admin_key` 判定改为只看 `gateway_url`；
