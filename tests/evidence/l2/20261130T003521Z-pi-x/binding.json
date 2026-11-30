@@ -1,0 +1,16 @@
+{
+  "activated_at": "2026-11-30T00:35:27.511Z",
+  "agent_id": "l2pi",
+  "agent_system_id": "asid_068e31c6804870511d5f4adc9c9293c2",
+  "api_key": "<redacted>",
+  "binding_source": "activate-address-code",
+  "domain": "test.local",
+  "email": "l2pi@test.local",
+  "expires_at": "2026-12-01T00:35:23.401Z",
+  "gateway_url": "http://127.0.0.1:18080",
+  "manager_address": "l2-pi-19415@example.com",
+  "paused": true,
+  "system_id": "system-48eb",
+  "workspace_id": "/root/.pi/agent",
+  "workspace_path": "/root/.pi/agent"
+}

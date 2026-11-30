@@ -1,0 +1,13 @@
+t=1795998925 phase=container_start 
+t=1795998947 phase=plugin_installed 
+t=1795998949 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1795998979 phase=turn_effect_seen ms=30000
+t=1795998980 phase=turn_done ms=31000
+t=1795998980 phase=bind_done 
+t=1795998980 phase=turn_start Use_the_dispatch_action_tool_with_id_"ai
+t=1795999007 phase=turn_effect_seen ms=27000
+t=1795999008 phase=turn_done ms=28000
+t=1795999008 phase=turn_start Use_the_dispatch_action_tool_with_id_"ai
+t=1795999036 phase=turn_effect_seen ms=28000
+t=1795999036 phase=turn_done ms=28000
+t=1795999036 phase=journey_end 

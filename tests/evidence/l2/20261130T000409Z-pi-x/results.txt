@@ -1,0 +1,24 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S2 arming                    pull armed (SDK ledger: 3 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-11-30T00:04:52.245Z","event":"inbound","from":"ext-sender@example.com","to":"l2pi@test.local","subject":"L2 delivery probe"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-11-30T00:04:52.329Z","event":"ack","ids":1,"acked":1,"transport":"poll-or-stream"}) 
+PASS   S4 multi-address             second address rejected (typed refusal, code not consumed) — C18 layer not visible in the model-written log (paraphrased) 
+PASS   S6 threading                 S6 threading — all three mails were accepted by the host (acked) 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+N/A    S6 threading                 S6 threading — reply session identity (C8 allocation half): host session is decided by CLI, plugin holds only the current one 
+N/A    S6 threading                 S6 threading — session count on reply: per-run session files make the count meaningless 
+N/A    S6 threading                 S6 threading — new thread ⇒ new session (C8 allocation half): no allocation API on this host 
+N/A    S6 threading                 S6 threading — session count +1 on a new thread: same reason as above 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /root/ws 
+N/A    S7 session-gone              S7 session-gone — host has no allocatable session model (contract §16 C17 适用范围): the obligation is vacuous 
+N/A    S8 anchor isolation          S8 anchor isolation — no second anchor: the host does not allocate sessions and has no other anchor dimension (contract §11 创建/§16 C16 证明范围) 
+PASS   NEG invalid code             no binding written for an invalid code 
