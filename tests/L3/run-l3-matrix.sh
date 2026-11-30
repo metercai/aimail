@@ -15,7 +15,12 @@
 #
 # Exit codes: 0 = every agent green · 1 = at least one red · 2 = environment/prerequisite missing.
 set -uo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+set -uo pipefail
+# Windows runners hand Python a cp1252 stdout, and every judge in this layer prints ✓/✗/⊘ — the
+# console codec then raised UnicodeEncodeError INSIDE the judge, so the cell reported rc=1 with no
+# verdict (measured 2026-11-29, windows-amd64/dsh: the only red cell of an otherwise 7/8 matrix).
+# Set here rather than in the workflow: the scripts are the logic, the workflow only orchestrates.
+export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 ROOT="$(cd "$HERE/../.." && pwd)"
 AIMAIL_REPO="${AIMAIL_REPO:-$ROOT}"; export AIMAIL_REPO
 PINS_HOST="${PINS_HOST:-$AIMAIL_REPO/tests/env/pins.env}"

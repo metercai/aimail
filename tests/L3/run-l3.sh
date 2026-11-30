@@ -37,6 +37,9 @@
 # Exit codes: 0=green (closed loop complete) · 1=red (assertion failed in some stage, reason printed) · 2=environment missing prerequisites
 # ═══════════════════════════════════════════════════════════════════════
 set -uo pipefail
+# Judge output carries ✓/✗/⊘; a Windows runner's cp1252 stdout made the JUDGE raise
+# UnicodeEncodeError, so the cell went red with no verdict (measured 2026-11-29 windows-amd64/dsh).
+export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 
 # Portable timeout (macOS runner has no GNU timeout): use if available, otherwise background+watchdog, timeout rc=124 semantics same as GNU.
 run_timeout() {
