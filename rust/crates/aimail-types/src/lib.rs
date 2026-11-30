@@ -783,6 +783,38 @@ mod tests {
         .requires_ack());
     }
 
+    /// F11: the policy is `Off` by default, not by the caller remembering to pass it.
+    ///
+    /// M1's contract is "no behaviour change", so a struct that silently defaulted to
+    /// `Record` would compute verdicts nobody asked for. Asserting the default is the whole
+    /// difference between "the switch exists" and "the switch is off".
+    #[test]
+    fn the_verdict_policy_defaults_to_off_and_round_trips() {
+        assert_eq!(VerdictPolicy::default(), VerdictPolicy::Off);
+        for (policy, wire) in [
+            (VerdictPolicy::Off, "\"off\""),
+            (VerdictPolicy::Record, "\"record\""),
+            (VerdictPolicy::Enforce, "\"enforce\""),
+        ] {
+            assert_eq!(serde_json::to_string(&policy).expect("serialize"), wire);
+        }
+    }
+
+    /// F16: `AuthScheme` is shape only in M1 (nothing produces a `DidSignature` yet), so the
+    /// only thing that can be frozen now is its wire vocabulary — which the gateway will read.
+    #[test]
+    fn auth_scheme_wire_names_are_frozen_even_though_m1_emits_only_hmac() {
+        for (scheme, wire) in [
+            (AuthScheme::Hmac, "\"hmac\""),
+            (AuthScheme::DidSignature, "\"did-signature\""),
+        ] {
+            let json = serde_json::to_string(&scheme).expect("serialize");
+            assert_eq!(json, wire);
+            let back: AuthScheme = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back, scheme);
+        }
+    }
+
     #[test]
     fn capabilities_are_all_off_in_m1_and_use_contract_keys() {
         let caps = CapabilitySet::default();
