@@ -22,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod address;
 pub mod board;
 pub mod calibrator;
 pub mod conformance;

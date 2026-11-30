@@ -1761,6 +1761,1045 @@
           "error": "not activated"
         }
       }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "move",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "move",
+          "reason": "bad-action",
+          "error": "action must be one of bind|pause|resume|unbind"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "  ",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "  ",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "pause",
+          "reason": "missing-email",
+          "error": "email is required — the mailbox this acts on"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "A@Test.Local",
+        "code": "unused",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "A@Test.Local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "action": "bind",
+          "reason": "already_bound",
+          "email": "a@test.local",
+          "system_id": "sid1",
+          "path": "/mail/a/binding.json",
+          "gateway_calls": 0,
+          "pointer_written": true,
+          "pointer_path": "/profile/ptr",
+          "note": "binding already carries a key — nothing was called, no code was consumed, the key is untouched"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "BIND ",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "action": "bind",
+          "reason": "already_bound",
+          "email": "a@test.local",
+          "system_id": "sid1",
+          "path": "/mail/a/binding.json",
+          "gateway_calls": 0,
+          "pointer_written": true,
+          "pointer_path": "/profile/ptr",
+          "note": "binding already carries a key — nothing was called, no code was consumed, the key is untouched"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "restored",
+          "path": "<home>/restore/agentmail-a.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "action": "bind",
+          "reason": "restored",
+          "email": "a@test.local",
+          "system_id": "sid1",
+          "path": "<home>/restore/agentmail-a.json",
+          "gateway_calls": 0,
+          "pointer_written": true,
+          "pointer_path": "/profile/ptr"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": false,
+          "reason": "rename-failed",
+          "path": "<home>/restore/agentmail-a.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "action": "bind",
+          "reason": "rename-failed",
+          "email": "a@test.local",
+          "path": "<home>/restore/agentmail-a.json"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "restored",
+          "path": "<home>/restore/agentmail-other.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "other@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "action": "bind",
+          "reason": "email-mismatch",
+          "email": "a@test.local",
+          "path": "<home>/restore/agentmail-other.json"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "CODE-1",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": true,
+        "other_active_emails": [
+          "b@test.local"
+        ],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "bind",
+          "reason": "second-address",
+          "error_code": "SINGLE_ADDRESS_HOST",
+          "failed": "wake",
+          "error": "this is a single-address host and it already carries another mailbox (b@test.local)",
+          "hint": "unbind the current mailbox first, or run on a multi-address host; the activation code was NOT consumed",
+          "retryable": false,
+          "email": "a@test.local",
+          "existing_emails": [
+            "b@test.local"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "bind",
+          "reason": "not-bound",
+          "error_code": "NO_ACTIVATION_CONTEXT",
+          "error": "no local binding (active or archived) for this address and no activation code given",
+          "hint": "binding happens during install; nothing to do in this conversation",
+          "retryable": false,
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "CODE-1",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "bind",
+          "reason": "gateway-url-required",
+          "error": "gateway_url is required for cloud activation (or set AIMAIL_GW_URL)",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "CODE-1",
+        "gateway_url": "https://call.invalid",
+        "env_gateway_url": "https://env.invalid",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "kind": "activate",
+          "email": "a@test.local",
+          "code": "CODE-1",
+          "gateway_url": "https://call.invalid"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "bind",
+        "email": "a@test.local",
+        "code": "CODE-1",
+        "gateway_url": "",
+        "env_gateway_url": "https://env.invalid",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "kind": "activate",
+          "email": "a@test.local",
+          "code": "CODE-1",
+          "gateway_url": "https://env.invalid"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "pause",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "pause",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local (an archived binding exists — use bind to restore it)",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "resume",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "resume",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "resume",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "resume",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local (an archived binding exists — use bind to restore it)",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "unbind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "unbind",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "unbind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": null,
+        "archived_path": "/mail/a/binding.json.archived",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "",
+          "path": "",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "action": "unbind",
+          "reason": "not-bound",
+          "error": "no active local binding for a@test.local (an archived binding exists — use bind to restore it)",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "paused",
+          "path": "/mail/a/binding.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "reason": "paused",
+          "path": "/mail/a/binding.json",
+          "action": "pause",
+          "email": "a@test.local",
+          "note": "receiving stopped locally; the cloud key is untouched — resume to continue"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "already-paused",
+          "path": "/mail/a/binding.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "reason": "already-paused",
+          "path": "/mail/a/binding.json",
+          "action": "pause",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "pause",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": false,
+          "reason": "write-failed",
+          "path": "/mail/a/binding.json",
+          "archived": "",
+          "detail": "OSError",
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "reason": "write-failed",
+          "path": "/mail/a/binding.json",
+          "detail": "OSError",
+          "action": "pause",
+          "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "resume",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": true,
+          "reason": "resumed",
+          "path": "/mail/a/binding.json",
+          "archived": "",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "reason": "resumed",
+          "path": "/mail/a/binding.json",
+          "action": "resume",
+          "email": "a@test.local",
+          "note": "receiving resumed locally (0 gateway calls)"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "unbind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": true,
+          "reason": "cleared",
+          "path": "/profile/ptr"
+        },
+        "store": {
+          "success": true,
+          "reason": "archived",
+          "path": "/mail/a/binding.json",
+          "archived": "/mail/a/binding.json.archived",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "reason": "archived",
+          "path": "/mail/a/binding.json",
+          "archived": "/mail/a/binding.json.archived",
+          "action": "unbind",
+          "email": "a@test.local",
+          "pointer_cleared": true,
+          "pointer_path": "/profile/ptr",
+          "note": "binding archived locally (key bytes kept for a code-less re-bind); the cloud key is untouched — bind restores receiving"
+        }
+      }
+    },
+    {
+      "kind": "address_tool",
+      "input": {
+        "action": "unbind",
+        "email": "a@test.local",
+        "code": "",
+        "gateway_url": "",
+        "env_gateway_url": "",
+        "active": {
+          "api_key": "key-1",
+          "system_id": "sid1",
+          "email": "a@test.local",
+          "path": "/mail/a/binding.json",
+          "paused": false
+        },
+        "archived_path": "",
+        "single_address_host": false,
+        "other_active_emails": [],
+        "pointer": {
+          "written": true,
+          "path": "/profile/ptr"
+        },
+        "pointer_clear": {
+          "cleared": false,
+          "path": ""
+        },
+        "store": {
+          "success": false,
+          "reason": "email-mismatch",
+          "path": "/mail/a/binding.json",
+          "archived": "/mail/a/binding.json.archived",
+          "detail": null,
+          "restored_email": "a@test.local",
+          "system_id": "sid1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "reason": "email-mismatch",
+          "path": "/mail/a/binding.json",
+          "archived": "/mail/a/binding.json.archived",
+          "action": "unbind",
+          "email": "a@test.local"
+        }
+      }
     }
   ]
 }

@@ -488,6 +488,219 @@ for status, response in [(202, {"email_id": "e1", "message_id": "m1",
 tools._load_profile_config = lambda: None
 add("welcome_envelope", {"status": None, "response": {}}, value(tools.role_calibrator()))
 
+# ── aimail_address: every branch of the lifecycle table ─────────────────────────────────
+import aimail_base as base  # noqa: E402
+
+ACTIVE = {
+    "api_key": "key-1",
+    "system_id": "sid1",
+    "email": "a@test.local",
+    "path": "/mail/a/binding.json",
+    "paused": False,
+}
+ARCHIVED = "/mail/a/binding.json.archived"
+POINTER = {"written": True, "path": "/profile/ptr"}
+
+
+def _patch_base(active, archived_path, single, others, store, store_side_effects):
+    base.find_binding_by_email = lambda email: {
+        "active": active,
+        "active_path": (active or {}).get("path", ""),
+        "archived_path": archived_path,
+    }
+    base.get_binding_context = lambda: {"address_model": "single"} if single else {}
+    base.iter_agentmail_configs = lambda sid="": [{"email": e, "paused": False} for e in others]
+    base.is_agent_scope_binding = lambda cfg: True
+    # Which store helpers the decision actually reached. A failure envelope produced *after*
+    # a store call is an answer (the binding was read/written), not a pre-decision refusal —
+    # the distinction the Rust side encodes as `Decision::Refuse` vs a composed envelope.
+    def touched(name, result):
+        def call(*args, **kwargs):
+            store_side_effects.append(name)
+            return result
+        return call
+
+    base.restore_binding = touched("restore", store.get("restore", {}))
+    base.set_binding_paused = touched("pause", store.get("paused", {}))
+    base.archive_binding = touched("archive", store.get("archive", {}))
+    base.clear_pointer_if_email_match = touched(
+        "pointer", store.get("pointer", {"cleared": False, "reason": "no-profile"}))
+    base.set_agent_context = lambda l, s: None
+    base._fire_binding_created = lambda cfg: None
+
+
+tools._lifecycle_profile_dir = lambda profile_home=None: "/profile"
+tools._lifecycle_pointer_write = lambda d, sid, email: {
+    "pointer_written": True,
+    "pointer_path": "/profile/ptr",
+}
+
+
+class _PersistClient(_FakeClient):
+    def __init__(self, *a, **k):
+        pass
+
+    def activate_address_code_persist(self, code, address, **kwargs):
+        return {"success": True, "code": code, "address": address, **kwargs}
+
+
+ADDRESS_CASES = []
+
+
+def address_case(name, *, action, email, code="", gateway_url="", env_gateway_url="",
+                 active=None, archived_path="", single=False, others=None, store=None):
+    ADDRESS_CASES.append({
+        "name": name,
+        "input": {
+            "action": action,
+            "email": email,
+            "code": code,
+            "gateway_url": gateway_url,
+            "env_gateway_url": env_gateway_url,
+            "active": active,
+            "archived_path": archived_path,
+            "single_address_host": single,
+            "other_active_emails": others or [],
+            "pointer": POINTER,
+            "pointer_clear": (store or {}).get("pointer", {"cleared": False, "path": ""}),
+            "store": {
+                "success": (store or {}).get("outcome", {}).get("success", True),
+                "reason": (store or {}).get("outcome", {}).get("reason", ""),
+                "path": (store or {}).get("outcome", {}).get("path", ""),
+                "archived": (store or {}).get("outcome", {}).get("archived", ""),
+                "detail": (store or {}).get("outcome", {}).get("detail"),
+                # what the restored binding file will say; the Rust side is told, the Python
+                # side re-reads the file it wrote (see _patch_base)
+                "restored_email": (store or {}).get("restore", {}).get("restored_email", email),
+                "system_id": (store or {}).get("restore", {}).get("system_id", "sid1"),
+            },
+        },
+    })
+
+
+RESTORE_DIR = Path(HOME) / "restore"
+
+
+def _write_binding_file(email: str, system_id: str = "sid1") -> str:
+    """A real binding file: the shipped restore path re-reads it, so a fixture must exist."""
+    RESTORE_DIR.mkdir(parents=True, exist_ok=True)
+    path = RESTORE_DIR / f"agentmail-{email.split('@')[0]}.json"
+    path.write_text(json.dumps({"email": email, "system_id": system_id,
+                                "api_key": "key-1"}), encoding="utf-8")
+    return str(path)
+
+
+RESTORE_PATH = _write_binding_file("a@test.local")
+RESTORE_MISMATCH_PATH = _write_binding_file("other@test.local")
+
+address_case("bad-action", action="move", email="a@test.local")
+address_case("missing-email", action="pause", email="  ")
+address_case("already-bound", action="bind", email="A@Test.Local", code="unused",
+             active=ACTIVE)
+address_case("already-bound-upper", action="BIND ", email="a@test.local",
+             active=dict(ACTIVE, email="a@test.local"))
+address_case("restore", action="bind", email="a@test.local", archived_path=ARCHIVED,
+             store={"restore": {"success": True, "reason": "restored",
+                                "path": RESTORE_PATH,
+                                "restored_email": "a@test.local", "system_id": "sid1"},
+                    "outcome": {"success": True, "reason": "restored",
+                                "path": RESTORE_PATH}})
+address_case("restore-failed", action="bind", email="a@test.local", archived_path=ARCHIVED,
+             store={"restore": {"success": False, "reason": "rename-failed",
+                                "path": RESTORE_PATH},
+                    "outcome": {"success": False, "reason": "rename-failed",
+                                "path": RESTORE_PATH}})
+address_case("restore-email-mismatch", action="bind", email="a@test.local",
+             archived_path=ARCHIVED,
+             store={"restore": {"success": True, "reason": "restored",
+                                "path": RESTORE_MISMATCH_PATH,
+                                "restored_email": "other@test.local",
+                                "system_id": "sid1"},
+                    "outcome": {"success": True, "reason": "restored",
+                                "path": RESTORE_MISMATCH_PATH}})
+address_case("second-address", action="bind", email="a@test.local", code="CODE-1",
+             single=True, others=["b@test.local"])
+address_case("no-context", action="bind", email="a@test.local")
+address_case("gateway-url-required", action="bind", email="a@test.local", code="CODE-1")
+address_case("activate-from-call", action="bind", email="a@test.local", code="CODE-1",
+             gateway_url="https://call.invalid", env_gateway_url="https://env.invalid")
+address_case("activate-from-env", action="bind", email="a@test.local", code="CODE-1",
+             env_gateway_url="https://env.invalid")
+for action in ["pause", "resume", "unbind"]:
+    address_case(f"{action}-not-bound", action=action, email="a@test.local")
+    address_case(f"{action}-not-bound-archived", action=action, email="a@test.local",
+                 archived_path=ARCHIVED)
+address_case("pause-ok", action="pause", email="a@test.local", active=ACTIVE,
+             store={"paused": {"success": True, "reason": "paused",
+                               "path": "/mail/a/binding.json"},
+                    "outcome": {"success": True, "reason": "paused",
+                                "path": "/mail/a/binding.json"}})
+address_case("pause-already", action="pause", email="a@test.local", active=ACTIVE,
+             store={"paused": {"success": True, "reason": "already-paused",
+                               "path": "/mail/a/binding.json"},
+                    "outcome": {"success": True, "reason": "already-paused",
+                                "path": "/mail/a/binding.json"}})
+address_case("pause-write-failed", action="pause", email="a@test.local", active=ACTIVE,
+             store={"paused": {"success": False, "reason": "write-failed",
+                               "path": "/mail/a/binding.json", "detail": "OSError"},
+                    "outcome": {"success": False, "reason": "write-failed",
+                                "path": "/mail/a/binding.json", "detail": "OSError"}})
+address_case("resume-ok", action="resume", email="a@test.local", active=ACTIVE,
+             store={"paused": {"success": True, "reason": "resumed",
+                               "path": "/mail/a/binding.json"},
+                    "outcome": {"success": True, "reason": "resumed",
+                                "path": "/mail/a/binding.json"}})
+address_case("unbind-archived", action="unbind", email="a@test.local", active=ACTIVE,
+             store={"archive": {"success": True, "reason": "archived",
+                                "path": "/mail/a/binding.json",
+                                "archived": ARCHIVED},
+                    "pointer": {"cleared": True, "reason": "cleared",
+                                "path": "/profile/ptr"},
+                    "outcome": {"success": True, "reason": "archived",
+                                "path": "/mail/a/binding.json", "archived": ARCHIVED}})
+address_case("unbind-email-mismatch", action="unbind", email="a@test.local", active=ACTIVE,
+             store={"archive": {"success": False, "reason": "email-mismatch",
+                                "path": "/mail/a/binding.json",
+                                "archived": ARCHIVED},
+                    "outcome": {"success": False, "reason": "email-mismatch",
+                                "path": "/mail/a/binding.json", "archived": ARCHIVED}})
+
+tools._GatewayClient = _PersistClient
+tools._load_profile_config = lambda: PROFILE
+for case in ADDRESS_CASES:
+    spec = case["input"]
+    store_side_effects = []
+    _patch_base(spec["active"], spec["archived_path"], spec["single_address_host"],
+                spec["other_active_emails"], {
+                    "restore": dict(case["input"]["store"], **{
+                        "restored_email": case["input"]["store"]["restored_email"],
+                        "system_id": case["input"]["store"]["system_id"],
+                    }),
+                    # `detail` only exists on real write failures; a null in the fixture would
+                    # put `"detail": null` in the envelope and no shipped path ever does that.
+                    "paused": {k: v for k, v in case["input"]["store"].items()
+                               if k in ("success", "reason", "path", "detail") and v is not None},
+                    "archive": {k: v for k, v in case["input"]["store"].items()
+                                if k in ("success", "reason", "path", "archived", "detail")
+                                and v is not None},
+                    "pointer": case["input"]["pointer_clear"],
+                }, store_side_effects)
+    if spec["env_gateway_url"]:
+        os.environ["AIMAIL_GW_URL"] = spec["env_gateway_url"]
+    else:
+        os.environ.pop("AIMAIL_GW_URL", None)
+    out = tools.aimail_address(spec["action"], code=spec["code"], email=spec["email"],
+                               gateway_url=spec["gateway_url"] or None)
+    if out.get("success") and out.get("address") and "code" in out:
+        # mode ③: the persist call was made — record its arguments, not its result
+        expected = {"kind": "activate", "email": out["address"], "code": out["code"],
+                    "gateway_url": spec["gateway_url"] or spec["env_gateway_url"]}
+        add("address_tool", spec, value(expected))
+    elif out.get("success") is False and not store_side_effects:
+        add("address_tool", spec, refusal(out))
+    else:
+        add("address_tool", spec, value(out))
+
 doc = {
     "why": (
         "M1.9 byte-compatibility for the mail tools: every `expected` below was produced by the "
@@ -501,4 +714,6 @@ doc = {
     "cases": cases,
 }
 
-print(json.dumps(doc, ensure_ascii=False, indent=2))
+# The restore fixtures live in a temporary mailbox; pin the root so regenerating the file is
+# byte-identical instead of churning on a random suffix.
+print(json.dumps(doc, ensure_ascii=False, indent=2).replace(HOME, "<home>"))

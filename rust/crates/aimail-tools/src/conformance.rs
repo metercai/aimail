@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{board, calibrator, contacts, ids, search, send, summary};
+use crate::{address, board, calibrator, contacts, ids, search, send, summary};
 
 /// Run one case. `input` is the case's argument object.
 ///
@@ -131,6 +131,7 @@ pub fn run_case(kind: &str, input: &Value) -> Value {
                 None => calibrator::not_activated(),
             }
         }),
+        "address_tool" => address_tool(input),
         "summary_validate" => validate_summary(input),
         "summary_read" => json!({
             "value": summary::read_envelope(
@@ -174,6 +175,134 @@ pub fn run_case(kind: &str, input: &Value) -> Value {
         }
     };
     value
+}
+
+fn address_tool(input: &Value) -> Value {
+    let view = address::View {
+        active: input
+            .get("active")
+            .filter(|value| value.is_object())
+            .map(|value| address::Binding {
+                api_key: text(value, "api_key").to_string(),
+                system_id: text(value, "system_id").to_string(),
+                email: text(value, "email").to_string(),
+                path: text(value, "path").to_string(),
+                paused: value
+                    .get("paused")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            }),
+        archived_path: text(input, "archived_path").to_string(),
+        single_address_host: input
+            .get("single_address_host")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        other_active_emails: words(input, "other_active_emails"),
+    };
+    let request = address::Request {
+        action: text(input, "action").to_string(),
+        email: text(input, "email").to_string(),
+        code: text(input, "code").to_string(),
+        gateway_url: text(input, "gateway_url").to_string(),
+    };
+    let pointer = input.get("pointer").cloned().unwrap_or_else(|| json!({}));
+    let pointer_written = pointer
+        .get("written")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pointer_path = text(&pointer, "path").to_string();
+    let store = input.get("store").cloned().unwrap_or_else(|| json!({}));
+    let store_success = store
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let store_reason = text(&store, "reason").to_string();
+    let store_path = text(&store, "path").to_string();
+    let store_archived = text(&store, "archived").to_string();
+    let store_detail = store.get("detail").and_then(Value::as_str);
+
+    match address::decide(&request, &view, text(input, "env_gateway_url")) {
+        address::Decision::Refuse(envelope) => json!({ "refusal": envelope }),
+        address::Decision::Activate {
+            email,
+            code,
+            gateway_url,
+        } => {
+            json!({ "value": { "kind": "activate", "email": email, "code": code, "gateway_url": gateway_url } })
+        }
+        address::Decision::AlreadyBound {
+            email,
+            system_id,
+            path,
+        } => json!({
+            "value": address::already_bound(
+                &email,
+                &system_id,
+                &path,
+                pointer_written,
+                &pointer_path,
+            )
+        }),
+        address::Decision::Restore { email, .. } => {
+            if !store_success {
+                return json!({ "value": address::restore_failed(&email, &store_reason, &store_path) });
+            }
+            let restored_email = text(&store, "restored_email");
+            if restored_email.to_lowercase() != email {
+                return json!({ "value": address::restore_email_mismatch(&email, &store_path) });
+            }
+            json!({
+                "value": address::restored(
+                    &email,
+                    text(&store, "system_id"),
+                    &store_path,
+                    pointer_written,
+                    &pointer_path,
+                )
+            })
+        }
+        address::Decision::Pause { email } => json!({
+            "value": address::paused(
+                &email,
+                store_success,
+                &store_reason,
+                &store_path,
+                store_detail,
+            )
+        }),
+        address::Decision::Resume { email } => json!({
+            "value": address::resumed(
+                &email,
+                store_success,
+                &store_reason,
+                &store_path,
+                store_detail,
+            )
+        }),
+        address::Decision::Unbind { email } => {
+            let pointer_outcome = input
+                .get("pointer_clear")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            json!({
+                "value": address::unbound(
+                    &email,
+                    &address::UnbindFacts {
+                        success: store_success,
+                        reason: &store_reason,
+                        path: &store_path,
+                        archived: &store_archived,
+                        detail: store_detail,
+                        pointer_cleared: pointer_outcome
+                            .get("cleared")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        pointer_path: text(&pointer_outcome, "path"),
+                    },
+                )
+            })
+        }
+    }
 }
 
 fn validate_summary(input: &Value) -> Value {
