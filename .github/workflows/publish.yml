@@ -368,7 +368,7 @@ jobs:
         with:
           toolchain: 1.98.1
 
-      - name: Build wheel (maturin: python/aimail/** + aimail/_core.abi3.so in ONE artifact)
+      - name: 'Build wheel (maturin: python/aimail/** + aimail/_core.abi3.so in ONE artifact)'
         run: python3 -m maturin build --release --out dist/
 
       - name: Build sdist (must be rebuildable without this checkout)
