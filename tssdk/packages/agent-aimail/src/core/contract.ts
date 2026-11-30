@@ -1,7 +1,9 @@
 /**
  * contract.ts — AIMail agent-side naming contract (sole copy on the TS side).
  *
- * ⚠ Values must equal the repo root `python/aimail/aimail_contract.py` (single source of truth).
+ * ⚠ Values come from `./contract-generated.js`, which `cargo xtask gen` writes from
+ * `rust/crates/aimail-contract`. Neither side hardcodes them; the L0 gate compares both
+ * against the generated shims.
  * This file is **hardcoded constants + gate assertions** (it never reads the manifest at runtime):
  * npm artifacts are self-contained (the files glob does not include the repo root `contract/`), so
  * reading it in a released package would be ENOENT. `tests/L0/contract/check-contract-single-source.py`
@@ -19,13 +21,13 @@
  */
 
 /** Internal agent skill registration name == SKILL.md frontmatter `name:` (directory name is the same). */
-export const AGENT_SKILL_NAME = 'agentmail'
+export { AGENT_SKILL_NAME } from './contract-generated.js'
 
 /** Internal agent toolset registration name == SKILL.md frontmatter `toolset:`. */
-export const AGENT_TOOLSET_NAME = 'agentmail'
+export { AGENT_TOOLSET_NAME } from './contract-generated.js'
 
 /** Binding file name for each address (systems/{sid}/{cleaned_addr}/agentmail.json). */
-export const BINDING_FILE = 'agentmail.json'
+export { BINDING_FILE } from './contract-generated.js'
 
 /** System pointer file name (e.g., ~/.pi/.agentmail). */
-export const POINTER_FILE = '.agentmail'
+export { POINTER_FILE } from './contract-generated.js'

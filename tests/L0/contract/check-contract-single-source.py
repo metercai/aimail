@@ -171,13 +171,32 @@ def load_constants() -> tuple[dict, str]:
 
 
 # ── Rule (a): Constant consistency ───────────────────────────────────────────────────
+_REEXPORT_RE = re.compile(r"^export \{ ([A-Z][A-Z0-9_]*) \} from '\./([\w.-]+)\.js'$")
+
+
 def _ts_consts(path: Path) -> dict:
-    """Grab export const values from the TS constants module (strings + numbers)."""
+    """Grab export const values from the TS constants module (strings + numbers).
+
+    Since M1.3 the naming values live in the kernel and `contract.ts` only re-exports the
+    generated shim (`export { X } from './contract-generated.js'`). A re-export is followed
+    here so the gate keeps comparing *values*: a module that hardcodes one of the four is
+    compared exactly the same way, which is the point of keeping this rule shape-agnostic.
+    """
     found = {}
     lines = path.read_text(encoding="utf-8").splitlines()
     str_re = re.compile(r"^export const ([A-Z][A-Z0-9_]*) = '([^']*)'")
     num_re = re.compile(r"^export const ([A-Z][A-Z0-9_]*)[^=]*= (\d+)")
     for i, line in enumerate(lines, 1):
+        m = _REEXPORT_RE.match(line)
+        if m:
+            target = path.parent / (m.group(2) + ".ts")
+            if not target.is_file():
+                raise CannotJudge(f"{path}: re-export target {target.name} is missing")
+            generated = {name: value for name, (value, *_rest) in _ts_consts(target).items()}
+            if m.group(1) not in generated:
+                raise CannotJudge(f"{path}: {m.group(1)} not found in {target.name}")
+            found[m.group(1)] = (generated[m.group(1)], i, line.strip())
+            continue
         m = str_re.match(line)
         if m:
             found[m.group(1)] = (m.group(2), i, line.strip())

@@ -35,6 +35,20 @@ fn main() -> ExitCode {
             }
         }
         "vectors" => run_vectors(check),
+        "contract" => {
+            let (major, minor) = aimail_contract::abi_version();
+            let mut json = String::from("{\n");
+            let _ = writeln!(json, "  \"abi_major\": {major},");
+            let _ = writeln!(json, "  \"abi_minor\": {minor},");
+            let mut names: Vec<String> = Vec::new();
+            for (name, value) in aimail_contract::naming::ALL {
+                names.push(format!("    \"{name}\": \"{value}\""));
+            }
+            let _ = writeln!(json, "  \"naming\": {{\n{}\n  }}", names.join(",\n"));
+            let _ = writeln!(json, "}}");
+            print!("{json}");
+            ExitCode::SUCCESS
+        }
         "abi" => {
             let (major, minor) = aimail_contract::abi_version();
             println!("{major}.{minor}");
@@ -91,6 +105,13 @@ fn python_shim() -> String {
         "CONTENT_V1_FIRST_LINE = \"{}\"",
         aimail_contract::CONTENT_V1_FIRST_LINE
     );
+    let _ = writeln!(
+        out,
+        "\n# Naming surface (contract §7.3 / §14) — the four values, nothing else."
+    );
+    for (name, value) in aimail_contract::naming::ALL {
+        let _ = writeln!(out, "{name} = \"{value}\"");
+    }
     out
 }
 
@@ -129,6 +150,13 @@ fn ts_shim() -> String {
         "export const CONTENT_V1_FIRST_LINE = '{}'",
         aimail_contract::CONTENT_V1_FIRST_LINE
     );
+    let _ = writeln!(
+        out,
+        "\n// Naming surface (contract §7.3 / §14) — the four values, nothing else."
+    );
+    for (name, value) in aimail_contract::naming::ALL {
+        let _ = writeln!(out, "export const {name} = '{value}'");
+    }
     out
 }
 

@@ -731,6 +731,11 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > `xtask gen` 目前只生成**内核已经拥有**的那部分常量（ABI、四个能力位名、DID 头名/参数名、`Content-v1` 首行），
 > 产出 `python/aimail/_contract_generated.py` 与 `tssdk/.../src/core/contract-generated.ts`；
 > `_ffi.py` 的 ABI 断言与能力位名都以生成物为准，所以这条链今天就有牙齿（改 Rust 常量不重新生成 ⇒ L0 红）。
+> 命名面（skill/toolset/binding/pointer 四个常量）**已迁移**（2026-12-01）：唯一源在 `aimail-contract::naming`，
+> `python/aimail/aimail_contract.py` 与 `tssdk/.../src/core/contract.ts` 都只引用生成物；
+> 门禁规则 (a) 改为"两侧 == 生成物"并会跟进 `export { X } from './contract-generated.js'` 形式，
+> 规则 (b) 的字面值基线随这次**位置迁移**重写（新位置是 `aimail-contract` 与其两个生成物，这是唯一源的正确位置）。
+>
 > **尚未落地**：`xtask vectors` 只有清单能力（无向量时以 rc=2 明说"无可判定"，故意不接进 L0）；
 > `check-core-boundary.py`（适配层禁令 + 行数上限）与命名面（skill/toolset/binding/pointer 四个常量）的迁移，
 > 仍属 M1.3 剩余部分。

@@ -10,3 +10,9 @@ DID_SIGNATURE_HEADER = "DID-Signature"
 DID_SIGNATURE_PARAM_RCPT = "rh"
 DID_SIGNATURE_PARAMS = ("v", "did", "t", "s", "vc", "bh")
 CONTENT_V1_FIRST_LINE = "Content-v1"
+
+# Naming surface (contract §7.3 / §14) — the four values, nothing else.
+AGENT_SKILL_NAME = "agentmail"
+AGENT_TOOLSET_NAME = "agentmail"
+BINDING_FILE = "agentmail.json"
+POINTER_FILE = ".agentmail"

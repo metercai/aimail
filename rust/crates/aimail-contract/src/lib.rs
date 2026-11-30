@@ -104,6 +104,31 @@ pub mod codes {
     pub const AUTH_SCHEME_RETIRED: &str = "auth_scheme_retired";
 }
 
+/// The naming surface: four values, nothing else (contract §7.3 / §14).
+///
+/// These moved here in M1.3 from `python/aimail/aimail_contract.py`, which used to be the source
+/// and the TypeScript file a hand-maintained mirror. Both sides now import a shim generated from
+/// these constants (`cargo xtask gen`), and the L0 gate compares the shims — so "written once"
+/// is a mechanical property rather than a convention two files agree to honour.
+pub mod naming {
+    /// Agent skill registration name; equals `SKILL.md` frontmatter `name:`.
+    pub const AGENT_SKILL_NAME: &str = "agentmail";
+    /// Agent toolset registration name; equals `SKILL.md` frontmatter `toolset:`.
+    pub const AGENT_TOOLSET_NAME: &str = "agentmail";
+    /// Per-address binding file name.
+    pub const BINDING_FILE: &str = "agentmail.json";
+    /// Per-agent pointer file name (sits next to the host's home).
+    pub const POINTER_FILE: &str = ".agentmail";
+
+    /// Every naming value, for generator loops and for the gate's coverage check.
+    pub const ALL: [(&str, &str); 4] = [
+        ("AGENT_SKILL_NAME", AGENT_SKILL_NAME),
+        ("AGENT_TOOLSET_NAME", AGENT_TOOLSET_NAME),
+        ("BINDING_FILE", BINDING_FILE),
+        ("POINTER_FILE", POINTER_FILE),
+    ];
+}
+
 /// Capability bits reported by `capabilities()` (rule F24).
 ///
 /// All four are `false` for the whole of M1: the bits exist so the four frontends agree on the

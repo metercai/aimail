@@ -7,3 +7,9 @@ export const DID_SIGNATURE_HEADER = 'DID-Signature'
 export const DID_SIGNATURE_PARAMS = ['v', 'did', 't', 's', 'vc', 'bh'] as const
 export const DID_SIGNATURE_PARAM_RCPT = 'rh'
 export const CONTENT_V1_FIRST_LINE = 'Content-v1'
+
+// Naming surface (contract §7.3 / §14) — the four values, nothing else.
+export const AGENT_SKILL_NAME = 'agentmail'
+export const AGENT_TOOLSET_NAME = 'agentmail'
+export const BINDING_FILE = 'agentmail.json'
+export const POINTER_FILE = '.agentmail'

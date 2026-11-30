@@ -1,12 +1,17 @@
 {
  "_comment": "Literal ratchet baseline (counted by file × manifest key). Rule = no new additions:counts may only decrease, not increase; new locations must use the constant module, or add a `contract-allowed: <reason>` comment on that line (test-only escape hatch).Regenerate: python3 tests/L0/contract/check-contract-single-source.py --update-baseline",
- "generated_at": "2026-11-30T17:44:36Z",
- "tracked_files": 1342,
- "hits": 108,
+ "generated_at": "2026-11-30T18:17:50Z",
+ "tracked_files": 1356,
+ "hits": 119,
  "files": {
+  "python/aimail/_contract_generated.py": {
+   "agent_skill_name": 2,
+   "binding_file": 1,
+   "pointer_file": 1
+  },
   "python/aimail/aimail_base.py": {
    "agent_skill_name": 1,
-   "binding_file": 19,
+   "binding_file": 18,
    "pointer_file": 12
   },
   "python/aimail/aimail_board.py": {
@@ -22,6 +27,11 @@
   },
   "resources/skills/SKILL.md": {
    "agent_skill_name": 5
+  },
+  "rust/crates/aimail-contract/src/lib.rs": {
+   "agent_skill_name": 2,
+   "binding_file": 1,
+   "pointer_file": 1
   },
   "tests/L0/pysdk/test_gateway_config_degrade.py": {
    "pointer_file": 3
@@ -48,6 +58,11 @@
   },
   "tssdk/packages/agent-aimail/src/core/config.ts": {
    "binding_file": 10
+  },
+  "tssdk/packages/agent-aimail/src/core/contract-generated.ts": {
+   "agent_skill_name": 2,
+   "binding_file": 1,
+   "pointer_file": 1
   },
   "tssdk/packages/agent-aimail/src/core/resources-root.ts": {
    "agent_skill_name": 1

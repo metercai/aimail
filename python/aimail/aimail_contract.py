@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""aimail_contract — AIMail agent-side naming contract (the ONE machine copy).
+"""aimail_contract — AIMail agent-side naming contract (Python face of the kernel's copy).
 
 The naming surface (skill/toolset registration names, binding file name, pointer file name) is four
 values. They live here as plain constants and nowhere else in this repository:
@@ -23,6 +23,21 @@ filename, pointer filename.
 
 from __future__ import annotations
 
+# Values come from the kernel now (M1.3): `cargo xtask gen` writes _contract_generated.py
+# from rust/crates/aimail-contract, and tests/L0/contract/check-contract-single-source.py
+# compares both sides against it. Nothing here may hardcode one of the four again.
+# Load the generated shim by path: this module is imported three ways (flat via the package's
+# sys.path bootstrap, as ``aimail.aimail_contract``, and by file path from the contract gate),
+# and only the last one has no package context for a relative import.
+import importlib.util as _ilu
+import os as _os
+
+_spec = _ilu.spec_from_file_location(
+    "_aimail_contract_generated", _os.path.join(_os.path.dirname(__file__), "_contract_generated.py")
+)
+_generated = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_generated)
+
 
 # ── Naming contract values (the source; TS mirror must equal them)─────────────────────
 #
@@ -34,17 +49,17 @@ from __future__ import annotations
 # pulling, so no adapter binds a local port and there is no endpoint to name.
 
 #: Internal agent skill registration name == SKILL.md frontmatter ``name:`` (directory name is the same).
-AGENT_SKILL_NAME = "agentmail"
+AGENT_SKILL_NAME = _generated.AGENT_SKILL_NAME
 
 #: agent internal toolset registration name == SKILL.md frontmatter ``toolset:`` / hermes
 #: ``platform_toolsets`` key name.
-AGENT_TOOLSET_NAME = "agentmail"
+AGENT_TOOLSET_NAME = _generated.AGENT_TOOLSET_NAME
 
 #: Binding file name for each address (layout systems/{sid}/{cleaned_addr}/agentmail.json).
-BINDING_FILE = "agentmail.json"
+BINDING_FILE = _generated.BINDING_FILE
 
 #: System pointer file name (e.g., ~/.hermes/.agentmail, ~/.deer-flow/.agentmail).
-POINTER_FILE = ".agentmail"
+POINTER_FILE = _generated.POINTER_FILE
 
 # Note: The former BRIDGE_DEFAULT_PATH constant was retired with the SDK de-bridging (owner decision 2026-09-28)—— SDK
 # is bridge-agnostic, routing is self-held by CLI (cli/bridge_wire.py); contract true source no longer contains bridge keys.
