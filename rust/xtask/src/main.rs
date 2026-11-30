@@ -320,6 +320,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "entry_results.json" => run_entry_results(&json),
             "ident.json" => run_ident(&json),
             "hmac_v1.json" => run_hmac_v1(&json),
+            "tools.json" => run_tools(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -547,6 +548,40 @@ fn run_entry_results(json: &serde_json::Value) -> (usize, usize) {
         if !ok {
             bad += 1;
             eprintln!("  ✗ entry_results: {header:?} expected {expect}, got {parsed:?}");
+        }
+    }
+    (ran, bad)
+}
+
+/// `tools.json`: the 15 mail tools' argument semantics (M1.9).
+///
+/// The dispatch lives in `aimail_tools::conformance` rather than here, because the same table
+/// must serve a Rust host and, later, a TypeScript one — the vectors are the contract, this
+/// function only compares.
+fn run_tools(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] tools.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let kind = case.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        let input = case
+            .get("input")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let expected = case
+            .get("expected")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let actual = aimail_tools::conformance::run_case(kind, &input);
+        if actual != expected {
+            bad += 1;
+            eprintln!("[vectors] tools.json {kind}: input={input}");
+            eprintln!("  expected {expected}");
+            eprintln!("  actual   {actual}");
         }
     }
     (ran, bad)

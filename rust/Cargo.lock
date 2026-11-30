@@ -109,6 +109,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-tools"
+version = "0.0.0"
+dependencies = [
+ "aimail-contract",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aimail-transport"
 version = "0.0.0"
 dependencies = [
@@ -559,6 +569,7 @@ dependencies = [
  "aimail-contract",
  "aimail-ident",
  "aimail-protocol",
+ "aimail-tools",
  "aimail-transport",
  "aimail-types",
  "serde",

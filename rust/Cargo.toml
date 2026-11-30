@@ -15,6 +15,7 @@ members = [
     "crates/aimail-route",
     "crates/aimail-engine",
     "crates/aimail-preprocess",
+    "crates/aimail-tools",
     "bindings/aimail-py",
     "xtask",
 ]
@@ -38,6 +39,7 @@ aimail-auth = { path = "crates/aimail-auth" }
 aimail-route = { path = "crates/aimail-route" }
 aimail-engine = { path = "crates/aimail-engine" }
 aimail-preprocess = { path = "crates/aimail-preprocess" }
+aimail-tools = { path = "crates/aimail-tools" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

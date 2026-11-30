@@ -1,0 +1,1766 @@
+{
+  "why": "M1.9 byte-compatibility for the mail tools: every `expected` below was produced by the SHIPPED Python (python/aimail/aimail_tools.py + aimail_board.py) before the Rust port, and a drift changes what a user's tool call does — a wrong board path, a silently clamped search, a summary refused with the wrong code. Regenerate with rust/crates/aimail-tools/scripts/gen-vectors.py; cases whose value depends on the clock or on randomness are fed a fixed value rather than skipped.",
+  "generated_by": "python/aimail/aimail_tools.py + python/aimail/aimail_board.py",
+  "cases": [
+    {
+      "kind": "sanitize_message_id",
+      "input": {
+        "message_id": "<0061ee844310415faced7c8c86ced0b4@test.local>"
+      },
+      "expected": {
+        "value": "0061ee844310415faced7c8c86ced0b4_test.local"
+      }
+    },
+    {
+      "kind": "meta_rel_path",
+      "input": {
+        "message_id": "<0061ee844310415faced7c8c86ced0b4@test.local>"
+      },
+      "expected": {
+        "value": "meta/00/0061ee844310415faced7c8c86ced0b4_test.local.json"
+      }
+    },
+    {
+      "kind": "sanitize_message_id",
+      "input": {
+        "message_id": "<01e61eb5d53649f99edd61cac99dd3b8@test.local>"
+      },
+      "expected": {
+        "value": "01e61eb5d53649f99edd61cac99dd3b8_test.local"
+      }
+    },
+    {
+      "kind": "meta_rel_path",
+      "input": {
+        "message_id": "<01e61eb5d53649f99edd61cac99dd3b8@test.local>"
+      },
+      "expected": {
+        "value": "meta/01/01e61eb5d53649f99edd61cac99dd3b8_test.local.json"
+      }
+    },
+    {
+      "kind": "sanitize_message_id",
+      "input": {
+        "message_id": "  <a/b:c*d?e@f>  "
+      },
+      "expected": {
+        "value": "a_b_c_d_e_f"
+      }
+    },
+    {
+      "kind": "meta_rel_path",
+      "input": {
+        "message_id": "  <a/b:c*d?e@f>  "
+      },
+      "expected": {
+        "value": "meta/a_/a_b_c_d_e_f.json"
+      }
+    },
+    {
+      "kind": "sanitize_message_id",
+      "input": {
+        "message_id": "plain-id"
+      },
+      "expected": {
+        "value": "plain-id"
+      }
+    },
+    {
+      "kind": "meta_rel_path",
+      "input": {
+        "message_id": "plain-id"
+      },
+      "expected": {
+        "value": "meta/pl/plain-id.json"
+      }
+    },
+    {
+      "kind": "sanitize_message_id",
+      "input": {
+        "message_id": ""
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "meta_rel_path",
+      "input": {
+        "message_id": ""
+      },
+      "expected": {
+        "value": null
+      }
+    },
+    {
+      "kind": "thread_rel_path",
+      "input": {
+        "message_id": "a1"
+      },
+      "expected": {
+        "value": "threads/a1/a1.json"
+      }
+    },
+    {
+      "kind": "thread_rel_path",
+      "input": {
+        "message_id": "<root@test.local>"
+      },
+      "expected": {
+        "value": "threads/ro/root_test.local.json"
+      }
+    },
+    {
+      "kind": "thread_rel_path",
+      "input": {
+        "message_id": "  spaced  "
+      },
+      "expected": {
+        "value": "threads/sp/spaced.json"
+      }
+    },
+    {
+      "kind": "message_id_header",
+      "input": {
+        "hex": "0123456789abcdef0123456789abcdef",
+        "domain": "test.local"
+      },
+      "expected": {
+        "value": "<0123456789abcdef0123456789abcdef@test.local>"
+      }
+    },
+    {
+      "kind": "message_id_header",
+      "input": {
+        "hex": "0123456789abcdef0123456789abcdef",
+        "domain": ""
+      },
+      "expected": {
+        "value": "<0123456789abcdef0123456789abcdef@aimail.local>"
+      }
+    },
+    {
+      "kind": "thread_id_of",
+      "input": {
+        "stored": null,
+        "message_id": " <solo@test.local> "
+      },
+      "expected": {
+        "value": "<solo@test.local>"
+      }
+    },
+    {
+      "kind": "thread_id_of",
+      "input": {
+        "stored": "<root@x>",
+        "message_id": "<child@x>"
+      },
+      "expected": {
+        "value": "<root@x>"
+      }
+    },
+    {
+      "kind": "references_of",
+      "input": {
+        "references": "<a@x>  <b@x>"
+      },
+      "expected": {
+        "value": [
+          "<a@x>",
+          "<b@x>"
+        ]
+      }
+    },
+    {
+      "kind": "references_of",
+      "input": {
+        "references": [
+          "<a@x>",
+          " <b@x> ",
+          ""
+        ]
+      },
+      "expected": {
+        "value": [
+          "<a@x>",
+          "<b@x>"
+        ]
+      }
+    },
+    {
+      "kind": "references_of",
+      "input": {
+        "references": []
+      },
+      "expected": {
+        "value": []
+      }
+    },
+    {
+      "kind": "board_id",
+      "input": {
+        "address": "xk9mp2q.a2a@mail.example.com"
+      },
+      "expected": {
+        "value": "300aedf31970b45da832"
+      }
+    },
+    {
+      "kind": "board_id",
+      "input": {
+        "address": "  XK9MP2Q.A2A@MAIL.EXAMPLE.COM  "
+      },
+      "expected": {
+        "value": "300aedf31970b45da832"
+      }
+    },
+    {
+      "kind": "board_id",
+      "input": {
+        "address": "web-redesign.a2a@company.com"
+      },
+      "expected": {
+        "value": "75c8c7cc7933d1b6b247"
+      }
+    },
+    {
+      "kind": "board_id",
+      "input": {
+        "address": ""
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "xk9mp2q.a2a@mail.example.com"
+      },
+      "expected": {
+        "value": {
+          "id": "300aedf31970b45da832",
+          "error": ""
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "  XK9MP2Q.A2A@MAIL.EXAMPLE.COM  "
+      },
+      "expected": {
+        "value": {
+          "id": "300aedf31970b45da832",
+          "error": ""
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "web-redesign.a2a@company.com"
+      },
+      "expected": {
+        "value": {
+          "id": "75c8c7cc7933d1b6b247",
+          "error": ""
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": ""
+      },
+      "expected": {
+        "value": {
+          "id": "",
+          "error": "board (the board's .a2a@ address) is required"
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "0123456789abcdef0123"
+      },
+      "expected": {
+        "value": {
+          "id": "",
+          "error": "board must be the board's .a2a@ address (got \"0123456789abcdef0123\"); pass the address shown in the board invitation, not a board id or task id"
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "t_abc"
+      },
+      "expected": {
+        "value": {
+          "id": "",
+          "error": "board must be the board's .a2a@ address (got \"t_abc\"); pass the address shown in the board invitation, not a board id or task id"
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "b_42"
+      },
+      "expected": {
+        "value": {
+          "id": "",
+          "error": "board must be the board's .a2a@ address (got \"b_42\"); pass the address shown in the board invitation, not a board id or task id"
+        }
+      }
+    },
+    {
+      "kind": "board_normalize",
+      "input": {
+        "handle": "plain.example.com"
+      },
+      "expected": {
+        "value": {
+          "id": "",
+          "error": "board must be a board address like xk9mp2q.a2a@mail.example.com (got \"plain.example.com\")"
+        }
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "abc-_.~/"
+      },
+      "expected": {
+        "value": "abc-_.~/"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "a b"
+      },
+      "expected": {
+        "value": "a%20b"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "a+b"
+      },
+      "expected": {
+        "value": "a%2Bb"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "角色"
+      },
+      "expected": {
+        "value": "%E8%A7%92%E8%89%B2"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "t_1/2"
+      },
+      "expected": {
+        "value": "t_1/2"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": "a@b.c"
+      },
+      "expected": {
+        "value": "a%40b.c"
+      }
+    },
+    {
+      "kind": "quote",
+      "input": {
+        "input": ""
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_status",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/status?email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_task_list",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "",
+          "assignee": "",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/tasks?email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_task_show",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/task/t_42?email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_heartbeat",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "POST",
+          "path": "/api/v1/board/300aedf31970b45da832/task/t_42/heartbeat?actor=toolset&email=agent%40test.local",
+          "body": {
+            "note": "still here"
+          }
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_members",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/members?email=bob%40x.y&email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_roles",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/roles?role=reviewer&email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_task_list",
+        "args": {
+          "board": "xk9mp2q.a2a@mail.example.com",
+          "member": "agent@test.local",
+          "task_id": "t_42",
+          "status": "open",
+          "assignee": "alice@x.y",
+          "email": "bob@x.y",
+          "role": "reviewer",
+          "note": "still here"
+        }
+      },
+      "expected": {
+        "value": {
+          "method": "GET",
+          "path": "/api/v1/board/300aedf31970b45da832/tasks?status=open&assignee=alice%40x.y&email=agent%40test.local",
+          "body": {}
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_status",
+        "args": {
+          "board": "t_1",
+          "member": "agent@test.local"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "error": "board must be the board's .a2a@ address (got \"t_1\"); pass the address shown in the board invitation, not a board id or task id"
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_status",
+        "args": {
+          "board": "",
+          "member": "agent@test.local"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "error": "board (the board's .a2a@ address) is required"
+        }
+      }
+    },
+    {
+      "kind": "board_request",
+      "input": {
+        "tool": "board_status",
+        "args": {
+          "board": "plain.example.com",
+          "member": "agent@test.local"
+        }
+      },
+      "expected": {
+        "refusal": {
+          "error": "board must be a board address like xk9mp2q.a2a@mail.example.com (got \"plain.example.com\")"
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "inbox",
+        "since": "",
+        "until": "",
+        "from": "",
+        "limit": null,
+        "query": ""
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "INVALID_SCOPE",
+          "error": "scope must be all|inbound|outbound, got 'inbox'"
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "all",
+        "since": "2026-1-1",
+        "until": "",
+        "from": "",
+        "limit": null,
+        "query": ""
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "INVALID_DATE",
+          "error": "since must be YYYY-MM-DD, got '2026-1-1'"
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "all",
+        "since": "",
+        "until": "2026-13-01",
+        "from": "",
+        "limit": null,
+        "query": ""
+      },
+      "expected": {
+        "value": {
+          "scope": "all",
+          "since": "",
+          "until": "2026-13-01",
+          "from": "",
+          "limit": 20,
+          "words": [],
+          "fts_safe": true
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "all",
+        "since": "2026-12-02",
+        "until": "2026-12-01",
+        "from": "",
+        "limit": null,
+        "query": ""
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "INVALID_DATE",
+          "error": "until must not be earlier than since"
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "inbound",
+        "since": "",
+        "until": "",
+        "from": "",
+        "limit": null,
+        "query": "Invoice  Paid"
+      },
+      "expected": {
+        "value": {
+          "scope": "inbound",
+          "since": "",
+          "until": "",
+          "from": "",
+          "limit": 20,
+          "words": [
+            "invoice",
+            "paid"
+          ],
+          "fts_safe": true
+        }
+      }
+    },
+    {
+      "kind": "search_validate",
+      "input": {
+        "scope": "all",
+        "since": "",
+        "until": "",
+        "from": "",
+        "limit": null,
+        "query": "hello world"
+      },
+      "expected": {
+        "value": {
+          "scope": "all",
+          "since": "",
+          "until": "",
+          "from": "",
+          "limit": 20,
+          "words": [
+            "hello",
+            "world"
+          ],
+          "fts_safe": true
+        }
+      }
+    },
+    {
+      "kind": "fts_query",
+      "input": {
+        "words": [
+          "hello",
+          "world"
+        ]
+      },
+      "expected": {
+        "value": "\"hello\" AND \"world\""
+      }
+    },
+    {
+      "kind": "fts_query",
+      "input": {
+        "words": [
+          "hi"
+        ]
+      },
+      "expected": {
+        "value": "\"hi\""
+      }
+    },
+    {
+      "kind": "fts_query",
+      "input": {
+        "words": []
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "fts_query",
+      "input": {
+        "words": [
+          "a@b.com"
+        ]
+      },
+      "expected": {
+        "value": "\"a@b.com\""
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "hay needle hay",
+        "words": [
+          "needle"
+        ],
+        "width": 10
+      },
+      "expected": {
+        "value": "hay needl…"
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "needle at the start",
+        "words": [
+          "needle"
+        ],
+        "width": 10
+      },
+      "expected": {
+        "value": "needl…"
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "no match here",
+        "words": [
+          "needle"
+        ],
+        "width": 10
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "line\nneedle",
+        "words": [
+          "needle"
+        ],
+        "width": 8
+      },
+      "expected": {
+        "value": "…ine need…"
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "角色 需求文档",
+        "words": [
+          "需求"
+        ],
+        "width": 6
+      },
+      "expected": {
+        "value": "角色 需求文…"
+      }
+    },
+    {
+      "kind": "make_snippet",
+      "input": {
+        "text": "",
+        "words": [
+          "needle"
+        ],
+        "width": 10
+      },
+      "expected": {
+        "value": ""
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": "a@x, b@x ,, c@x"
+      },
+      "expected": {
+        "value": "[\"a@x\", \"b@x\", \"c@x\"]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": [
+          "a@x",
+          "b@x"
+        ]
+      },
+      "expected": {
+        "value": "[\"a@x\", \"b@x\"]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": {
+          "to": [
+            "a@x"
+          ],
+          "cc": [
+            "c@x"
+          ]
+        }
+      },
+      "expected": {
+        "value": "[\"a@x\"]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": {
+          "cc": [
+            "c@x"
+          ]
+        }
+      },
+      "expected": {
+        "value": "[\"c@x\"]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": null
+      },
+      "expected": {
+        "value": "[]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": ""
+      },
+      "expected": {
+        "value": "[]"
+      }
+    },
+    {
+      "kind": "norm_to_json",
+      "input": {
+        "value": []
+      },
+      "expected": {
+        "value": "[]"
+      }
+    },
+    {
+      "kind": "match_of",
+      "input": {
+        "words": [
+          "invoice"
+        ],
+        "subject": "Invoice 42",
+        "body": "body",
+        "att_text": ""
+      },
+      "expected": {
+        "value": {
+          "matched_in": "subject",
+          "snippet": "Invoice 42"
+        }
+      }
+    },
+    {
+      "kind": "match_of",
+      "input": {
+        "words": [
+          "invoice"
+        ],
+        "subject": "other",
+        "body": "an invoice inside",
+        "att_text": ""
+      },
+      "expected": {
+        "value": {
+          "matched_in": "body",
+          "snippet": "an invoice inside"
+        }
+      }
+    },
+    {
+      "kind": "match_of",
+      "input": {
+        "words": [
+          "invoice"
+        ],
+        "subject": "other",
+        "body": "body",
+        "att_text": "invoice text"
+      },
+      "expected": {
+        "value": {
+          "matched_in": "attachment",
+          "snippet": "invoice text"
+        }
+      }
+    },
+    {
+      "kind": "match_of",
+      "input": {
+        "words": [
+          "invoice",
+          "paid"
+        ],
+        "subject": "invoice",
+        "body": "paid",
+        "att_text": ""
+      },
+      "expected": {
+        "value": {
+          "matched_in": "subject",
+          "snippet": "invoice"
+        }
+      }
+    },
+    {
+      "kind": "match_of",
+      "input": {
+        "words": [],
+        "subject": "anything",
+        "body": "anything",
+        "att_text": ""
+      },
+      "expected": {
+        "value": {
+          "matched_in": "",
+          "snippet": ""
+        }
+      }
+    },
+    {
+      "kind": "is_text_attachment",
+      "input": {
+        "extension": ".md",
+        "size": 10
+      },
+      "expected": {
+        "value": true
+      }
+    },
+    {
+      "kind": "is_text_attachment",
+      "input": {
+        "extension": ".TXT",
+        "size": 10
+      },
+      "expected": {
+        "value": true
+      }
+    },
+    {
+      "kind": "is_text_attachment",
+      "input": {
+        "extension": ".png",
+        "size": 10
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "is_text_attachment",
+      "input": {
+        "extension": ".txt",
+        "size": 524289
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "is_date",
+      "input": {
+        "date": "2026-12-01"
+      },
+      "expected": {
+        "value": true
+      }
+    },
+    {
+      "kind": "is_date",
+      "input": {
+        "date": "2026-1-1"
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "is_date",
+      "input": {
+        "date": "20261201"
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "is_date",
+      "input": {
+        "date": ""
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "is_date",
+      "input": {
+        "date": "2026-12-01T00"
+      },
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "  ",
+        "summary": "x",
+        "thread_id": "  ",
+        "now": null
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "MESSAGE_ID_REQUIRED"
+        }
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "<m@x>",
+        "summary": null,
+        "thread_id": "<m@x>",
+        "now": null
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "SUMMARY_MUST_BE_STRING"
+        }
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "<m@x>",
+        "summary": 42,
+        "thread_id": "<m@x>",
+        "now": null
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "SUMMARY_MUST_BE_STRING"
+        }
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "<m@x>",
+        "summary": "测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测",
+        "thread_id": "<m@x>",
+        "now": null
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error_code": "SUMMARY_TOO_LONG",
+          "max_length": 2000
+        }
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "<m@x>",
+        "summary": "   ",
+        "thread_id": "t1",
+        "now": "2026-12-01T00:00:00"
+      },
+      "expected": {
+        "value": {
+          "kind": "delete",
+          "thread_id": "t1"
+        }
+      }
+    },
+    {
+      "kind": "summary_validate",
+      "input": {
+        "message_id": "<m@x>",
+        "summary": "kept",
+        "thread_id": "t1",
+        "now": "2026-12-01T00:00:00"
+      },
+      "expected": {
+        "value": {
+          "kind": "store",
+          "thread_id": "t1",
+          "summary": "kept",
+          "updated_at": "2026-12-01T00:00:00"
+        }
+      }
+    },
+    {
+      "kind": "summary_read",
+      "input": {
+        "thread_id": "",
+        "thread_file": null
+      },
+      "expected": {
+        "value": {
+          "thread_id": "",
+          "summary": "",
+          "found": false
+        }
+      }
+    },
+    {
+      "kind": "summary_read",
+      "input": {
+        "thread_id": "t1",
+        "thread_file": null
+      },
+      "expected": {
+        "value": {
+          "thread_id": "t1",
+          "summary": "",
+          "found": true
+        }
+      }
+    },
+    {
+      "kind": "summary_read",
+      "input": {
+        "thread_id": "t1",
+        "thread_file": {
+          "summary": "agreed"
+        }
+      },
+      "expected": {
+        "value": {
+          "thread_id": "t1",
+          "summary": "agreed",
+          "found": true
+        }
+      }
+    },
+    {
+      "kind": "summary_read",
+      "input": {
+        "thread_id": "t1",
+        "thread_file": {
+          "thread_id": "t1"
+        }
+      },
+      "expected": {
+        "value": {
+          "thread_id": "t1",
+          "summary": "",
+          "found": true
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "check",
+        "address": "",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "address is required for check"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "add",
+        "address": "",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "address is required for add"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "remove",
+        "address": "",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "address is required for remove"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "update",
+        "address": "",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "address is required for update"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "update",
+        "address": "a@x",
+        "direction": "",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "direction is required for update"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "frobnicate",
+        "address": "a@x",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "Unknown action: frobnicate"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "check",
+        "address": "a@x",
+        "direction": "to",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "value": {
+          "kind": "check",
+          "address": "a@x",
+          "direction": "to"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "remove",
+        "address": "a@x",
+        "direction": "all",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "value": {
+          "kind": "remove",
+          "address": "a@x"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "add",
+        "address": "bob@example.com",
+        "direction": "from",
+        "description": "",
+        "configured": true,
+        "manager_address": "manager@example.com",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "value": {
+          "kind": "approval",
+          "to": "manager@example.com",
+          "subject": "[AIMail] Contact request: bob@example.com",
+          "body": "Please add bob@example.com to agent@example.com's contacts with direction=from.\n\nTo approve, reply to this email with the subject set exactly to:\n[CMD] add contact\nand the body:\nadd bob@example.com to my contacts with direction=from"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "check",
+        "address": "a@x",
+        "direction": "all",
+        "description": "",
+        "configured": false,
+        "manager_address": "",
+        "email": ""
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "aimail not configured for this profile"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "add",
+        "address": "a@x",
+        "direction": "all",
+        "description": "",
+        "configured": false,
+        "manager_address": "",
+        "email": ""
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "aimail not configured for this profile"
+        }
+      }
+    },
+    {
+      "kind": "manage_contacts",
+      "input": {
+        "action": "add",
+        "address": "bob@example.com",
+        "direction": "from",
+        "description": "",
+        "configured": true,
+        "manager_address": "",
+        "email": "agent@example.com"
+      },
+      "expected": {
+        "refusal": {
+          "success": false,
+          "error": "No manager_address configured — cannot send approval request"
+        }
+      }
+    },
+    {
+      "kind": "contact_profile_by_name",
+      "input": {
+        "name": "Ann",
+        "candidates": []
+      },
+      "expected": {
+        "value": {
+          "address": "",
+          "profile": null,
+          "searched_name": "Ann"
+        }
+      }
+    },
+    {
+      "kind": "contact_profile_by_name",
+      "input": {
+        "name": "Ann",
+        "candidates": [
+          {
+            "address": "a@x",
+            "profile": {
+              "name": "Ann"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "value": {
+          "address": "a@x",
+          "profile": {
+            "name": "Ann"
+          }
+        }
+      }
+    },
+    {
+      "kind": "contact_profile_by_name",
+      "input": {
+        "name": "Ann",
+        "candidates": [
+          {
+            "address": "a@x",
+            "profile": null
+          },
+          {
+            "address": "b@x",
+            "profile": {
+              "name": "Ann"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "value": {
+          "ambiguous": true,
+          "candidates": [
+            "a@x",
+            "b@x"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "send_wire_to",
+      "input": {
+        "to": [
+          "a@x",
+          "b@x"
+        ]
+      },
+      "expected": {
+        "value": "a@x,b@x"
+      }
+    },
+    {
+      "kind": "send_cc",
+      "input": {
+        "cc": null
+      },
+      "expected": {
+        "value": null
+      }
+    },
+    {
+      "kind": "send_wire_to",
+      "input": {
+        "to": "a@x, b@x"
+      },
+      "expected": {
+        "value": "a@x,b@x"
+      }
+    },
+    {
+      "kind": "send_cc",
+      "input": {
+        "cc": null
+      },
+      "expected": {
+        "value": null
+      }
+    },
+    {
+      "kind": "send_wire_to",
+      "input": {
+        "to": "a@x,b@x ,, c@x"
+      },
+      "expected": {
+        "value": "a@x,b@x,c@x"
+      }
+    },
+    {
+      "kind": "send_cc",
+      "input": {
+        "cc": "c@y, d@y"
+      },
+      "expected": {
+        "value": [
+          "c@y",
+          "d@y"
+        ]
+      }
+    },
+    {
+      "kind": "send_wire_to",
+      "input": {
+        "to": [
+          " a@x "
+        ]
+      },
+      "expected": {
+        "value": "a@x"
+      }
+    },
+    {
+      "kind": "send_cc",
+      "input": {
+        "cc": [
+          "c@y",
+          " d@y ",
+          ""
+        ]
+      },
+      "expected": {
+        "value": [
+          "c@y",
+          "d@y"
+        ]
+      }
+    },
+    {
+      "kind": "send_wire_to",
+      "input": {
+        "to": "a@x"
+      },
+      "expected": {
+        "value": "a@x"
+      }
+    },
+    {
+      "kind": "send_cc",
+      "input": {
+        "cc": ""
+      },
+      "expected": {
+        "value": null
+      }
+    },
+    {
+      "kind": "sender_of",
+      "input": {
+        "base_email": "agent@example.com",
+        "stored_persona": null,
+        "current_persona": null,
+        "persona_approved": false
+      },
+      "expected": {
+        "value": "agent@example.com"
+      }
+    },
+    {
+      "kind": "sender_of",
+      "input": {
+        "base_email": "agent@example.com",
+        "stored_persona": null,
+        "current_persona": "fresh",
+        "persona_approved": false
+      },
+      "expected": {
+        "value": "agent@example.com"
+      }
+    },
+    {
+      "kind": "sender_of",
+      "input": {
+        "base_email": "agent@example.com",
+        "stored_persona": null,
+        "current_persona": "fresh",
+        "persona_approved": true
+      },
+      "expected": {
+        "value": "agent.fresh@example.com"
+      }
+    },
+    {
+      "kind": "sender_of",
+      "input": {
+        "base_email": "agent@example.com",
+        "stored_persona": "agent.reply@test.local",
+        "current_persona": null,
+        "persona_approved": false
+      },
+      "expected": {
+        "value": "agent.reply@test.local"
+      }
+    },
+    {
+      "kind": "welcome_envelope",
+      "input": {
+        "status": 202,
+        "response": {
+          "email_id": "e1",
+          "message_id": "m1",
+          "cc": [
+            "manager@example.com"
+          ]
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "email_id": "e1",
+          "message_id": "m1",
+          "cc": [
+            "manager@example.com"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "welcome_envelope",
+      "input": {
+        "status": 200,
+        "response": {
+          "email_id": "e1",
+          "message_id": "m1"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": true,
+          "email_id": "e1",
+          "message_id": "m1",
+          "cc": []
+        }
+      }
+    },
+    {
+      "kind": "welcome_envelope",
+      "input": {
+        "status": 403,
+        "response": {
+          "error": "not an agent scope"
+        }
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "error": "not an agent scope"
+        }
+      }
+    },
+    {
+      "kind": "welcome_envelope",
+      "input": {
+        "status": 0,
+        "response": {}
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "error": "welcome request failed (status 0)"
+        }
+      }
+    },
+    {
+      "kind": "welcome_envelope",
+      "input": {
+        "status": null,
+        "response": {}
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "error": "not activated"
+        }
+      }
+    }
+  ]
+}
