@@ -16,6 +16,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod sse;
+
 use aimail_types::Reason;
 use serde::{Deserialize, Serialize};
 
