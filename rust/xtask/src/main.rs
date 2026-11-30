@@ -310,6 +310,7 @@ fn run_vectors(check: bool) -> ExitCode {
         let (ran, bad) = match name {
             "sealed_refuse.json" => run_sealed_refuse(&json),
             "did_constants.json" => run_did_constants(&json),
+            "entry_results.json" => run_entry_results(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -381,6 +382,60 @@ fn run_sealed_refuse(json: &serde_json::Value) -> (usize, usize) {
     (ran, bad)
 }
 
+fn run_entry_results(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] entry_results.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let header = case.get("header").and_then(|v| v.as_str()).unwrap_or("");
+        let expect = case.get("expect").and_then(|v| v.as_str()).unwrap_or("");
+        let parsed = aimail_transport::parse_entry_results(header);
+        let ok = match (expect, &parsed) {
+            ("error", Err(_)) => true,
+            ("ok", Ok(record)) => {
+                let want_integrity = case
+                    .get("expect_integrity")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let got_integrity = match record.integrity {
+                    aimail_transport::IntegrityClaim::Pass => "pass",
+                    aimail_transport::IntegrityClaim::Fail => "fail",
+                    aimail_transport::IntegrityClaim::Delegated => "delegated",
+                };
+                let mut good = got_integrity == want_integrity;
+                // N10: whatever the header says, it is never authoritative for integrity.
+                if case
+                    .get("expect_authoritative")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(false)
+                    && record.is_authoritative_for_integrity()
+                {
+                    good = false;
+                }
+                let want_reason = case
+                    .get("expect_suggested_reason")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let got_reason = record
+                    .suggested_reason()
+                    .map(|r| serde_json::Value::String(r.as_str().to_string()))
+                    .unwrap_or(serde_json::Value::Null);
+                good && got_reason == want_reason
+            }
+            _ => false,
+        };
+        if !ok {
+            bad += 1;
+            eprintln!("  ✗ entry_results: {header:?} expected {expect}, got {parsed:?}");
+        }
+    }
+    (ran, bad)
+}
+
 fn run_did_constants(json: &serde_json::Value) -> (usize, usize) {
     let mut ran = 0;
     let mut bad = 0;
@@ -422,8 +477,5 @@ fn run_did_constants(json: &serde_json::Value) -> (usize, usize) {
         "CAPABILITY_BITS",
         serde_json::json!(aimail_contract::CAPABILITY_BITS),
     );
-    for (name, value) in aimail_contract::naming::ALL {
-        check(name, serde_json::json!(value));
-    }
     (ran, bad)
 }

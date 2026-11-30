@@ -14,5 +14,6 @@ workspace = true
 aimail-contract.workspace = true
 aimail-protocol.workspace = true
 aimail-types.workspace = true
+aimail-transport.workspace = true
 serde.workspace = true
 serde_json.workspace = true

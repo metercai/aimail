@@ -1,0 +1,11 @@
+{
+  "why": "F18 / N10 / N24: the entry-side header is DATA. result/integrity/address are parsed and recorded; integrity=delegated means the MTA did not verify, and no value here may produce a verdict on the receiver.",
+  "cases": [
+    {"header": "result=unknown; integrity=delegated; address=verified; did-id=\"did:key:z6Mk\"", "expect": "ok", "expect_integrity": "delegated", "expect_authoritative": false},
+    {"header": "result=failed; integrity=pass; address=failed; reason=anchor_revoked", "expect": "ok", "expect_integrity": "pass", "expect_authoritative": false, "expect_suggested_reason": "anchor_revoked"},
+    {"header": "result=verified; integrity=pass; address=verified", "expect": "ok", "expect_integrity": "pass", "expect_authoritative": false, "expect_suggested_reason": null},
+    {"header": "result=failed; integrity=fail; address=failed; reason=made_up", "expect": "ok", "expect_integrity": "fail", "expect_authoritative": false, "expect_suggested_reason": null},
+    {"header": "result=unknown; address=unknown", "expect": "error"},
+    {"header": "result=maybe; integrity=pass; address=verified", "expect": "error"}
+  ]
+}

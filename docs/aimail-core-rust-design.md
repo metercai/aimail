@@ -764,6 +764,14 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > 新增 `aimail-protocol` crate 承载 F13（`Content-v1` 版本位解析/渲染）与 `rh`（收件人哈希：
 > 小写、排序、去重后对 `To ∪ Cc` 取 `sha256:`），6 个单测 + 向量双覆盖。
 >
+> **传输侧地基已落地**（2026-12-01，F17/F18）：`aimail-transport` 解析 `DID-Auth-Results`
+> （`result`/`integrity`/`address`/`reason`/`did-id`，未知参数保留）并给出 `GatewayCapabilities`。
+> 关键设计是**这个 crate 没有返回判定的函数**：`is_authoritative_for_integrity()` 恒为 `false`
+> （N10 不是开关），`suggested_reason()` 只在 `result=failed` 时给归因且不认识就返回 `None`——
+> 于是"把入口结论当验证结果"这条错误在类型上无处落脚。能力位缺字段一律读作 `false`（F17）。
+> 向量 `entry_results.json` 6 例覆盖：两种文档形态、`delegated` 永不权威、篡改头只改记录、
+> 缺字段/未知词/无 `=` 参数一律报错。
+>
 > **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
 > （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 

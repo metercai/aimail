@@ -1,14 +1,22 @@
 {
-  "why": "The wire values both sides must agree on. This vector fails when a constant changes without its generated shims, or when the value drifts from the spec.",
+  "why": "The mail-layer wire values both sides must agree on. The naming surface (skill/toolset/binding/pointer) is deliberately NOT repeated here: it is already guarded twice — by the contract gate's rule (a) and by `xtask gen --check` — and a third copy in a vector would be a literal location the ratchet has to carry.",
   "constants": {
     "DID_SIGNATURE_HEADER": "DID-Signature",
     "DID_SIGNATURE_PARAM_RCPT": "rh",
-    "DID_SIGNATURE_PARAMS": ["v", "did", "t", "s", "vc", "bh"],
+    "DID_SIGNATURE_PARAMS": [
+      "v",
+      "did",
+      "t",
+      "s",
+      "vc",
+      "bh"
+    ],
     "CONTENT_V1_FIRST_LINE": "Content-v1",
-    "CAPABILITY_BITS": ["did-sign", "did-verify", "sealed-v1", "did-http-auth"],
-    "AGENT_SKILL_NAME": "agentmail",
-    "AGENT_TOOLSET_NAME": "agentmail",
-    "BINDING_FILE": "agentmail.json",
-    "POINTER_FILE": ".agentmail"
+    "CAPABILITY_BITS": [
+      "did-sign",
+      "did-verify",
+      "sealed-v1",
+      "did-http-auth"
+    ]
   }
 }

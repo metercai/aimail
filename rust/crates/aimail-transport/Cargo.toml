@@ -1,0 +1,17 @@
+[package]
+name = "aimail-transport"
+description = "Gateway facts the SDK parses but does not trust: auth capability probe and entry results"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aimail-contract.workspace = true
+aimail-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
