@@ -113,9 +113,14 @@ describe('defect 1: delivered inbound mail is searchable (the shared chain)', ()
     const byWord = await searchLocalMail(AGENT_EMAIL, { query: 'quarterly' })
     expect(byWord.results!.some((h) => h.mid === MID)).toBe(true)
 
-    // agent-visible snapshot file is on disk (search_mail's fallback scans it)
-    const snap = path.join(agentMailDir(AGENT_EMAIL),
-      new Date().toISOString().slice(0, 7).replace('-', ''), 'in-mid-dsh-1_l3.local.json')
+    // agent-visible snapshot file is on disk (search_mail's fallback scans it).
+    // The product writes {yyyymm} in LOCAL time (meta.ts: getFullYear/getMonth, a 1:1 port
+    // of Python's datetime.now().strftime("%Y%m")). Deriving the expectation from
+    // toISOString() put the test on the UTC month, so it failed for the first eight hours
+    // of every month in UTC+8 — a clock artifact, not a defect in the write path.
+    const snapNow = new Date()
+    const snapYyyymm = `${snapNow.getFullYear()}${String(snapNow.getMonth() + 1).padStart(2, '0')}`
+    const snap = path.join(agentMailDir(AGENT_EMAIL), snapYyyymm, 'in-mid-dsh-1_l3.local.json')
     let snapExists = false
     try { await fs.access(snap); snapExists = true } catch { /* */ }
     expect(snapExists, 'inbound snapshot file must be written').toBe(true)
