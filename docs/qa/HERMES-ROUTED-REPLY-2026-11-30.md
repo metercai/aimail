@@ -111,3 +111,28 @@ registry-ready 全绿，bump 提交 `f522fa1d`、tag `pysdk-v0.4.2`。
 "一个宿主先把机器占满/先失败" 与 "两个都跑" 之间差的是共享端口与时钟。下一步应先查 12526 的监听地址
 （`listening: 1` 与 connect 失败并存）与 `lib/gateway-session.sh` 写 `[relay]` 的那侧，再决定 dsh 的 bind 预算
 （300s 对 188s 的模型耗时太紧，且是"等 LLM"不是"等产品"）。
+
+## 追加（同日）：L3 夹具在"共享 runner"上的四处真缺陷
+
+按"两个宿主并跑 = 矩阵的常态"在本机复现（`--agents "dsh pi"`），逐个定位：
+
+1. **`HERE` 被误删**（我自己的改动，已复原）：`set -u` 立刻报 `HERE: unbound variable`，四个 cell 一秒全红，
+   而产品完全没被试到。
+2. **共享 npm 全局前缀**：见上文（`✗ tssdk present: agent-aimail@0.6.1` 与 pi 的 PASS 并存）。
+3. **验证信的 IP 冷却 429**：两个宿主共用 `127.0.0.1`，网关按 IP 限流
+   （`429 cooldown — retry in 120s`），夹具把它报成 `sink/relay broken?`。现按产品给的窗口等待（有界）。
+4. **验证码取错**：正文里可能有多段 6 位数字（TTL/时间戳），重试发送还会留两封信。网关自己会说
+   `N attempt(s) left`，所以改为**按新到旧逐个试**，不再对"第一个匹配"下断言。
+5. **审批失败不吐原因**：`manager [CMD] approve persona SMTP send failed` 对任何异常都打同一句；
+   现在会重试并把 SMTP 的真实回复打出来（dsh/pi/hermes/openclaw 同一段逻辑）。
+
+**当前状态（本机，双宿主并发）**
+
+* **pi：整格 PASS**（`L3 PASS: linux-amd64 / pi`），persona 与签名回读都真通过；
+* **dsh：走到 turn 2 / bind turn 后仍未绑定** —— `llmMs: 328770`（两轮窗口）、宿主侧
+  `mail tools: 15`、`SSE reconcile: 0 streams from 0 bindings`：插件加载正常，是那一轮模型**不调用工具**。
+  已加"一次用户式催促"（窗口是等待预算，不是断言），仍不够。
+
+结论：L3 剩下的红**不是产品判定**，是"同一 IP 上两个宿主 + 该模型在 dsh 上不肯调用工具"。
+下一步应（a）把 verify 步骤在宿主间**串行化**（`flock`，一份共享 IP 就一个申请在飞），
+（b）给 dsh cell 换更强的模型或把 turn-2 的指令写得更硬（当前 prompt 是"用户说装好了，继续"）。
