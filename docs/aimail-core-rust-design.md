@@ -779,7 +779,13 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > Rust 必须逐例相同（前缀/长度/去重/大小写/空值语义全覆盖）。这条向量的意义正在于：某天两侧
 > 不一致时，向量会指出是哪一侧错了。6 个单测 + 18 例向量双覆盖。
 >
-> **尚未落地**：`aimail-auth`（存量 HMAC 三头下沉）、`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
+> **`aimail-auth` 已落地**（2026-12-01）：v1 HMAC 请求签名（存量生产方案）逐字节转写自
+> `aimail_base.compute_api_signature`。两处容易搞错且都是承重的：HMAC 的**密钥是 hex 摘要当文本用**
+> （不是 32 字节裸摘要），而 `path` 必须**原样**使用（含 query），因为网关用 `path_and_query()`
+> 重算——在这里重新编码会在第一个带 `%` 转义的请求上失配。判据：`hmac_v1.json` 5 例由已发布 Python 生成
+> （含空 key ⇒ 不出头、大小写方法、`%20` 路径、毫秒时间戳），Rust 必须逐例相同。
+>
+> **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
 > （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 
 ---

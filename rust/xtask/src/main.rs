@@ -312,6 +312,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "did_constants.json" => run_did_constants(&json),
             "entry_results.json" => run_entry_results(&json),
             "ident.json" => run_ident(&json),
+            "hmac_v1.json" => run_hmac_v1(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -378,6 +379,44 @@ fn run_sealed_refuse(json: &serde_json::Value) -> (usize, usize) {
         if !ok {
             bad += 1;
             eprintln!("  ✗ sealed_refuse: {line:?} expected {expect}, got {actual:?}");
+        }
+    }
+    (ran, bad)
+}
+
+fn run_hmac_v1(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] hmac_v1.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let key = case.get("key").and_then(|v| v.as_str()).unwrap_or("");
+        let method = case.get("method").and_then(|v| v.as_str()).unwrap_or("");
+        let path = case.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let body = case.get("body_utf8").and_then(|v| v.as_str()).unwrap_or("");
+        let ts = case
+            .get("timestamp_ms")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        let got = aimail_auth::sign_v1(key, method, path, body.as_bytes(), ts);
+        let want = case
+            .get("expected")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let ok = match (&got, &want) {
+            (None, serde_json::Value::Null) => true,
+            (Some(sig), serde_json::Value::Object(map)) => {
+                map.get("timestamp").and_then(|v| v.as_str()) == Some(sig.timestamp.as_str())
+                    && map.get("signature").and_then(|v| v.as_str()) == Some(sig.signature.as_str())
+            }
+            _ => false,
+        };
+        if !ok {
+            bad += 1;
+            eprintln!("  ✗ hmac_v1: {method} {path} ts={ts} expected {want}, got {got:?}");
         }
     }
     (ran, bad)

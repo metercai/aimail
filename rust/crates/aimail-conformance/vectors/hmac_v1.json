@@ -1,0 +1,58 @@
+{
+  "why": "M1.5: the v1 HMAC signature is in production TODAY — every gateway verifies it. These expectations come from the shipped python/aimail/aimail_base.py compute_api_signature. The Rust port must reproduce them exactly, or the port breaks every live client.",
+  "generated_by": "python/aimail/aimail_base.py::compute_api_signature",
+  "cases": [
+    {
+      "key": "k-1",
+      "method": "GET",
+      "path": "/api/v1/whoami",
+      "body_utf8": "",
+      "timestamp_ms": 1765144656000,
+      "expected": {
+        "timestamp": "1765144656000",
+        "signature": "830931c09eaad5d1417f9c964ccb908fbce8da57105bcb0fbf53921fd87ed1d8"
+      }
+    },
+    {
+      "key": "k-1",
+      "method": "post",
+      "path": "/api/v1/pull?limit=20",
+      "body_utf8": "{\"a\":1}",
+      "timestamp_ms": 1765144656000,
+      "expected": {
+        "timestamp": "1765144656000",
+        "signature": "1d378ffaa3ab13a6232ceffb64b20e873064b26939bba4af7e993435eab9bed5"
+      }
+    },
+    {
+      "key": "k-2",
+      "method": "GET",
+      "path": "/api/v1/x?a=1%20b",
+      "body_utf8": "",
+      "timestamp_ms": 1765144656123,
+      "expected": {
+        "timestamp": "1765144656123",
+        "signature": "a448d9055404fa66e03d195642cbd8e7d1bb56d1e91482d1e7fe2194afa67ffc"
+      }
+    },
+    {
+      "key": "k-1",
+      "method": "GET",
+      "path": "/api/v1/whoami",
+      "body_utf8": "",
+      "timestamp_ms": 1,
+      "expected": {
+        "timestamp": "1",
+        "signature": "57d9f77af13ac68f5f791179e3ff6e537aaa7052e0233e29fe5738d4d04d02a6"
+      }
+    },
+    {
+      "key": "",
+      "method": "GET",
+      "path": "/p",
+      "body_utf8": "",
+      "timestamp_ms": 1765144656000,
+      "expected": null
+    }
+  ]
+}

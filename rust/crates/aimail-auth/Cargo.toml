@@ -1,0 +1,16 @@
+[package]
+name = "aimail-auth"
+description = "The v1 HMAC request signature — the bytes the gateway already verifies today"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aimail-contract.workspace = true
+hmac = "0.12"
+sha2 = "0.10"
