@@ -103,7 +103,7 @@ registry-ready 全绿，bump 提交 `f522fa1d`、tag `pysdk-v0.4.2`。
 
 * **pi**：`manager [CMD] approve persona SMTP send failed: port 12526 not accepting after 20s (listening: 1)`。
   pi 本身已经通过到"binding landed + welcome queued"，倒在网关 SMTP 端口探活。
-* **dsh**：`the agent never bound: no complete agentmail.json within 300s (llmMs: 188069)`；宿主侧
+* **dsh**：`the agent never bound: no complete agentmail.json within 300s (llmMs: 188069)`；宿主侧<!-- contract-allowed: 逐字引用 L3 判定器输出，字面值来自判定器日志而非契约表 -->
   `[agent-aimail] mail tools: 15`、`SSE reconcile: 0 gateway stream(s) from 0 binding(s)` —— 插件正常加载，
   是那一轮模型在 188s 里没有调用 bind。
 
