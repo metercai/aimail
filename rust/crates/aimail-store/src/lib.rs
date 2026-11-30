@@ -15,6 +15,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod alias;
+
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -314,7 +316,7 @@ fn sanitise(id: &str) -> String {
 }
 
 #[cfg(unix)]
-fn create_private_dirs(dir: &Path) -> Result<()> {
+pub(crate) fn create_private_dirs(dir: &Path) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt as _;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true).mode(0o700);
@@ -324,12 +326,12 @@ fn create_private_dirs(dir: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn create_private_dirs(dir: &Path) -> Result<()> {
+pub(crate) fn create_private_dirs(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|error| StoreError::Io(error, dir.to_path_buf()))
 }
 
 #[cfg(unix)]
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let tmp = path.with_extension("tmp");
     let mut file = std::fs::OpenOptions::new()
@@ -348,7 +350,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes).map_err(|error| StoreError::Io(error, tmp.clone()))?;
     std::fs::rename(&tmp, path).map_err(|error| StoreError::Io(error, path.to_path_buf()))
