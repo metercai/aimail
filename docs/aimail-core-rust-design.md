@@ -873,7 +873,7 @@ MUST NOT 因打包差异改变判定结果（规范 N32）。
 | D16 | CLI 是否持有 agent 密钥 | **已决**：**不持有**，密钥只在宿主进程（规范 N29） |
 | D17 | did-sdk 已经实现过另一套邮件层字节（`DID-Signature-v1.` JSON 头 + 六字段无尾随 `\n` 的对象 + 无 `Content-v1`），怎么处理 | **已决（owner 2026-12-01）：做减法**——删除其邮件面并从导出/绑定撤下，只保留通用原语（Ed25519 / `did:key` / VC / VP / keystore）。理由：收件方要重建信封（`body_signed`/`attachments`/`rcpt_*_raw`）才能重算 `payload_hash`（N21），信封是 aimail 私有形态，上游不该知道；同时避免同一对象两份实现（A3）。判据：`grep -r "DID-Signature-v1\." ~/did-sdk` 只出现在 CHANGELOG |
 | D18 | keyvault 缺 `rotate`、命名轴是 `KeyNamespace` 而非 `KeyPurpose` | **已决**：`rotate` 由 `aimail-host` 的 File 实现完成（"换 `primary` 指针"属 aimail 目录语义 F7），**不阻塞** did-sdk；`KeyPurpose` 在端口层定义，内部映射到 `KeyNamespace` 或直接按 purpose 分目录 |
-| D19 | did-sdk 的 pin 方式 | **已决**：`rust/Cargo.toml` 与 `COMPATIBILITY.md` 同时钉 git tag + rev；不允许浮动分支；上游发版窗口与 M1 批次无关（M1.0 只要求 pin 到位 + 邮件面已撤） |
+| D19 | did-sdk 的 pin 方式 | **已决**：`rust/Cargo.toml` 与 `COMPATIBILITY.md` 同时钉 git tag + rev；不允许浮动分支。**tag 之前先钉 rev**（当前 `c2c69ce`，0.3.0 尚未打 tag）——上游 `v*` tag 会触发其 release workflow 发布 wheel/npm 包，属于 owner 动作，不由重构顺带触发 |
 
 ---
 
