@@ -122,6 +122,105 @@ impl RouteDecision {
     }
 }
 
+/// Which edge an anchor-move was detected on.
+///
+/// The design's C16 line carries it as `edge=direct|thread`. `Direct` is not producible in M1
+/// (the host surface has no "put it in this exact session" capability), so the variant exists
+/// so the *line* is complete when it is: a log format that gains a value later is a format
+/// every log parser has to be changed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeKind {
+    /// The host can name the session directly.
+    Direct,
+    /// The edge was found through the thread ledger (the M1 case).
+    Thread,
+}
+
+impl EdgeKind {
+    /// The word the evidence line carries.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Thread => "thread",
+        }
+    }
+}
+
+/// The C16 evidence line: a thread that belongs to another anchor is abandoned, not reused.
+///
+/// The format is the design's (`[aimail-route] anchor-moved edge=… from=… to=… thread=…`),
+/// because L2 asserts on it by text. `from` and `to` are the anchors, and an empty anchor is
+/// rendered as `(none)` rather than as an empty field — a truncated log line that reads
+/// `to=` is indistinguishable from a bug in the caller.
+#[must_use]
+pub fn anchor_moved_line(
+    edge: EdgeKind,
+    from_anchor: &str,
+    to_anchor: &str,
+    thread: &str,
+) -> String {
+    format!(
+        "[aimail-route] anchor-moved edge={} from={} to={} thread={}",
+        edge.as_str(),
+        or_none(from_anchor),
+        or_none(to_anchor),
+        or_none(thread)
+    )
+}
+
+/// The C17 evidence line: the recorded session is gone and the thread is rehung.
+///
+/// `previous` is the session that disappeared, `rehang` the one the thread moves to — the pair
+/// is what makes an otherwise silent redirect auditable (contract §9.3).
+#[must_use]
+pub fn session_gone_line(previous: &str, rehang: &str, thread: &str) -> String {
+    format!(
+        "[aimail-route] session-gone previous={} rehang={} thread={}",
+        or_none(previous),
+        or_none(rehang),
+        or_none(thread)
+    )
+}
+
+fn or_none(value: &str) -> &str {
+    if value.is_empty() {
+        "(none)"
+    } else {
+        value
+    }
+}
+
+impl RouteDecision {
+    /// The C16/C17 evidence line this decision produces, if any.
+    ///
+    /// `rehang` is the session the thread moves to and is therefore known only *after* the
+    /// host allocates it — hence the parameter rather than a field. A refusal has no line here:
+    /// it never reaches the host, and its evidence is the pull loop's skip/refuse record.
+    #[must_use]
+    pub fn evidence_line(
+        &self,
+        thread: &str,
+        current_anchor: &str,
+        rehang: Option<&str>,
+    ) -> Option<String> {
+        match self {
+            Self::New {
+                abandoned_anchor: Some(from),
+            } => Some(anchor_moved_line(
+                EdgeKind::Thread,
+                from,
+                current_anchor,
+                thread,
+            )),
+            Self::Gone { previous } => {
+                Some(session_gone_line(previous, rehang.unwrap_or(""), thread))
+            }
+            Self::Followup { .. } | Self::New { .. } | Self::Refused { .. } => None,
+        }
+    }
+}
+
 /// Decide where this delivery goes.
 #[must_use]
 pub fn decide(input: &RouteInput) -> RouteDecision {
@@ -263,6 +362,38 @@ mod tests {
                 session_id: "s1".into()
             },
             "re-creating on an unanswered probe would fork the conversation on every such host"
+        );
+    }
+
+    #[test]
+    fn the_c16_line_is_the_designs_format() {
+        assert_eq!(
+            anchor_moved_line(
+                EdgeKind::Thread,
+                "anchor-old",
+                "anchor-new",
+                "<root@test.local>"
+            ),
+            "[aimail-route] anchor-moved edge=thread from=anchor-old to=anchor-new \
+             thread=<root@test.local>"
+        );
+        assert_eq!(
+            anchor_moved_line(EdgeKind::Direct, "a", "b", ""),
+            "[aimail-route] anchor-moved edge=direct from=a to=b thread=(none)",
+            "an empty field must read (none), never a dangling `thread=`"
+        );
+    }
+
+    #[test]
+    fn the_c17_line_names_both_sessions() {
+        assert_eq!(
+            session_gone_line("sess-old", "sess-new", "<root@test.local>"),
+            "[aimail-route] session-gone previous=sess-old rehang=sess-new \
+             thread=<root@test.local>"
+        );
+        assert_eq!(
+            session_gone_line("", "sess-new", ""),
+            "[aimail-route] session-gone previous=(none) rehang=sess-new thread=(none)"
         );
     }
 

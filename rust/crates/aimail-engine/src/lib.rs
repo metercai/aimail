@@ -195,6 +195,51 @@ mod tests {
         assert_eq!(plan.marker, Some("anchor-moved"));
     }
 
+    /// C16/C17 are the two evidence lines L2 greps for; they are produced from the decision,
+    /// so a delivered-and-marked mail cannot exist without its line.
+    #[test]
+    fn the_evidence_line_follows_the_decision() {
+        let moved = RouteDecision::New {
+            abandoned_anchor: Some("anchor-old".into()),
+        };
+        assert_eq!(
+            moved.evidence_line("<root@test.local>", "anchor-new", None),
+            Some(
+                "[aimail-route] anchor-moved edge=thread from=anchor-old to=anchor-new \
+                 thread=<root@test.local>"
+                    .to_string()
+            )
+        );
+
+        let gone = RouteDecision::Gone {
+            previous: "sess-old".into(),
+        };
+        let plan = DeliveryPlan::of(&gone, &HostVerdict::Accepted);
+        assert_eq!(plan.marker, Some("session-gone"));
+        assert_eq!(
+            gone.evidence_line("<root@test.local>", "anchor-new", Some("sess-new")),
+            Some(
+                "[aimail-route] session-gone previous=sess-old rehang=sess-new \
+                 thread=<root@test.local>"
+                    .to_string()
+            )
+        );
+
+        assert_eq!(
+            followup().evidence_line("<root@test.local>", "anchor", Some("s1")),
+            None,
+            "an ordinary follow-up is not evidence"
+        );
+        assert_eq!(
+            RouteDecision::Refused {
+                reason: RefusalReason::Paused
+            }
+            .evidence_line("<root@test.local>", "anchor", None),
+            None,
+            "a refusal never reaches the host, so it has no route line"
+        );
+    }
+
     #[test]
     fn an_auth_failure_stops_the_group_but_a_transient_one_retries() {
         let fatal = DeliveryPlan::from_failure(&PullFailure::AuthFatal { status: Some(401) });
