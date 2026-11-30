@@ -225,11 +225,12 @@ Deploy your own [aimail-gateway](https://github.com/metercai/aimail-gateway), or
 - ~~[aimail CLI (installation & maintenance)](cli/README.md)~~ — retired 2026-11-25 (owner ruling); the component and its gate were removed, use the SDK + host install paths instead.
 - [Agent Adapter Playbook](docs/agent-adapter-playbook.md)
 - [AIMail Host SSE Activation Contract v2](docs/aimail-host-sse-contract-v2.md)
+- [Rust core master plan (总纲：目标 / 原理 / 里程碑)](docs/aimail-core-master-plan.md)
+- [AIMail protocol spec (规范：字节 / 判据 / 不变量)](docs/aimail-protocol-spec.md)
 - [V2 gap and implementation plan](docs/v2-gap-and-implementation-plan.md)
 - [V2 release notes](docs/v2-release-notes.md)
 - [V2 QA release handoff](docs/v2-qa-release-handoff.md)
 - [Hermes multiplex V2 refactor plan](docs/hermes-multiplex-v2-refactor-plan.md)
-- [AIMail Host SSE Activation Contract v1 (historical)](docs/aimail-host-sse-contract.md)
 - [tssdk SSE Unification Plan (review draft)](docs/tssdk-sse-unification-plan.md)
 - [Host capability matrix](docs/host-capability-matrix.md)
 - [A2A Board Collaboration Guide](docs/board/a2a-board-guide.md)

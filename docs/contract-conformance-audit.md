@@ -2,7 +2,7 @@
 
 > ⚠ 历史文档（2026-11 早期）。其中的脚本路径指当时的夹具，那些 pre-v2 夹具已于 2026-11-28 删除；保留作为记录，不代表当前布局（见 `tests/README.md`）。
 
-Sources audited: `docs/aimail-host-sse-contract.md`, `docs/host-capability-matrix.md`,
+Sources audited: `docs/aimail-host-sse-contract.md`（2026-11-30 已删除，现行契约 v2）, `docs/host-capability-matrix.md`,
 live code and the local-fixture L2 (`tests/L2/hosts/run-l2-local-gateway.sh`).
 
 ## Status matrix

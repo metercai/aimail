@@ -1,6 +1,6 @@
 # HANDOFF — SSE 宿主契约缺口（2026-11-18）
 
-> 依据：`docs/aimail-host-sse-contract.md`（Host SSE Activation Contract v1）。
+> 依据：`docs/aimail-host-sse-contract.md`（Host SSE Activation Contract v1）【该文档 2026-11-30 已删除，现行契约为 v2】。
 > 提出方：验证方（QA）。**本文只描述缺口与判据，不改产品源码；夹具由验证方自行修正。**
 > 本轮按 owner 裁决已在**工作树**落地的两处产品改动（尚未并入 main；diff 见文末附录 A，不在缺口清单内）：
 > 1) pull 平台注册不再写默认 webhook —— `src/pi/register-cli.ts`、`src/dsh/register-cli.ts`（`--local-webhook` 不再默认成 `inboundUrl(INBOUND_PORT)`）；
@@ -189,7 +189,7 @@ HOME=/tmp/l2d/home AIMAIL_REPO=<aimail 工作树> SDK_PACK_DIR=/tmp/sdkpack E3_S
 结论：按 `fix(hosts): re-arm pull after in-agent activation` 的设计，pull 只在
 **宿主进程内发生激活**（agent 调 `aimail_address`）后才被 arm；外部预写绑定 + 重启不触发 arm。
 
-请开发在下列两种做法中选一，并把结论写进 `docs/aimail-host-sse-contract.md`：
+请开发在下列两种做法中选一，并把结论写进当时 v1 契约（现已删除，结论应写进 v2）：
 1. 提供**无头激活入口**：`dsh` 侧给出可在宿主进程内触发 `aimail_address` 的 API/CLI
    （现有 `dsh headless "<task>"` 是独立进程，无法作用于正在运行的 web 进程的 hub）；
 2. 或**支持"绑定已存在时重启即 arm"**（read-on-boot 后主动 arm 一次），并明确该行为对
@@ -609,7 +609,7 @@ openclaw plugins inspect agent-aimail --runtime --json
 
 #### G11（新）：pull 地址无法取得激活码 —— 标准"申请码→agent 激活"流程被网关阻断
 
-契约原文（`docs/aimail-host-sse-contract.md` §1）：
+契约原文（v1 已删除；现行 v2 的同义条款）：
 > Activation code: One-time `sys-`/`addr-` code **claimed from the gateway's `/apply` page**.
 
 实测（base gateway 1.0.8，system 身份签名客户端）：

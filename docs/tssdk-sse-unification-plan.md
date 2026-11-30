@@ -1,7 +1,7 @@
 # tssdk SSE 架构统一改造方案（评审稿）
 
 - 状态：**待评审，不执行**
-- 参照规范：[`docs/aimail-host-sse-contract.md`](aimail-host-sse-contract.md)
+- 参照规范：[`docs/aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.md)（v1 已废弃，见该文横幅）
 - 参照实现：DSH SSE adapter（`tssdk/packages/agent-aimail/src/dsh/`）
 - 目标：把 DSH 的“Agent 内激活 + workspace 绑定 + SSE 收信”抽取为 tssdk
   的公共运行时，再让 Pi / OpenClaw 以薄适配层接入；新运行时**不依赖 CLI**。
