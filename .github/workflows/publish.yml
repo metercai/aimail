@@ -372,6 +372,14 @@ jobs:
         with:
           toolchain: 1.98.1
 
+      - name: Stage package resources (maturin packages whatever sits under python-source)
+        # `python/aimail/resources/` is a staged copy of the canonical repo-root `resources/`
+        # (skills + board), gitignored and produced by the same stager the npm package uses.
+        # Without this step the wheel builds fine and ships NO skills — a clean checkout, which
+        # is every CI runner, has nothing to package. Found by the first dry-run: the verifier
+        # asserted `aimail/resources/skills` and the wheel did not contain it.
+        run: bash tests/L0/stage-resources.sh
+
       - name: 'Build wheel (maturin: python/aimail/** + aimail/_core.abi3.so in ONE artifact)'
         run: python3 -m maturin build --release --out dist/
 
