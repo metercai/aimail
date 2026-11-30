@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alias;
+pub mod thread_ledger;
 
 use std::collections::BTreeMap;
 use std::io::Write as _;

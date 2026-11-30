@@ -792,6 +792,12 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > （都是 V2 之前激活留下的）。两个字段改为 `#[serde(default)]` 并注明来源——否则内核读不了现场存在的
 > 五分之一到四分之一的 binding。这正是"用现场数据当判据"比"用自己造的例子"值得的地方。
 >
+> **thread 台账已落地**（2026-12-01）：`anchor/<xx>/<sha256(root)>.json`（`{root, anchor, workspace_path,
+> session_id, updated_at}`）与 `resolve_thread` 的三分支——无记录 ⇒ `New`；同锚且非空 ⇒ `Followup`（复用记录的
+> session，**空锚记录向上兼容**，锚点出现前建的线程升级后仍可用）；异锚 ⇒ `AnchorMoved`，**必须带出旧锚**
+> 供 `anchor-moved` 标记，且旧 session 永不再碰。宿主机没有 workspace ⇒ 空锚 ⇒ 永不报 moved。
+> 损坏或空对象一律读作"无记录"，不让记账破坏投递。7 个测试覆盖上述全部分支。
+>
 > **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
 > （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 

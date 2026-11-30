@@ -67,6 +67,7 @@ dependencies = [
  "aimail-types",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
