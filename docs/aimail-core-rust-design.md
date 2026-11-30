@@ -706,6 +706,10 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 | `check-abidiff` | L0 | FFI 面与 `ffi/` 声明不符（防“悄悄改了 Python 看到的形状”） |
 | 既有 `check-contract-single-source` / `check-file-ownership` / `check-legacy-push-scope` | L0 | 白名单改指 `rust/crates/aimail-contract`，语义不变 |
 
+> 已接入（2026-12-01）：`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test` 已进
+> `tests/L0/run.sh`（fail-closed：`rust/` 存在但工具链缺失即判 FAIL，绝不 skip），CI 由 `gate.yml` 安装
+> `rust/rust-toolchain.toml` 钉住的版本。`xtask gen/vectors` 与 `check-core-boundary.py` 仍是 M1.3 待落地项。
+
 ---
 
 ## 11. 迁移路线（每个阶段独立可回滚、可发布）

@@ -49,6 +49,21 @@ if [ "$_lps_rc" -ne 0 ]; then
   echo "[L0] FAIL: legacy-push scope rc=$_lps_rc (1=regressed, 2=cannot-judge; fail-closed)"
   exit 1
 fi
+
+# Shared Rust kernel (M1): the kernel crates are part of the SDK, so they are part of L0.
+# Fail-closed: once rust/ exists, a missing toolchain is a GAP that fails the gate, never a skip —
+# a green gate that never compiled the kernel would be the worst possible answer.
+if [ -f rust/Cargo.toml ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "[L0] FAIL: rust/ exists but cargo is not installed (fail-closed; see rust/rust-toolchain.toml)"
+    exit 1
+  fi
+  echo "═══ [L0] rust kernel: fmt + clippy + tests ═══"
+  ( cd rust && cargo fmt --all --check ) || { echo "[L0] FAIL: cargo fmt --check"; exit 1; }
+  ( cd rust && cargo clippy --all-targets -- -D warnings ) || { echo "[L0] FAIL: cargo clippy"; exit 1; }
+  ( cd rust && cargo test ) || { echo "[L0] FAIL: cargo test"; exit 1; }
+  echo "[L0] rust kernel: fmt/clippy/test green"
+fi
 # Zero-bridge symbol ratchet (2026-09-28 SDK de-bridging, owner ruling): Environment (bridge/routing) is self-held by CLI ——
 # SDK only does best-effort "inbound live/down" notification (`aimail address -a <addr> --inbound-live`).
 # Static negative assertions four (hit = 0): ① AST identifiers in pysdk/**/*.py ② tssdk/packages/*/src + test

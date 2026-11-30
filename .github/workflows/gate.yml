@@ -6,7 +6,8 @@ name: gate
 #   gate.yml          ← this file. There is ONE judgement file for a commit: this one. It runs
 #                       contract single-source, zero-bridge,
 #                       file-ownership, docs↔impl, pytest (all suites), tssdk build +
-#                       vitest. Also reused by publish.yml as the pre-release gate
+#                       vitest, and the shared Rust kernel (fmt + clippy + tests).
+#                       Also reused by publish.yml as the pre-release gate
 #                       (workflow_call), so the gate is written in exactly one place.
 #   publish.yml       single release entry point (workflow_dispatch): gate → npm → PyPI
 #                       → registry-ready → L3. The publish file name is bound on the
@@ -27,6 +28,7 @@ on:
     paths:
       - "pysdk/**"
       - "tssdk/**"
+      - "rust/**"
       - "tests/**"
       - "*.sh"
       - "pyproject.toml"
@@ -35,6 +37,7 @@ on:
     paths:
       - "pysdk/**"
       - "tssdk/**"
+      - "rust/**"
       - "tests/**"
       - "*.sh"
       - "pyproject.toml"
@@ -66,7 +69,16 @@ jobs:
       - name: pnpm install (tssdk workspace)
         working-directory: tssdk
         run: pnpm install --frozen-lockfile
-      - name: L0 gate (contract single-source · zero-bridge · file-ownership · docs · pytest · tssdk build+vitest)
+      # rust/ is part of the SDK, so it is judged by the same gate. The toolchain comes from
+      # rust/rust-toolchain.toml, which is why no version is written here: one place to bump.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: L0 gate (contract · zero-bridge · file-ownership · docs · pytest · tssdk · rust kernel)
         run: bash tests/L0/run.sh
 
   plugin-artifact:
