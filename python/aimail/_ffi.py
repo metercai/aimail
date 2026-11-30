@@ -21,7 +21,7 @@ from typing import Any
 #: ABI major this Python code was written against. Generated from `aimail-contract`
 #: (see `cargo xtask gen`) so it cannot drift from the Rust constant by hand.
 from ._contract_generated import ABI_MAJOR as EXPECTED_ABI_MAJOR
-from ._contract_generated import CAPABILITY_BITS
+from ._contract_generated import AUDIT_TEMPLATES_DID, CAPABILITY_BITS
 
 _INSTALL_HINT = (
     "This looks like a wheel built for a different ABI. Reinstall the published package "
@@ -69,6 +69,28 @@ def capabilities() -> dict[str, Any]:
     return caps
 
 
+def audit_templates() -> tuple[str, ...]:
+    """The audit line templates the kernel reserved (F23).
+
+    M1 registers the shapes; M2 onward fills the placeholders. Reading them from the shim means
+    a frontend cannot invent a seventh template or spell one differently.
+    """
+    return tuple(AUDIT_TEMPLATES_DID)
+
+
+def contract_surface() -> dict[str, Any]:
+    """ABI + capabilities in one report (F24: the two are reported together).
+
+    A frontend that logs one without the other cannot tell "old build" from "built without the
+    feature", which is the confusion this pair exists to remove.
+    """
+    major, minor = abi_version()
+    return {
+        "abi": {"major": major, "minor": minor},
+        "capabilities": capabilities(),
+    }
+
+
 def core_module() -> Any:
     """The extension module itself, for call sites that need it directly."""
     return _core
@@ -76,6 +98,8 @@ def core_module() -> Any:
 
 __all__ = [
     "EXPECTED_ABI_MAJOR",
+    "audit_templates",
+    "contract_surface",
     "CoreUnavailable",
     "abi_version",
     "capabilities",

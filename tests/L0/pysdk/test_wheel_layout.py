@@ -167,6 +167,12 @@ def test_native_module_is_inside_and_importable(wheel: Path, tmp_path: Path) -> 
         "assert v[0] == ffi.EXPECTED_ABI_MAJOR, v;"
         "assert set(caps) == {'did-sign', 'did-verify', 'sealed-v1', 'did-http-auth'}, caps;"
         "assert not any(caps.values()), caps;"
+        "surf = ffi.contract_surface();"
+        "assert surf['abi']['major'] == ffi.EXPECTED_ABI_MAJOR, surf;"
+        "assert surf['capabilities'] == caps, surf;"
+        "tpl = ffi.audit_templates();"
+        "assert len(tpl) == 6, tpl;"
+        "assert all(x.startswith('[aimail-') and '{' in x for x in tpl), tpl;"
         "print('ok', v, sorted(caps))"
     )
     env = dict(os.environ)

@@ -13,3 +13,13 @@ export const AGENT_SKILL_NAME = 'agentmail'
 export const AGENT_TOOLSET_NAME = 'agentmail'
 export const BINDING_FILE = 'agentmail.json'
 export const POINTER_FILE = '.agentmail'
+
+// Audit templates reserved in M1 (F23). M2 onward may only fill placeholders.
+export const AUDIT_TEMPLATES_DID = [
+  '[aimail-did] verify addr={addr} result={result} integrity={integrity} address={address} reason={reason}',
+  '[aimail-did] dropped id={mail_id} reason={reason} audit=did/rejected/{mail_id}.json (acked)',
+  '[aimail-did] anchor addr={addr} type={anchor_type} anchor={anchor_id} state={state}',
+  '[aimail-did] seal addr={addr} level={level} slots={slots} result={result}',
+  '[aimail-auth] scheme={hmac|did} did={did8} nonce={n8} result={ok|replay}',
+  '[aimail-did] rotate addr={addr} purpose={purpose} from={old8} to={new8}',
+] as const

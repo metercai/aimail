@@ -112,6 +112,15 @@ fn python_shim() -> String {
     for (name, value) in aimail_contract::naming::ALL {
         let _ = writeln!(out, "{name} = \"{value}\"");
     }
+    let _ = writeln!(
+        out,
+        "\n# Audit templates reserved in M1 (F23). M2 onward may only fill placeholders."
+    );
+    let _ = writeln!(out, "AUDIT_TEMPLATES_DID = (");
+    for template in aimail_contract::AUDIT_TEMPLATES_DID {
+        let _ = writeln!(out, "    \"{template}\",");
+    }
+    let _ = writeln!(out, ")");
     out
 }
 
@@ -157,6 +166,15 @@ fn ts_shim() -> String {
     for (name, value) in aimail_contract::naming::ALL {
         let _ = writeln!(out, "export const {name} = '{value}'");
     }
+    let _ = writeln!(
+        out,
+        "\n// Audit templates reserved in M1 (F23). M2 onward may only fill placeholders."
+    );
+    let _ = writeln!(out, "export const AUDIT_TEMPLATES_DID = [");
+    for template in aimail_contract::AUDIT_TEMPLATES_DID {
+        let _ = writeln!(out, "  '{template}',");
+    }
+    let _ = writeln!(out, "] as const");
     out
 }
 

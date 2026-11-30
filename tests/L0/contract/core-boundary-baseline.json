@@ -9,7 +9,6 @@
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
   "signing": {
-   "python/aimail/_resources_release.py": 1,
    "python/aimail/aimail_base.py": 10,
    "python/aimail/aimail_board.py": 3,
    "python/aimail/aimail_tools.py": 1,
@@ -33,9 +32,9 @@
   }
  },
  "sizes": {
-  "py-core": 8497,
-  "py-plugins": 1531,
-  "ts-core": 7763,
+  "py-core": 7890,
+  "py-plugins": 1250,
+  "ts-core": 7748,
   "ts-runtime": 475,
   "ts-hosts": 4548
  }
