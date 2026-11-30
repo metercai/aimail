@@ -16,3 +16,6 @@ aimail-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+# FTS: the same engine the shipped Python uses (sqlite3), bundled so the kernel does not
+# depend on whatever sqlite a host happens to ship.
+rusqlite = { version = "0.31", features = ["bundled"] }

@@ -17,6 +17,7 @@
 
 pub mod alias;
 pub mod ledger;
+pub mod search;
 pub mod snapshot;
 pub mod thread_ledger;
 
@@ -54,6 +55,8 @@ pub enum StoreError {
     Io(std::io::Error, PathBuf),
     /// A file exists but does not parse (corruption is never "absent").
     Corrupt(PathBuf, serde_json::Error),
+    /// The search index failed. The index is a cache, so this never means mail was lost.
+    Sqlite(PathBuf, String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -61,6 +64,7 @@ impl std::fmt::Display for StoreError {
         match self {
             Self::Io(error, path) => write!(f, "{}: {error}", path.display()),
             Self::Corrupt(path, error) => write!(f, "{}: {error}", path.display()),
+            Self::Sqlite(path, detail) => write!(f, "{}: {detail}", path.display()),
         }
     }
 }
