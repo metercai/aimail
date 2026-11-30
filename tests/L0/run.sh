@@ -62,7 +62,11 @@ if [ -f rust/Cargo.toml ]; then
   ( cd rust && cargo fmt --all --check ) || { echo "[L0] FAIL: cargo fmt --check"; exit 1; }
   ( cd rust && cargo clippy --all-targets -- -D warnings ) || { echo "[L0] FAIL: cargo clippy"; exit 1; }
   ( cd rust && cargo test ) || { echo "[L0] FAIL: cargo test"; exit 1; }
-  echo "[L0] rust kernel: fmt/clippy/test green"
+  # Generated shims (M1.3): the py/ts mirrors of aimail-contract must equal what the Rust
+  # constants produce. `--check` never writes, so a stale shim fails the commit instead of
+  # being silently repaired under the reviewer's feet.
+  ( cd rust && cargo xtask gen --check ) || { echo "[L0] FAIL: cargo xtask gen --check (regenerate with `cd rust && cargo xtask gen`)"; exit 1; }
+  echo "[L0] rust kernel: fmt/clippy/test green; generated shims match aimail-contract"
 fi
 # Zero-bridge symbol ratchet (2026-09-28 SDK de-bridging, owner ruling): Environment (bridge/routing) is self-held by CLI ——
 # SDK only does best-effort "inbound live/down" notification (`aimail address -a <addr> --inbound-live`).

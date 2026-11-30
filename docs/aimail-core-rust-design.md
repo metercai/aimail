@@ -724,9 +724,16 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 | `check-abidiff` | L0 | FFI 面与 `ffi/` 声明不符（防“悄悄改了 Python 看到的形状”） |
 | 既有 `check-contract-single-source` / `check-file-ownership` / `check-legacy-push-scope` | L0 | 白名单改指 `rust/crates/aimail-contract`，语义不变 |
 
-> 已接入（2026-12-01）：`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test` 已进
-> `tests/L0/run.sh`（fail-closed：`rust/` 存在但工具链缺失即判 FAIL，绝不 skip），CI 由 `gate.yml` 安装
-> `rust/rust-toolchain.toml` 钉住的版本。`xtask gen/vectors` 与 `check-core-boundary.py` 仍是 M1.3 待落地项。
+> 已接入（2026-12-01）：`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test` /
+> **`cargo xtask gen --check`** 已进 `tests/L0/run.sh`（fail-closed：`rust/` 存在但工具链缺失即判 FAIL，绝不 skip），
+> CI 由 `gate.yml` 安装 `rust/rust-toolchain.toml` 钉住的版本。
+>
+> `xtask gen` 目前只生成**内核已经拥有**的那部分常量（ABI、四个能力位名、DID 头名/参数名、`Content-v1` 首行），
+> 产出 `python/aimail/_contract_generated.py` 与 `tssdk/.../src/core/contract-generated.ts`；
+> `_ffi.py` 的 ABI 断言与能力位名都以生成物为准，所以这条链今天就有牙齿（改 Rust 常量不重新生成 ⇒ L0 红）。
+> **尚未落地**：`xtask vectors` 只有清单能力（无向量时以 rc=2 明说"无可判定"，故意不接进 L0）；
+> `check-core-boundary.py`（适配层禁令 + 行数上限）与命名面（skill/toolset/binding/pointer 四个常量）的迁移，
+> 仍属 M1.3 剩余部分。
 
 ---
 

@@ -18,8 +18,10 @@ from __future__ import annotations
 
 from typing import Any
 
-#: ABI major this Python code was written against. Must equal the extension's major.
-EXPECTED_ABI_MAJOR = 1
+#: ABI major this Python code was written against. Generated from `aimail-contract`
+#: (see `cargo xtask gen`) so it cannot drift from the Rust constant by hand.
+from ._contract_generated import ABI_MAJOR as EXPECTED_ABI_MAJOR
+from ._contract_generated import CAPABILITY_BITS
 
 _INSTALL_HINT = (
     "This looks like a wheel built for a different ABI. Reinstall the published package "
@@ -52,8 +54,19 @@ def abi_version() -> tuple[int, int]:
 
 
 def capabilities() -> dict[str, Any]:
-    """The four feature bits this build reports (rule F24). M1: all ``False``."""
-    return dict(_core.capabilities())
+    """The four feature bits this build reports (rule F24). M1: all ``False``.
+
+    The names are checked against the generated shim: a build whose Rust constants and Python
+    mirror disagree is a build that would report a bit the other side cannot read.
+    """
+    caps = dict(_core.capabilities())
+    if set(caps) != set(CAPABILITY_BITS):
+        raise CoreUnavailable(
+            f"capability bits disagree: extension reports {sorted(caps)}, "
+            f"generated shim says {sorted(CAPABILITY_BITS)}. "
+            "Run `cargo xtask gen` and rebuild."
+        )
+    return caps
 
 
 def core_module() -> Any:

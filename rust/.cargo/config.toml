@@ -1,0 +1,3 @@
+# `cargo xtask <cmd>` is the repo's own tool runner (generators + gates).
+[alias]
+xtask = "run --quiet --package xtask --"
