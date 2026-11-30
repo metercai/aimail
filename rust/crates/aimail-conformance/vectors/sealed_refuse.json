@@ -1,0 +1,11 @@
+{
+  "why": "F13 / N2 / N28: enc= is a version bit. Absent and none must be byte-identical to the pre-sealed format; sealed-v1 must be REFUSED by an implementation that cannot open it, and an unknown enc is not_verifiable — never verified.",
+  "cases": [
+    {"first_line": "Content-v1", "expect": "ok", "expect_encoding": "absent"},
+    {"first_line": "Content-v1\n", "expect": "ok", "expect_encoding": "absent"},
+    {"first_line": "Content-v1 enc=none", "expect": "ok", "expect_encoding": "none"},
+    {"first_line": "Content-v1 enc=sealed-v1", "expect": "sealed_unsupported"},
+    {"first_line": "Content-v1 enc=sealed-v9", "expect": "not_verifiable"},
+    {"first_line": "NotContent", "expect": "not_verifiable"}
+  ]
+}

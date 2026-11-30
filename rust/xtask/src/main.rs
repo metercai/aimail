@@ -254,43 +254,176 @@ fn run_check(what: &str, files: &[Generated]) -> ExitCode {
     }
 }
 
-/// Vector directory, shared with the conformance crate once it exists.
-const VECTORS_DIR: &str = "crates/aimail-conformance/vectors";
+/// Vector directory (design §10.2). The vectors are data; this command is the executor until
+/// the conformance crate exists — then it moves there and both languages call it.
+const VECTORS_DIR: &str = "rust/crates/aimail-conformance/vectors";
 
 fn run_vectors(check: bool) -> ExitCode {
-    let dir = Path::new(VECTORS_DIR);
-    let mut names: Vec<String> = Vec::new();
+    let dir = repo_root().join(VECTORS_DIR);
+    let mut files: Vec<PathBuf> = Vec::new();
     if dir.is_dir() {
-        match std::fs::read_dir(dir) {
+        match std::fs::read_dir(&dir) {
             Ok(entries) => {
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                        names.push(path.display().to_string());
+                        files.push(path);
                     }
                 }
             }
             Err(error) => {
-                eprintln!("cannot read {VECTORS_DIR}: {error}");
+                eprintln!("cannot read {}: {error}", dir.display());
                 return ExitCode::FAILURE;
             }
         }
     }
-    names.sort();
-    if names.is_empty() {
-        // Honest verdict: there is nothing to judge yet, and "nothing" must not read as "pass".
+    files.sort();
+
+    if files.is_empty() {
+        // Honest verdict: nothing to judge, and "nothing" must not read as "pass".
         eprintln!(
-            "[vectors] no vectors registered under {VECTORS_DIR} yet (M1.4 adds the DID set); \
-             this command is not wired into L0 until then, because a gate that cannot fail is noise"
+            "[vectors] no vectors registered under {VECTORS_DIR} yet; a gate that cannot fail is noise"
         );
         return ExitCode::from(2);
     }
-    println!("[vectors] {} registered vector file(s):", names.len());
-    for name in &names {
-        println!("  {name}");
+
+    let mut failures = 0;
+    let mut cases = 0;
+    for file in &files {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+        let raw = match std::fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(error) => {
+                eprintln!("[vectors] {name}: cannot read ({error})");
+                failures += 1;
+                continue;
+            }
+        };
+        let json: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("[vectors] {name}: invalid JSON ({error})");
+                failures += 1;
+                continue;
+            }
+        };
+        let (ran, bad) = match name {
+            "sealed_refuse.json" => run_sealed_refuse(&json),
+            "did_constants.json" => run_did_constants(&json),
+            other => {
+                eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
+                (0, 1)
+            }
+        };
+        cases += ran;
+        failures += bad;
+        if bad == 0 {
+            println!("[vectors] {name}: {ran} case(s) pass");
+        }
     }
-    if check {
-        println!("[vectors] listing only — the runner arrives with M1.4's vector set");
+
+    if failures == 0 {
+        println!(
+            "[vectors] PASS — {cases} case(s) across {} file(s){}",
+            files.len(),
+            if check {
+                ""
+            } else {
+                " (--check is the default verdict; writing is not a thing here)"
+            }
+        );
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("[vectors] FAIL: {failures} failing case(s)");
+        ExitCode::FAILURE
     }
-    ExitCode::SUCCESS
+}
+
+fn run_sealed_refuse(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] sealed_refuse.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let line = case
+            .get("first_line")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let expect = case.get("expect").and_then(|v| v.as_str()).unwrap_or("");
+        let actual = aimail_protocol::parse_content_v1(line);
+        let ok = match (expect, &actual) {
+            ("ok", Ok(header)) => {
+                let want = case
+                    .get("expect_encoding")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("absent");
+                let got = match header.encoding {
+                    aimail_protocol::ContentEncoding::Absent => "absent",
+                    aimail_protocol::ContentEncoding::None => "none",
+                    aimail_protocol::ContentEncoding::SealedV1 => "sealed-v1",
+                };
+                got == want
+            }
+            ("sealed_unsupported", Err(error)) => {
+                error.reason() == aimail_types::Reason::SealedUnsupported
+            }
+            ("not_verifiable", Err(error)) => error.reason() == aimail_types::Reason::NotVerifiable,
+            _ => false,
+        };
+        if !ok {
+            bad += 1;
+            eprintln!("  ✗ sealed_refuse: {line:?} expected {expect}, got {actual:?}");
+        }
+    }
+    (ran, bad)
+}
+
+fn run_did_constants(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(expected) = json.get("constants").and_then(|c| c.as_object()) else {
+        eprintln!("[vectors] did_constants.json: no constants object");
+        return (0, 1);
+    };
+    let mut check = |name: &str, actual: serde_json::Value| {
+        ran += 1;
+        match expected.get(name) {
+            Some(want) if want == &actual => {}
+            Some(want) => {
+                bad += 1;
+                eprintln!("  ✗ did_constants: {name} expected {want}, got {actual}");
+            }
+            None => {
+                bad += 1;
+                eprintln!("  ✗ did_constants: {name} is not covered by the vector");
+            }
+        }
+    };
+    check(
+        "DID_SIGNATURE_HEADER",
+        serde_json::json!(aimail_contract::DID_SIGNATURE_HEADER),
+    );
+    check(
+        "DID_SIGNATURE_PARAM_RCPT",
+        serde_json::json!(aimail_contract::DID_SIGNATURE_PARAM_RCPT),
+    );
+    check(
+        "DID_SIGNATURE_PARAMS",
+        serde_json::json!(aimail_contract::DID_SIGNATURE_PARAMS),
+    );
+    check(
+        "CONTENT_V1_FIRST_LINE",
+        serde_json::json!(aimail_contract::CONTENT_V1_FIRST_LINE),
+    );
+    check(
+        "CAPABILITY_BITS",
+        serde_json::json!(aimail_contract::CAPABILITY_BITS),
+    );
+    for (name, value) in aimail_contract::naming::ALL {
+        check(name, serde_json::json!(value));
+    }
+    (ran, bad)
 }

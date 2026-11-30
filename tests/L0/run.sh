@@ -66,6 +66,9 @@ if [ -f rust/Cargo.toml ]; then
   # constants produce. `--check` never writes, so a stale shim fails the commit instead of
   # being silently repaired under the reviewer's feet.
   ( cd rust && cargo xtask gen --check ) || { echo "[L0] FAIL: cargo xtask gen --check (regenerate with `cd rust && cargo xtask gen`)"; exit 1; }
+  # Conformance vectors (M1.4): every registered vector file must have an executor and pass.
+  # A vector nobody runs is worse than no vector, so the runner refuses unknown files.
+  ( cd rust && cargo xtask vectors --check ) || { echo "[L0] FAIL: cargo xtask vectors"; exit 1; }
   echo "[L0] rust kernel: fmt/clippy/test green; generated shims match aimail-contract"
 fi
 # Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.

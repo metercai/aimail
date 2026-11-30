@@ -757,8 +757,15 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > 边界门禁也随之修正了一处口径：**生成物与 `_*.py` 私有 shim 不再计入适配层体量**——
 > 否则 ratchet 会去惩罚生成器而不是它要盯的手写代码（本次改动就被它抓到过一次，属于按设计工作）。
 >
-> **尚未落地**：`xtask vectors` 只有清单能力（无向量时 rc=2 明说"无可判定"，故意不接进 L0），
-> 等 M1.4 的 DID 向量集一起进闸门。
+> **向量执行器已落地并接入 L0**（2026-12-01）：`xtask vectors` 现在是真执行器——
+> `sealed_refuse.json`（6 例：`enc=` 缺省/`none` 字节相同、`sealed-v1` 必被拒为 `sealed_unsupported`、
+> 未知 `enc` 归 `not_verifiable`）与 `did_constants.json`（9 项 wire 值 vs 内核常量）。
+> **没有执行器的向量文件一律判失败**——没人跑的向量比没有向量更糟。向量目录无文件时仍 rc=2。
+> 新增 `aimail-protocol` crate 承载 F13（`Content-v1` 版本位解析/渲染）与 `rh`（收件人哈希：
+> 小写、排序、去重后对 `To ∪ Cc` 取 `sha256:`），6 个单测 + 向量双覆盖。
+>
+> **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
+> （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 
 ---
 
