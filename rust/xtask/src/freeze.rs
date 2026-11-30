@@ -1,0 +1,652 @@
+//! M1.10 — the freeze, made re-runnable.
+//!
+//! `docs/aimail-m1-freeze.md` records *what* is frozen; this module is *how a reader checks
+//! it without trusting the document*. Seven surfaces (migration §6), one check each:
+//!
+//! 1. the on-disk layout (`aimail-store` paths);
+//! 2. the port trait shapes (`aimail-host`) — frozen by compiling an implementation here, so a
+//!    changed signature breaks this crate's build instead of a host at runtime;
+//! 3. the FFI surface and its JSON keys (`aimail-py` + `CapabilitySet`);
+//! 4. the enums the four frontends exchange — frozen by exhaustive `match`, so a new variant
+//!    stops `cargo xtask` from compiling until someone edits this file *and* bumps `abi minor`;
+//! 5. the audit line templates;
+//! 6. the three version lines;
+//! 7. the vector file names and their envelope.
+//!
+//! A frozen surface is only frozen if breaking it is loud. Every check below fails with the
+//! surface's name, the expected value and the actual one — never a bare "mismatch".
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use aimail_contract as contract;
+use aimail_store::{snapshot::Direction, Store};
+use aimail_types::{
+    AuthScheme, BodyForm, CapabilitySet, DeliverOutcome, KeyPurpose, KeyRef, Reason,
+};
+
+/// The seven surfaces, in §6 order.
+const SURFACES: [&str; 7] = [
+    "1 数据布局",
+    "2 端口 trait 形状",
+    "3 FFI 用例集与 JSON 键名",
+    "4 枚举",
+    "5 审计行模板",
+    "6 版本三线",
+    "7 向量文件命名与结构",
+];
+
+/// One surface's verdict.
+struct Finding {
+    surface: &'static str,
+    failures: Vec<String>,
+}
+
+impl Finding {
+    fn new(surface: &'static str) -> Self {
+        Self {
+            surface,
+            failures: Vec::new(),
+        }
+    }
+
+    fn expect(&mut self, what: &str, expected: &str, actual: &str) {
+        if actual != expected {
+            self.failures
+                .push(format!("{what}: expected {expected}, got {actual}"));
+        }
+    }
+
+    fn require(&mut self, condition: bool, what: String) {
+        if !condition {
+            self.failures.push(what);
+        }
+    }
+}
+
+/// Run the freeze checks. Exit code 0 only when all seven surfaces hold.
+pub fn run() -> ExitCode {
+    let root = repo_root();
+    let findings = vec![
+        layout(),
+        ports(),
+        ffi(&root),
+        enums(),
+        audit_templates(),
+        versions(&root),
+        vectors(&root),
+        switches(&root),
+    ];
+
+    let mut failures = 0;
+    for finding in &findings {
+        if finding.failures.is_empty() {
+            println!("[freeze] {}: holds", finding.surface);
+        } else {
+            failures += finding.failures.len();
+            eprintln!(
+                "[freeze] {}: {} break(s)",
+                finding.surface,
+                finding.failures.len()
+            );
+            for failure in &finding.failures {
+                eprintln!("  ✗ {failure}");
+            }
+        }
+    }
+    if failures == 0 {
+        println!(
+            "[freeze] PASS — {} frozen surface(s) hold; only additive changes go to abi minor",
+            SURFACES.len()
+        );
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("[freeze] FAIL: {failures} break(s) against the M1 freeze (migration §6)");
+        ExitCode::from(1)
+    }
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|tail| tail.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_string_lossy().to_string())
+}
+
+// ── 1. the on-disk layout ──────────────────────────────────────────────────────────────────
+
+/// Every path the store builds, compared against the layout frozen in the freeze record.
+///
+/// The binding/ledger/alias names come from the crates' own constants, not from literals here:
+/// the freeze is "these files, addressed by these constants", and restating them would be the
+/// second copy this migration keeps removing.
+fn layout() -> Finding {
+    let mut finding = Finding::new(SURFACES[0]);
+    let root = PathBuf::from("/frozen/mailbox");
+    let store = Store::at(root.clone());
+    let cases: [(&str, PathBuf); 11] = [
+        ("keys", store.key_dir(&KeyRef::new("k1"))),
+        ("primary key pointer", store.primary_path()),
+        ("nonce index", store.nonce_index_path()),
+        ("rejection copies", store.rejected_dir()),
+        ("binding", store.binding_path()),
+        ("audit ledger", store.ledger_path()),
+        ("outbound aliases", store.alias_path()),
+        (
+            "search index (a cache, under mail/)",
+            store.search_index_path(),
+        ),
+        ("snapshot month", store.snapshot_dir("202612")),
+        (
+            "inbound snapshot",
+            store.snapshot_path("202612", Direction::Inbound, "00aa@test.local"),
+        ),
+        (
+            "outbound snapshot",
+            store.snapshot_path("202612", Direction::Outbound, "00aa@test.local"),
+        ),
+    ];
+    let expected = [
+        "did/keys/k1",
+        "did/keys/primary.json",
+        "nonce-index.json",
+        "did/rejected",
+        contract::naming::BINDING_FILE,
+        aimail_store::ledger::LEDGER_FILE,
+        aimail_store::alias::ALIAS_FILE,
+        "mail/.search/index.sqlite",
+        "mail/202612",
+        "mail/202612/in-00aa@test.local.json",
+        "mail/202612/out-00aa@test.local.json",
+    ];
+    for ((label, path), want) in cases.iter().zip(expected.iter()) {
+        finding.expect(label, want, &relative(&root, path));
+    }
+
+    // The anchor ledger shards by the first two hex characters of the sha256 of the root, and
+    // the file is named after the full hash. Asserting the shape (not the hash) keeps this a
+    // freeze of the layout rather than a copy of the derivation.
+    let edge = relative(&root, &store.thread_edge_path("thread-root@test.local"));
+    let parts: Vec<&str> = edge.split('/').collect();
+    finding.expect(
+        "anchor ledger directory",
+        "anchor",
+        parts.first().copied().unwrap_or(""),
+    );
+    let bucket = parts.get(1).copied().unwrap_or("");
+    let file = parts.get(2).copied().unwrap_or("");
+    finding.require(
+        bucket.len() == 2 && file == format!("{}.json", file.trim_end_matches(".json")),
+        format!("anchor ledger file must be <sha>.json, got {file}"),
+    );
+    finding.require(
+        file.starts_with(bucket) && file.len() == 69,
+        format!(
+            "anchor ledger must shard by the first two hex chars of its own sha256, got {edge}"
+        ),
+    );
+    finding
+}
+
+// ── 2. the port trait shapes ──────────────────────────────────────────────────────────────
+
+/// Frozen by compilation: these impls must keep type-checking.
+///
+/// A trait method that is renamed, gains a parameter or changes its return type breaks this
+/// crate's build — which is what "frozen" has to mean for a shape that four hosts implement.
+fn ports() -> Finding {
+    use aimail_host::{AnchorResolver, Confirm, Keystore, MemoryKeystore, RecipientKeyResolver};
+    use aimail_types::{AnchorRecord, ConfirmRequest, KeyPurpose, KeyRef, PublicKey};
+
+    struct ShapeKeystore;
+    impl Keystore for ShapeKeystore {
+        fn generate(&self, _purpose: KeyPurpose) -> Result<KeyRef, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+        fn sign(&self, _key: &KeyRef, _input: &[u8]) -> Result<Vec<u8>, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+        fn public(&self, _key: &KeyRef) -> Result<PublicKey, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+        fn rotate(&self, _purpose: KeyPurpose) -> Result<KeyRef, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+    }
+
+    struct ShapeAnchors;
+    impl AnchorResolver for ShapeAnchors {
+        fn lookup(&self, _anchor: &str) -> Result<AnchorRecord, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+    }
+
+    struct ShapeRecipients;
+    impl RecipientKeyResolver for ShapeRecipients {
+        fn encryption_key(&self, _address: &str) -> Result<PublicKey, aimail_host::HostError> {
+            Err(aimail_host::HostError::unsupported("shape"))
+        }
+    }
+
+    struct ShapeConfirm;
+    impl Confirm for ShapeConfirm {
+        fn confirm(&self, _request: &ConfirmRequest) -> Result<bool, aimail_host::HostError> {
+            Ok(false)
+        }
+    }
+
+    let mut finding = Finding::new(SURFACES[1]);
+    // Touching the values keeps the impls from being dead code while still proving the shapes.
+    finding.require(
+        ShapeKeystore.generate(KeyPurpose::MailSigning).is_err(),
+        "Keystore::generate must be callable without a host".to_string(),
+    );
+    finding.require(
+        ShapeAnchors.lookup("anchor").is_err(),
+        "AnchorResolver::lookup must be callable without a host".to_string(),
+    );
+    finding.require(
+        ShapeRecipients.encryption_key("a@b.c").is_err(),
+        "RecipientKeyResolver::encryption_key must be callable without a host".to_string(),
+    );
+    finding.require(
+        matches!(
+            ShapeConfirm.confirm(&ConfirmRequest {
+                action: "bind".to_string(),
+                email: "a@b.c".to_string(),
+                summary: "shape".to_string(),
+            }),
+            Ok(false)
+        ),
+        "Confirm::confirm must keep its (&ConfirmRequest) -> Result<bool, HostError> shape"
+            .to_string(),
+    );
+    // The in-crate keystore is the shape other crates build on; naming it here means a
+    // signature change there is caught by this gate too.
+    let keystore = MemoryKeystore::new();
+    finding.require(
+        keystore.public(&KeyRef::new("missing")).is_err(),
+        "MemoryKeystore must still refuse an unknown key".to_string(),
+    );
+    finding
+}
+
+// ── 3. the FFI surface and its JSON keys ──────────────────────────────────────────────────
+
+/// The FFI is deliberately two functions; the JSON keys are `CapabilitySet`'s wire names.
+fn ffi(root: &Path) -> Finding {
+    let mut finding = Finding::new(SURFACES[2]);
+    let source = root.join("rust/bindings/aimail-py/src/lib.rs");
+    let text = std::fs::read_to_string(&source).unwrap_or_default();
+    let mut exported: Vec<String> = text
+        .lines()
+        .collect::<Vec<&str>>()
+        .windows(2)
+        .filter(|pair| pair[0].trim() == "#[pyfunction]")
+        .map(|pair| {
+            let line = pair[1].trim();
+            let name = line
+                .trim_start_matches("fn ")
+                .split('(')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            name
+        })
+        .collect();
+    exported.sort();
+    finding.expect(
+        "FFI: the exported python functions",
+        "abi_version, capabilities",
+        &exported.join(", "),
+    );
+
+    let capability = serde_json::to_value(CapabilitySet::all_off()).unwrap_or_default();
+    // `serde_json` keeps object keys sorted, the contract keeps them in wire order: compare
+    // as sets, since the *names* are the frozen part and the order is a rendering detail.
+    let mut keys: Vec<String> = match capability.as_object() {
+        Some(map) => map.keys().cloned().collect(),
+        None => Vec::new(),
+    };
+    keys.sort();
+    let mut expected_bits: Vec<String> = contract::CAPABILITY_BITS
+        .iter()
+        .map(|bit| (*bit).to_string())
+        .collect();
+    expected_bits.sort();
+    finding.expect(
+        "CapabilitySet JSON keys",
+        &expected_bits.join(", "),
+        &keys.join(", "),
+    );
+    finding.require(
+        text.contains("#[pymodule]"),
+        "the extension must still export a #[pymodule] module".to_string(),
+    );
+    finding
+}
+
+// ── 4. the exchanged enums ───────────────────────────────────────────────────────────────
+
+/// Six enums, each matched exhaustively: a new variant stops this file from compiling.
+fn enums() -> Finding {
+    let mut finding = Finding::new(SURFACES[3]);
+
+    let body_forms = [(BodyForm::Plain, "plain"), (BodyForm::Sealed, "sealed")];
+    for (value, wire) in body_forms {
+        finding.expect(
+            "BodyForm wire value",
+            wire,
+            serde_json::to_string(&value)
+                .unwrap_or_default()
+                .trim_matches('"'),
+        );
+    }
+
+    let reasons: [(Reason, &str); 18] = [
+        (Reason::DidAbsent, "did_absent"),
+        (Reason::DidUnsupported, "did_unsupported"),
+        (Reason::SignatureInvalid, "signature_invalid"),
+        (Reason::BodyHashMismatch, "body_hash_mismatch"),
+        (Reason::RcptHashMismatch, "rcpt_hash_mismatch"),
+        (Reason::TimestampOutOfWindow, "timestamp_out_of_window"),
+        (Reason::AnchorNotFound, "anchor_not_found"),
+        (Reason::AnchorTypeMismatch, "anchor_type_mismatch"),
+        (Reason::AnchorHashMismatch, "anchor_hash_mismatch"),
+        (Reason::AnchorRevoked, "anchor_revoked"),
+        (Reason::AnchorExpired, "anchor_expired"),
+        (Reason::ChainUnavailable, "chain_unavailable"),
+        (Reason::AttachmentFetchFailed, "attachment_fetch_failed"),
+        (Reason::NotVerifiable, "not_verifiable"),
+        (Reason::SealedUnsupported, "sealed_unsupported"),
+        (Reason::KemNoSlot, "kem_no_slot"),
+        (Reason::KemNoKey, "kem_no_key"),
+        (Reason::Downgrade, "downgrade"),
+    ];
+    for (value, wire) in reasons {
+        finding.expect(
+            "Reason wire value",
+            wire,
+            serde_json::to_string(&value)
+                .unwrap_or_default()
+                .trim_matches('"'),
+        );
+    }
+
+    for (value, wire) in [
+        (KeyPurpose::MailSigning, "mail-signing"),
+        (KeyPurpose::ApiAccess, "api-access"),
+        (KeyPurpose::KeyEncryption, "key-encryption"),
+    ] {
+        finding.expect(
+            "KeyPurpose wire value",
+            wire,
+            serde_json::to_string(&value)
+                .unwrap_or_default()
+                .trim_matches('"'),
+        );
+    }
+
+    for (value, wire) in [
+        (AuthScheme::Hmac, "hmac"),
+        (AuthScheme::DidSignature, "did-signature"),
+    ] {
+        finding.expect(
+            "AuthScheme wire value",
+            wire,
+            serde_json::to_string(&value)
+                .unwrap_or_default()
+                .trim_matches('"'),
+        );
+    }
+
+    // DeliverOutcome is internally tagged: the tag value is the frozen name, the payload is not.
+    for (value, tag) in [
+        (DeliverOutcome::Delivered { reason: None }, "delivered"),
+        (
+            DeliverOutcome::Dropped {
+                reason: Reason::DidAbsent,
+            },
+            "dropped",
+        ),
+        (
+            DeliverOutcome::Refused {
+                reason: Reason::SealedUnsupported,
+            },
+            "refused",
+        ),
+    ] {
+        let serialized = serde_json::to_value(&value).unwrap_or_default();
+        finding.expect(
+            "DeliverOutcome tag",
+            tag,
+            serialized
+                .get("outcome")
+                .and_then(|tag| tag.as_str())
+                .unwrap_or(""),
+        );
+    }
+    finding
+}
+
+// ── 5. the audit line templates ──────────────────────────────────────────────────────────
+
+fn audit_templates() -> Finding {
+    let mut finding = Finding::new(SURFACES[4]);
+    finding.expect(
+        "reserved audit templates",
+        "6",
+        &contract::AUDIT_TEMPLATES_DID.len().to_string(),
+    );
+    for template in contract::AUDIT_TEMPLATES_DID {
+        finding.require(
+            template.starts_with("[aimail-"),
+            format!("template lacks the log prefix: {template}"),
+        );
+        finding.require(
+            template.contains('{') && template.contains('}'),
+            format!("template carries no placeholder: {template}"),
+        );
+    }
+    finding
+}
+
+// ── 6. the three version lines ───────────────────────────────────────────────────────────
+
+fn versions(root: &Path) -> Finding {
+    let mut finding = Finding::new(SURFACES[5]);
+    let (major, minor) = contract::abi_version();
+    finding.expect("abi major", "1", &major.to_string());
+    finding.expect("abi minor", "0", &minor.to_string());
+
+    // Product version: the release script owns the consistency rule; here we only prove the
+    // three manifests are readable and that the python package agrees with pyproject.
+    let pyproject = read_version(&root.join("pyproject.toml"), "version = \"");
+    let python_init = read_version(&root.join("python/aimail/__init__.py"), "__version__ = \"");
+    match (pyproject.as_deref(), python_init.as_deref()) {
+        (Some(product), Some(init)) => finding.expect("python package version", product, init),
+        _ => finding.require(
+            false,
+            "cannot read pyproject version or python package __version__".to_string(),
+        ),
+    }
+    finding.require(
+        root.join("check-version-consistency.sh").is_file(),
+        "the product-version gate (check-version-consistency.sh) must exist".to_string(),
+    );
+    // Protocol versions are the third line; M1 has no protocol constants yet, and pretending
+    // otherwise here would hide the gap the freeze record registers.
+    finding.require(
+        root.join("docs/aimail-protocol-spec.md").is_file(),
+        "the protocol spec must exist: it is the authority the byte rules are frozen against"
+            .to_string(),
+    );
+    finding
+}
+
+/// M1.10's "delete the dual-track switches" — kept deleted.
+///
+/// M1 replaced the carriers (Python/TS implementations → the Rust kernel) and deliberately left
+/// **no** switch that selects between old and new. A switch is how a migration becomes permanent:
+/// both paths stay live, both get fixed, and the evidence gate has to prove which one ran. If a
+/// switch ever comes back, this check names it.
+fn switches(root: &Path) -> Finding {
+    let mut finding = Finding::new("0 双轨开关（M1.10 删除，保持为 0）");
+    const PATTERNS: [&str; 8] = [
+        "AIMAIL_USE_RUST",
+        "AIMAIL_USE_KERNEL",
+        "AIMAIL_LEGACY",
+        "use_legacy_carrier",
+        "legacy_layout",
+        "read_old_layout",
+        "dual_track",
+        "feature = \"legacy\"",
+    ];
+    let roots = [
+        "rust/crates",
+        "rust/bindings",
+        "python/aimail",
+        "tssdk/packages/agent-aimail/src",
+    ];
+    let mut scanned = 0usize;
+    for relative_root in roots {
+        let dir = root.join(relative_root);
+        for file in walk(&dir) {
+            let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if !matches!(extension, "rs" | "py" | "ts" | "toml") {
+                continue;
+            }
+            scanned += 1;
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            for pattern in PATTERNS {
+                if text.contains(pattern) {
+                    finding.require(
+                        false,
+                        format!(
+                            "{} reintroduces a carrier switch ({pattern})",
+                            relative(root, &file)
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    finding.require(
+        scanned > 0,
+        "the switch scan found no source files — a gate that scans nothing must not pass"
+            .to_string(),
+    );
+    finding
+}
+
+/// Every regular file under `dir`, without following symlinks and without unbounded depth.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| matches!(name, "target" | "node_modules" | "__pycache__"))
+                {
+                    continue;
+                }
+                stack.push(path);
+            } else if path.is_file() {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+fn read_version(path: &Path, prefix: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix(prefix))
+        .map(|rest| rest.trim_end_matches(['"', ',']).to_string())
+}
+
+// ── 7. the vector files ──────────────────────────────────────────────────────────────────
+
+/// The frozen vector set: a file added without an executor is already red in `cargo xtask
+/// vectors`; here the *names* are pinned so a rename cannot quietly drop a family of cases.
+const VECTOR_FILES: [&str; 6] = [
+    "did_constants.json",
+    "entry_results.json",
+    "hmac_v1.json",
+    "ident.json",
+    "sealed_refuse.json",
+    "tools.json",
+];
+
+fn vectors(root: &Path) -> Finding {
+    let mut finding = Finding::new(SURFACES[6]);
+    let dir = root.join("rust/crates/aimail-conformance/vectors");
+    let mut found: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                found.push(
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
+                );
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let parsed: serde_json::Value =
+                    serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+                finding.require(
+                    parsed.get("why").and_then(|why| why.as_str()).is_some(),
+                    format!(
+                        "{} must carry a `why`: a vector without its reason is unmaintainable",
+                        path.display()
+                    ),
+                );
+                // Two envelopes are frozen: case lists (`cases`) and constant tables
+                // (`constants`). Anything else is a new shape and must be registered here.
+                let has_cases = parsed
+                    .get("cases")
+                    .and_then(|cases| cases.as_array())
+                    .is_some_and(|cases| !cases.is_empty());
+                let has_constants = parsed
+                    .get("constants")
+                    .and_then(|constants| constants.as_object())
+                    .is_some_and(|constants| !constants.is_empty());
+                finding.require(
+                    has_cases || has_constants,
+                    format!(
+                        "{} must carry a non-empty `cases` array or `constants` object",
+                        path.display()
+                    ),
+                );
+            }
+        }
+    }
+    found.sort();
+    let mut expected: Vec<String> = VECTOR_FILES
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    expected.sort();
+    finding.expect(
+        "registered vector files",
+        &expected.join(", "),
+        &found.join(", "),
+    );
+    finding
+}

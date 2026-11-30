@@ -567,8 +567,10 @@ version = "0.0.0"
 dependencies = [
  "aimail-auth",
  "aimail-contract",
+ "aimail-host",
  "aimail-ident",
  "aimail-protocol",
+ "aimail-store",
  "aimail-tools",
  "aimail-transport",
  "aimail-types",

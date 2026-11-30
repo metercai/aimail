@@ -69,6 +69,10 @@ if [ -f rust/Cargo.toml ]; then
   # Conformance vectors (M1.4): every registered vector file must have an executor and pass.
   # A vector nobody runs is worse than no vector, so the runner refuses unknown files.
   ( cd rust && cargo xtask vectors --check ) || { echo "[L0] FAIL: cargo xtask vectors"; exit 1; }
+  # The M1 freeze (M1.10): the seven surfaces in migration §6 must still hold, and the
+  # dual-track carrier switches must stay deleted (count 0). Breaking a frozen surface is a
+  # deliberate edit to the freeze record and an `abi minor`, never a quiet refactor.
+  ( cd rust && cargo xtask freeze ) || { echo "[L0] FAIL: cargo xtask freeze (a frozen surface moved — see docs/aimail-m1-freeze.md)"; exit 1; }
   echo "[L0] rust kernel: fmt/clippy/test green; generated shims match aimail-contract"
 fi
 # Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.

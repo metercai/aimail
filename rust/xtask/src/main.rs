@@ -13,6 +13,8 @@
 
 #![forbid(unsafe_code)]
 
+mod freeze;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -49,13 +51,14 @@ fn main() -> ExitCode {
             print!("{json}");
             ExitCode::SUCCESS
         }
+        "freeze" => freeze::run(),
         "abi" => {
             let (major, minor) = aimail_contract::abi_version();
             println!("{major}.{minor}");
             ExitCode::SUCCESS
         }
         "" => {
-            eprintln!("usage: cargo xtask <gen [--check] | vectors [--check] | abi>");
+            eprintln!("usage: cargo xtask <gen [--check] | vectors [--check] | freeze | abi>");
             ExitCode::from(2)
         }
         other => {
