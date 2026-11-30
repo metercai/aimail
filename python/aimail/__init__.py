@@ -28,7 +28,6 @@ Module layout inside the wheel mirrors the repository ``python/aimail/`` directo
     aimail_base.py        shared core (platform-agnostic)
     aimail_tools.py       shared core (GatewayClient / send_mail)
     aimail_board.py       shared core (A2A board)
-    gateway_api.py           AIMail gateway API client
     aimail_mcp_server.py     platform-agnostic MCP server (stdio JSON-RPC),
                              used ONLY as a fallback for platforms that cannot
                              embed tools natively (currently deer-flow). TS
@@ -169,11 +168,10 @@ def _import_core():
     import aimail_base as _base
     import aimail_tools as _tools
     import aimail_board as _board
-    import gateway_api as _api
-    return _base, _tools, _board, _api
+    return _base, _tools, _board
 
 
-_base, _tools, _board, _api = _import_core()
+_base, _tools, _board = _import_core()
 
 # Re-export the curated public API (single public entry point).
 send_mail = _tools.send_mail

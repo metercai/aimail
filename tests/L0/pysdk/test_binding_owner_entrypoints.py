@@ -97,38 +97,3 @@ def test_backfill_binding_writes_whole_content(home):
     assert _mode(p) == 0o600
 
 
-def test_rename_binding_moves_dir_and_rewrites_content(home):
-    old, new = "dave@example.test", "dave2@example.test"
-    cfg = _seed(home, old, webhook_url="http://127.0.0.1:8799/hook")
-    old_dir = _binding_path(home, old).parent
-    # **Sibling files** in the directory must also move along (proving it is moving the directory, not just changing json)
-    (old_dir / "role_prompt").mkdir()
-    (old_dir / "role_prompt" / "10_x.md").write_text("# x\n", encoding="utf-8")
-
-    res = ab.rename_binding(old_dir, new, {**cfg, "email": new}, SID)
-
-    new_dir = _binding_path(home, new).parent
-    assert res["moved"] is True and res["merged"] is False
-    assert res["dir"] == new_dir and res["path"] == new_dir / BINDING_FILE
-    assert not old_dir.exists(), "Old directory must have been moved"
-    assert (new_dir / "role_prompt" / "10_x.md").is_file(), "Sibling file did not move with directory"
-    d = json.loads((new_dir / BINDING_FILE).read_text())
-    assert d["email"] == new and d["webhook_url"] == "http://127.0.0.1:8799/hook"
-    assert d["agent_id"] == "agent"
-    assert _mode(new_dir / BINDING_FILE) == 0o600
-
-
-def test_rename_binding_merges_when_target_exists(home):
-    old, new = "erin@example.test", "erin2@example.test"
-    cfg = _seed(home, old)
-    old_dir = _binding_path(home, old).parent
-    new_dir = _binding_path(home, new).parent
-    new_dir.mkdir(parents=True)          # Target directory exists first (old code behavior: keep two directories)
-    (new_dir / "keep.md").write_text("keep\n", encoding="utf-8")
-
-    res = ab.rename_binding(old_dir, new, {**cfg, "email": new}, SID)
-
-    assert res["moved"] is False and res["merged"] is True
-    assert old_dir.is_dir(), "Must not touch source directory when target already exists"
-    assert (new_dir / "keep.md").is_file(), "Merge must not clear existing files in target directory"
-    assert json.loads((new_dir / BINDING_FILE).read_text())["email"] == new

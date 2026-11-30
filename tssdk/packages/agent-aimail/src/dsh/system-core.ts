@@ -24,7 +24,10 @@ export async function findExistingSystem(): Promise<
   const sids = await listSystemDirs()
   for (const sid of sids) {
     const cfg = await readSystemGatewayConfig(sid)
-    if (cfg?.admin_key) return { sid, cfg }
+    // 2026-12-01 (appendix E §19.3): this used to require `admin_key` to decide a system
+    // exists, i.e. it demanded a management secret just to read a gateway_url — the exact
+    // thing the SDK must not hold. Connection info is enough.
+    if (cfg?.gateway_url) return { sid, cfg }
   }
   return undefined
 }

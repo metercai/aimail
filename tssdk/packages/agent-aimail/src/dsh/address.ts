@@ -2,8 +2,9 @@
  * dsh address binding (`aimail_address`) — workspace-scoped, no manager.
  *
  * Two cases:
- *   B1: a system is onboarded → a local-domain address (code optional; the
- *       system/domain key registers it in pull mode).
+ *   B1: a system is onboarded → a local-domain address. The address code is still
+ *       the only precondition; the system config contributes nothing but the
+ *       gateway_url (it no longer registers anything on the agent's behalf).
  *   B2: no system → a shared-domain address with an address code (advanced
  *       gateways only).
  *

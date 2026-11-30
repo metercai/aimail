@@ -1137,6 +1137,26 @@ P1 起追加（内核）：
 
 ### 19.4 验收
 
+**落地记录（2026-12-01，M1.2-a 已完成）**
+
+```text
+[x] 删除集在 python/aimail/ 与 tssdk/.../src 内 grep 归零（含 re-export 与门面）
+    - python/aimail/gateway_api.py 删除；唯一存活的 gateway_config_path 内联到它唯一的调用点
+      （aimail_tools.py，注释写明 M1.6 迁 aimail-store）
+    - aimail_base.py：register/deregister/cleanup/manager/rename_address/rename_binding 六件套删除
+    - aimail_tools.py：_GatewayClient 的 whoami/create_api_key/register_email/delete_api_key/
+      get_api_key_by_email/agent_state_put 删除；**list_system_domains/update_system_domain 按 §19.1a 保留**
+    - tssdk：provision.ts 的 listSystemDomains 与其唯一调用方 signedRequest 删除；
+      SystemGatewayConfig.admin_key 降为可选并注明"从不用于判定系统存在"
+[x] 激活只有一条路径（aimail_address(bind) → activate_address_code_persist → 写 binding）
+[x] check-file-ownership / check-legacy-push-scope 绿（L0 内）
+[x] 退役 5 个只测死代码的用例 + 删 3 个整文件用例（gateway_api/registration_chain/deregister_whitelist）
+[ ] L2 hermes/deerflow、dsh 地址激活用例（本轮另跑 s1 验证，见提交信息）
+```
+
+顺带修掉 §19.3 两条：`system-core.ts` 的 `admin_key` 判定改为只看 `gateway_url`；
+`dsh/address.ts` 的 B1 注释改为"地址码是唯一前提，系统配置只提供 gateway_url"。
+
 ```text
 [ ] 上述符号在 python/aimail/ 与 tssdk/.../src 内 grep 不到（含 re-export）
 [ ] 激活只有一条路径：aimail_address(bind) → 内核 activate → 写 binding（无第二入口）

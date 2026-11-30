@@ -203,55 +203,6 @@ def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
 # ── 3. System-scope call sites must pass identity=system_id ──────────────────
 
 
-def test_rename_address_passes_identity_system_id(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    cfg = {"gateway_url": "http://127.0.0.1:9", "admin_key": "adminkey1",
-           "domain": "a1.local", "system_name": "sys"}
-    calls = []
-
-    class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append(("init", url, key, kw))
-
-        def _request(self, method, path, body=None, **kw):
-            calls.append((method, path, body))
-            return {"status": 200}
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
-    monkeypatch.setattr(ab, "notify_inbound_state", lambda *a, **k: {"state": "no_cli"})
-    res = ab.rename_address("sys1", "agent1@a1.local", "agent2", cfg)
-    assert res["unchanged"] is False
-    init = calls[0]
-    assert init[3].get("identity") == "sys1"
-    method, path, body = calls[1]
-    assert path == "/api/v1/admin/systems/sys1/addresses/rename"
-
-
-def test_set_agent_manager_passes_identity_system_id(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    cfg = {"gateway_url": "http://127.0.0.1:9", "admin_key": "adminkey1"}
-    calls = []
-
-    class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append(("init", url, key, kw))
-
-        def _request(self, method, path, body=None, **kw):
-            calls.append((method, path, body))
-            return {"status": 200}
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
-    binding_cfg = {"agent_id": "agent1", "email": "agent1@a1.local",
-                   "system_id": "sys1"}
-    ab.set_agent_manager("sys1", "agent1@a1.local", "mgr@a1.local",
-                         cfg, binding_cfg)
-    init = calls[0]
-    assert init[3].get("identity") == "sys1"
-    method, path, body = calls[1]
-    assert path == "/api/v1/admin/agent-meta/agent1@a1.local"
-    assert body == {"manager_address": "mgr@a1.local"}
-
-
 def test_board_client_agent_key_passes_identity_email(monkeypatch, tmp_path):
     calls = []
 

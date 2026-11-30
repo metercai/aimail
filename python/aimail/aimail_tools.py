@@ -439,12 +439,6 @@ class _GatewayClient:
 
     # ── Agent State API (per-agent KV store) ─────────────────────
 
-    def agent_state_put(self, key: str, value: str) -> dict:
-        """PUT /api/v1/agent-state/:key - upsert a value."""
-        return self._request("PUT", f"/api/v1/agent-state/{key}", body={"value": value})
-
-    # ── Semantic endpoints ──────────────────────────────
-
     def put_contact(self, address: str, profile: str) -> dict:
         """PUT /api/v1/contacts/:address — atomic write + name index + merge."""
         return self._request("PUT", f"/api/v1/contacts/{address}",
@@ -502,47 +496,6 @@ class _GatewayClient:
         if webhook_secret:
             body["webhook_secret"] = webhook_secret
         return self._request("PUT", f"/api/v1/admin/system-domains/{domain_id}", body=body)
-
-    def get_api_key_by_email(self, email: str) -> dict:
-        """GET /api/v1/admin/api-keys?email= — lookup API key by email."""
-        result = self._request("GET", f"/api/v1/admin/api-keys?email={email}")
-        entries = result.get("entries", result.get("data", []))
-        if isinstance(entries, list) and entries:
-            return entries[0]
-        return {}
-
-    def delete_api_key(self, key_id: int) -> dict:
-        """DELETE /api/v1/admin/api-keys/:id — delete an API key."""
-        return self._request("DELETE", f"/api/v1/admin/api-keys/{key_id}")
-
-    def register_email(
-        self,
-        system_id: str,
-        email: str,
-        webhook_url: str,
-        webhook_secret: str,
-        manager_address: str = "",
-        generate_code: bool = False,
-    ) -> dict:
-        """POST /api/v1/admin/systems/:sid/addresses — register an agent address.
-        When generate_code=True, also creates an activation code in one call.
-        Note: domain is derived by the gateway from the email address itself —
-        no domain/mx_domain parameter (mx_domain removed 2026-08-18, was never sent)."""
-        params = "?generate_code=true" if generate_code else ""
-        result = self._request(
-            "POST",
-            f"/api/v1/admin/systems/{system_id}/addresses{params}",
-            body={
-                "id": f"addr-{email.replace('@', '-at-')}-{uuid.uuid4().hex[:12]}",
-                "email": email,
-                "webhook_url": webhook_url,
-                "webhook_secret": webhook_secret,
-                "manager_address": manager_address,
-            },
-        )
-        return result
-
-    # ── Address Activation (Agent side) ─────────────────────────
 
     def activate_address(self, code: str, email_address: str = "", scopes: Optional[list] = None) -> dict:
         """POST /api/v1/activate-address -- Agent activates an address code to get raw_key.
@@ -685,7 +638,6 @@ class _GatewayClient:
             return act
 
         import aimail_base as _abm
-        from gateway_api import gateway_config_path
 
         sid = act["system_id"]
         email = act["email_address"]
@@ -805,7 +757,8 @@ class _GatewayClient:
         #    (it is not a management key) and duplicates holding a key with agentmail.json. Now only write connection info
         #    + scope marker; the agent's own key is only in one copy in agentmail.json
         #    (aimail_base._load_gateway_config already accepts files with scope=agent).
-        gp = gateway_config_path(sid)
+        # M1.6: this path helper moves into aimail-store; until then it lives with its only caller.
+        gp = _abm._gateway_config_path(sid)
         if not gp.is_file():
             import aimail_base as _abm
             _abm.atomic_write_private(gp, json.dumps({

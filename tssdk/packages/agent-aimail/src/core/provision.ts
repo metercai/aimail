@@ -59,7 +59,9 @@ export interface ActivatedAddress {
 
 export interface SystemGatewayConfig {
   gateway_url: string
-  admin_key: string
+  /** Legacy field: present in files written by older systems. Never required, never used to
+   *  decide a system exists (appendix E §19.3) — the SDK does not hold management secrets. */
+  admin_key?: string | undefined
   system_id: string
   system_name?: string | undefined
   domain?: string | undefined
@@ -99,18 +101,6 @@ async function publicPost(
 ): Promise<Record<string, unknown>> {
   const client = new GatewayClient(gatewayUrl.replace(/\/+$/, ''), '', 30_000)
   return asRecord(await client.request('POST', pathname, body, headers))
-}
-
-async function signedRequest(
-  gatewayUrl: string,
-  apiKey: string,
-  identity: string,
-  method: string,
-  pathname: string,
-  body?: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const client = new GatewayClient(gatewayUrl.replace(/\/+$/, ''), apiKey, 30_000, identity)
-  return asRecord(await client.request(method, pathname, body))
 }
 
 export async function preflightActivationCode(
@@ -180,26 +170,6 @@ export async function activateAddressCode(opts: {
     kind: str(res.kind) || 'new',
     expires_at: str(res.expires_at) || undefined,
   }
-}
-
-export async function listSystemDomains(opts: {
-  gatewayUrl: string
-  adminKey: string
-  identity: string
-  systemId: string
-}): Promise<string[]> {
-  const res = await signedRequest(
-    opts.gatewayUrl,
-    opts.adminKey,
-    opts.identity,
-    'GET',
-    `/api/v1/admin/systems/${encodeURIComponent(opts.systemId)}/domains`,
-  )
-  const status = Number(res.status ?? 0)
-  if (status !== 200) return []
-  const raw = (res as { data?: unknown }).data
-  const list = Array.isArray(raw) ? raw : []
-  return list.map((d) => str(asRecord(d).domain)).filter((d) => d.length > 0 && !d.includes('@'))
 }
 
 /** Register an address in pull mode (no webhook) and mint its agent key. */
