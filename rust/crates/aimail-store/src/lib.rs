@@ -252,6 +252,46 @@ impl Store {
             .join(format!("{}.json", sanitise(mail_id)))
             .is_file()
     }
+
+    // ── M1.6: the binding file ──────────────────────────────────────────────────────────────────
+
+    /// Read the address's binding file (its name is `aimail_contract::naming::BINDING_FILE`).
+    ///
+    /// Returns `Ok(None)` when the file is absent (an address that was never activated) and an error
+    /// when it exists but does not parse — "corrupt" and "not there" are different answers, and a
+    /// caller that conflates them will mint a new key over an existing one.
+    pub fn read_binding(&self) -> Result<Option<aimail_types::Binding>> {
+        let path = self.binding_path();
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| StoreError::Corrupt(path, error)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(StoreError::Io(error, path)),
+        }
+    }
+
+    /// Write the binding file atomically with `0600`.
+    ///
+    /// The unknown-field map is preserved on the way through (`Binding.extra`), so a gateway or a
+    /// later kernel that added a field does not lose it when this side rewrites the file.
+    pub fn write_binding(&self, binding: &aimail_types::Binding) -> Result<PathBuf> {
+        let path = self.binding_path();
+        create_private_dirs(&self.address_dir())?;
+        let bytes = serde_json::to_vec_pretty(binding)
+            .map_err(|error| StoreError::Corrupt(path.clone(), error))?;
+        let mut with_newline = bytes;
+        with_newline.push(b'\n');
+        write_private(&path, &with_newline)?;
+        Ok(path)
+    }
+
+    /// The binding file path — the name comes from the naming surface, not from a local string.
+    #[must_use]
+    pub fn binding_path(&self) -> PathBuf {
+        self.address_dir()
+            .join(aimail_contract::naming::BINDING_FILE)
+    }
 }
 
 /// Keep a mail id usable as a file name without letting it escape the directory.
@@ -470,6 +510,81 @@ mod tests {
             .write_rejected("../../etc/passwd", b"{}")
             .expect("write");
         assert!(path.starts_with(store.rejected_dir()));
+    }
+
+    #[test]
+    fn m16_binding_round_trips_the_real_l2_evidence_files() {
+        // The binding files under tests/evidence/l2/ were written by the SHIPPED Python during
+        // real host runs. Parsing and re-serialising them here is the cheapest proof that the
+        // kernel's shape still matches what is on disk in the field — including the fields the
+        // kernel does not know about yet.
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut seen = 0;
+        let mut entries: Vec<std::path::PathBuf> =
+            std::fs::read_dir(repo.join("tests/evidence/l2"))
+                .expect("evidence dir")
+                .flatten()
+                .map(|e| e.path().join("binding.json"))
+                .filter(|p| p.is_file())
+                .collect();
+        entries.sort();
+        for path in entries {
+            let raw = std::fs::read(&path).expect("read evidence binding");
+            let binding: aimail_types::Binding =
+                serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert!(!binding.email.is_empty(), "{}", path.display());
+            assert_eq!(binding.api_key.expose(), "<redacted>", "{}", path.display());
+            let again = serde_json::to_vec(&binding).expect("serialize");
+            let reparsed: aimail_types::Binding = serde_json::from_slice(&again).expect("reparse");
+            assert_eq!(
+                reparsed,
+                binding,
+                "{}: round trip must be lossless",
+                path.display()
+            );
+            seen += 1;
+        }
+        assert!(
+            seen > 0,
+            "no L2 evidence binding files found; the corpus moved"
+        );
+    }
+
+    #[test]
+    fn m16_binding_write_is_private_and_unknown_fields_survive() {
+        let (store, _root) = temp_store("binding");
+        let mut value = serde_json::json!({
+            "email": "a@test.local",
+            "gateway_url": "http://127.0.0.1:18080",
+            "domain": "test.local",
+            "system_id": "system-1",
+            "agent_system_id": "asid_x",
+            "api_key": "k",
+            "agent_id": "agent",
+            "future_field": {"nested": 1}
+        });
+        value["manager_address"] = serde_json::json!("mgr@example.com");
+        let binding: aimail_types::Binding = serde_json::from_value(value).expect("parse");
+        let path = store.write_binding(&binding).expect("write");
+        assert_eq!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some(aimail_contract::naming::BINDING_FILE)
+        );
+
+        let back = store.read_binding().expect("read").expect("present");
+        assert_eq!(back, binding);
+        assert_eq!(
+            back.extra.get("future_field"),
+            Some(&serde_json::json!({"nested": 1})),
+            "an unknown field must survive a kernel rewrite"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).expect("stat").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "the binding carries an api key");
+        }
     }
 
     #[test]

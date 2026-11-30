@@ -220,10 +220,21 @@ pub struct Binding {
     /// Gateway system id.
     pub system_id: String,
     /// Agent system id (`asid_…`).
+    ///
+    /// Real files predate it: 19 of the 249 committed L2 evidence bindings have no
+    /// `agent_system_id` at all, because they were activated before V2 wrote it. The field is
+    /// therefore defaulted rather than required — an empty value means "pre-V2 binding, derive or
+    /// re-activate", which the caller can detect with `is_empty()`. Making it required would have
+    /// meant the kernel cannot read a fifth of the bindings that exist in the field.
+    #[serde(default)]
     pub agent_system_id: String,
     /// Shared-secret API key. Redacted in every print path (rule F3).
     pub api_key: Secret,
     /// Agent id inside the host.
+    ///
+    /// Defaulted for the same reason as `agent_system_id`: 66 of the 249 committed L2 evidence
+    /// bindings have no `agent_id`. An empty value means the host never supplied one.
+    #[serde(default)]
     pub agent_id: String,
     /// Activation expiry, verbatim.
     #[serde(default)]

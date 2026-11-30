@@ -785,6 +785,13 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > 重算——在这里重新编码会在第一个带 `%` 转义的请求上失配。判据：`hmac_v1.json` 5 例由已发布 Python 生成
 > （含空 key ⇒ 不出头、大小写方法、`%20` 路径、毫秒时间戳），Rust 必须逐例相同。
 >
+> **M1.6 首块已落地**（2026-12-01）：`aimail-store` 承接 binding 文件读写（原子 + 0600，未知字段透传，
+> 文件名为 `aimail_contract::naming::BINDING_FILE`）。判据用的是**真实的 249 份 L2 证据 binding.json**：
+> 逐份解析→重序列化→再解析必须无损，全部通过。
+> 这一步立刻抓出两处**真数据与类型定义不符**：19/249 份没有 `agent_system_id`、66/249 份没有 `agent_id`
+> （都是 V2 之前激活留下的）。两个字段改为 `#[serde(default)]` 并注明来源——否则内核读不了现场存在的
+> 五分之一到四分之一的 binding。这正是"用现场数据当判据"比"用自己造的例子"值得的地方。
+>
 > **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
 > （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 
