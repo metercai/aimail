@@ -11,6 +11,26 @@
 2. 任一勾选项不成立 ⇒ 该里程碑**不得发版**（§6 停止条件）；
 3. 证据缺失的勾选项按**未通过**处理（不允许"我记得测过"）。
 
+### 0.1 基线（新特性开工前，2026-11-30）
+
+新特性（DID/VC、私密、鉴权）**一律对着这条基线判定**，不是对着"应该怎样"。基线记录在
+`tests/evidence/baseline/2026-11-30/`（`meta.json` 说明引脚与判据，`l0.txt` 是那一次 L0 的原始输出）。
+
+| 层 | 基线状态 | 这一次是否重测 | 依据 |
+|---|---|---|---|
+| **L0** | **绿** | 是（`commit 8e37aeba`，干净树） | 455 pytest passed；契约单源 PASS（30 文件 / 108 字面值，无新增位置）；no-local-endpoint clean；tssdk build + vitest 绿 |
+| **L2** | **绿**（5 宿主 × S1–S8 + negatives） | 否（本机无 `LLM_API_KEY`，按判据是 GAP 不是 pass） | `tests/evidence/l2/20261130T000409Z-{dsh,openclaw,pi}-x`、`…T001643Z-{deerflow,hermes}-x`、S5 另跑 `…T003521Z-*` |
+| **L3** | **部分红**（carried） | 否（verifier-only，需已发布产物 + 真 LLM） | 绿参照 `tests/evidence/l3/20261128T1425Z-matrix-green`（8/8）；未闭红见 §2.3 的"基线未闭红" |
+
+**判定规则（写死，不许每次重定义）**
+
+1. **L0 必须常绿**：任何提交都不得新增字面值位置、不得让端点/监听回流、pytest 数量不得减少、tssdk build + vitest 必须绿；
+2. **L2 是开发者的判据**：5 宿主在本机 OS+CPU 上保持绿；新增 `N/A` 或 `RISK-ACCEPTED` 行属于**改动基线**，要论证，不能默认继承；
+3. **L3 只许收不许放**：上面那组未闭红是**上限**（pi 的 12526 端口、dsh 的未 bind），新特性不得增加；8/8 绿的那组 cell 仍是参照；
+4. **没重测的就是 carried，不是 verified**：说"绿"必须说得出是哪一次 run。
+
+**引脚**：gateway `v1.0.22`、pysdk `0.4.2`、tssdk `0.6.2`、python `3.11.5`、node `v24.15.0`。
+
 ---
 
 ## 1. 功能门禁矩阵（四目标 × 四里程碑）
@@ -102,6 +122,12 @@
 [ ] 多地址 / 多网关 / 单槽冲突 / 限流 各一例
 [ ] 每里程碑新增场景：M2 篡改矩阵、M3 密文与鉴权、M4 撤销与链停摆
 ```
+
+**基线未闭红（2026-11-30，新特性不得增加）**：`pi` 倒在网关 SMTP 端口探活
+（`port 12526 not accepting after 20s (listening: 1)`）；`dsh` 那一轮模型没有调用 bind
+（`no complete agentmail.json within 300s`，宿主侧插件已加载 15 个工具）<!-- contract-allowed: 逐字引用 L3 判定器原文，字面值来自日志而非契约表 -->。两条都在共享 runner 的
+资源竞争一侧，判定记录见 `docs/qa/HERMES-ROUTED-REPLY-2026-11-30.md`（run 46335575853）；绿参照是
+`tests/evidence/l3/20261128T1425Z-matrix-green`（8/8）。
 
 ### 2.4 性能预算（超出即回归；实测表见 §3.1）
 

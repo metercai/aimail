@@ -1,0 +1,66 @@
+═══ [L0] python lint + unit tests ═══
+staged: agent-aimail ← /home/ubuntu/aimail/resources
+[contract] naming surface source: /home/ubuntu/aimail/pysdk/aimail_contract.py (TS mirror must equal it)
+[contract] Contract keys 4: agent_skill_name='agentmail', agent_toolset_name='agentmail', binding_file='agentmail.json', pointer_file='.agentmail'
+[contract] (a) TS mirror == python source
+  ✓ pysdk/aimail_contract.py == python source (4 items)
+  ✓ tssdk/packages/agent-aimail/src/core/contract.ts == python source (4 items)
+  · GAP rust: not covered (gateway/bridge left for next batch)
+[contract] (b) Literal whitelist ratchet
+  ✓ No new locations (files 30 hits 108; baseline 30 files / 108 hits; reduction of 0 locations/literals is an allowed direction)
+[contract] (c) SKILL.md frontmatter contract name (1 single source of truth + 1 in-package staged copies)
+  ✓ resources/skills/SKILL.md: name='agentmail' toolset='agentmail'
+  ✓ tssdk/packages/agent-aimail/resources/skills/SKILL.md: name='agentmail' toolset='agentmail'
+  ✓ 2/2 frontmatter == manifest (host looks up by `/agentmail` ⇒ this is the broken link defense line)
+[contract] (d) playbooks quote the contract values verbatim
+[contract] GAP (uncovered, registered, not a pass item):
+  · (a) rust: gateway/bridge Rust constants in both repos not covered in this batch (next batch follows ⇒ see record aimail-contract-hardening-pending.md); contract source of truth **contains no bridge keys** (owner ruling 2026-09-28 SDK de-bridging): bridge = CLI's environmental responsibility, not part of agent internal contract surface
+[contract] PASS — TS mirror == python source, no new literal locations, frontmatter contract name correct
+[L0] contract single-source: consts == manifest; frontmatter 5/5; literal ratchet clean
+[no-local-endpoint] clean: naming contract = the two mirrors (pysdk/aimail_contract.py, tssdk/packages/agent-aimail/src/core/contract.ts) (naming only) · no endpoint constants · 209 file(s) scanned · no listener symbol or endpoint literal · v1 paths absent (pysdk/hermes, pysdk/deer-flow, pysdk/hosts, pysdk/install.py, pysdk/sdk_ops.py)
+note: ['cli'] retired 2026-11-25 — not scanned
+[zero-bridge/references] baseline: 1 entrie(s) carried (only-decrease; see the REF_BASELINE_JSON docstring for each reason) — 0 hit(s) inside the baseline
+[zero-bridge/references] baseline stale (only-decrease, lower it): ../aimail-advanced/tests/cli/docker/route-helpers.sh:/api/v1/routes: baseline 2 > current 0
+[zero-bridge/references] escape hatch — 1 documented mention(s) carrying an explicit `retired:` marker (prose/symbol tables, NOT references; counted, never silent):
+  · tests/L0/contract/check-zero-bridge.py:380: documented mention carrying `retired:` [escape hatch: #:     `/api/v1/routes`)= **documentary enumeration**, goes through existing visible escap]
+[zero-bridge/references] 27 string-literal mention(s) treated as DATA (config keys / bridge API paths / symbol tables), not references:
+  · (49, 'register_bridge_route', 'tests/L0/contract/check-zero-bridge.py:49: string literal register_bridge_route (data, not a reference)')
+  · (49, 'bridge_admin_port', 'tests/L0/contract/check-zero-bridge.py:49: string literal bridge_admin_port (data, not a reference)')
+  · (49, 'bridge_listening', 'tests/L0/contract/check-zero-bridge.py:49: string literal bridge_listening (data, not a reference)')
+  · (50, 'ensure_bridge_route', 'tests/L0/contract/check-zero-bridge.py:50: string literal ensure_bridge_route (data, not a reference)')
+  · (50, 'ensure_bridge_routes_for_system', 'tests/L0/contract/check-zero-bridge.py:50: string literal ensure_bridge_routes_for_system (data, not a reference)')
+  · (51, 'bridge_register_url_path', 'tests/L0/contract/check-zero-bridge.py:51: string literal bridge_register_url_path (data, not a reference)')
+  · (51, 'store_bridge_register_url', 'tests/L0/contract/check-zero-bridge.py:51: string literal store_bridge_register_url (data, not a reference)')
+  · (52, '_align_registrations_to_bridge', 'tests/L0/contract/check-zero-bridge.py:52: string literal _align_registrations_to_bridge (data, not a reference)')
+  · … +19 more
+[zero-bridge] clean (definitions=0): pysdk/*.py identifiers ∩ 13 retired = 0; tssdk packages/*/src + test/*.ts ∩ 11 retired = 0; contract truth source carries no bridge key
+[zero-bridge/references] clean: 269 file(s) scanned in pysdk/tssdk/cli/tests (py/ts/sh/md + extension-less executable/shebang scripts; comments+docstrings excluded) — 24 retired symbol(s) referenced 0 time(s), all inside the baseline
+[zero-bridge/references/siblings] clean: 39 file(s) scanned in ../aimail-advanced/tests (same extensions/extension-less rules as the in-repo reference scan; read-only) — 24 retired symbol(s) referenced 0 time(s), all inside the baseline
+[L0] zero-bridge: SDK/reference side zero bridge symbols
+[file-ownership] scanned 241 source file(s) — pysdk/** + tssdk/** vs aimail_gateway.json/aimail-gateway.json, cli/** vs agentmail.json;   reads are ALWAYS allowed
+[file-ownership] clean: no write of the other side's file in any scanned tree
+[L0] file-ownership: CLI ↛ binding file / SDK ↛ system env (baseline empty)
+[warm-deps] pnpm-warm.json == plugin runtime deps (0 dep(s): )
+[L0] pytest scope: all 41 suite(s) blocking
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 15%]
+........................................................................ [ 31%]
+........................................................................ [ 47%]
+........................................................................ [ 63%]
+........................................................................ [ 79%]
+........................................................................ [ 94%]
+.......................                                                  [100%]
+455 passed in 11.48s
+═══ [L0] tssdk: build (pnpm build) + orphan guard + vitest ═══
+
+> aimail-sdk-ts@0.1.14 build /home/ubuntu/aimail/tssdk
+> node packages/agent-aimail/scripts/gen-tool-spec.mjs && pnpm exec tsc -b packages/agent-aimail
+
+gen-tool-spec: 15 tools → src/generated/tool-spec.ts
+[L0] orphan-artifact guard: all lib/dist artifacts have corresponding src
+[L0] generated-artifact guard: src/generated is untracked (canonical = pysdk/tool-spec.json)
+   Duration  22.00s (transform 19.56s, setup 0ms, collect 50.61s, tests 58.25s, environment 20ms, prepare 7.77s)
+
+═══ [L0] PASS — all gates green ═══

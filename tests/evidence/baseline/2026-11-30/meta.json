@@ -1,0 +1,60 @@
+{
+  "kind": "baseline",
+  "label": "pre-DID baseline — the state new feature work is judged against",
+  "recorded_at": "2026-11-30",
+  "commit": "8e37aeba",
+  "branch": "main",
+  "tree_at_run": "clean (tracked files unmodified when the L0 run was made)",
+  "pins": {
+    "gateway": "v1.0.22",
+    "pysdk_dev": "0.4.2",
+    "tssdk_dev": "0.6.2",
+    "python": "3.11.5",
+    "node": "v24.15.0"
+  },
+  "verdicts": {
+    "L0": {
+      "state": "green",
+      "measured_here": true,
+      "evidence": "l0.txt",
+      "detail": "455 pytest passed; contract single-source PASS (30 files / 108 literals, no new locations); no-local-endpoint clean; tssdk build + orphan guard + vitest green"
+    },
+    "L2": {
+      "state": "green (carried, not re-measured)",
+      "measured_here": false,
+      "why_not_here": "the matrix boots a real host and needs LLM_API_KEY; no key is present in this environment, and per the harness doctrine a cell that cannot run is a GAP, never a pass",
+      "evidence_tracked": [
+        "tests/evidence/l2/20261130T000409Z-dsh-x",
+        "tests/evidence/l2/20261130T000409Z-openclaw-x",
+        "tests/evidence/l2/20261130T000409Z-pi-x",
+        "tests/evidence/l2/20261130T003521Z-dsh-x",
+        "tests/evidence/l2/20261130T003521Z-openclaw-x",
+        "tests/evidence/l2/20261130T003521Z-pi-x",
+        "tests/evidence/l2/20261130T004002Z-deerflow-x",
+        "tests/evidence/l2/20261130T004002Z-hermes-x"
+      ],
+      "evidence_untracked": [
+        "tests/evidence/l2/20261130T001643Z-deerflow-x",
+        "tests/evidence/l2/20261130T001643Z-hermes-x"
+      ],
+      "detail": "5 hosts (dsh, openclaw, pi, hermes, deerflow) x S1 S2 S3 S4 S6 S7 S8 + negatives all PASS; S5 lifecycle PASS for all 5 in a separate run; 5 N/A rows where the host allocates no session (pi S6 identity/count x4, hermes S6 same, both under contract §16 C17); 2 RISK-ACCEPTED rows (openclaw + hermes S7: no public landing API)"
+    },
+    "L3": {
+      "state": "partial red (carried, not re-measured)",
+      "measured_here": false,
+      "why_not_here": "L3 is verifier-only and runs the published artifacts on 4 platforms with a real LLM; a developer run is context, not evidence (tests/L3/GATE.md §4)",
+      "last_green": "tests/evidence/l3/20261128T1425Z-matrix-green (8/8 cells, 4 platforms x dsh, pi)",
+      "open_reds": [
+        "pi: `port 12526 not accepting after 20s (listening: 1)` — gateway SMTP port probe inside the shared runner",
+        "dsh: `the agent never bound: no complete agentmail.json within 300s (llmMs: 188069)` — plugin loaded, model made no bind call"
+      ],
+      "red_source": "docs/qa/HERMES-ROUTED-REPLY-2026-11-30.md (run 46335575853, 4/4 cells)"
+    }
+  },
+  "rule": [
+    "L0 must stay green on every commit: no new literal locations, no endpoint/listener regressions, 455 -> never fewer passing suites, tssdk build + vitest green",
+    "L2 must stay green for the 5 hosts on this machine's OS+CPU; a new N/A or RISK-ACCEPTED row is a change to this baseline and must be argued, not assumed",
+    "L3 is carried as-is: the open red set above is the ceiling — new feature work may not add to it, and the 8/8 green cell set stays the reference",
+    "anything not re-measured here is 'carried', never 'verified': a claim of green must name the run it came from"
+  ]
+}
