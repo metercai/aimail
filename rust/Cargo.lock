@@ -21,6 +21,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-ident"
+version = "0.0.0"
+dependencies = [
+ "aimail-contract",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aimail-protocol"
 version = "0.0.0"
 dependencies = [
@@ -381,6 +391,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "aimail-contract",
+ "aimail-ident",
  "aimail-protocol",
  "aimail-transport",
  "aimail-types",

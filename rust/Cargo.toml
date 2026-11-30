@@ -10,6 +10,7 @@ members = [
     "crates/aimail-store",
     "crates/aimail-protocol",
     "crates/aimail-transport",
+    "crates/aimail-ident",
     "bindings/aimail-py",
     "xtask",
 ]
@@ -28,6 +29,7 @@ aimail-host = { path = "crates/aimail-host" }
 aimail-store = { path = "crates/aimail-store" }
 aimail-protocol = { path = "crates/aimail-protocol" }
 aimail-transport = { path = "crates/aimail-transport" }
+aimail-ident = { path = "crates/aimail-ident" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

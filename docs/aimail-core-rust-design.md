@@ -772,7 +772,14 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > 向量 `entry_results.json` 6 例覆盖：两种文档形态、`delegated` 永不权威、篡改头只改记录、
 > 缺字段/未知词/无 `=` 参数一律报错。
 >
-> **尚未落地**：`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
+> **M1.5 首块已落地**（2026-12-01）：`aimail-ident` 承接 `clean_addr` / `anchor_id` / `anchor_header` /
+> `derive_agent_system_id` / `thread_root` / `chat_id_for`，全部逐字节转写自已发布的 Python
+> （`python/aimail/v2/*.py`），连分隔符一起——`anchor_id` 里的 NUL 就是防 `("ab","c")` 与
+> `("a","bc")` 碰撞的。判据用**现行为生成的向量**：`ident.json` 18 例由 Python 产出期望值，
+> Rust 必须逐例相同（前缀/长度/去重/大小写/空值语义全覆盖）。这条向量的意义正在于：某天两侧
+> 不一致时，向量会指出是哪一侧错了。6 个单测 + 18 例向量双覆盖。
+>
+> **尚未落地**：`aimail-auth`（存量 HMAC 三头下沉）、`did_verdict.json`（18 个 reason → 五档，等 M2 判定链路）与 `did-signature.json`
 > （七行签名对象，与 M2 的 Ed25519 一起做，避免先在无判据时写下第二种意见）。
 
 ---

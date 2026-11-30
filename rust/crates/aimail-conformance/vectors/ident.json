@@ -1,0 +1,141 @@
+{
+  "why": "M1.5 byte-compatibility: these expectations were produced by the SHIPPED Python (python/aimail/v2/*.py) before the Rust port. The Rust implementation must reproduce them exactly — a drift here moves a user's mail into a new session after an upgrade.",
+  "generated_by": "python/aimail/v2/{anchor,agent_system_id,thread}.py",
+  "cases": [
+    {
+      "kind": "anchor_id",
+      "email": "Alice@Test.Local",
+      "anchor": "/work",
+      "expected": "dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337"
+    },
+    {
+      "kind": "anchor_id",
+      "email": "a@b.c",
+      "anchor": "  x  ",
+      "expected": "53913e23ca9f72a2abcf09b94ae7b750fb2ea9eb83de3bbfd90f9b81ba2167ab"
+    },
+    {
+      "kind": "anchor_id",
+      "email": "",
+      "anchor": "x",
+      "expected": ""
+    },
+    {
+      "kind": "anchor_id",
+      "email": "a@b.c",
+      "anchor": "",
+      "expected": ""
+    },
+    {
+      "kind": "anchor_header",
+      "bindings": [
+        {
+          "email": "Alice@Test.local",
+          "workspace_path": "/w1"
+        },
+        {
+          "email": "alice@test.local",
+          "workspace_path": "/w2"
+        },
+        {
+          "email": "bob@test.local",
+          "workspace_path": ""
+        }
+      ],
+      "expected": "alice@test.local;f1ebae9df5dc1a03e0421eacf132de22bd0b804c04162bb1179939e3e05dfd01"
+    },
+    {
+      "kind": "asid",
+      "home": "/tmp/agent-home",
+      "fingerprint": "fp-1",
+      "expected": "asid_8ab1b15a7b3eb031f2a1da3f45d461f4"
+    },
+    {
+      "kind": "asid",
+      "home": "/tmp/agent-home",
+      "fingerprint": "fp-2",
+      "expected": "asid_70cf771b44e6e8f4987a081cb282ae17"
+    },
+    {
+      "kind": "asid",
+      "home": "/tmp/other",
+      "fingerprint": "fp-1",
+      "expected": "asid_5a60e6dddcafbe5671b3df0abfa02be4"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "references": [
+          "<r1>",
+          "r2"
+        ]
+      },
+      "headers": {},
+      "expected": "r1"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "in_reply_to": "<r2>"
+      },
+      "headers": {},
+      "expected": "r2"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "message_id": "m1"
+      },
+      "headers": {},
+      "expected": "m1"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {},
+      "headers": {
+        "In-Reply-To": "<h1>"
+      },
+      "expected": "h1"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "references": []
+      },
+      "headers": {
+        "message-id": "m2"
+      },
+      "expected": "m2"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {},
+      "headers": {},
+      "expected": ""
+    },
+    {
+      "kind": "chat_id",
+      "root": "root-1",
+      "anchor": "",
+      "expected": "aimail:d0b6b951d313"
+    },
+    {
+      "kind": "chat_id",
+      "root": "root-1",
+      "anchor": "/work",
+      "expected": "aimail:efd2cb9c080a"
+    },
+    {
+      "kind": "chat_id",
+      "root": "",
+      "anchor": "",
+      "expected": "aimail:000000000000"
+    },
+    {
+      "kind": "chat_id",
+      "root": " <r3> ",
+      "anchor": "a",
+      "expected": "aimail:2eee935069f4"
+    }
+  ]
+}

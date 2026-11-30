@@ -311,6 +311,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "sealed_refuse.json" => run_sealed_refuse(&json),
             "did_constants.json" => run_did_constants(&json),
             "entry_results.json" => run_entry_results(&json),
+            "ident.json" => run_ident(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -377,6 +378,75 @@ fn run_sealed_refuse(json: &serde_json::Value) -> (usize, usize) {
         if !ok {
             bad += 1;
             eprintln!("  ✗ sealed_refuse: {line:?} expected {expect}, got {actual:?}");
+        }
+    }
+    (ran, bad)
+}
+
+fn run_ident(json: &serde_json::Value) -> (usize, usize) {
+    let mut ran = 0;
+    let mut bad = 0;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] ident.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let kind = case.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        let want = case.get("expected").and_then(|v| v.as_str()).unwrap_or("");
+        let got = match kind {
+            "anchor_id" => aimail_ident::anchor_id(
+                case.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                case.get("anchor").and_then(|v| v.as_str()).unwrap_or(""),
+            ),
+            "anchor_header" => {
+                let pairs: Vec<(String, String)> = case
+                    .get("bindings")
+                    .and_then(|v| v.as_array())
+                    .map(|items| {
+                        items
+                            .iter()
+                            .map(|b| {
+                                (
+                                    b.get("email")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    b.get("workspace_path")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                aimail_ident::anchor_header(pairs.iter().map(|(e, a)| (e.as_str(), a.as_str())))
+            }
+            "asid" => aimail_ident::derive_agent_system_id(
+                case.get("home").and_then(|v| v.as_str()).unwrap_or(""),
+                case.get("fingerprint")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+            )
+            .unwrap_or_default(),
+            "thread_root" => aimail_ident::thread_root(
+                case.get("payload").unwrap_or(&serde_json::Value::Null),
+                case.get("headers").unwrap_or(&serde_json::Value::Null),
+            ),
+            "chat_id" => aimail_ident::chat_id_for(
+                case.get("root").and_then(|v| v.as_str()).unwrap_or(""),
+                case.get("anchor").and_then(|v| v.as_str()).unwrap_or(""),
+            ),
+            other => {
+                bad += 1;
+                eprintln!("  ✗ ident: unknown kind {other}");
+                continue;
+            }
+        };
+        if got != want {
+            bad += 1;
+            eprintln!("  ✗ ident/{kind}: expected {want:?}, got {got:?} (case: {case})");
         }
     }
     (ran, bad)
