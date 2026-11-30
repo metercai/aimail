@@ -1086,7 +1086,14 @@ P1 起追加（内核）：
    `core/tools.ts` 的 re-export 是三份同名实现；
 3. **死代码养测试**：一批系统作用域接口只被自己的测试调用（下表“零调用”列），门禁为它们保活。
 
-### 19.1 删除（系统/域作用域，零运行时调用方已核实）
+### 19.1 删除（系统/域作用域）
+
+> **2026-12-01 复核："零调用"一栏有两处不成立，按原清单删除会砍到活路径。**
+> `aimail_tools.py::activate_address_code_persist`（唯一建绑入口）在 758–775 行**真的**调用了
+> `list_system_domains` / `update_system_domain`（把 webhook 与域白名单同步回网关）。这两个符号属于
+> **激活路径**，不是死代码；把它们删掉会改变建绑行为，与 M1.2"行为不变"的约束冲突。
+> 下表保留为原始清单，逐项状态见 §19.1a。
+
 
 | 位置 | 符号 | 证据 |
 |---|---|---|
@@ -1096,6 +1103,21 @@ P1 起追加（内核）：
 | `pysdk/aimail_tools.py` `_GatewayClient` | `register_email`、`list_system_domains`、`update_system_domain`、`get_api_key_by_email`、`delete_api_key`、`agent_state_put` | 系统/域作用域；`agent_state_put` 零调用（网关侧 2026-08-24 已移除该 KV） |
 | `tssdk/.../src/core/provision.ts` | `listSystemDomains` 等系统作用域部分 | 零调用（仅 `system-core.ts` 引 `readSystemGatewayConfig`/`readAgentmailPointer` 两个**只读**函数） |
 | 测试 | `tests/L0/pysdk/test_gateway_api_whoami_identity.py`、`test_registration_chain.py`、`test_deregister_whitelist_contract.py` 中系统作用域部分 | 随符号一起退役，不留“测死代码”的用例 |
+
+### 19.1a 逐项复核结果（2026-12-01，实测调用点）
+
+| 符号 | 复核结论 | 处置 |
+|---|---|---|
+| `register_agent_email` / `deregister_agent_email` | 只互相调用 + 测试（7 / 2 处调用全在自身或测试内） | **删** |
+| `cleanup_system_whitelists` / `set_agent_manager` | 0 / 1（后者只在 rename 链内） | **删** |
+| `rename_address` / `rename_binding` | 1 / 3，且全在 rename 链与两个测试内 | **删**（V2 用"重新激活"替代） |
+| `_GatewayClient.register_email` / `delete_api_key` / `get_api_key_by_email` | 调用点全部落在被删的 register/deregister 内 | **删**（随宿主符号一起消失） |
+| `_GatewayClient.create_api_key` / `agent_state_put` / `whoami` | 0 调用 | **删** |
+| **`_GatewayClient.list_system_domains` / `update_system_domain`** | **活路径**：`activate_address_code_persist` 用它把 webhook/白名单同步回网关 | **M1.2 不删**；要删必须先把这次同步移到内核 `address(bind)` 用例里（M1.6 之后），并单独立项 |
+| `gateway_api.py` 其余部分（`whoami` / `create_api_key` / `load_gateway_config` / 系统级 `GatewayClient`） | 仅 `gateway_config_path` 被 688 行用 | **删文件**；`gateway_config_path` 暂时贴到唯一调用点旁，M1.6 再迁 `aimail-store` |
+
+结论：**M1.2 可执行的部分是除这两个域同步方法以外的全部**。这一步不再是"纯删除"，需要把
+`list_system_domains` / `update_system_domain` 从"provisioning 家族"里摘出来、单独标注归属。
 
 ### 19.2 保留并收编（不是 provisioning，是契约能力）
 
