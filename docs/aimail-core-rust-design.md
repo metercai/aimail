@@ -736,9 +736,14 @@ python/aimail/_core.abi3.so    ←  构建产物（gitignored）
 > 门禁规则 (a) 改为"两侧 == 生成物"并会跟进 `export { X } from './contract-generated.js'` 形式，
 > 规则 (b) 的字面值基线随这次**位置迁移**重写（新位置是 `aimail-contract` 与其两个生成物，这是唯一源的正确位置）。
 >
-> **尚未落地**：`xtask vectors` 只有清单能力（无向量时以 rc=2 明说"无可判定"，故意不接进 L0）；
-> `check-core-boundary.py`（适配层禁令 + 行数上限）与命名面（skill/toolset/binding/pointer 四个常量）的迁移，
-> 仍属 M1.3 剩余部分。
+> **`check-core-boundary.py` 已落地并接入 L0**（2026-12-01）：§8.2 三类禁令符号（自建 HTTP/SSE、
+> 自算签名/哈希、自判路由）与 §8.3 五组目录行数，全部以 **ratchet 基线**记录在
+> `tests/L0/contract/core-boundary-baseline.json`——只许降不许升；落地收缩时用 `--update-baseline` 锁定。
+> §8.3 的**目标值**由 `--targets` 在 M1.10 强制执行（今天适配层还远高于目标，提前硬卡只会全红）。
+> 文本里的豁免注记是 `boundary-allowed: <reason>`，被单独列出、从不静默丢弃。
+>
+> **尚未落地**：`xtask vectors` 只有清单能力（无向量时 rc=2 明说"无可判定"，故意不接进 L0），
+> 等 M1.4 的 DID 向量集一起进闸门。
 
 ---
 

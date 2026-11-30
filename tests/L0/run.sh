@@ -68,6 +68,17 @@ if [ -f rust/Cargo.toml ]; then
   ( cd rust && cargo xtask gen --check ) || { echo "[L0] FAIL: cargo xtask gen --check (regenerate with `cd rust && cargo xtask gen`)"; exit 1; }
   echo "[L0] rust kernel: fmt/clippy/test green; generated shims match aimail-contract"
 fi
+# Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.
+# §8.2 forbidden symbols (own HTTP/SSE client, own signing, own routing) and §8.3 size caps are
+# recorded in core-boundary-baseline.json and may only go down. Regressions are red; decreases
+# are printed so the baseline gets lowered when a sink lands.
+_cb_rc=0
+python3 tests/L0/contract/check-core-boundary.py . || _cb_rc=$?
+if [ "$_cb_rc" -ne 0 ]; then
+  echo "[L0] FAIL: core-boundary ratchet rc=$_cb_rc (1=adapter regressed, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+
 # Zero-bridge symbol ratchet (2026-09-28 SDK de-bridging, owner ruling): Environment (bridge/routing) is self-held by CLI ——
 # SDK only does best-effort "inbound live/down" notification (`aimail address -a <addr> --inbound-live`).
 # Static negative assertions four (hit = 0): ① AST identifiers in pysdk/**/*.py ② tssdk/packages/*/src + test
