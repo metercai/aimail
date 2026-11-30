@@ -73,7 +73,22 @@
     "L2 must stay green for the 5 hosts on this machine's OS+CPU; a new N/A or RISK-ACCEPTED row is a change to this baseline and must be argued, not assumed",
     "a single RED is re-run in isolation before it is called a product defect; two consecutive REDs on the same cell are a product defect. A cell that flips between runs is a channel defect and is recorded as a flake, never as a pass",
     "L3 is carried as-is: the open red set above is the ceiling — new feature work may not add to it, and the 8/8 green cell set stays the reference",
-    "anything not re-measured here is 'carried', never 'verified': a claim of green must name the run it came from"
+    "anything not re-measured here is 'carried', never 'verified': a claim of green must name the run it came from",
+    "L0 is time-sensitive at a month boundary: the snapshot layout is local time, so any expectation built from toISOString() disagrees for UTC+8's first eight hours of the month"
   ],
-  "updated_at": "2026-11-30 (L2 re-measured with a real key)"
+  "updated_at": "2026-11-30 (L2 re-measured with a real key)",
+  "l0_rechecks": [
+    {
+      "at": "2026-11-30 ~16:05Z",
+      "tree": "562e1cd0",
+      "verdict": "RED — 1 tssdk test (inbound snapshot month)",
+      "cause": "test derived the {yyyymm} directory from toISOString() (UTC) while the product writes local time; local clock was already 2026-12-01 00:0x (UTC+8)"
+    },
+    {
+      "at": "2026-12-01 ~01:05+08:00",
+      "tree": "ca5ea2a2",
+      "verdict": "green — PASS all gates green, 455 pytest, 518 tssdk tests",
+      "cause": "test fixed to use the local-time month (ca5ea2a2)"
+    }
+  ]
 }
