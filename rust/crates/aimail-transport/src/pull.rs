@@ -211,3 +211,279 @@ mod tests {
         );
     }
 }
+
+/// The four counters the pull loop reports, and the one line it prints when the stream ends.
+///
+/// Transcribed from `system_pull.py`: `pulled / acked / errors / skipped`. L2 reads these from the
+/// log and asserts the delivery actually happened, so the counters are not diagnostics — they are
+/// the evidence surface. Two rules follow from that:
+///
+/// * a tick that pulled nothing is **not** an error: `errors` counts failures, not empty polls,
+///   otherwise a quiet mailbox would look broken;
+/// * `acked` counts per-mail ids, not per-tick calls: the shipped `ACK_LINE` ("ack %d id(s)")
+///   reports how many mails were acknowledged, and a batch of 3 acked in one call is 3.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PullStats {
+    /// Mails handed to the host.
+    pub pulled: u64,
+    /// Mail ids acknowledged.
+    pub acked: u64,
+    /// Failed ticks.
+    pub errors: u64,
+    /// Mails deliberately not delivered (filtered, duplicates, unverifiable-but-flagged).
+    pub skipped: u64,
+}
+
+impl PullStats {
+    /// One batch delivered to the host.
+    pub fn record_pulled(&mut self, mails: u64) {
+        self.pulled = self.pulled.saturating_add(mails);
+    }
+
+    /// One ack call that acked `ids` mails. `0` is allowed and changes nothing.
+    pub fn record_acked(&mut self, ids: u64) {
+        self.acked = self.acked.saturating_add(ids);
+    }
+
+    /// One skipped mail (deliberate, not a failure).
+    pub fn record_skipped(&mut self, mails: u64) {
+        self.skipped = self.skipped.saturating_add(mails);
+    }
+
+    /// One failed tick. Empty polls are not errors and must not be recorded here.
+    pub fn record_error(&mut self) {
+        self.errors = self.errors.saturating_add(1);
+    }
+
+    /// The summary fields, in the shipped order: `pulled=… acked=… errors=… skipped=…`.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!(
+            "pulled={} acked={} errors={} skipped={}",
+            self.pulled, self.acked, self.errors, self.skipped
+        )
+    }
+
+    /// The ack line, printed only when something was actually acked.
+    ///
+    /// `None` when `acked == 0`: the shipped code guards the line with `if stats.get("acked")`, and
+    /// printing "ack 0 id(s)" on every idle stream would train a reader to ignore it.
+    #[must_use]
+    pub fn ack_line(&self, gateway: &str) -> Option<String> {
+        if self.acked == 0 {
+            None
+        } else {
+            Some(format!(
+                "[aimail-pull] ack {} id(s) gw={gateway}",
+                self.acked
+            ))
+        }
+    }
+
+    /// Whether the group did anything at all (used to decide if a resume is worth logging).
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.pulled == 0 && self.acked == 0 && self.errors == 0 && self.skipped == 0
+    }
+}
+
+#[cfg(test)]
+mod stats_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn counters_accumulate_per_mail_not_per_call() {
+        let mut stats = PullStats::default();
+        stats.record_pulled(3);
+        stats.record_acked(3);
+        stats.record_pulled(2);
+        stats.record_acked(2);
+        stats.record_skipped(1);
+        assert_eq!(stats.summary(), "pulled=5 acked=5 errors=0 skipped=1");
+    }
+
+    #[test]
+    fn an_empty_poll_is_not_an_error() {
+        let mut stats = PullStats::default();
+        assert!(stats.is_idle());
+        // an empty batch records nothing at all
+        stats.record_pulled(0);
+        assert_eq!(stats.errors, 0, "a quiet mailbox must not look broken");
+        assert!(stats.is_idle());
+        stats.record_error();
+        assert!(!stats.is_idle());
+        assert_eq!(stats.errors, 1);
+    }
+
+    #[test]
+    fn the_ack_line_only_prints_when_something_was_acked() {
+        let mut stats = PullStats::default();
+        assert_eq!(stats.ack_line("gw-1"), None, "no acked mails ⇒ no line");
+        stats.record_acked(2);
+        assert_eq!(
+            stats.ack_line("gw-1").as_deref(),
+            Some("[aimail-pull] ack 2 id(s) gw=gw-1")
+        );
+    }
+
+    #[test]
+    fn counters_saturate_instead_of_wrapping() {
+        let mut stats = PullStats {
+            pulled: u64::MAX,
+            ..Default::default()
+        };
+        stats.record_pulled(10);
+        assert_eq!(
+            stats.pulled,
+            u64::MAX,
+            "a wrapper here would report a negative mail count"
+        );
+    }
+}
+
+/// How long to wait after a round, and why (cursor/backoff half of the pull loop).
+///
+/// Transcribed from `start_polling`'s documented pacing:
+///
+/// * a **non-empty** round does **not** sleep — a continuous mail flow must not be throttled by the
+///   poll interval, or a busy mailbox falls behind the interval it chose;
+/// * an **empty** round sleeps one interval;
+/// * a **failed** round backs off exponentially: `interval * 2^failures`, capped at 300 s (Bridge
+///   parity). Reset on any success, so a recovered gateway is not punished for the outage.
+///
+/// Not modelled here on purpose: the mid-stream transport-drop backoff (1→30 s). That one belongs to
+/// the connection, not to the round, and folding the two series together would make a reconnect
+/// look like a failed poll.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PullPacing {
+    /// Base interval in seconds (from [`PullSettings`]).
+    pub interval_secs: f64,
+    /// Consecutive failed rounds; drives the exponential.
+    pub failures: u32,
+    /// Hard ceiling for the backoff (the shipped cap).
+    pub cap_secs: f64,
+}
+
+/// What one poll round did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundOutcome {
+    /// Delivered `n` mails.
+    Delivered(usize),
+    /// Polled, nothing there.
+    Empty,
+    /// The round failed (already classified by [`PullFailure`]).
+    Failed,
+}
+
+impl PullPacing {
+    /// Pacing with the shipped 300 s ceiling.
+    #[must_use]
+    pub fn new(interval_secs: f64) -> Self {
+        Self {
+            interval_secs: if interval_secs.is_finite() && interval_secs > 0.0 {
+                interval_secs
+            } else {
+                (DEFAULT_PULL_INTERVAL_MS as f64) / 1000.0
+            },
+            failures: 0,
+            cap_secs: 300.0,
+        }
+    }
+
+    /// Record a round and return the seconds to wait before the next one.
+    #[must_use]
+    pub fn after_round(&mut self, outcome: RoundOutcome) -> f64 {
+        match outcome {
+            RoundOutcome::Delivered(n) if n > 0 => {
+                self.failures = 0;
+                0.0
+            }
+            RoundOutcome::Delivered(_) | RoundOutcome::Empty => {
+                self.failures = 0;
+                self.interval_secs
+            }
+            RoundOutcome::Failed => {
+                self.failures = self.failures.saturating_add(1);
+                let factor = 2f64.powi(i32::try_from(self.failures.min(16)).unwrap_or(16));
+                (self.interval_secs * factor).min(self.cap_secs)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn a_non_empty_round_does_not_sleep() {
+        let mut pacing = PullPacing::new(30.0);
+        assert_eq!(
+            pacing.after_round(RoundOutcome::Delivered(3)),
+            0.0,
+            "mail flow is not throttled"
+        );
+        assert_eq!(pacing.failures, 0);
+    }
+
+    #[test]
+    fn an_empty_round_sleeps_one_interval() {
+        let mut pacing = PullPacing::new(15.0);
+        assert_eq!(pacing.after_round(RoundOutcome::Empty), 15.0);
+        assert_eq!(
+            pacing.after_round(RoundOutcome::Empty),
+            15.0,
+            "not cumulative"
+        );
+    }
+
+    #[test]
+    fn failures_double_and_cap_at_three_hundred_seconds() {
+        let mut pacing = PullPacing::new(30.0);
+        assert_eq!(pacing.after_round(RoundOutcome::Failed), 60.0, "30 * 2^1");
+        assert_eq!(pacing.after_round(RoundOutcome::Failed), 120.0, "30 * 2^2");
+        assert_eq!(pacing.after_round(RoundOutcome::Failed), 240.0, "30 * 2^3");
+        assert_eq!(
+            pacing.after_round(RoundOutcome::Failed),
+            300.0,
+            "capped, not 480"
+        );
+        assert_eq!(
+            pacing.after_round(RoundOutcome::Failed),
+            300.0,
+            "stays capped"
+        );
+    }
+
+    #[test]
+    fn any_success_resets_the_backoff() {
+        let mut pacing = PullPacing::new(30.0);
+        let _ = pacing.after_round(RoundOutcome::Failed);
+        let _ = pacing.after_round(RoundOutcome::Failed);
+        assert_eq!(pacing.failures, 2);
+        assert_eq!(
+            pacing.after_round(RoundOutcome::Empty),
+            30.0,
+            "recovered ⇒ back to the interval"
+        );
+        assert_eq!(
+            pacing.failures, 0,
+            "a recovered gateway is not punished for the outage"
+        );
+    }
+
+    #[test]
+    fn a_bad_interval_falls_back_instead_of_busy_looping() {
+        for bad in [0.0, -5.0, f64::NAN] {
+            let pacing = PullPacing::new(bad);
+            assert_eq!(
+                pacing.interval_secs, 30.0,
+                "interval {bad} must not become a 0 s loop"
+            );
+        }
+    }
+}
