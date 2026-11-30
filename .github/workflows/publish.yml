@@ -247,6 +247,12 @@ jobs:
         working-directory: tssdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Every later job releases the BUMPED commit (version job output), not the dispatch ref:
+          # without this the npm step read the pre-bump tree, found agent-aimail@0.6.1 already on the
+          # registry and reported "SKIP" as success while PyPI shipped 0.4.2 (measured 2026-11-30,
+          # run 46331361839: npm latest stayed 0.6.1 although the run was green).
+          ref: ${{ needs.version.outputs.sha }}
 
       - uses: pnpm/action-setup@v4
         with:
