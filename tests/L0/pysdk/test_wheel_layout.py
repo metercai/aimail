@@ -89,8 +89,15 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "pinned in rust/rust-toolchain.toml."
         )
     env = dict(os.environ)
+    # `--compatibility off`: this fixture judges what the wheel *is* (layout, tag, the native
+    # module inside, importability) — not the manylinux repair, which is judged where the
+    # release wheel is actually produced (publish.yml's pypi-build on a cold target, plus
+    # tests/L0/artifacts/l2-verify-wheel.sh). Keeping the audit here made the gate depend on
+    # cache hygiene: when a restored `rust/target` carries cargo fingerprints but not the
+    # cdylib, cargo says "Finished" and the audit fails reading a file that was never written —
+    # a red on a correct wheel (observed in dry-run 46502639123).
     proc = subprocess.run(
-        [sys.executable, "-m", "maturin", "build", "--out", str(out)],
+        [sys.executable, "-m", "maturin", "build", "--compatibility", "off", "--out", str(out)],
         cwd=REPO,
         capture_output=True,
         text=True,
