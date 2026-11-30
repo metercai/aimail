@@ -683,6 +683,39 @@ PY
   kill -0 "$HOST_PID" 2>/dev/null || { bad "dsh host died during the bind turn: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' ')"; exit 1; }
   sleep 2
 done
+# The window above is a BUDGET for waiting on the model, not an assertion about the product: a turn
+# that ends after talking instead of calling the tool leaves no binding and says nothing about
+# aimail (measured 2026-11-30 on a shared runner: llmMs 188 s inside a 300 s window, plugin loaded
+# with 15 tools, SSE reconciled 0 streams from 0 bindings). A real user would say "now do it", so
+# this does exactly that once, then judges. Anything else — a missing tool, a rejected code, a dead
+# host — still fails, because none of them turns into a binding no matter how often we ask.
+if [ -z "$BINDING" ] && kill -0 "$HOST_PID" 2>/dev/null; then
+  say "no binding after ${TURN_WINDOW}s — one user nudge, then judge"
+  cat > "$WORK/turn2-nudge.txt" <<NUDGE
+You did not call the tool yet. Do it now: call aimail_address with action "bind", the email
+address and the activation code exactly as given in the activation prompt above, and the
+gateway URL exactly as written there. Then report the tool result verbatim.
+NUDGE
+  web_send_prompt "$SID2" "$WORK/turn2-nudge.txt" >/dev/null 2>&1 || say "bind nudge injection failed (turn may already be closed)"
+  NUDGE_DEADLINE=$((SECONDS + TURN_WINDOW))
+  while [ $SECONDS -lt "$NUDGE_DEADLINE" ]; do
+    BINDING="$(find "$AIMAIL_HOME" -name "$BINDING_FILE" 2>/dev/null | head -1)"
+    if [ -n "$BINDING" ]; then
+      python3 - "$BINDING" <<'PY' && break
+import json, sys
+b = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(0 if b.get("email") and b.get("api_key") else 1)
+PY
+    fi
+    kill -0 "$HOST_PID" 2>/dev/null || break
+    sleep 2
+  done
+  [ -n "$BINDING" ] && python3 - "$BINDING" >/dev/null 2>&1 <<'PY' || BINDING=""
+import json, sys
+b = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(0 if b.get("email") and b.get("api_key") else 1)
+PY
+fi
 [ -n "$BINDING" ] || die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 say "binding landed: $BINDING"
 # ownership must exist (the V2 bind path writes it; without it SSE would 403).

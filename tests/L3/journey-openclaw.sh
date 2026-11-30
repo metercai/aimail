@@ -410,7 +410,7 @@ PRE_REPLY_LLMMS="$(llm_ms_total)"
 # cost a whole cell on 2026-11-24.
 _approve_try=0
 while [ "$_approve_try" -lt 10 ]; do
-  if python3 - "$GW_SMTP_PORT" "$APPLICANT" "$ADDR" <<'PY'
+  _out="$(python3 - "$GW_SMTP_PORT" "$APPLICANT" "$ADDR" 2>&1 <<'PY'
 import sys, smtplib
 import sys, smtplib
 port, applicant, addr = int(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -421,11 +421,14 @@ with smtplib.SMTP("127.0.0.1", port, timeout=15) as s:
     s.sendmail(applicant, [addr], msg)
 print("  manager [CMD] approve persona sent via SMTP inbound")
 PY
-  then _approve_try=99; break; fi
+)"
+  # Any failure used to print "port not accepting" — misleading next to `listening: 1`.
+  case "$_out" in *"sent via SMTP inbound"*) _approve_try=99; break ;; esac
+  _approve_last="$_out"
   _approve_try=$((_approve_try+1)); sleep 2
 done
 if [ "$_approve_try" -ne 99 ]; then
-  bad "manager [CMD] approve persona SMTP send failed: port ${GW_SMTP_PORT} not accepting after 20s (listening: $(ss -ltn 2>/dev/null | grep -c ":$GW_SMTP_PORT ") ; gateway log: $(tail -3 "$GW_HOME/boot.log" | tr '\n' ' '))"
+  bad "manager [CMD] approve persona SMTP send failed after 20s (listening: $(ss -ltn 2>/dev/null | grep -c ":$GW_SMTP_PORT ") ; smtp: $(printf '%s' "$_approve_last" | tr '\n' ' ' | cut -c1-400) ; gateway log: $(tail -3 "$GW_HOME/boot.log" | tr '\n' ' '))"
   exit 1
 fi
 # wait for the approval to process: gateway log line + meta row updated.
