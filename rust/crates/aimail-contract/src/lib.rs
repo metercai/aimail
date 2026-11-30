@@ -1,0 +1,216 @@
+//! Contract constants — the zero-dependency end of the dependency graph.
+//!
+//! # What this crate owns, and what it does not (yet)
+//!
+//! OWNS: the ABI version, the mail-layer DID surface (header name, parameter names, error
+//! codes), the reserved audit templates, and the capability-bit names. These are values the
+//! kernel, the gateway and the four frontends must agree on byte for byte.
+//!
+//! DOES NOT OWN YET: the naming surface (skill/toolset name, binding file name, pointer file
+//! name) and the tool spec. Today their single source is `pysdk/aimail_contract.py`, guarded by
+//! `tests/L0/contract/check-contract-single-source.py`; M1 §4.2 step M1.3 moves them here and
+//! makes the Python/TS copies generated. Until that step lands, nothing in this crate may
+//! restate those four values — a second copy is exactly the drift this migration removes.
+//!
+//! Byte-level rules (seven-line signing object, `Content-v1`, anchor preimages) live in the
+//! protocol spec, not here; this crate carries only the names and codes they are addressed by.
+//!
+//! No `std::fs`, no network, no async, no `serde` in this crate's public paths unless a value is
+//! genuinely JSON-shaped (the audit templates are, because the gate compares them as text).
+
+#![forbid(unsafe_code)]
+
+/// ABI major: a change here means the four frontends must ship in the same release.
+pub const ABI_MAJOR: u16 = 1;
+/// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
+pub const ABI_MINOR: u16 = 0;
+
+/// The `(major, minor)` pair the bindings assert at load time (rule F5).
+///
+/// A mismatched major must produce a diagnosable error, never a best-effort run.
+#[must_use]
+pub const fn abi_version() -> (u16, u16) {
+    (ABI_MAJOR, ABI_MINOR)
+}
+
+/// Mail-layer header name carrying the signature (spec §3.4).
+pub const DID_SIGNATURE_HEADER: &str = "DID-Signature";
+
+/// Parameters of the `DID-Signature` header, in the order they are emitted (spec §3.4).
+///
+/// Parsers must unfold first, reject repeated parameters, and tolerate unknown ones (N5).
+pub const DID_SIGNATURE_PARAMS: [&str; 6] = ["v", "did", "t", "s", "vc", "bh"];
+
+/// Recipient hash parameter, emitted after `bh`; kept separate because `rh` is optional in the
+/// parser (a header without it is `signature_invalid`, not a parse failure).
+pub const DID_SIGNATURE_PARAM_RCPT: &str = "rh";
+
+/// Canonical first line of the content projection (spec §3.1). `enc=` is optional and, when
+/// absent, must be byte-identical to the pre-sealed format (N2).
+pub const CONTENT_V1_FIRST_LINE: &str = "Content-v1";
+
+/// Reason/error codes the mail layer emits (spec §8). Values are the wire strings, so they are
+/// compared by the gate and by the gateway.
+pub mod codes {
+    /// No signature header at all — accepted as-is (mixed-state compatibility).
+    pub const DID_ABSENT: &str = "did_absent";
+    /// Key method or header shape we do not implement.
+    pub const DID_UNSUPPORTED: &str = "did_unsupported";
+    /// Verification failed.
+    pub const SIGNATURE_INVALID: &str = "signature_invalid";
+    /// Content projection recomputed to a different hash than the header claims.
+    pub const BODY_HASH_MISMATCH: &str = "body_hash_mismatch";
+    /// Recipient hash mismatch.
+    pub const RCPT_HASH_MISMATCH: &str = "rcpt_hash_mismatch";
+    /// Timestamp outside the clock window.
+    pub const TIMESTAMP_OUT_OF_WINDOW: &str = "timestamp_out_of_window";
+    /// Anchor missing / wrong type / payload hash not reproducible.
+    pub const ANCHOR_NOT_FOUND: &str = "anchor_not_found";
+    /// Anchor exists but has another type.
+    pub const ANCHOR_TYPE_MISMATCH: &str = "anchor_type_mismatch";
+    /// Anchor exists but the rebuilt payload hash differs.
+    pub const ANCHOR_HASH_MISMATCH: &str = "anchor_hash_mismatch";
+    /// Anchor revoked (immediate, independent of `valid_until`).
+    pub const ANCHOR_REVOKED: &str = "anchor_revoked";
+    /// Anchor expired.
+    pub const ANCHOR_EXPIRED: &str = "anchor_expired";
+    /// Anchor source unavailable — accepted with a mark, never rejected (N23).
+    pub const CHAIN_UNAVAILABLE: &str = "chain_unavailable";
+    /// Attachment could not be fetched.
+    pub const ATTACHMENT_FETCH_FAILED: &str = "attachment_fetch_failed";
+    /// Missing field / oversized signed body: accepted with a warning, never `verified` (N11).
+    pub const NOT_VERIFIABLE: &str = "not_verifiable";
+    /// Sender side: no usable signing key.
+    pub const DID_UNAVAILABLE: &str = "did_unavailable";
+    /// Sender side: recipient filtered by policy.
+    pub const DID_RCPT_FILTERED: &str = "did_rcpt_filtered";
+    /// Sender side: the address needs a domain-control anchor first.
+    pub const DOMAIN_CONTROL_REQUIRED: &str = "domain_control_required";
+    /// Sealed content met an implementation that does not know it.
+    pub const SEALED_UNSUPPORTED: &str = "sealed_unsupported";
+    /// No KEM slot for this recipient: store ciphertext, do not deliver, do not index (N28).
+    pub const KEM_NO_SLOT: &str = "kem_no_slot";
+    /// Recipient publishes no encryption key: the send fails, it does not fall back to plaintext.
+    pub const KEM_NO_KEY: &str = "kem_no_key";
+    /// Peer announced sealed but plaintext arrived.
+    pub const DOWNGRADE: &str = "downgrade";
+    /// HTTP auth: the DID is not bound to this address.
+    pub const DID_UNBOUND: &str = "did_unbound";
+    /// HTTP auth: nonce already seen (N27).
+    pub const REPLAY_DETECTED: &str = "replay_detected";
+    /// HTTP auth: caller is not the owner of the DID it signed with.
+    pub const NOT_THE_DID_OWNER: &str = "not_the_did_owner";
+    /// HTTP auth: this address no longer accepts the retired scheme.
+    pub const AUTH_SCHEME_RETIRED: &str = "auth_scheme_retired";
+}
+
+/// Capability bits reported by `capabilities()` (rule F24).
+///
+/// All four are `false` for the whole of M1: the bits exist so the four frontends agree on the
+/// shape early, not so they can be switched on before M2/M3 implement the behaviour.
+pub const CAPABILITY_BITS: [&str; 4] = ["did-sign", "did-verify", "sealed-v1", "did-http-auth"];
+
+/// Audit templates reserved in M1 (rule F23 / M1 §3.6).
+///
+/// Reserve-now-fill-later: M1 registers the shape so the four frontends can rely on it, and M2
+/// onward may only fill the placeholders. Adding a new template later would change the evidence
+/// surface the L2/L3 gates assert on.
+pub const AUDIT_TEMPLATES_DID: [&str; 6] = [
+    "[aimail-did] verify addr={addr} result={result} integrity={integrity} address={address} reason={reason}",
+    "[aimail-did] dropped id={mail_id} reason={reason} audit=did/rejected/{mail_id}.json (acked)",
+    "[aimail-did] anchor addr={addr} type={anchor_type} anchor={anchor_id} state={state}",
+    "[aimail-did] seal addr={addr} level={level} slots={slots} result={result}",
+    "[aimail-auth] scheme={hmac|did} did={did8} nonce={n8} result={ok|replay}",
+    "[aimail-did] rotate addr={addr} purpose={purpose} from={old8} to={new8}",
+];
+
+#[cfg(test)]
+mod tests {
+    // Test code may assert hard: a failed expectation is the point.
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn abi_version_is_one_zero() {
+        assert_eq!(abi_version(), (1, 0));
+    }
+
+    #[test]
+    fn codes_are_unique_and_snake_case() {
+        let codes = [
+            codes::DID_ABSENT,
+            codes::DID_UNSUPPORTED,
+            codes::SIGNATURE_INVALID,
+            codes::BODY_HASH_MISMATCH,
+            codes::RCPT_HASH_MISMATCH,
+            codes::TIMESTAMP_OUT_OF_WINDOW,
+            codes::ANCHOR_NOT_FOUND,
+            codes::ANCHOR_TYPE_MISMATCH,
+            codes::ANCHOR_HASH_MISMATCH,
+            codes::ANCHOR_REVOKED,
+            codes::ANCHOR_EXPIRED,
+            codes::CHAIN_UNAVAILABLE,
+            codes::ATTACHMENT_FETCH_FAILED,
+            codes::NOT_VERIFIABLE,
+            codes::DID_UNAVAILABLE,
+            codes::DID_RCPT_FILTERED,
+            codes::DOMAIN_CONTROL_REQUIRED,
+            codes::SEALED_UNSUPPORTED,
+            codes::KEM_NO_SLOT,
+            codes::KEM_NO_KEY,
+            codes::DOWNGRADE,
+            codes::DID_UNBOUND,
+            codes::REPLAY_DETECTED,
+            codes::NOT_THE_DID_OWNER,
+            codes::AUTH_SCHEME_RETIRED,
+        ];
+        let unique: BTreeSet<&str> = codes.iter().copied().collect();
+        assert_eq!(unique.len(), codes.len(), "duplicate error code");
+        for code in codes {
+            assert!(
+                code.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "code {code} is not snake_case"
+            );
+            assert!(!code.is_empty());
+        }
+    }
+
+    #[test]
+    fn header_params_and_capability_bits_are_unique() {
+        let params: BTreeSet<&str> = DID_SIGNATURE_PARAMS.iter().copied().collect();
+        assert_eq!(params.len(), DID_SIGNATURE_PARAMS.len());
+        let bits: BTreeSet<&str> = CAPABILITY_BITS.iter().copied().collect();
+        assert_eq!(bits.len(), CAPABILITY_BITS.len());
+        assert_eq!(
+            CAPABILITY_BITS,
+            ["did-sign", "did-verify", "sealed-v1", "did-http-auth"]
+        );
+    }
+
+    #[test]
+    fn audit_templates_are_unique_and_placeholdered() {
+        let unique: BTreeSet<&str> = AUDIT_TEMPLATES_DID.iter().copied().collect();
+        assert_eq!(unique.len(), AUDIT_TEMPLATES_DID.len());
+        for template in AUDIT_TEMPLATES_DID {
+            assert!(
+                template.starts_with("[aimail-"),
+                "template lacks the log prefix: {template}"
+            );
+            assert!(
+                template.contains('{'),
+                "template carries no placeholder: {template}"
+            );
+        }
+    }
+
+    #[test]
+    fn contract_values_are_stable_strings() {
+        // These are wire values: a typo here is a protocol break, so pin them as literals.
+        assert_eq!(DID_SIGNATURE_HEADER, "DID-Signature");
+        assert_eq!(DID_SIGNATURE_PARAM_RCPT, "rh");
+        assert_eq!(CONTENT_V1_FIRST_LINE, "Content-v1");
+        assert_eq!(codes::DID_ABSENT, "did_absent");
+    }
+}

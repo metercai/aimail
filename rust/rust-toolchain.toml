@@ -1,0 +1,6 @@
+# Pinned toolchain: reproducible builds (M1 §5.2). Bumping this is a deliberate act,
+# not a side effect of a dependency update.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

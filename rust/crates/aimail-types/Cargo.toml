@@ -1,0 +1,16 @@
+[package]
+name = "aimail-types"
+description = "Cross-FFI data model for the AIMail kernel (serde only, no logic)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aimail-contract.workspace = true
+serde.workspace = true
+serde_json.workspace = true

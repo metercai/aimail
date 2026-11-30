@@ -6,6 +6,9 @@ __pycache__/
 
 # Rust CLI (cli/) build artifacts — same ignore set as the bridge repo
 /cli/target/
+
+# Shared Rust kernel build artifacts (Cargo.lock IS committed: reproducible release)
+/rust/target/
 /cli/Cargo.lock
 
 # local session notes (not project code)
