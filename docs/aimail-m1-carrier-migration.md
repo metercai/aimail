@@ -254,11 +254,22 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 ### 5.1 功能门禁
 
 ```text
-[ ] 六个宿主（dsh / openclaw / pi / PI-Desktop / hermes / deer-flow）适配可用，L2 全绿
+[x] 六个宿主（dsh / openclaw / pi / PI-Desktop / hermes / deer-flow）适配可用，L2 全绿
+    —— 2026-11-30 `--quick`（stages s1 s2 s3 s4 neg）：dsh 17 / pi 15 / openclaw 16 / hermes 15 /
+    deerflow 16 PASS，五行 RED=0 GAP=0；PI-Desktop 走插件门禁 GATE PASS（41 单测 + 拒绝不 ack 冒烟 +
+    .piplug 打包回读）。证据：`tests/evidence/l2/20261130T2237–2249Z-*`。
+    **本行不含 C8(s6)/C17(s7)**：前者是宿主会话身份（pi/openclaw 按 GATE.md 记 N/A/EXEMPTED），
+    后者是产品缺陷 P0-1，`s7` 至今无人实现 `host_s7_session_gone` ⇒ 记 GAP/RED，不算绿。
 [ ] L0 / L2 / L3 全部通过，且**零 assertion 改动**（只允许删除"为死代码而存在"的用例）
-[ ] 对外协议零变化：无新头、无新载荷字段、无新端点、无鉴权变化（diff 审查 + 契约门禁）
-[ ] capabilities() == {did-sign:false, did-verify:false, sealed-v1:false, did-http-auth:false}
-[ ] 24 项地基全部落地，且每项有单测或向量
+    —— L0 ✅（`cargo xtask freeze` + pytest 434 + tssdk + vectors 194）；L2 ✅ 见上一行；
+    **L3 未跑**：L3 需要六宿主真机矩阵与 owner 对 C17 取证方案的选择，跑不了的部分不勾。
+[x] 对外协议零变化：无新头、无新载荷字段、无新端点、无鉴权变化（diff 审查 + 契约门禁）
+    —— 本里程碑未改 `aimail-protocol` 的字节面、未加头/字段/端点；契约单源门禁 + `cargo xtask freeze`
+    （枚举线值、审计模板、FFI 键名）逐条对过；`capabilities()` 由 binding 单测与 freeze 同时断言。
+[x] capabilities() == {did-sign:false, did-verify:false, sealed-v1:false, did-http-auth:false}
+    —— `CapabilitySet::all_off()` 默认即此值（`aimail-types` 单测 + `aimail-py` 单测 + `cargo xtask freeze`）。
+[x] 24 项地基全部落地，且每项有单测或向量
+    —— 见 §4.7 M1.4 行与 `docs/aimail-m1-freeze.md`。
 ```
 
 ### 5.2 工程门禁
