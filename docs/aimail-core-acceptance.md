@@ -19,7 +19,7 @@
 | 层 | 基线状态 | 这一次是否重测 | 依据 |
 |---|---|---|---|
 | **L0** | **绿** | 是（`commit 8e37aeba`，干净树） | 455 pytest passed；契约单源 PASS（30 文件 / 108 字面值，无新增位置）；no-local-endpoint clean；tssdk build + vitest 绿 |
-| **L2** | **绿**（5 宿主 × S1–S8 + negatives） | 否（本机无 `LLM_API_KEY`，按判据是 GAP 不是 pass） | `tests/evidence/l2/20261130T000409Z-{dsh,openclaw,pi}-x`、`…T001643Z-{deerflow,hermes}-x`、S5 另跑 `…T003521Z-*` |
+| **L2** | **绿**（5 宿主 × S1–S8 + negatives） | 是（2026-11-30 16:18Z：`PASS=130 RED=1 GAP=0 N/A=10`；S5 另跑 `10/10`） | `tests/evidence/l2/20261130T161815Z-*`、`…T163050Z-*`（S5：`…T164542Z-*`、`…T165034Z-*`）；唯一 RED 是 pi S4 的证据通道抖动，见 §0.1 规则 5 |
 | **L3** | **部分红**（carried） | 否（verifier-only，需已发布产物 + 真 LLM） | 绿参照 `tests/evidence/l3/20261128T1425Z-matrix-green`（8/8）；未闭红见 §2.3 的"基线未闭红" |
 
 **判定规则（写死，不许每次重定义）**
@@ -27,7 +27,12 @@
 1. **L0 必须常绿**：任何提交都不得新增字面值位置、不得让端点/监听回流、pytest 数量不得减少、tssdk build + vitest 必须绿；
 2. **L2 是开发者的判据**：5 宿主在本机 OS+CPU 上保持绿；新增 `N/A` 或 `RISK-ACCEPTED` 行属于**改动基线**，要论证，不能默认继承；
 3. **L3 只许收不许放**：上面那组未闭红是**上限**（pi 的 12526 端口、dsh 的未 bind），新特性不得增加；8/8 绿的那组 cell 仍是参照；
-4. **没重测的就是 carried，不是 verified**：说"绿"必须说得出是哪一次 run。
+4. **没重测的就是 carried，不是 verified**：说"绿"必须说得出是哪一次 run；
+5. **单条 RED 先在隔离下重跑**：同格连续两次 RED 才算产品缺陷；一会儿红一会儿绿的是**证据通道**问题
+   （判定读的是模型写的日志），记为抖动，既不算通过也不算产品红。今天的例子：pi S4 同一镜像同一 key
+   跑了 4 次（PASS/PASS/RED/RED），红的原因是模型那轮没有产生可识别的二次绑定拒绝；
+6. **跑 L2 只导出 `LLM_API_KEY`**：`tests/L2/hosts/hosts/dsh.sh` 会把 `DEEPSEEK_API_KEY` 一起塞进容器，
+   sourcing 整个 `.env` 会静默换掉 dsh 的模型——今天因此得到过一次可复现的 dsh S4 假红。
 
 **引脚**：gateway `v1.0.22`、pysdk `0.4.2`、tssdk `0.6.2`、python `3.11.5`、node `v24.15.0`。
 

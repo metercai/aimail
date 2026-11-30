@@ -1,0 +1,31 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S2 arming                    pull armed (SDK ledger: 2 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts": "2026-11-30T16:37:18.650865", "event": "dispatch", "status": "delivered", "id": 30}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts": "2026-11-30T16:37:18.663080", "event": "ack", "ids": 1, "acked": 1, "transport": "poll-or-stream"}) 
+PASS   S4 multi-address             two bindings coexist (max=2) 
+PASS   S4 multi-address             aggregate stream reconciled from 2+ bindings 
+PASS   S6 threading                 S6 threading — all three mails were accepted by the host (acked) 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+PASS   S6 threading                 S6 threading — reply reused the thread's session (80303b5f-5ef1-5909-93bc-4381f2e7eb36); no new session was created 
+PASS   S6 threading                 S6 threading — host session count did not grow on the reply (4) 
+PASS   S6 threading                 S6 threading — a new thread started a new host session (311955ed-8630-5452-8c75-2b3dc5d8ee06) 
+PASS   S6 threading                 S6 threading — host session count grew by exactly one for the new thread (4 -> 5) 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /app 
+PASS   S7 session-gone              S7 session-gone — reply was acked (not left pending) 
+PASS   S7 session-gone              S7 session-gone — reply re-attached to the root-derived id (80303b5f-5ef1-5909-93bc-4381f2e7eb36), lineage preserved by construction 
+PASS   S7 session-gone              S7 session-gone — the downgrade is recorded as 'session-gone' 
+PASS   S7 session-gone              S7 session-gone — the thread root survived the re-attach 
+PASS   S8 anchor isolation          S8 anchor isolation — the reply was acked after re-ranking (not left pending) 
+PASS   S8 anchor isolation          S8 anchor isolation — the abandonment is recorded as 'anchor-moved' (edge=thread, from=foreign:36d4ecb3) 
+PASS   S8 anchor isolation          S8 anchor isolation — the marker names which edge was abandoned (thread) 
+PASS   S8 anchor isolation          S8 anchor isolation — the marker names the foreign anchor (from=foreign:36d4ecb3) 
+PASS   NEG invalid code             no binding written for an invalid code 

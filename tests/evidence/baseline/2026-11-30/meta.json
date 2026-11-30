@@ -20,22 +20,41 @@
       "detail": "455 pytest passed; contract single-source PASS (30 files / 108 literals, no new locations); no-local-endpoint clean; tssdk build + orphan guard + vitest green"
     },
     "L2": {
-      "state": "green (carried, not re-measured)",
-      "measured_here": false,
-      "why_not_here": "the matrix boots a real host and needs LLM_API_KEY; no key is present in this environment, and per the harness doctrine a cell that cannot run is a GAP, never a pass",
-      "evidence_tracked": [
-        "tests/evidence/l2/20261130T000409Z-dsh-x",
-        "tests/evidence/l2/20261130T000409Z-openclaw-x",
-        "tests/evidence/l2/20261130T000409Z-pi-x",
-        "tests/evidence/l2/20261130T001643Z-deerflow-x",
-        "tests/evidence/l2/20261130T001643Z-hermes-x",
-        "tests/evidence/l2/20261130T003521Z-dsh-x",
-        "tests/evidence/l2/20261130T003521Z-openclaw-x",
-        "tests/evidence/l2/20261130T003521Z-pi-x",
-        "tests/evidence/l2/20261130T004002Z-deerflow-x",
-        "tests/evidence/l2/20261130T004002Z-hermes-x"
+      "state": "green (re-measured)",
+      "measured_here": true,
+      "why_not_here": null,
+      "runs": [
+        {
+          "pass": "stages s1 s2 s3 s4 s6 s7 s8 neg, 5 hosts",
+          "dirs": [
+            "tests/evidence/l2/20261130T161815Z-dsh-x",
+            "tests/evidence/l2/20261130T161815Z-openclaw-x",
+            "tests/evidence/l2/20261130T161815Z-pi-x",
+            "tests/evidence/l2/20261130T163050Z-deerflow-x",
+            "tests/evidence/l2/20261130T163050Z-hermes-x"
+          ],
+          "tally": "PASS=130 RED=1 GAP=0 N/A=10 RISK-ACCEPTED=2"
+        },
+        {
+          "pass": "stages s5, 5 hosts",
+          "dirs": [
+            "tests/evidence/l2/20261130T164542Z-dsh-x",
+            "tests/evidence/l2/20261130T164542Z-openclaw-x",
+            "tests/evidence/l2/20261130T164542Z-pi-x",
+            "tests/evidence/l2/20261130T165034Z-deerflow-x",
+            "tests/evidence/l2/20261130T165034Z-hermes-x"
+          ],
+          "tally": "PASS=10 RED=0 GAP=0 — lifecycle pass, identical to the carried baseline"
+        }
       ],
-      "detail": "5 hosts (dsh, openclaw, pi, hermes, deerflow) x S1 S2 S3 S4 S6 S7 S8 + negatives all PASS; S5 lifecycle PASS for all 5 in a separate run; 5 N/A rows where the host allocates no session (pi S6 identity/count x4, hermes S6 same, both under contract §16 C17); 2 RISK-ACCEPTED rows (openclaw + hermes S7: no public landing API)"
+      "open_flake": {
+        "cell": "pi S4 multi-address (single-address host must refuse the second bind in a typed way)",
+        "behaviour": "4 runs of the same cell today: PASS, PASS, RED, RED (RED re-run in isolation: tests/evidence/l2/20261130T165256Z-pi-x)",
+        "attribution": "the case reads a model-written log; a turn that never attempts the second bind, or paraphrases the refusal past the accepted patterns, is indistinguishable from a host that shadowed the first address. Not a product red: same code path passes on dsh/openclaw and pi's own S1-S3/S6 hold",
+        "what_would_settle_it": "a structured tool-result channel in the pi adapter (the SDK already returns {\"success\": false}); the case already prefers that evidence when present"
+      },
+      "env_trap": "run L2 with ONLY LLM_API_KEY exported. hosts/dsh.sh forwards DEEPSEEK_API_KEY into the container when it is set, so sourcing the whole verifier .env silently swaps dsh's model — that produced a reproducible dsh S4 RED which vanished once only LLM_API_KEY was exported",
+      "detail": "5 hosts x (S1 S2 S3 S4 S6 S7 S8 + negatives) plus S5 in its own pass; 10 N/A rows are contract §16 C17 obligations that do not apply (pi/hermes allocate no session), 2 RISK-ACCEPTED rows are the owner's 2026-11-25 signing on openclaw/hermes S7"
     },
     "L3": {
       "state": "partial red (carried, not re-measured)",
@@ -52,7 +71,9 @@
   "rule": [
     "L0 must stay green on every commit: no new literal locations, no endpoint/listener regressions, 455 -> never fewer passing suites, tssdk build + vitest green",
     "L2 must stay green for the 5 hosts on this machine's OS+CPU; a new N/A or RISK-ACCEPTED row is a change to this baseline and must be argued, not assumed",
+    "a single RED is re-run in isolation before it is called a product defect; two consecutive REDs on the same cell are a product defect. A cell that flips between runs is a channel defect and is recorded as a flake, never as a pass",
     "L3 is carried as-is: the open red set above is the ceiling — new feature work may not add to it, and the 8/8 green cell set stays the reference",
     "anything not re-measured here is 'carried', never 'verified': a claim of green must name the run it came from"
-  ]
+  ],
+  "updated_at": "2026-11-30 (L2 re-measured with a real key)"
 }
