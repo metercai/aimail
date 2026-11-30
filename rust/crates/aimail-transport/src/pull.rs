@@ -487,3 +487,165 @@ mod pacing_tests {
         }
     }
 }
+
+/// What the host said it did with one delivery, and what the loop must do about it.
+///
+/// Transcribed from `_deliver_batches`'s three documented outcomes (three-client parity with the
+/// TS `deliverBatches` / `PullDeliveryResult`). This is the pending→ack chain's decision point: it
+/// is where "acknowledge", "retry", and "leave it for next round" are told apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostVerdict {
+    /// The host took the mail (`None`/void, or `{"status": "accepted"}`).
+    Accepted,
+    /// The host declined for a reason that will change by itself: `paused` or `unknown`.
+    Skipped {
+        /// The host's reason word, verbatim.
+        reason: String,
+    },
+    /// The host failed (raised). The mail stays pending server-side.
+    Failed {
+        /// The error text, for the log line.
+        detail: String,
+    },
+}
+
+/// What the loop does after one delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AckDecision {
+    /// Ack this id now.
+    pub ack: bool,
+    /// Count it as an error.
+    pub error: bool,
+    /// Keep it in the dedup set (so the next round does not re-deliver it).
+    ///
+    /// `skip` clears it on purpose: a paused address that gets resumed must be able to take the
+    /// mail later. Without that, a paused target looks like a delivery failure and is retried as an
+    /// error forever — the defect the TS client fixed when `skip` was introduced.
+    pub keep_seen: bool,
+}
+
+impl AckDecision {
+    /// Decide for one host verdict.
+    #[must_use]
+    pub fn of(verdict: &HostVerdict) -> Self {
+        match verdict {
+            HostVerdict::Accepted => Self {
+                ack: true,
+                error: false,
+                keep_seen: true,
+            },
+            HostVerdict::Skipped { .. } => Self {
+                ack: false,
+                error: false,
+                keep_seen: false,
+            },
+            HostVerdict::Failed { .. } => Self {
+                ack: false,
+                error: true,
+                keep_seen: false,
+            },
+        }
+    }
+
+    /// The loop's full pass over one batch's verdicts.
+    ///
+    /// Returns `(ids_to_ack, errors, ids_to_forget)` — the caller acks by id, counts errors, and
+    /// drops the forgotten ids from its dedup set. Ack ids are what N33 cares about: an accepted
+    /// mail is acked, and nothing else is.
+    #[must_use]
+    pub fn summarise(
+        verdicts: impl IntoIterator<Item = (u64, HostVerdict)>,
+    ) -> (Vec<u64>, u64, Vec<u64>) {
+        let mut acks = Vec::new();
+        let mut errors = 0u64;
+        let mut forget = Vec::new();
+        for (id, verdict) in verdicts {
+            let decision = Self::of(&verdict);
+            if decision.ack {
+                acks.push(id);
+            }
+            if decision.error {
+                errors = errors.saturating_add(1);
+            }
+            if !decision.keep_seen {
+                forget.push(id);
+            }
+        }
+        (acks, errors, forget)
+    }
+}
+
+#[cfg(test)]
+mod ack_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn accepted_is_acked_and_stays_seen() {
+        let decision = AckDecision::of(&HostVerdict::Accepted);
+        assert!(decision.ack && !decision.error && decision.keep_seen);
+    }
+
+    #[test]
+    fn a_skip_is_neither_acked_nor_an_error_and_is_forgotten() {
+        let verdict = HostVerdict::Skipped {
+            reason: "paused".into(),
+        };
+        let decision = AckDecision::of(&verdict);
+        assert!(!decision.ack, "a paused address has not taken the mail");
+        assert!(!decision.error, "paused is not a failure");
+        assert!(
+            !decision.keep_seen,
+            "forgetting is what lets a resumed address take the mail later"
+        );
+        // `unknown` behaves the same way.
+        assert_eq!(
+            AckDecision::of(&HostVerdict::Skipped {
+                reason: "unknown".into()
+            }),
+            decision
+        );
+    }
+
+    #[test]
+    fn a_failure_is_not_acked_and_is_retried() {
+        let decision = AckDecision::of(&HostVerdict::Failed {
+            detail: "host blew up".into(),
+        });
+        assert!(!decision.ack, "nothing landed, so nothing is acked (N33)");
+        assert!(decision.error);
+        assert!(!decision.keep_seen, "the next round must re-deliver it");
+    }
+
+    #[test]
+    fn a_mixed_batch_acks_only_what_landed() {
+        let (acks, errors, forget) = AckDecision::summarise([
+            (1, HostVerdict::Accepted),
+            (
+                2,
+                HostVerdict::Skipped {
+                    reason: "paused".into(),
+                },
+            ),
+            (
+                3,
+                HostVerdict::Failed {
+                    detail: "boom".into(),
+                },
+            ),
+            (4, HostVerdict::Accepted),
+        ]);
+        assert_eq!(
+            acks,
+            vec![1, 4],
+            "only the deliveries that landed are acked"
+        );
+        assert_eq!(errors, 1);
+        assert_eq!(
+            forget,
+            vec![2, 3],
+            "skip and failure both leave the dedup set"
+        );
+    }
+}
