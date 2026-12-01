@@ -39,7 +39,7 @@ log="$OUT/gate/ts-dsh-c17.log"
 if [ ! -f "$log" ]; then
   echo "   ✗ no c17 log produced (see $OUT-run.log)"; exit 2
 fi
-if grep -qaE "RED .*${MUTANT_CASE:-S7 session-gone}.*${MUTANT_NEEDLE:-does not name session-gone}" "$log"; then
+if grep -qaE "RED .*${MUTANT_CASE:-S7 session-gone}.*${MUTANT_NEEDLE:-wants the downgrade named session-gone}" "$log"; then
   grep -aE "S7 session-gone" "$log" | sed 's/^/   /'
   exit 0
 fi
