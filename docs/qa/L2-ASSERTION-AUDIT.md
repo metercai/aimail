@@ -127,6 +127,12 @@ root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root
 | dsh c17 | `PASS=21 RED=0 GAP=0` | 四条 C17 断言全为真证据：acked / `reason=session-gone`；root 比较 `s7-a@example.com == s7-a@example.com`（绑定到本次两封信并归一化表示）；`used` 换到新会话 |
 | hermes c17 | `PASS=14 RED=0 GAP=0` | acked **PASS**；`reason` → **N/A**（派生根，无 redirect 可记，且产品如实记了 `thread-session`）；root **PASS**（产品 dispatch 行的 `threadRoot` 真比较）；identity → RISK-ACCEPTED |
 | deerflow l2 | `PASS=15 RED=0 GAP=0` | 修掉我自己引入的假红：s3 的参照线只认 `inbound`，而 deerflow 的投递证据是 `event: dispatch, status: delivered` |
+| deerflow c17 | `PASS=19 RED=0 GAP=0` | acked / reason N/A / root **PASS** / 身份 **PASS**（root 派生 id）—— 四条全为真证据 |
+
+> 收口过程中我在自己的修改里制造了 **4 次假红**，每一次都由"断言没绑定对象"或"窗口采样"引起，
+> 全部记在上面的规则里：s3 参照线过窄、root 用了 s6 的常量、root 用"最后两条 dispatch"、root 在回信
+> 记录落盘前读取。第 5 次是纯实现疏漏（两个 heredoc 少 `re`/`time`，s7_gone.json 变空 ⇒ 夹具 GAP）。
+> 它们都不是产品缺陷，但没有一条能靠"读代码"发现 —— 只能跑。
 
 hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.json`，也没有 dispatch 行
 （`_local_meta_path` 形状是对的，文件根本不存在）。**已补**：`v2/events.py` 新增 `log_dispatch`
