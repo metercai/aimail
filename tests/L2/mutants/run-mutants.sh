@@ -21,8 +21,10 @@ OUT_ROOT="${MUTANT_OUT:-/tmp/l2-mutants}"
 
 MUTANTS=(
   "m01|c9-ack|py hermes|s1 s3|S3 delivery|no ack for it followed|C9: a delivery that is not acked must show up as RED, not as 'queued then acked'"
-  "m02|c17-reason|ts dsh|s1 s6 s7|S7 session-gone|does not name session-gone|C17: a redirect that is not recorded must show up as RED"
-  "m03|c1-second-address|py hermes|s1 s4|S4 multi-address|C1|C1: a second address that is not refused must show up as RED"
+  "m02|c17-reason|ts dsh|s1 s6 s7|S7 session-gone|wants the downgrade named session-gone|C17: a redirect that is not recorded must show up as RED"
+  "m03|c1-second-address|py hermes|s1 s4|S4 multi-address|reported as SUCCESS|C1: a refusal reported as success must show up as RED"
+  "m04|c8-session-reuse|ts dsh|s1 s6|S6 threading|new host session|C8: a reply that forks the thread into a new session must show up as RED"
+  "m05|c16-anchor-marker|ts dsh|s1 s8|S8 anchor isolation|anchor-moved|C16: an unrecorded re-rank must show up as RED"
 )
 
 list_mutants() {

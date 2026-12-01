@@ -57,6 +57,14 @@ if [ "$QUICK" = 0 ]; then
   row py deerflow "s1 s6 s7" c17
 fi
 
+if [ "$QUICK" = 0 ]; then
+  echo
+  echo "════ C16 (s8) — anchor isolation; until 2026-12-01 no row scheduled this case at all"
+  row ts dsh      "s1 s8" c16
+  row ts openclaw "s1 s8" c16
+  row py deerflow "s1 s8" c16
+fi
+
 echo
 echo "════ verdict table (green here is what R2/R4 read)"
 for f in "$OUT"/*.log; do

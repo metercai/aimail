@@ -32,29 +32,81 @@ if [ "$_model" = "single" ]; then
   # hide a host that silently shadows the first address.
   if [ "${maxb:-0}" -gt 1 ]; then
     red "second binding written on $host (max=$maxb) — C1 violated"
-  # Accept the raw codes OR the natural-language paraphrase: the tool result reaches the
-  # log through the model, which routinely restates it ("already bound … only supports one
-  # address"). What must NOT be accepted is a successful second bind — that is the silent
-  # shadowing this case exists to catch.
-  # C18 wants the layer: `failed=<layer>` or `failed[0]=…` in the structured result. The log is
-  # written by the model, which may restate the answer instead of quoting it — so a paraphrase is
-  # accepted, but reported as the weaker evidence it is (never silently counted as C18).
-  elif grep -qaE '"success"[[:space:]]*:[[:space:]]*false' "$out"/*.log 2>/dev/null \
-       && grep -qaiE 'single-address|only (one|a single) address|already (bound|receiving)' "$out"/*.log 2>/dev/null; then
-    # The strongest evidence available: the TOOL RESULT of the second bind attempt — a typed
-    # `{"success": false, ...}` naming the single-address capability. It comes from the SDK, not
-    # from the model's prose, so it cannot be paraphrased away.
-    pass "second address rejected (typed tool result: success=false, single-address) — code not consumed ($host)"
-  elif grep -qaE 'failed[^a-zA-Z]{0,8}(wake|L3)' "$out"/*.log 2>/dev/null; then
-    pass "second address rejected with the failed layer (C1 + C18: failed=wake), code not consumed ($host)"
-  elif grep -qaiE "SINGLE_ADDRESS_HOST|second-address|only supports one address|already bound" "$out"/*.log 2>/dev/null; then
-    # Prose only. A PASS must rest on the product's structured output; a paraphrase proves the
-    # *model* mentioned a refusal, not that the SDK produced a typed one. Measured (2026-11-30):
-    # the same commit flipped this cell RED→PASS between runs because the phrasing changed.
-    # Fixture weakness ⇒ GAP, never green.
-    gap "second address appears refused in model-written prose but no typed tool result / failed layer was captured — C1 unproven, fixture cannot see the structured answer ($host)"
   else
-    red "no typed second-address refusal in the evidence — the host either shadowed the first address silently or never attempted the bind (C1 unproven)"
+    # Owner ruling 2026-12-01 (§4.7 of the audit): a refusal must be a FAILURE envelope. Reading
+    # `failed=wake` out of the whole log accepted a result that said `success: true` — the model would
+    # then tell the user "you are bound to two addresses" while no second binding existed. So the
+    # evidence is now the envelope OBJECT for this attempt, not a word anywhere in the log.
+    _envelope="$(python3 - "$out" <<'PY4'
+import glob, json, re, sys
+out = sys.argv[1]
+found = []
+for path in sorted(glob.glob(out + "/*.log")):
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except Exception:
+        continue
+    for chunk in re.findall(r"\{[^{}]{0,4000}\}", text):
+        try:
+            d = json.loads(chunk)
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        blob = json.dumps(d).lower()
+        if (
+            d.get("reason") == "second-address"
+            or d.get("error_code") == "SINGLE_ADDRESS_HOST"
+            or "single-address" in blob
+            or "only supports one address" in blob
+        ):
+            failed = d.get("failed")
+            if isinstance(failed, list):
+                failed = failed[0] if failed else None
+            found.append({
+                "success": d.get("success"),
+                "failed": failed,
+                "error": str(d.get("error") or "")[:80],
+                "path": path.rsplit("/", 1)[-1],
+            })
+print(json.dumps(found))
+PY4
+)"
+    _verdict="$(python3 - "$_envelope" <<'PY5'
+import json, sys
+try:
+    found = json.loads(sys.argv[1])
+except Exception:
+    print("none")
+    raise SystemExit(0)
+if not found:
+    print("none")
+elif any(f.get("success") is True for f in found):
+    # A refusal reported as success: the strongest possible false signal for a model.
+    print("reported-success")
+elif all(f.get("success") is False for f in found):
+    layers = [str(f.get("failed") or "") for f in found]
+    print("typed-with-layer" if any(layers) else "typed-no-layer")
+else:
+    print("none")
+PY5
+)"
+    case "$_verdict" in
+      typed-with-layer)
+        pass "second address refused with a typed failure envelope naming the layer — code not consumed ($host)" ;;
+      typed-no-layer)
+        pass "second address refused with a typed failure envelope (C1); the C18 layer was not named in it ($host)" ;;
+      reported-success)
+        red "the second-address refusal was reported as SUCCESS — a model would tell the user the bind worked while no second binding exists (C1/C18 violated) ($host)" ;;
+      none)
+        if grep -qaiE "SINGLE_ADDRESS_HOST|second-address|only supports one address|already bound" "$out"/*.log 2>/dev/null; then
+          # Prose only: a paraphrase proves the model mentioned a refusal, not that the SDK produced one.
+          gap "second address appears refused in model-written prose but no typed failure envelope was captured — C1 unproven, fixture cannot see the structured answer ($host)"
+        else
+          red "no typed second-address refusal in the evidence — the host either shadowed the first address silently or never attempted the bind (C1 unproven)"
+        fi
+        ;;
+    esac
   fi
   return 0
 fi
