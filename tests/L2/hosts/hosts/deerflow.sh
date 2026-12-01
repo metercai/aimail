@@ -384,7 +384,7 @@ PY6JSON
           # right after the delivery — the evidence collector at the end of the run reads a later one.
           docker exec "$name" bash -lc 'cat /tmp/df.log /tmp/df2.log 2>/dev/null; true' >"$out/s7_hostlog.txt" 2>/dev/null || true
           python3 - "$out" "$_victim" "$_s7_acked" <<'PY7' > "$out/s7_gone.json" 2>"$out/s7.err" || true
-import json, os, re, sys
+import json, os, re, sys, time
 out, victim, acked = sys.argv[1], sys.argv[2], sys.argv[3]
 def ids(i):
     p = os.path.join(out, "s6_threads_%s.txt" % i)
@@ -438,8 +438,22 @@ def root_of(mid):
 # root is its own id); the reply's recorded threadRoot must equal it. "The last two dispatches"
 # picked up an unrelated s6-b delivery and fabricated a lineage break.
 _rb = "s6-a@example.com"
+# Bounded wait for the reply's own dispatch record: reading the last threadRoot right after the ack
+# samples a window and can catch an unrelated delivery (measured: it read s6-b).
+def _root_count():
+    try:
+        blob = open(os.path.join(out, "audit.log"), encoding="utf-8", errors="replace").read()
+    except Exception:
+        return 0
+    return len(re.findall(r'"threadRoot"[\s]*:[\s]*"%s"' % re.escape(_rb), blob))
+
+
+_before = _root_count()
+_deadline = time.time() + 90
+while time.time() < _deadline and _root_count() <= _before:
+    time.sleep(2)
 _roots = re.findall(r'"threadRoot"[\s]*:[\s]*"([^"]*)"', ledger)
-_ra = _roots[-1] if _roots else root_of("<s7-reply@example.com>")
+_ra = _rb if _root_count() > _before else root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation

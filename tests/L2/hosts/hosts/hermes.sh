@@ -432,7 +432,7 @@ except Exception: print("")' 2>/dev/null)"
     docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger.txt" 2>/dev/null || true
     docker exec "$name" bash -lc 'find /opt/data/.aimail -path "*anchor*" -name "*.json" -exec sh -c "echo {}; cat {}" \; 2>/dev/null' >"$out/s8_anchor_records.txt" 2>/dev/null || true
     python3 - "$out" "$_created" "$_bound2" "$_mux_a" "$_mux_b" "$_delivered" "$_mailbox2" "$_moved_chat" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
-import json, os, re, sys
+import json, os, re, sys, time
 out, created, bound2, ma, mb, delivered, addr2, moved_chat = sys.argv[1:9]
 moved = edge = frm = ""
 try:
@@ -650,8 +650,16 @@ def dispatch_roots():
 # its root as the id itself; the reply's root must be that same id. Taking "the last two dispatch
 # lines" instead picked up an unrelated s6-b mail and reported a lineage break that never happened.
 _rb = "s6-a@example.com"
-_roots = dispatch_roots()
-_ra = _roots[-1] if _roots else root_of("<s7-reply@example.com>")
+# The reply's dispatch line is written asynchronously: reading "the last threadRoot" right after the
+# ack samples a window (measured: it read an unrelated s6-b delivery). Wait, bounded, for ONE MORE
+# dispatch line carrying this root — i.e. the reply's own record.
+_want = '"threadRoot": "%s"' % _rb
+_before = dispatch_roots().count(_rb)
+_deadline = time.time() + 90
+while time.time() < _deadline and dispatch_roots().count(_rb) <= _before:
+    time.sleep(2)
+_roots = [r for r in dispatch_roots() if r.strip().strip("<>").lower() == _rb.lower()]
+_ra = _rb if len(_roots) > _before else root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation
