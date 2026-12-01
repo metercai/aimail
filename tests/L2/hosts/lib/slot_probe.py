@@ -26,7 +26,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))  # tests/L2/hosts/lib -> repo root
 sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
 
-STREAM_PATH = "/api/v1/admin/pending/stream"
+# Current transport (the per-address/system-scope endpoints answer 410 `pull_scope_retired`):
+# agent-system stream, with an agent-scope key plus X-Agent-System-Id and X-Aimail-Anchor.
+STREAM_PATH = "/api/v1/agent-system/pending/stream"
 
 
 def main() -> int:
@@ -54,9 +56,17 @@ def main() -> int:
     if email:
         headers["X-Api-Identity"] = email
     if asid:
-        # The aggregation header rides on every leg; the gateway authorizes the AgentSystemId per
-        # request, so the probe must present the same one the host uses.
-        headers["X-Aimail-Agent-System-Id"] = asid
+        # Both headers ride every leg of the agent-system transport; the gateway authorizes the
+        # AgentSystemId and the anchor claims per request, so the probe presents the same ones the host
+        # does. The anchor claim is `email;sha256(anchor)` (contract §7.1) — without it the request is
+        # rejected for the wrong reason and the probe would "prove" nothing about the slot.
+        headers["X-Agent-System-Id"] = asid
+        anchor = str(cfg.get("workspace_path") or "")
+        if email and anchor:
+            import hashlib
+
+            claim = "%s;%s" % (email.lower(), hashlib.sha256(anchor.encode()).hexdigest())
+            headers["X-Aimail-Anchor"] = claim
     try:
         from aimail_base import compute_api_signature  # the same signer the SDK uses
 

@@ -88,3 +88,19 @@ bind 的 typed 结果，而不是指望模型把 JSON 抄进日志。
 2. **openclaw 并发下未绑定**的根因（rc 文件里应有原因）；
 3. 为 C6 / C7 / C13 / C15 写 case（多 Gateway、多系统路由、迁移、单槽 409）；
 4. C4 稳定性（两次运行 asid 一致）、C11 日志泄密、C14 回退路径补成明判。
+
+## 5. C15（单槽）进度：探针已建在现行传输上，判据就位
+
+- `lib/slot_probe.py`：用宿主 binding 打共享网关，第二个客户端只换 `X-Aimail-Client`，签名与宿主同一函数。
+- 第一版探针打的是 `/api/v1/admin/pending/stream`，网关回 **410 `pull_scope_retired`** —— 那个端点已退役，
+  现行传输是 `POST /api/v1/agent-system/pending/stream`，且必须带 `X-Agent-System-Id` 与
+  `X-Aimail-Anchor`（`email;sha256(anchor)`）。已按 SDK 的现行实现改正。
+  （顺带发现 `aimail_tools.py::PULL_STREAM_PATH` 仍写着退役端点；`v2/pull_client.py` 显式传了正确路径，
+  所以**投递路径不受影响**，但这是个会误导人的陈旧默认值，记为后续清理项。）
+- `lib/slot.sh::slot_check` 在**旅程内部**执行（watcher 与容器在 stage 判定时都已消失）：先探针，再注入一封，
+  再有界等待一次新 ack。
+- `cases/s9_single_slot.sh`：409 ⇒ pass（并检查 body 是否含 `occupied`）；200 ⇒ RED（两个 puller 会劈流丢信）；
+  未观测到拒绝且 holder 也没 ack ⇒ **GAP**（不可归因）。
+- 接线：目前只接了 **dsh**（ts 族）；其余四个适配器各需一行调用。
+- 未闭环：最后一次 dsh 跑里 `first_still_ok=0`（注入已发出、180 s 内无新 ack），需要下一轮定位是注入未入队
+  还是 pull 未取；在那之前 C15 只算"dsh 上判据就位、结论未定"。
