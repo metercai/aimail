@@ -646,11 +646,12 @@ def dispatch_roots():
     return re.findall(r'"threadRoot"[\s]*:[\s]*"([^"]*)"', blob)
 
 
+# Bound by OBJECT, not by position: `<s6-a@example.com>` has no References, so the product records
+# its root as the id itself; the reply's root must be that same id. Taking "the last two dispatch
+# lines" instead picked up an unrelated s6-b mail and reported a lineage break that never happened.
+_rb = "s6-a@example.com"
 _roots = dispatch_roots()
-if len(_roots) >= 2:
-    _rb, _ra = _roots[-2], _roots[-1]
-else:
-    _rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
+_ra = _roots[-1] if _roots else root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation

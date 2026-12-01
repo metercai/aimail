@@ -434,11 +434,12 @@ def root_of(mid):
 
 # A real root comparison (audit D7) from the product's own dispatch records (threadRoot on the
 # last two deliveries: the mail replied to, then the reply); meta is the fallback.
+# Bound by OBJECT: the mail this fixture replies to is `<s6-a@example.com>` (no References ⇒ its
+# root is its own id); the reply's recorded threadRoot must equal it. "The last two dispatches"
+# picked up an unrelated s6-b delivery and fabricated a lineage break.
+_rb = "s6-a@example.com"
 _roots = re.findall(r'"threadRoot"[\s]*:[\s]*"([^"]*)"', ledger)
-if len(_roots) >= 2:
-    _rb, _ra = _roots[-2], _roots[-1]
-else:
-    _rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
+_ra = _roots[-1] if _roots else root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation
