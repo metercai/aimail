@@ -20,8 +20,17 @@ python3 - "$TARGET" <<'PY2'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 t = p.read_text()
-old = '"error_code": "SINGLE_ADDRESS_HOST",'
-new = '"error_code": "",  # MUTANT m03: the typed refusal marker is gone'
+# The refusal still happens (no binding is written), but the tool reports success — the model would
+# then tell the user "you are bound to two addresses". C1 is about the refusal being *typed and
+# honest*; a success envelope over a non-event is the lie the assertion exists to catch.
+old = '''                return {"success": False, "action": "bind",
+                        "reason": "second-address",
+                        "error_code": "SINGLE_ADDRESS_HOST",
+                        # Contract C18: name the first unmet layer of §11.2.
+                        "failed": "wake",'''
+new = '''                return {"success": True, "action": "bind",  # MUTANT m03: no typed refusal left
+                        "reason": "second-address",
+                        "error_code": "SINGLE_ADDRESS_HOST",'''
 assert old in t, "m03: the refusal envelope moved; update this mutant"
 p.write_text(t.replace(old, new, 1))
 PY2
