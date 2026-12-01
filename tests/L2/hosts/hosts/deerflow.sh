@@ -405,7 +405,17 @@ try:
     log = open(os.path.join(out, "s7_hostlog.txt"), encoding="utf-8", errors="replace").read()
 except Exception:
     log = ""
-reason = "session-gone" if "session-gone" in log else ""
+try:
+    ledger = open(os.path.join(out, "audit.log"), encoding="utf-8", errors="replace").read()
+except Exception:
+    ledger = ""
+_hits = re.findall(r'"event"[\s]*:[\s]*"dispatch"[^}]*?"reason"[\s]*:[\s]*"([^"]*)"', ledger)
+if _hits:
+    reason = _hits[-1]                      # the product's own record (pysdk, since 2026-12-01)
+elif "session-gone" in log:
+    reason = "session-gone"
+else:
+    reason = None                            # not observed ⇒ null ⇒ GAP, never a fabricated ""
 def root_of(mid):
     """The thread root the product recorded for this mail (meta record), "" when absent."""
     import glob as _g
@@ -422,9 +432,13 @@ def root_of(mid):
     return ""
 
 
-# A real root comparison (audit D7): the product's own records for the two mails, null when absent.
-# Bound to the mail this fixture actually replies to (`_s6_inject "<s7-reply@…>" "<s6-a@…>"`),
-_rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
+# A real root comparison (audit D7) from the product's own dispatch records (threadRoot on the
+# last two deliveries: the mail replied to, then the reply); meta is the fallback.
+_roots = re.findall(r'"threadRoot"[\s]*:[\s]*"([^"]*)"', ledger)
+if len(_roots) >= 2:
+    _rb, _ra = _roots[-2], _roots[-1]
+else:
+    _rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation
@@ -432,8 +446,7 @@ def _norm(v):
 root_ok = None if not (_rb and _ra) else (_norm(_rb) == _norm(_ra))
 # deerflow derives the thread id from the root, so there is no redirect to record: out of scope for
 # the record obligation (contract §16 C17 适用范围), stated instead of silently skipped.
-if not reason:
-    reason = "no-redirect-model"
+
 print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": reason,
                   "root_ok": root_ok, "root_before": _rb, "root_after": _ra, "landed_in_existing": recreated,
                   "delivered_anywhere": bool(used),

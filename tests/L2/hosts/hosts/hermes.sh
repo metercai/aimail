@@ -432,7 +432,7 @@ except Exception: print("")' 2>/dev/null)"
     docker exec "$name" bash -lc 'find /opt/data/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null' >"$out/s8_ledger.txt" 2>/dev/null || true
     docker exec "$name" bash -lc 'find /opt/data/.aimail -path "*anchor*" -name "*.json" -exec sh -c "echo {}; cat {}" \; 2>/dev/null' >"$out/s8_anchor_records.txt" 2>/dev/null || true
     python3 - "$out" "$_created" "$_bound2" "$_mux_a" "$_mux_b" "$_delivered" "$_mailbox2" "$_moved_chat" <<'PY8J' >"$out/s8_anchor.json" 2>"$out/s8.err" || true
-import json, os, sys
+import json, os, re, sys
 out, created, bound2, ma, mb, delivered, addr2, moved_chat = sys.argv[1:9]
 moved = edge = frm = ""
 try:
@@ -597,7 +597,7 @@ PY6JSON
           _s6_wait_ack && _s7_acked=true
           _s6_snap 7
           python3 - "$out" "$_victim" "$_s7_acked" <<'PY7' > "$out/s7_gone.json" 2>"$out/s7.err" || true
-import json, os, sys
+import json, os, re, sys
 out, victim, acked = sys.argv[1], sys.argv[2], sys.argv[3]
 def keys(i):
     p = os.path.join(out, "s6_sessions_%s.json" % i)
@@ -635,19 +635,43 @@ def root_of(mid):
     return ""
 
 
-# A real root comparison (audit D7): the product's own records for the two mails.
-# Bound to the mail this fixture actually replies to (`_s6_inject "<s7-reply@…>" "<s6-a@…>"`),
-_rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
+# A real root comparison (audit D7) from the product's OWN dispatch records: the last two
+# deliveries in this window are "the mail replied to" and "the reply", and each dispatch line
+# carries the threadRoot the SDK resolved. Meta is the fallback for hosts that write it.
+def dispatch_roots():
+    try:
+        blob = open(os.path.join(out, "audit.log"), encoding="utf-8", errors="replace").read()
+    except Exception:
+        return []
+    return re.findall(r'"threadRoot"[\s]*:[\s]*"([^"]*)"', blob)
+
+
+_roots = dispatch_roots()
+if len(_roots) >= 2:
+    _rb, _ra = _roots[-2], _roots[-1]
+else:
+    _rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation
     return v.strip().strip("<>").strip().lower()
 root_ok = None if not (_rb and _ra) else (_norm(_rb) == _norm(_ra))
-# hermes derives its session id FROM the thread root, so no redirect ever happens and there is no
-# `session-gone` to record: the record obligation is out of scope here (contract §16 C17 适用范围),
-# and saying so explicitly is not the same as "we did not look".
+# The reason comes from the product's own dispatch line (pysdk writes one since 2026-12-01).
+# No line ⇒ null ⇒ the case records GAP; we never invent a reason here.
+DISPATCH_RE = r'"event"\s*:\s*"dispatch"[^}]*?"reason"\s*:\s*"([^"]*)"'
+
+
+def dispatch_reason():
+    try:
+        blob = open(os.path.join(out, "audit.log"), encoding="utf-8", errors="replace").read()
+    except Exception:
+        return None
+    hits = re.findall(DISPATCH_RE, blob)
+    return hits[-1] if hits else None
+
+
 print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used,
-                  "reason": "no-redirect-model",
+                  "reason": dispatch_reason(),
                   "root_ok": root_ok, "root_before": _rb, "root_after": _ra,
                   "landed_in_existing": False, "delivered_anywhere": bool(used),
                   "session_gone_observed": None}, indent=2))

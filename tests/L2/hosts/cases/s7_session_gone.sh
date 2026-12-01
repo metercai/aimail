@@ -75,19 +75,19 @@ PYJ
 [ "$_gok" = "1" ] && pass "S7 session-gone — reply was acked (not left pending)" \
                    || red "S7 session-gone — reply was NOT accepted after the downgrade; C17 wants a redirect, not an endless pending"
 case "$_greason" in
-  -) gap "S7 session-gone — the downgrade reason was not captured by this host's fixture (null, not ''); C17's 'recorded as session-gone' is unproven here" ;;
-  no-redirect-model)
-    # Only for hosts that DERIVE the session id from the thread root: deleting the session makes the
-    # next delivery recreate the same id, so no redirect happens and there is nothing to record.
-    # Contract §16 C17 适用范围 covers this; it is a scope statement, not a waiver of the acked/root
-    # assertions above.
+  -) gap "S7 session-gone — the product recorded no dispatch reason (null); C17's 'recorded as session-gone' is unproven here" ;;
+  session-gone) pass "S7 session-gone — the downgrade is recorded as 'session-gone'" ;;
+  thread-session|new-session)
+    # A delivery that did NOT redirect, honestly recorded. On a host whose session id is derived
+    # from the root there is nothing to redirect, so the record obligation is out of scope
+    # (contract §16 C17 适用范围); on a host that can redirect this is a red — it should have
+    # recorded `session-gone` and did not.
     if [ "${HOST_SESSION_MODEL:-allocatable}" = "deterministic-thread" ]; then
-      na_scope "S7 session-gone — 'record the downgrade as session-gone': this host derives the thread id from the root, so no redirect (and no record) exists"
+      na_scope "S7 session-gone — 'record the downgrade as session-gone': no redirect exists on this host (session id derives from the root); it recorded '$_greason' honestly"
     else
-      red "S7 session-gone — the product recorded no session-gone reason although this host can redirect; the downgrade is unobservable to ops"
+      red "S7 session-gone — the product recorded '$_greason' after the session was deleted; C17 wants the downgrade named session-gone so ops can see it"
     fi
     ;;
-  *session-gone*) pass "S7 session-gone — the downgrade is recorded as 'session-gone'" ;;
   *) red "S7 session-gone — downgrade reason '$_greason' does not name session-gone; the redirect is unobservable to ops" ;;
 esac
 if [ "$_groot" = "-" ]; then

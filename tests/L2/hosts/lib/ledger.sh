@@ -141,19 +141,23 @@ ledger_dedupe() {  # ledger_dedupe <out> — collapse the watcher's re-reads int
 #: "acked 3 of 3", which is exactly the `acked=0` case the s6 window exposes.
 ledger_ack_after_inbound() {  # ledger_ack_after_inbound <audit.log> → prints the qualifying line
   [ -s "$1" ] || return 1
+  # The reference line is whatever proved THIS delivery entered the chain: tssdk/hermes write
+  # `event|dir: inbound`, deerflow writes `event: dispatch, status: delivered`. Using only `inbound`
+  # as the anchor reported "no ack after the inbound line" on a ledger whose last line was
+  # `{"event":"ack","ids":1,"acked":1}` — a false red from a too-narrow anchor (measured 2026-12-01).
   awk '
     { line[NR] = $0 }
-    /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ { last_in = NR }
+    /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ { ref = NR }
+    /"event"[[:space:]]*:[[:space:]]*"dispatch"/ && /"status"[[:space:]]*:[[:space:]]*"delivered"/ { ref = NR }
     END {
-      if (last_in == 0) exit 1
-      for (i = last_in + 1; i <= NR; i++) {
+      if (!ref) exit 1
+      for (i = ref + 1; i <= NR; i++) {
         if (line[i] ~ /"event"[[:space:]]*:[[:space:]]*"ack"/) { print line[i]; exit 0 }
       }
       exit 1
     }
   ' "$1" | {
     read -r candidate || exit 1
-    # A count of zero is "nothing was acked", however the line is worded.
     count="$(printf '%s' "$candidate" | grep -oE '"acked"[[:space:]]*:[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+$')"
     if [ -n "${count:-}" ] && [ "$count" -eq 0 ] 2>/dev/null; then
       exit 1

@@ -297,6 +297,31 @@ class DeerFlowRuntime:
                     problem = _landing_problem(record)
                     if problem:
                         raise RuntimeError("run %s did not land (%s)" % (run_id, problem))
+            # The record C17/C16 need: a reason + the thread root this delivery landed in.
+            # Best-effort — bookkeeping must never fail a delivery.
+            try:
+                from v2 import events as _events
+                _events.log_dispatch(
+                    address,
+                    status="delivered",
+                    reason="thread-session",
+                    thread_root=root,
+                    session_id=str(thread_id),
+                    to=address,
+                    detail="delivered",
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                from aimail_tools import _save_local_meta
+                _save_local_meta(
+                    _outbound.normalize(payload.get("message_id") or headers.get("message-id")),
+                    payload.get("references") or headers.get("references") or "",
+                    address,
+                    direction="inbound",
+                )
+            except Exception:  # noqa: BLE001
+                pass
             self._log("[aimail-deerflow] run %s accepted for %s (thread %s)"
                       % (run_id, address, thread_id))
             return _binding.accepted_result(thread_id)

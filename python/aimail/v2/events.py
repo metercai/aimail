@@ -42,6 +42,39 @@ def host_log(level: str, msg: str) -> None:
     print(f"[aimail-pull] {msg}", file=sys.stderr)
 
 
+def log_dispatch(
+    email: str,
+    *,
+    status: str,
+    reason: str,
+    thread_root: str,
+    session_id: str,
+    to: str,
+    detail: str = "",
+) -> None:
+    """Record one dispatch outcome — the pysdk twin of the TS ``logAimailDispatch``.
+
+    Why this exists: C17 says a downgrade must be *recorded* (``session-gone``) and C16 says an
+    abandoned anchor must be *recorded* (``anchor-moved``). The TS SDK writes those on its dispatch
+    line; the Python SDK wrote nothing, so on hermes/deerflow the two obligations were unobservable
+    — not because the hosts lacked the capability, but because the SDK never wrote the record
+    (measured 2026-12-01: `meta/` absent, no `event: dispatch` line anywhere).
+
+    ``thread_root`` rides along because a lineage claim ("the reply stayed in its thread") can only
+    be judged against the root the product itself recorded.
+    """
+    log_event(
+        email,
+        "dispatch",
+        status=status,
+        reason=reason,
+        threadRoot=thread_root,
+        sessionId=session_id,
+        to=to,
+        detail=detail,
+    )
+
+
 def log_event(email: str, event: str, **fields: Any) -> None:
     """Append one structured event to the per-address ledger (never gated).
 

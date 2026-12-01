@@ -125,11 +125,14 @@ root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root
 | 行 | 结果 | 说明 |
 |---|---|---|
 | dsh c17 | `PASS=21 RED=0 GAP=0` | 四条 C17 断言全为真证据：acked / `reason=session-gone`；root 比较 `s7-a@example.com == s7-a@example.com`（绑定到本次两封信并归一化表示）；`used` 换到新会话 |
-| hermes c17 | `PASS=13 RED=0 GAP=1` | acked PASS；`reason` → **N/A**（派生根，无 redirect 可记）；root → **GAP**；identity → RISK-ACCEPTED |
+| hermes c17 | `PASS=14 RED=0 GAP=0` | acked **PASS**；`reason` → **N/A**（派生根，无 redirect 可记，且产品如实记了 `thread-session`）；root **PASS**（产品 dispatch 行的 `threadRoot` 真比较）；identity → RISK-ACCEPTED |
+| deerflow l2 | `PASS=15 RED=0 GAP=0` | 修掉我自己引入的假红：s3 的参照线只认 `inbound`，而 deerflow 的投递证据是 `event: dispatch, status: delivered` |
 
-hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.json`（`_local_meta_path` 的形状是对的，
-文件根本不存在），所以"root 存活"在 pysdk 宿主上无法从产品状态观测。这不是夹具能补的：
-pysdk 需要一个逐封记录（或一条带 `threadRoot` 的 dispatch 行，TS 侧已有）。**记为产品缺口**，不以 GAP 收场。
+hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.json`，也没有 dispatch 行
+（`_local_meta_path` 形状是对的，文件根本不存在）。**已补**：`v2/events.py` 新增 `log_dispatch`
+（status/reason/threadRoot/sessionId），hermes 与 deerflow 在投递成功后各写一条，并按同一路径写
+逐封 meta（`_save_local_meta`，失败不影响投递）。夹具改为从 dispatch 行的 `threadRoot` 取 root
+（最后两次投递 = 被回复的信 + 回信），meta 作兜底 —— 于是 root 从 GAP 变成**真 PASS**。
 
 > 这里顺带确认了一个**产品面的差异**：pysdk 的两个适配器（hermes/deerflow）不写 `dispatch` 行
 > （tssdk 的 dsh 写，且带 `reason`/`threadRoot`）。所以"记录降级"这条义务在 pysdk 侧只有派生

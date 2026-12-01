@@ -159,4 +159,30 @@ class HermesRuntime:
         if accepted is not True:
             raise RuntimeError("host did not accept delivery id=%s (chat_id=%s)"
                                % (mail.get("id"), chat_id))
+        # ── the record C17/C16 need (2026-12-01) ──────────────────────────────────────────
+        # Until now the pysdk wrote nothing per delivery: no dispatch line, no per-mail meta, so
+        # "which thread did this land in" was unobservable on this host — not a host limitation but
+        # a missing record. Both writes are best-effort: bookkeeping must never fail a delivery.
+        mid = _outbound.normalize(payload.get("message_id") or headers.get("message-id"))
+        refs = payload.get("references") or headers.get("references") or ""
+        try:
+            from v2 import events as _events
+            _events.log_dispatch(
+                address,
+                status="delivered",
+                # hermes derives the session id from the thread root, so nothing is redirected and
+                # `thread-session` is the honest reason (it is never claimed to be `session-gone`).
+                reason="thread-session",
+                thread_root=root,
+                session_id=str(chat_id),
+                to=address,
+                detail="delivered",
+            )
+        except Exception:  # noqa: BLE001 — evidence, not a gate
+            pass
+        try:
+            from aimail_tools import _save_local_meta  # the one canonical meta writer
+            _save_local_meta(mid, refs, address, direction="inbound")
+        except Exception:  # noqa: BLE001
+            pass
         return _binding.accepted_result(str(chat_id))
