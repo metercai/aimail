@@ -621,8 +621,35 @@ new = [] if (k6 is None or k7 is None) else [k for k in k7 if k not in k6]
 used = new[0] if new else ""
 # `reason` and `root_ok` are NOT observed by this host's fixture, so they are null, not ""/False:
 # a fabricated default is how "we did not look" reads as "we looked and it was wrong" (audit D7).
-print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": None,
-                  "root_ok": None,
+def root_of(mid):
+    """The thread root the product recorded for this mail (meta record), "" when absent."""
+    import glob as _g
+    safe = mid.strip().strip("<>").replace("@", "_").replace("/", "_")
+    for pat in ("/opt/data/.aimail", "/opt/l2home/.aimail", "/root/.aimail"):
+        for path in _g.glob(os.path.join(pat, "systems", "*", "*", "mail", "meta", "*", safe + ".json")):
+            try:
+                d = json.load(open(path, encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            r = str(d.get("thread_id") or "").strip()
+            if r:
+                return r
+    return ""
+
+
+# A real root comparison (audit D7): the product's own records for the two mails.
+_rb, _ra = root_of("<s7-a@example.com>"), root_of("<s7-reply@example.com>")
+_def _norm(v):
+    # angle brackets differ between a root taken from References and one that is the mail
+    # itself; compare identity, not representation
+    return v.strip().strip("<>").strip().lower()
+root_ok = None if not (_rb and _ra) else (_norm(_rb) == _norm(_ra))
+# hermes derives its session id FROM the thread root, so no redirect ever happens and there is no
+# `session-gone` to record: the record obligation is out of scope here (contract §16 C17 适用范围),
+# and saying so explicitly is not the same as "we did not look".
+print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used,
+                  "reason": "no-redirect-model",
+                  "root_ok": _root_ok, "root_before": _rb, "root_after": _ra,
                   "landed_in_existing": False, "delivered_anywhere": bool(used),
                   "session_gone_observed": None}, indent=2))
 PY7

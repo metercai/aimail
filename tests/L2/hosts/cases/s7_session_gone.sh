@@ -76,6 +76,17 @@ PYJ
                    || red "S7 session-gone — reply was NOT accepted after the downgrade; C17 wants a redirect, not an endless pending"
 case "$_greason" in
   -) gap "S7 session-gone — the downgrade reason was not captured by this host's fixture (null, not ''); C17's 'recorded as session-gone' is unproven here" ;;
+  no-redirect-model)
+    # Only for hosts that DERIVE the session id from the thread root: deleting the session makes the
+    # next delivery recreate the same id, so no redirect happens and there is nothing to record.
+    # Contract §16 C17 适用范围 covers this; it is a scope statement, not a waiver of the acked/root
+    # assertions above.
+    if [ "${HOST_SESSION_MODEL:-allocatable}" = "deterministic-thread" ]; then
+      na_scope "S7 session-gone — 'record the downgrade as session-gone': this host derives the thread id from the root, so no redirect (and no record) exists"
+    else
+      red "S7 session-gone — the product recorded no session-gone reason although this host can redirect; the downgrade is unobservable to ops"
+    fi
+    ;;
   *session-gone*) pass "S7 session-gone — the downgrade is recorded as 'session-gone'" ;;
   *) red "S7 session-gone — downgrade reason '$_greason' does not name session-gone; the redirect is unobservable to ops" ;;
 esac

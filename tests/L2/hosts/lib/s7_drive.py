@@ -112,6 +112,32 @@ def remove_session(a, name: str) -> bool:
 
 
 
+def thread_root_of(aimail_home: str, message_id: str) -> str:
+    """The thread root the PRODUCT recorded for a message id, or "" when it recorded none.
+
+    Contract C17 wants the reply to keep the thread (`E2` lineage). The only honest way to judge
+    that is to read the product's own record for both mails and compare the root — not to derive a
+    verdict from the session id, which is what the old `root_ok` alias did (audit D7).
+    """
+    import glob as _g
+    import json as _json
+    safe = message_id.strip().strip("<>").replace("@", "_").replace("/", "_")
+    base = os.path.expanduser(aimail_home)
+    for pattern in (
+        os.path.join(base, "systems", "*", "*", "mail", "meta", "*", "%s.json" % safe),
+        os.path.join(base, "systems", "*", "*", "meta", "*", "%s.json" % safe),
+    ):
+        for path in _g.glob(pattern):
+            try:
+                data = _json.load(open(path, encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            root = str(data.get("thread_id") or "").strip()
+            if root:
+                return root
+    return ""
+
+
 def point_thread_at_missing_session(aimail_home: str) -> str:
     """Point the thread pointer at a session id that never existed (per dev: routing reads THIS, not
     the binding). Path: systems/<sid>/<addr>/mail/meta/<first2>/<root>.json  # contract-allowed: fixture locates the store by its documented layout
@@ -298,15 +324,34 @@ def main() -> int:
         log("reason lookup failed: %s" % e)
     log("reason=%r dispatch_reasons=%r (from agentmail.log)" % (reason, dispatch_reasons[-4:]))
 
+    # A real root comparison: the root the product recorded for the original mail vs the reply's.
+    # null (not False) when either record is missing — "we could not read it" is a GAP, and a
+    # fabricated False would be a verdict about a comparison nobody performed (audit D7).
+    # Bind the comparison to the mails this drive actually sent: `root_a` is the mail that was
+    # replied to, `root_reply` the reply. (First draft used a constant left over from s6, which
+    # compared two different addresses and reported a lineage break that had not happened —
+    # audit rule 4: an assertion must name its object.)
+    root_before = thread_root_of(a.aimail_home, "<%s>" % root_a)
+    root_after = thread_root_of(a.aimail_home, "<%s>" % root_reply)
+    def _norm(value: str) -> str:
+        # The store keeps a root that came from `References` with its angle brackets and the mail's
+        # own id without them. Comparing the raw strings reports a lineage break on identical ids —
+        # normalise representation, then compare identity.
+        return value.strip().strip("<>").strip().lower()
+
+    root_ok = None
+    if root_before and root_after:
+        root_ok = _norm(root_before) == _norm(root_after)
+    log("root compare: before=%r after=%r -> root_ok=%r" % (root_before, root_after, root_ok))
+
     result = {
         "acked": bool(acked2),
         "deleted": victim,
         "used": used,
         "reason": reason,          # read from the plugin's own dispatch line (session-gone when redirected)
-        # NOT a root comparison: this used to be `acked and used and used != victim`, i.e. an alias
-        # of the identity check. It could never fail independently, and when `used` was empty it
-        # reported "root changed" — a verdict about a comparison nobody performed (audit D7).
-        "root_ok": None,
+        "root_ok": root_ok,
+        "root_before": root_before,
+        "root_after": root_after,
         "redirected": bool(acked2 and used and used != victim),
         "landed_in_existing": bool(landed and landed in s2),
         "delivered_anywhere": bool(landed),

@@ -406,10 +406,35 @@ try:
 except Exception:
     log = ""
 reason = "session-gone" if "session-gone" in log else ""
-# Not a root comparison (see audit D7): null until the fixture actually diffs the thread record.
-root_ok = None
+def root_of(mid):
+    """The thread root the product recorded for this mail (meta record), "" when absent."""
+    import glob as _g
+    safe = mid.strip().strip("<>").replace("@", "_").replace("/", "_")
+    for pat in ("/app/.aimail", "/root/.aimail", "/opt/data/.aimail"):
+        for path in _g.glob(os.path.join(pat, "systems", "*", "*", "mail", "meta", "*", safe + ".json")):
+            try:
+                d = json.load(open(path, encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            r = str(d.get("thread_id") or "").strip()
+            if r:
+                return r
+    return ""
+
+
+# A real root comparison (audit D7): the product's own records for the two mails, null when absent.
+_rb, _ra = root_of("<s7-a@example.com>"), root_of("<s7-reply@example.com>")
+def _norm(v):
+    # angle brackets differ between a root taken from References and one that is the mail
+    # itself; compare identity, not representation
+    return v.strip().strip("<>").strip().lower()
+root_ok = None if not (_rb and _ra) else (_norm(_rb) == _norm(_ra))
+# deerflow derives the thread id from the root, so there is no redirect to record: out of scope for
+# the record obligation (contract §16 C17 适用范围), stated instead of silently skipped.
+if not reason:
+    reason = "no-redirect-model"
 print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": reason,
-                  "root_ok": root_ok, "landed_in_existing": recreated,
+                  "root_ok": root_ok, "root_before": _rb, "root_after": _ra, "landed_in_existing": recreated,
                   "delivered_anywhere": bool(used),
                   "session_gone_observed": reason == "session-gone"}, indent=2))
 PY7

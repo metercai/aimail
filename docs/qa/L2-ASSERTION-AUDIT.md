@@ -108,6 +108,22 @@ root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root
 > 顺带记录了本轮最重要的教训：**豁免（N/A / RISK-ACCEPTED）最容易掩盖的不是"红"，而是"没测"**。
 > 一条 `RISK-ACCEPTED` 行会让同一段里的其它断言一起消失，于是谁也不会去问"那几条到底测了吗"。
 
+### 3.8 s7 的 `reason` 与 `root_ok`：从"伪造"变成"真采集/真比较"
+
+- **root 比较**（全部宿主）：读产品自己写的 `meta/{xx}/{safe_mid}.json` 的 `thread_id`，
+  取**被回复的原信**与**回信**两条记录比对。两边都缺 ⇒ `null` ⇒ GAP；都读到且相等 ⇒ PASS；
+  读到但不相等 ⇒ RED。不再是 session id 的别名。
+- **reason**：
+  - dsh/openclaw：从产品 dispatch 行的 `"reason"` 解析（已有），现在与 root 比较分开；
+  - hermes/deerflow：会话 id 由 thread root 派生 ⇒ 删除会话后下一次投递会重建**同一个** id，
+    **不存在 redirect，也就不存在 `session-gone` 记录**。夹具现在显式输出 `reason:"no-redirect-model"`，
+    由 case 依 `HOST_SESSION_MODEL=deterministic-thread` 判 `N/A`（契约 §16 C17 适用范围），
+    而不是用空串把断言弄成永远红、也不是用豁免把整段吞掉。
+
+> 这里顺带确认了一个**产品面的差异**：pysdk 的两个适配器（hermes/deerflow）不写 `dispatch` 行
+> （tssdk 的 dsh 写，且带 `reason`/`threadRoot`）。所以"记录降级"这条义务在 pysdk 侧只有派生
+> session 的宿主可以名正言顺地 N/A；若哪天 hermes 改为可分配会话，它必须先补 dispatch 记录。
+
 ---
 
 ## 4. 仍需决定（我列了代价，不擅自改）
