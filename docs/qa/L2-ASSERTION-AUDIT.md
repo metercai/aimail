@@ -120,6 +120,17 @@ root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root
     由 case 依 `HOST_SESSION_MODEL=deterministic-thread` 判 `N/A`（契约 §16 C17 适用范围），
     而不是用空串把断言弄成永远红、也不是用豁免把整段吞掉。
 
+**实测（改完立即跑）**
+
+| 行 | 结果 | 说明 |
+|---|---|---|
+| dsh c17 | `PASS=21 RED=0 GAP=0` | 四条 C17 断言全为真证据：acked / `reason=session-gone`；root 比较 `s7-a@example.com == s7-a@example.com`（绑定到本次两封信并归一化表示）；`used` 换到新会话 |
+| hermes c17 | `PASS=13 RED=0 GAP=1` | acked PASS；`reason` → **N/A**（派生根，无 redirect 可记）；root → **GAP**；identity → RISK-ACCEPTED |
+
+hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.json`（`_local_meta_path` 的形状是对的，
+文件根本不存在），所以"root 存活"在 pysdk 宿主上无法从产品状态观测。这不是夹具能补的：
+pysdk 需要一个逐封记录（或一条带 `threadRoot` 的 dispatch 行，TS 侧已有）。**记为产品缺口**，不以 GAP 收场。
+
 > 这里顺带确认了一个**产品面的差异**：pysdk 的两个适配器（hermes/deerflow）不写 `dispatch` 行
 > （tssdk 的 dsh 写，且带 `reason`/`threadRoot`）。所以"记录降级"这条义务在 pysdk 侧只有派生
 > session 的宿主可以名正言顺地 N/A；若哪天 hermes 改为可分配会话，它必须先补 dispatch 记录。

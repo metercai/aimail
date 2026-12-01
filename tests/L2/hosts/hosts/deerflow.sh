@@ -423,7 +423,8 @@ def root_of(mid):
 
 
 # A real root comparison (audit D7): the product's own records for the two mails, null when absent.
-_rb, _ra = root_of("<s7-a@example.com>"), root_of("<s7-reply@example.com>")
+# Bound to the mail this fixture actually replies to (`_s6_inject "<s7-reply@…>" "<s6-a@…>"`),
+_rb, _ra = root_of("<s6-a@example.com>"), root_of("<s7-reply@example.com>")
 def _norm(v):
     # angle brackets differ between a root taken from References and one that is the mail
     # itself; compare identity, not representation
