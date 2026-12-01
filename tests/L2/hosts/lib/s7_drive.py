@@ -316,9 +316,14 @@ def main() -> int:
                 last = blob.strip().splitlines()[-1][:300]
             for m in re.finditer(r'"reason"\s*:\s*"([^"]*)"', blob):
                 dispatch_reasons.append(m.group(1))
-            hit = re.search(r"session-gone[^\"]{0,80}", blob)
-            if hit:
-                reason = "session-gone" if "session-gone" in hit.group(0) else ""
+            # The reason must come from the `reason` FIELD, not from a word that happens to appear
+            # somewhere in the log. Mutant m02 proved the difference: it changed the recorded reason
+            # to `new-session` and the old blob-substring match still said "session-gone", because
+            # `detail` carries `— session-gone: <id> not resumable`. A substring is not the record.
+            if "session-gone" in dispatch_reasons:
+                reason = "session-gone"
+            elif dispatch_reasons:
+                reason = dispatch_reasons[-1]
         log("log files=%d lines=%d last=%r" % (len(files), total_lines, last))
     except Exception as e:
         log("reason lookup failed: %s" % e)
