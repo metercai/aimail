@@ -1,0 +1,15 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S2 arming                    pull armed (SDK ledger: 3 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-11-30T23:19:48.166Z","event":"inbound","from":"ext-sender@example.com","to":"l2pi@test.local","subject":"L2 delivery probe"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-11-30T23:19:48.262Z","event":"ack","ids":1,"acked":1,"transport":"poll-or-stream"}) 
+RED    S4 multi-address             no typed second-address refusal in the evidence — the host either shadowed the first address silently or never attempted the bind (C1 unproven) 
+PASS   NEG invalid code             no binding written for an invalid code 
