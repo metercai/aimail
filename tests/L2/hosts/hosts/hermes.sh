@@ -597,7 +597,7 @@ PY6JSON
           _s6_wait_ack && _s7_acked=true
           _s6_snap 7
           python3 - "$out" "$_victim" "$_s7_acked" <<'PY7' > "$out/s7_gone.json" 2>"$out/s7.err" || true
-import json, os, re, sys
+import json, os, re, sys, time
 out, victim, acked = sys.argv[1], sys.argv[2], sys.argv[3]
 def keys(i):
     p = os.path.join(out, "s6_sessions_%s.json" % i)
