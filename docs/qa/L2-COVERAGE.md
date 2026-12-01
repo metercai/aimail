@@ -54,23 +54,26 @@
 
 | 宿主 | stages | PASS | RED | GAP | N/A | RISK-ACCEPTED |
 |---|---|---|---|---|---|---|
-| dsh | s1 s2 s3 s4 neg s6 s7 s8 | 31 | 0 | 0 | 0 | 0 |
-| hermes | s1 s2 s3 s4 neg s6 s7 s8 | 23 | **1** | 0 | 6 | 1 |
+| dsh | s1 s2 s3 s4 neg s6 s7 s8 | 32 | 0 | 0 | 0 | 0 |
+| hermes | s1 s2 s3 s4 neg s6 s7 s8 | 24 | 0 | 0 | 6 | 1 |
 | deerflow | s1 s2 s3 s4 neg s6 s7 s8 | 29 | 0 | 0 | 2 | 0 |
-| pi | s1 s2 s3 s4 neg s6 | 17 | 0 | 0 | 5 | 0 |
-| openclaw | s1 s2 s3 s4 neg s6 s8 | **1** | **2** | **5** | 0 | 0 |
-| **合计** | | **101** | **3** | **5** | 13 | 1 |
+| openclaw | s1 s2 s3 s4 neg s6 s8 | 26 | 0 | 0 | 1 | 0 |
+| pi | s1 s2 s3 s4 neg s6 | 16 | 0 | **1** | 5 | 0 |
+| **合计** | | **127** | **0** | **1** | 14 | 1 |
 
-### 2.1 三条红 / 五条 GAP 的性质
+**零 RED。** 唯一一条 GAP 是 pi 的 S4：第二地址的答案只经过模型散文到达日志，typed 信封没被采集到
+（§8.1 已裁定的口径：读不到 ⇒ GAP，不报红）。要消掉它，唯一稳定的做法是让适配器**自己落盘**第二次
+bind 的 typed 结果，而不是指望模型把 JSON 抄进日志。
 
-| 行 | 内容 | 判断 |
-|---|---|---|
-| hermes S3 | `no ack for it followed — last line: inbound (subj "C8 threading…")` | **门禁误报**：多 stage 合跑后，"最后一个 inbound"是 s6 的探针，不是 s3 的信。ack 必须绑到 **s3 探针本身**（注入时间之后的第一封） |
-| openclaw S1 | `no binding written (see …/openclaw/rc)`，`rc` 内容是 `turn error: URLError <urlopen error [Errno 111] Connection refused>` | **基础设施**：宿主的模型 turn 连不上端点（并发下 3 个宿主的模型调用挤在一起）。后续 5 条 GAP 全是这一条的连带。s1 把它记成 RED 是**归因错误**——按门禁自己的词汇，环境失败是 GAP |
-| openclaw S4 | `only 0 binding(s) after the second activation` | 同上连带 |
+### 2.1 上一轮的红/GAP 是怎么消失的（两个门禁缺陷，不是产品缺陷）
 
-也就是说：**3 红里 1 条是门禁 bug、2 条是同一个宿主的同一根因**；5 条 GAP 全部挂在 openclaw 那一根因上。
-这不是"三个独立缺陷"，把它读成三个缺陷会误导排期。
+| 行 | 内容 | 判断 | 处置 |
+|---|---|---|---|
+| hermes S3 | `no ack for it followed — last line: inbound (subj "C8 threading…")` | **门禁误报**：多 stage 合跑后"最后一个投递标记"是 s6 的探针 | ack 绑到探针本身（subject，兜底为首个投递标记，且 `acked: 0` 一律拒） |
+| openclaw S1 + 5 GAP | `no binding written`，`rc` = `turn error: URLError [Errno 111] Connection refused` | **归因错误**：环境失败被记成产品红 | s1 先读 `rc`，命中 turn/连接/超时/限流 ⇒ GAP 并附证据；rc 干净的"无绑定"仍是 RED |
+| deerflow S3 | 同上（其投递标记是 `dispatch delivered`，不带 subject） | 绑定兜底缺失 | helper 增加"首个投递标记"兜底 |
+
+三次修正后连续的全量并发跑：`127 PASS / 0 RED / 1 GAP`。
 
 ## 3. 因此，"L2 全绿"目前该怎么说
 
