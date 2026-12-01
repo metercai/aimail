@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))  # tests/L2/hosts/lib -> repo root
 sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
 
 STREAM_PATH = "/api/v1/admin/pending/stream"

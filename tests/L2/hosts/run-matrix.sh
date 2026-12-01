@@ -19,6 +19,7 @@ AIMAIL_ROOT="$(cd "$V2/../.." && pwd)"
 . "$V2/lib/assert.sh"
 . "$V2/lib/evidence.sh"
 . "$V2/lib/ledger.sh"
+. "$V2/lib/slot.sh"
 . "$V2/lib/gw.sh"
 
 HOSTS="all"; STAGES="${STAGES:-s1 s2 s3}"; SDK_KIND="${SDK_KIND:-ts}"
@@ -204,6 +205,7 @@ except Exception: print("")' 2>/dev/null)"
       s6) _wait_ev "$out/s6.json" 420; . "$V2/cases/s6_threading.sh" "$out" ;;
       s7) _wait_ev "$out/s7_gone.json" 420; . "$V2/cases/s7_session_gone.sh" "$out" ;;
       s8) _wait_ev "$out/s8_anchor.json" 420; . "$V2/cases/s8_anchor_isolation.sh" "$out" ;;
+      s9) . "$V2/cases/s9_single_slot.sh" "$out" ;;
       neg) host_negative "$out" "$addr"; . "$V2/cases/negatives.sh" "$out" "$addr" ;;
     esac
   done

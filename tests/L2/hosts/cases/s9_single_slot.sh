@@ -56,7 +56,15 @@ esac
 
 case "$_still_ok" in
   1) pass "the first client kept receiving and acking a mail after the refused attempt (C15: 第一个不受影响)" ;;
-  0) red "the first client stopped delivering after a second client tried the slot — the refusal broke the holder (C15 violated)" ;;
+  0)
+    # Only a real refusal makes "the holder stopped delivering" a product verdict. If the probe never
+    # reached the gateway, nothing was refused and this half says nothing (audit rule 3).
+    if [ "$_second_status" = "409" ]; then
+      red "the first client stopped delivering after a second client was refused the slot — the refusal broke the holder (C15 violated)"
+    else
+      gap "S9 single slot — the first client did not ack after the attempt, but no refusal was observed either (probe status ${_second_status}); unattributable"
+    fi
+    ;;
   *) gap "S9 single slot — the probe did not record whether the first client still worked, C15 后半条 unproven" ;;
 esac
 

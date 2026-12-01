@@ -162,6 +162,12 @@ PY
     l2_wait_ack "$out" 180 || true
   fi
 
+  # s9 (C15): second client 409 + the holder still delivering. Must run inside the journey — the
+  # watcher and the container are gone by the time the stage loop judges.
+  case " ${STAGES:-} " in
+  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  esac
+
   # s6: whitelist is in place now, so let the in-container driver run the three-mail probe.
   case " ${STAGES:-} " in
   *" s6 "*)
