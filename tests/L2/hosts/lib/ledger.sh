@@ -139,19 +139,22 @@ ledger_dedupe() {  # ledger_dedupe <out> — collapse the watcher's re-reads int
 #: earlier mail or by the arming handshake. That is a false-green class — the probe can sit
 #: unacked while the cell reports "queued then acked". It also cannot tell "acked 1 of 3" from
 #: "acked 3 of 3", which is exactly the `acked=0` case the s6 window exposes.
-ledger_ack_after_inbound() {  # ledger_ack_after_inbound <audit.log> → prints the qualifying line
+ledger_ack_for_subject() {  # ledger_ack_for_subject <audit.log> <subj> → prints the qualifying ack
+  # Bind the ack to THE MAIL, not to "the last delivery marker". With several stages sharing one
+  # journey the last marker belongs to a later stage (measured 2026-12-01: s3 demanded an ack for an
+  # s6 probe and went red on a correct product). The probe carries a unique subject, and both SDKs
+  # write it on the inbound line, so that is the binding.
   [ -s "$1" ] || return 1
-  # The reference line is whatever proved THIS delivery entered the chain: tssdk/hermes write
-  # `event|dir: inbound`, deerflow writes `event: dispatch, status: delivered`. Using only `inbound`
-  # as the anchor reported "no ack after the inbound line" on a ledger whose last line was
-  # `{"event":"ack","ids":1,"acked":1}` — a false red from a too-narrow anchor (measured 2026-12-01).
-  awk '
+  [ -n "${2:-}" ] || return 1
+  awk -v subj="$2" '
     { line[NR] = $0 }
-    /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ { ref = NR }
-    /"event"[[:space:]]*:[[:space:]]*"dispatch"/ && /"status"[[:space:]]*:[[:space:]]*"delivered"/ { ref = NR }
+    index($0, subj) && ($0 ~ /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ ||
+                        ($0 ~ /"event"[[:space:]]*:[[:space:]]*"dispatch"/ && $0 ~ /"status"[[:space:]]*:[[:space:]]*"delivered"/)) {
+      ref = NR
+    }
     END {
       if (!ref) exit 1
-      for (i = ref + 1; i <= NR; i++) {
+      for (i = ref; i <= NR; i++) {
         if (line[i] ~ /"event"[[:space:]]*:[[:space:]]*"ack"/) { print line[i]; exit 0 }
       }
       exit 1

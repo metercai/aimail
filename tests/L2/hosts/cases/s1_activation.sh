@@ -4,8 +4,20 @@ set -uo pipefail
 CASE="S1 activation"
 out="$1"
 
+# Attribution BEFORE verdict: a journey that died on the model endpoint (or timed out) never had a
+# chance to bind. "no binding" then says nothing about the product — it is the fixture's environment.
+# Measured 2026-12-01: with three hosts sharing one gateway, openclaw's turn got
+# `URLError [Errno 111] Connection refused` and the gate reported it as a product red.
+_env_failure=""
+if [ -s "$out/rc" ]; then
+  _env_failure="$(grep -aEim1 'turn error|Connection refused|ECONNREFUSED|URLError|timed out|timeout|rate.?limit|429' "$out/rc" || true)"
+fi
+if [ -n "$_env_failure" ]; then
+  gap "journey failed before any binding could be written — environment/model endpoint: $(printf '%s' "$_env_failure" | cut -c1-160)"
+  return 0
+fi
 if [ ! -f "$out/binding.json" ]; then
-  red "no binding written (see $out/rc)"
+  red "no binding written and the journey reported no environment error (see $out/rc)"
   return 0
 fi
 pass "binding written"
