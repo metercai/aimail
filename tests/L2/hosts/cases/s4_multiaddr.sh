@@ -103,7 +103,12 @@ PY5
           # Prose only: a paraphrase proves the model mentioned a refusal, not that the SDK produced one.
           gap "second address appears refused in model-written prose but no typed failure envelope was captured — C1 unproven, fixture cannot see the structured answer ($host)"
         else
-          red "no typed second-address refusal in the evidence — the host either shadowed the first address silently or never attempted the bind (C1 unproven)"
+          # Nothing at all: no typed envelope, no prose. The *violation* (a second binding written) is
+          # already RED above; what is left is "we could not see the answer", which per the audit's rule
+          # 3 is a fixture GAP, not a product verdict. It used to be RED, which made a concurrency-induced
+          # gap look like a C1 violation (measured 2026-12-01: pi's typed result appeared, then became
+          # prose, then vanished across three identical runs).
+          gap "no evidence of the second-address answer (no typed envelope, no prose) — C1 unproven: the fixture either could not drive the second bind or could not capture its result ($host)"
         fi
         ;;
     esac
