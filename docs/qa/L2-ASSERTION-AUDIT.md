@@ -202,3 +202,34 @@ hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.jso
 - 待做（实现，不是决定）：hermes 的 s7 夹具要真正采集 `reason`（产品 dispatch 行）并做一次真 root 比较，
   这两条 GAP 才会变成 PASS 或 RED。dsh/openclaw 的驱动已解析 reason，但 root 比较同样缺。
 - 未做：§4.1/4.2/4.3 三项需要决定的改动。
+
+---
+
+## 7. mutant 矩阵（bite test）——三个条款都咬到了
+
+`tests/L2/mutants/run-mutants.sh`（`--list` / `--only m02`）。每个 mutant 做一次外科式破坏、只跑
+应当抓到它的那一行、要求出现预期 RED，然后还原并 `git diff --quiet` 验证干净（还原失败算 mutant 失败）。
+
+| id | 破坏 | 期望 | 实测 |
+|---|---|---|---|
+| m02 | dsh 继续重定向，但把 `reason` 记成 `new-session` | s7 只在这一条上红 | **RED**：`the product recorded 'new-session' after the session was deleted …`；其余三条（acked/root/新会话）仍 PASS |
+| m01 | pysdk 不 ack（`pull_ack([])`） | s3 红（"no ack for it followed"） | **RED**：`no ack for it followed … last line: {"event":"ack","ids":1,"acked":0}` |
+| m03 | typed 拒绝消失（`success:true` 且删掉 `failed` 层） | s4 不再 PASS | **GAP**：`second address appears refused in model-written prose but no typed tool result / failed layer was captured` |
+
+三次跑一共产出**两个门禁缺陷 + 一个 scope 边界**：
+
+1. **m02 第一次没咬到** → `s7_drive.py` 的 reason 是"整段日志搜 `session-gone`"，而 `detail` 里也有
+   这个词（`— session-gone: <id> not resumable`）。产品停记降级仍然绿。已改为只读 `reason` 字段。
+   这是 D1（断言没绑对象）最纯粹的一次实证。
+2. **m01 的产品输出**是 `{"event":"ack","ids":1,"acked":0}` —— 一条**零 ack 的 ack 记录**。旧的
+   `ledger_has ack` 会判绿；新 helper 因为 `acked=0` 判负。D1 的修复由此端到端成立。
+3. **m03 第一次跑（只改 `success`）仍然 PASS** → s4 读的是 `failed=wake`，从不问"拒绝是否被报成失败"。
+   这是真实的 scope 边界，记在 §4.7，不擅自改断言强度。
+
+### 4.7 `[ ]` s4 是否应当同时要求 `success:false`
+
+- 现状：s4 结构化分支接受 `failed=wake`（C18 层）或 `{"success": false}`，但**不强制**"拒绝信封必须是失败信封"。
+- 影响：工具把拒绝报成成功时，模型会告诉用户"已绑定两个地址"，s4 不会红。
+- 签 A：s4 增加"同一证据里不得出现 `success: true`"（需按"含 second-address 语义的那一行"取值）。
+- 签 B：维持现状，把"成功标志"划给 C18/UX，并在 GATE.md 写明。
+- 建议：**A**。
