@@ -36,8 +36,11 @@ PY3
 ( cd tssdk && pnpm build >"$OUT/build.log" 2>&1 ) || { echo "   ✗ pnpm build failed (see $OUT/build.log)"; exit 2; }
 
 # No release-gate row schedules s8 today (found while writing this mutant), so drive the matrix
-# directly with the C16 stages; the gate row is added separately.
+# directly with the C16 stages; the gate row is added separately. run-matrix needs the same LLM key
+# the release gate sources, or it refuses to start (measured: "LLM_API_KEY must be exported").
 mkdir -p "$OUT/gate"
+set -a; [ -f /home/ubuntu/.hermes/profiles/verifier/.env ] && . /home/ubuntu/.hermes/profiles/verifier/.env; set +a
+export LLM_API_KEY="${LLM_API_KEY:-${XIAOMI_API_KEY:-}}"
 GW_HTTP_PORT=18470 GW_SMTP_PORT=12970 timeout 2400 \
   bash "$REPO/tests/L2/hosts/run-matrix.sh" --sdk ts --host dsh --stages "s1 s8" \
   >"$OUT/run.log" 2>&1 || true

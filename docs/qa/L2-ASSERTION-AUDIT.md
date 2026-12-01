@@ -212,11 +212,16 @@ hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.jso
 
 | id | 破坏 | 期望 | 实测 |
 |---|---|---|---|
-| m02 | dsh 继续重定向，但把 `reason` 记成 `new-session` | s7 只在这一条上红 | **RED**：`the product recorded 'new-session' after the session was deleted …`；其余三条（acked/root/新会话）仍 PASS |
-| m01 | pysdk 不 ack（`pull_ack([])`） | s3 红（"no ack for it followed"） | **RED**：`no ack for it followed … last line: {"event":"ack","ids":1,"acked":0}` |
-| m03 | typed 拒绝消失（`success:true` 且删掉 `failed` 层） | s4 不再 PASS | **GAP**：`second address appears refused in model-written prose but no typed tool result / failed layer was captured` |
+| m01 | pysdk 不 ack（`pull_ack([])`） | s3 红 | **RED**：`no ack for it followed … last line: {"event":"ack","ids":1,"acked":0}` |
+| m02 | dsh 把降级 `reason` 记成 `new-session` | s7 只红拒绝记录那一条 | **RED**：`the product recorded 'new-session' …`；acked/root/新会话仍 PASS |
+| m03 | 第二地址拒绝报成 `success: true` 且无 `failed` 层 | s4 红 | **RED**：`the second-address refusal was reported as SUCCESS — a model would tell the user the bind worked …` |
+| m04 | dsh 忽略记录的会话、每次回信都开新会话 | s6 在身份断言上红 | **RED ×2**：`reply created a new host session (9b0b… → d294…)`、`session count grew on a same-thread reply (3 → 4)`；root/新线程/anchor 仍 PASS |
+| m05 | dsh 继续重排但不写 `anchor-moved` | s8 在标记断言上红 | **RED ×3**：`no 'anchor-moved' marker`、`marker does not name the abandoned edge`、`marker does not name the foreign anchor`；投递本身仍 PASS |
 
-三次跑一共产出**两个门禁缺陷 + 一个 scope 边界**：
+**五条条款（C9 / C17 / C1 / C8 / C16）各自"坏掉会红"已被观测到**，而且每个 mutant 只把该条款的断言打红、
+相邻断言保持绿——这证明它们是**specific** 而非连带失败。
+
+五次跑一共产出**两个门禁缺陷 + 一个已裁定的 scope 边界**：
 
 1. **m02 第一次没咬到** → `s7_drive.py` 的 reason 是"整段日志搜 `session-gone`"，而 `detail` 里也有
    这个词（`— session-gone: <id> not resumable`）。产品停记降级仍然绿。已改为只读 `reason` 字段。
@@ -224,7 +229,9 @@ hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.jso
 2. **m01 的产品输出**是 `{"event":"ack","ids":1,"acked":0}` —— 一条**零 ack 的 ack 记录**。旧的
    `ledger_has ack` 会判绿；新 helper 因为 `acked=0` 判负。D1 的修复由此端到端成立。
 3. **m03 第一次跑（只改 `success`）仍然 PASS** → s4 读的是 `failed=wake`，从不问"拒绝是否被报成失败"。
-   这是真实的 scope 边界，记在 §4.7，不擅自改断言强度。
+   已在 §4.7 裁定为 A 并落地：s4 现在解析**该次尝试的信封对象**，`success:true` 一律 RED。
+4. **写 m05 时发现 s8 根本没有行在跑**：case 存在、`run-release-gate.sh` 没有排它。已补 C16 行
+   （dsh / openclaw / deerflow，stages `s1 s8`）。"一个没人跑的 case"与"没人写的 case"等价。
 
 ### 4.7 `[ ]` s4 是否应当同时要求 `success:false`
 

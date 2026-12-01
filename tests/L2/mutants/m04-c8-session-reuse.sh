@@ -25,7 +25,10 @@ old = """  if (route.kind === 'direct' || route.kind === 'followup') {
     if (delivered) return delivered"""
 new = """  if (route.kind === 'direct' || route.kind === 'followup') {
     // MUTANT m04: the recorded session is ignored; every reply gets a fresh session.
-    const delivered = undefined
+    // `deliverTo` is still referenced (void) so the mutation stays type-valid — a build error is not
+    // a product defect and would make this mutant prove nothing.
+    void deliverTo
+    const delivered: undefined = undefined
     if (delivered) return delivered"""
 assert old in t, "m04: the routing block moved; update this mutant"
 p.write_text(t.replace(old, new, 1))
