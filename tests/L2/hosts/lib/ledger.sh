@@ -146,13 +146,20 @@ ledger_ack_for_subject() {  # ledger_ack_for_subject <audit.log> <subj> → prin
   # write it on the inbound line, so that is the binding.
   [ -s "$1" ] || return 1
   [ -n "${2:-}" ] || return 1
+  # Two ways to find the probe's own line, because the two SDKs record delivery differently:
+  #   * the marker carries the probe subject (tssdk `inbound`, pysdk `dir: inbound`);
+  #   * deerflow records `event: dispatch, status: delivered` with NO subject — there the FIRST
+  #     delivery marker in a fresh journey is the probe (measured 2026-12-01: requiring the subject
+  #     made deerflow red while its own ack, acked:1, was sitting right after that marker).
   awk -v subj="$2" '
     { line[NR] = $0 }
-    index($0, subj) && ($0 ~ /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ ||
-                        ($0 ~ /"event"[[:space:]]*:[[:space:]]*"dispatch"/ && $0 ~ /"status"[[:space:]]*:[[:space:]]*"delivered"/)) {
-      ref = NR
+    ($0 ~ /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ ||
+     ($0 ~ /"event"[[:space:]]*:[[:space:]]*"dispatch"/ && $0 ~ /"status"[[:space:]]*:[[:space:]]*"delivered"/)) {
+      if (!first_ref) first_ref = NR
+      if (index($0, subj)) subj_ref = NR
     }
     END {
+      ref = subj_ref ? subj_ref : first_ref
       if (!ref) exit 1
       for (i = ref; i <= NR; i++) {
         if (line[i] ~ /"event"[[:space:]]*:[[:space:]]*"ack"/) { print line[i]; exit 0 }
