@@ -3,6 +3,7 @@
 # gateway binary (pins.env).
 #
 #   run-matrix.sh [--host dsh|pi|openclaw|hermes|deerflow|all] [--stages "s1 s2 s3"] [--sdk ts|py|all]
+#                 [--stages-by-host "dsh:s1 s2 s3 s6 s7;pi:s1 s2 s3 s6"]   # one gateway, mixed stages
 #
 # Structure (owner ruling 2026-11-29): ONE dev build + ONE gateway for the whole run, and every host
 # runs CONCURRENTLY. Building the SDK and booting the gateway per host cost ~40 s × 5 for identical
@@ -21,10 +22,24 @@ AIMAIL_ROOT="$(cd "$V2/../.." && pwd)"
 . "$V2/lib/gw.sh"
 
 HOSTS="all"; STAGES="${STAGES:-s1 s2 s3}"; SDK_KIND="${SDK_KIND:-ts}"
+# Per-host stage selection. One gateway must serve every host at once, but the obligations differ
+# (pi has no allocatable session, s8 only has evidence on three hosts), so a single global --stages
+# cannot express the matrix without either over-running stages or splitting into several gateways.
+# Syntax: --stages-by-host "dsh:s1 s2 s3 s6 s7 s8;pi:s1 s2 s3 s6"
+declare -A STAGES_HOST=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) HOSTS="$2"; shift 2 ;;
     --stages) STAGES="$2"; shift 2 ;;
+    --stages-by-host)
+      IFS=';' read -r -a _specs <<<"$2"
+      for _spec in "${_specs[@]}"; do
+        _h="${_spec%%:*}"
+        _st="${_spec#*:}"
+        _h="$(printf '%s' "$_h" | tr -d '[:space:]')"
+        [ -n "$_h" ] && STAGES_HOST["$_h"]="$(printf '%s' "$_st" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+      done
+      shift 2 ;;
     --sdk) SDK_KIND="$2"; shift 2 ;;
     *) echo "unknown arg $1"; exit 2 ;;
   esac
@@ -106,6 +121,11 @@ run_host() {  # run_host <host>
   addr="$(printf '%s' "$apply_out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')"
   code="$(printf '%s' "$apply_out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
   token="L2TOK-$h-$(date +%s)-$RANDOM"
+  # Per-host stages, if the caller supplied them (one gateway, different obligations).
+  if [ -n "${STAGES_HOST[$h]:-}" ]; then
+    STAGES="${STAGES_HOST[$h]}"
+    export STAGES
+  fi
   S4_ADDR=""; S4_CODE=""; LIFECYCLE=0
   case " $STAGES " in *" s4 "*)
     # EVERY host gets a second code, including the single-address ones: C1 is exactly
@@ -250,5 +270,10 @@ for h in $HOSTS; do
   done < "$f"
 done
 echo
-echo "stages run: $STAGES"
+if [ "${#STAGES_HOST[@]}" -gt 0 ]; then
+  echo "stages run (per host):"
+  for h in $HOSTS; do echo "  $h: ${STAGES_HOST[$h]:-$STAGES}"; done
+else
+  echo "stages run: $STAGES"
+fi
 summary
