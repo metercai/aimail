@@ -384,7 +384,7 @@ PY6JSON
           # right after the delivery — the evidence collector at the end of the run reads a later one.
           docker exec "$name" bash -lc 'cat /tmp/df.log /tmp/df2.log 2>/dev/null; true' >"$out/s7_hostlog.txt" 2>/dev/null || true
           python3 - "$out" "$_victim" "$_s7_acked" <<'PY7' > "$out/s7_gone.json" 2>"$out/s7.err" || true
-import json, os, sys
+import json, os, re, sys
 out, victim, acked = sys.argv[1], sys.argv[2], sys.argv[3]
 def ids(i):
     p = os.path.join(out, "s6_threads_%s.txt" % i)
