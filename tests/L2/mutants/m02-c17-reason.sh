@@ -33,9 +33,9 @@ PY
 
 # This row runs l2 + c8 + c17 for dsh (~25 min); the gate has no per-stage switch, and adding one
 # just for mutants would be a second code path to keep honest.
-bash "$REPO/tests/L2/hosts/run-release-gate.sh" --only dsh >"$OUT/run.log" 2>&1 || true
+rm -rf "$OUT/gate" && OUT="$OUT/gate" bash "$REPO/tests/L2/hosts/run-release-gate.sh" --only dsh >"$OUT/run.log" 2>&1 || true
 
-log="$OUT/ts-dsh-c17.log"
+log="$OUT/gate/ts-dsh-c17.log"
 if [ ! -f "$log" ]; then
   echo "   ✗ no c17 log produced (see $OUT-run.log)"; exit 2
 fi

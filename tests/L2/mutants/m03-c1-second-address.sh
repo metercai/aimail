@@ -26,9 +26,9 @@ assert old in t, "m03: the refusal envelope moved; update this mutant"
 p.write_text(t.replace(old, new, 1))
 PY2
 
-bash "$REPO/tests/L2/hosts/run-release-gate.sh" --only hermes >"$OUT/run.log" 2>&1 || true
+rm -rf "$OUT/gate" && OUT="$OUT/gate" bash "$REPO/tests/L2/hosts/run-release-gate.sh" --only hermes >"$OUT/run.log" 2>&1 || true
 
-log="$OUT/py-hermes-l2.log"
+log="$OUT/gate/py-hermes-l2.log"
 if [ ! -f "$log" ]; then
   echo "   \u2717 no l2 log produced (see $OUT/run.log)"; exit 2
 fi
