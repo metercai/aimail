@@ -406,7 +406,8 @@ try:
 except Exception:
     log = ""
 reason = "session-gone" if "session-gone" in log else ""
-root_ok = bool(recreated and victim)
+# Not a root comparison (see audit D7): null until the fixture actually diffs the thread record.
+root_ok = None
 print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": reason,
                   "root_ok": root_ok, "landed_in_existing": recreated,
                   "delivered_anywhere": bool(used),

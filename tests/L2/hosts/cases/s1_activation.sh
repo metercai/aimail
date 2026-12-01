@@ -36,7 +36,9 @@ while read -r st name extra; do
   case "$st" in
     OK)  pass "$name" ;;
     FAIL) red "$name" ;;
-    NOTE) pass "$name $extra" ;;   # SHOULD-level observation, not a verdict on a MUST
+    # SHOULD-level observation: printed, never counted. Counting it as PASS inflated the green total
+    # with a field nobody asserted (2026-11-30 audit).
+    NOTE) note "$name $extra" ;;
     *) : ;;
   esac
 done <"$out/binding.assert"
@@ -45,7 +47,15 @@ mode="$(cat "$out/mode" 2>/dev/null || echo '?')"
 [ "$mode" = "600" ] && pass "binding mode 0600 (in-host)" || red "binding mode $mode (in-host)"
 
 rows="$(cat "$out/mail_rows" 2>/dev/null || echo '')"
-if [ -n "$rows" ]; then
-  [ "$rows" -ge 1 ] && pass "composed profile carries tool-mail (rows=$rows)" \
-    || red "no tool-mail row in composed profile (rows=$rows) — the plugin did not load"
+# A missing file is not "nothing to assert", and it is not a product verdict either — the composed
+# profile is a dsh concept (`HOST_COMPOSED_PROFILE=1`). Hosts without it: obligation absent (N/A).
+# dsh without the file: the fixture failed to read the tree (GAP). Neither may read as green.
+if [ "${HOST_COMPOSED_PROFILE:-0}" != "1" ]; then
+  na_scope "composed-profile tool-mail rows: this host has no composed profile (dsh-only concept)"
+elif [ -z "$rows" ]; then
+  gap "composed-profile tool-mail rows were never captured (no $out/mail_rows) — 'the plugin loaded' is unproven"
+elif [ "$rows" -ge 1 ] 2>/dev/null; then
+  pass "composed profile carries tool-mail (rows=$rows)"
+else
+  red "no tool-mail row in composed profile (rows=$rows) — the plugin did not load"
 fi

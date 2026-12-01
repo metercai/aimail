@@ -619,10 +619,12 @@ def keys(i):
 k6, k7 = keys(6), keys(7)
 new = [] if (k6 is None or k7 is None) else [k for k in k7 if k not in k6]
 used = new[0] if new else ""
-print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": "",
-                  "root_ok": bool(acked == "true" and used and used != victim),
+# `reason` and `root_ok` are NOT observed by this host's fixture, so they are null, not ""/False:
+# a fabricated default is how "we did not look" reads as "we looked and it was wrong" (audit D7).
+print(json.dumps({"acked": acked == "true", "deleted": victim, "used": used, "reason": None,
+                  "root_ok": None,
                   "landed_in_existing": False, "delivered_anywhere": bool(used),
-                  "session_gone_observed": True}, indent=2))
+                  "session_gone_observed": None}, indent=2))
 PY7
         fi
       fi

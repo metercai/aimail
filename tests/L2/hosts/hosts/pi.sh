@@ -296,8 +296,9 @@ before, after = ids(2), ids(3)
 new = [x for x in after if x not in before]
 used = new[0] if new else ""
 acked = str(pending).strip() == "0"
-print(json.dumps({"acked": acked, "deleted": victim, "used": used, "reason": "",
-                  "root_ok": bool(acked and used and used != victim),
+# reason/root_ok not observed by this fixture (see audit D7) — null, never a fabricated default.
+print(json.dumps({"acked": acked, "deleted": victim, "used": used, "reason": None,
+                  "root_ok": None,
                   "landed_in_existing": False, "delivered_anywhere": bool(used),
                   "session_gone_observed": bool(victim)}, indent=2))
 PYJ

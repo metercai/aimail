@@ -1,0 +1,168 @@
+# L2 断言审查：可信、稳定、有效
+
+对象：`tests/L2/hosts/cases/*.sh`（s1–s8、neg）与 `lib/{assert,ledger}.sh`，共 8 个 case、约 60 个断言点。
+目的：L2 是发版前门禁，所以每个断言必须能回答三个问题——
+
+1. **绑条款吗**：它检验的事实，是不是它打印的那个契约条款？
+2. **观测面稳吗**：它读的是产品写的结构化记录，还是宿主/模型的自然语言？
+3. **能真的变红吗**：产品坏掉时它会不会红？会不会因为读不到东西而静默通过/记 GAP 洗白？
+
+本文件是审查结论 + 已落地的修正 + 仍需决定的事项。**结论先放这里**：整体骨架是好的
+（s2/s3/s7/s8 都已按"唯一真相 = SDK ledger"重写过），但有 6 类系统性缺陷会把红洗成绿、
+或把绿洗成红，其中 4 类已在本轮修掉（见 §3），2 类需要规则决定（§4）。
+
+---
+
+## 1. 逐 case 判定
+
+| case | 判的条款 | 观测面 | 稳定性 | 结论 |
+|---|---|---|---|---|
+| s1 activation | C2/C3 + §7.1 字段 | binding.json（产品写）、mode、`mail_rows` | 稳 | 修了 2 处（§3.5/§3.6） |
+| s2 arming | C5/C14（armed） | SDK ledger `event: stream` | 稳（唯一真相） | 无需改 |
+| s3 delivery | C9（ack）+ 入链 | SDK ledger `inbound` / `ack` | **原先不稳**：`ledger_has ack` 不绑这封信 | 已修（§3.1） |
+| s4 multi-address | C1 + C18 | `journey_state`（产品）+ **模型写日志** | **原先不稳**：接受模型转述当 PASS | 已修（§3.2） |
+| s5 lifecycle | C12（pause/unbind） | `journey_state` + 工具调用帧 | 稳（有 GAP 归因） | 无需改 |
+| s6 threading | C8（M 类）+ C9 前置 | `s6.json`（驱动读宿主） | **半稳**：`acked` 是窗口采样 | 已修标签（§3.3），窗口待改（§4.1） |
+| s7 session-gone | C17 | `s7_gone.json`（驱动） | **原先被豁免吃掉** | 已修（§3.4） |
+| s8 anchor isolation | C16 | `s8_anchor.json`（驱动读 pysdk edge 记录） | 稳（结构化记录，非模型散文） | 无需改 |
+| neg | 反向：坏码不写 binding | binding 目录 | 稳 | 无需改 |
+
+---
+
+## 2. 六类系统性缺陷（这是审查的主体）
+
+| # | 缺陷 | 后果 | 状态 |
+|---|---|---|---|
+| D1 | **断言不绑定对象**：`ledger_has X ack` 匹配任意 ack 行 | 前一封信的 ack 让本封"通过"；`acked=0` 也能绿 | 已修 |
+| D2 | **拿模型散文当证据**：s4 接受"日志里出现 second-address 字样" | 同 commit 一次红一次绿 | 已修（改判 GAP） |
+| D3 | **条款挂错**：C9 的 ack 前置打印成 C8 的行，且 S 类宿主也被判 C8 | 门禁输出违反契约适用范围（pi 的"C8 红"） | 已修 |
+| D4 | **豁免吃掉硬断言**：`unconfirmed`+签署 ⇒ 整个 s7 跳过，连不需要宿主能力的 acked/reason/root 也不判 | "我们看不见"变成"我们不查" | 已修（拆分） |
+| D5 | **读不到就静默**：s1 的 `mail_rows` 缺失时该断言直接消失 | 少一个断言仍然全绿 | 已修（改 GAP） |
+| D6 | **计数污染**：SHOULD 级 NOTE 记成 PASS | 绿灯数虚高 | 已修（新增 `note()`） |
+| D7 | **夹具伪造默认值**：`root_ok` 被写成 `acked and used and used != victim`（身份断言的别名），`reason` 在 hermes/pi 上硬编码 `""` | "没观测"变成"观测到 false"：s7 的"root 存活"断言在 4 个宿主上**永远不可能独立失败**，而身份不可观测时它会报"root 变了"（一条关于未执行比较的判决） | 已修（见 §3.7） |
+
+**D7 是怎么被发现的**：把 s7 的豁免拆成"宿主无关 / 宿主相关"之后，hermes 立刻从 1 行
+`RISK-ACCEPTED` 变成 `1 PASS + 2 RED + 1 RISK-ACCEPTED`。追下去发现那 2 条 RED 是**夹具**制造的
+（`reason` 硬编码空串、`root_ok` 是别名），不是产品缺陷 —— 也就是说：**旧的豁免同时掩盖了
+一次真实的观测缺失和两条假判决**。这比"红被洗绿"更难发现，因为它在报告里只显示一行"已签风险"。
+
+---
+
+## 3. 本轮落地
+
+### 3.1 s3：ack 必须属于这封信
+
+新增 `lib/ledger.sh::ledger_ack_after_inbound`：只接受**出现在本封 inbound 行之后**、且带计数时
+`acked >= 1` 的 ack 行；`acked: 0` 判负。自测：
+
+```text
+inbound → ack{acked:1}      → 通过
+inbound → ack{acked:0}      → 不通过
+无 inbound                  → 不通过
+```
+
+同时把红字从"delivered into the session but never acked"（overclaim）改成
+"entered the inbound chain but no ack for it followed"。
+
+### 3.2 s4：散文不算证据
+
+`SINGLE_ADDRESS_HOST|second-address|already bound` 之类只在**模型日志**里出现的转述，从 PASS 改为
+`gap`："C1 unproven, fixture cannot see the structured answer"。仍接受两种结构化证据：
+`{"success": false, …}` + single-address 语义；或 `failed=wake|L3`。
+
+### 3.3 s6：把 ack 前置从 C8 剥离
+
+`CASE="C9 ack (S6 precondition)"`，措辞改为"等待窗口内未观测到投递（acked=…），因此 C8/C17 无对象可判"。
+红保留（未 ack 是队列缺陷），但归属改为 C9，且 S 类宿主不再出现 C8 红。`GATE.md` 记
+`CLAUSE-LABEL-1`。
+
+### 3.4 s7：把 C17 拆成"宿主无关"与"宿主相关"
+
+| 断言 | 依赖 | 现在怎么判 |
+|---|---|---|
+| reply 被 ack（不永久 pending） | SDK ledger | **所有宿主都判**（含 `unconfirmed`） |
+| 降级记为 `session-gone` | 产品日志/记录 | **所有宿主都判** |
+| thread root 存活 | 产品记录 | **所有宿主都判** |
+| 哪个 session 接手（`used`） | 宿主探测 | `probe`/`deterministic-thread` 判；`no-session-model` ⇒ N/A；`unconfirmed`+签署 ⇒ RISK-ACCEPTED |
+
+`RISK-ACCEPTED` 的措辞也改了：明确写"上面三条 acked/reason/root 仍受判，只有 session 身份不可观测"，
+避免下一次被读成整段豁免。
+
+### 3.5 s1：读不到就记 GAP
+
+`mail_rows` 缺失 ⇒ `gap`（"the plugin loaded" 未被证明），不再静默跳过。
+
+### 3.6 `note()`：观测不计数
+
+`lib/assert.sh` 新增 `note()`：打印 `NOTE` 行、不进 `N_PASS`。`expires_at`（SHOULD）用它。
+
+### 3.7 s7 + 夹具：null 表示"没观测"，false 才表示"观测到错"
+
+- 四个夹具（`hermes.sh`、`pi.sh`、`s7_drive.py`、`deerflow.sh`）不再伪造 `reason`/`root_ok`：
+  没做比较就写 `null`；
+- `s7_session_gone.sh` 三值解析：`-`（null）⇒ **GAP**（"本夹具没观测"）、`1` ⇒ PASS、`0` ⇒ RED。
+
+这条修完之后，s7 的四条断言各自独立：acked（ledger）、reason（产品 dispatch 行）、root（**需要真做一次
+root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root 比较仍缺，记 GAP）、identity（宿主探测）。
+
+> 顺带记录了本轮最重要的教训：**豁免（N/A / RISK-ACCEPTED）最容易掩盖的不是"红"，而是"没测"**。
+> 一条 `RISK-ACCEPTED` 行会让同一段里的其它断言一起消失，于是谁也不会去问"那几条到底测了吗"。
+
+---
+
+## 4. 仍需决定（我列了代价，不擅自改）
+
+### 4.1 `[ ]` s6 的 `acked` 采样改成事件驱动
+
+- 现状：驱动在固定窗口内采样 `s6.json` 的 `acked`；实测同 commit `[false,false,false]` / `[true,false,true]`，
+  下一次 `[true,true,true]`。
+- 方案 A：驱动等"ack 事件出现在 SDK ledger"（事件驱动，最长 N 秒），把"窗口耗尽"与"投递失败"分开，
+  前者记 GAP、后者记 C9 红。**代价**：每行多等最多 N 秒，但结论确定。
+- 方案 B：保留窗口，但把 C9/C8/C17 在此之前的所有结论标为"采样"并禁用于发版判定。等于 L2 不能用。
+- 不做：L2 会继续在同一个 commit 上给出不同结论（这正是你指出的问题）。
+
+### 4.2 `[ ]` C17 的"兜底"要不要变成准入条件
+
+- 现状：`unconfirmed` 宿主可签 `RISK-ACCEPTED`，即"ack 了但可能没落地"被接受。
+- 你的立场（我同意）：`不得永久 pending` 是硬规则，妥协说明规则或实现有问题。
+- 方案 A（准入条件）：**没有落地信号就不许作为入站目标**——pi/openclaw/hermes 要么宿主侧给确认，
+  要么只做出站/激活。`RISK-ACCEPTED` 从门禁消失。**代价**：三个宿主失去入站能力（产品范围变化）。
+- 方案 B（不 ack 直到落地）：SDK 在无落地信号时不 ack ⇒ 队列可见 pending + 告警。**代价**：这些宿主上
+  邮件可能长期 pending，需要告警与人工处置流程。
+- 方案 C（维持分级）：保持现状 + 明确"这些宿主的 C17 记为未证明"。**代价**：就是现在这个状态。
+- 我的建议：**A**，理由是它把"未证明"从门禁词汇里删掉，而不是给它一个更好听的名字。
+
+### 4.3 `[ ]` 反向验证（bite test）：每个条款至少一次"故意弄坏"
+
+- 现状：没有任何证据证明某个红**确实会在产品坏掉时出现**。红的存在只被"历史曾经红过"支持。
+- 建议：对每个条款做一个 mutant 跑（本地分支：去掉 session-gone 重挂 / 让 ack 早于落地 / 去掉第二地址拒绝），
+  断言对应 case 变红，并把这个 mutant 矩阵做成 CI 的 `--mutants` 目标。**代价**：一次性投入，
+  但这是"有效"的唯一证据。
+- 不做：门禁只能证明"当前没红"，不能证明"坏了会红"。
+
+---
+
+## 5. 规则（写进门禁，评审时按此拒收）
+
+1. 一条断言只挂它检验的条款；跨条款判 = 缺陷（`CLAUSE-LABEL-1`）。
+2. 判据只认产品写的结构化记录（SDK ledger / binding / edge 记录 / 驱动的 JSON）；**模型散文永远不是证据**。
+3. 读不到证据 ⇒ GAP（夹具缺陷），不是 PASS，也不是 RED。
+4. 任何断言必须绑定对象（哪封信、哪个 id、哪次尝试）；"存在某条记录"不算。
+5. `N/A` 只用于"义务为空"（契约明文），`RISK-ACCEPTED` 只用于"宿主能力确实不可观测"且必须带签署引用；
+   两者都不得吞掉宿主无关的断言。
+6. 计数只统计 PASS/RED/GAP；观测（NOTE）不计入。
+
+---
+
+## 6. 已验证 / 未验证
+
+- 已跑：`bash -n` 全量语法；`ledger_ack_after_inbound` 三种输入的行为测试（§3.1）。
+- 已跑（本轮）：hermes 的 l2 / c8 / c17 行——
+  - l2：`PASS=14 RED=0 GAP=0`（s1 的 composed-profile 断言改为按宿主声明 N/A，不再误记 GAP）；
+  - c8：`PASS=12 RED=0 GAP=0`；
+  - c17：`PASS=13 RED=0 GAP=2`，S7 四行 = `PASS`(acked) + `GAP`(reason 未采集) + `GAP`(未做 root 比较)
+    + `RISK-ACCEPTED`(identity)。**这就是 D4/D7 修复后应有的形态**：不再是 1 行豁免盖住整段。
+- 已跑（本轮）：pi 的 l2 行 `PASS=14 RED=0 GAP=0`（s4 改判后不再靠散文）。
+- 待做（实现，不是决定）：hermes 的 s7 夹具要真正采集 `reason`（产品 dispatch 行）并做一次真 root 比较，
+  这两条 GAP 才会变成 PASS 或 RED。dsh/openclaw 的驱动已解析 reason，但 root 比较同样缺。
+- 未做：§4.1/4.2/4.3 三项需要决定的改动。

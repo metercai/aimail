@@ -19,6 +19,9 @@ _row() { printf '%-6s %-28s %-24s %s\n' "$1" "$2" "${3:-}" "${4:-}"; RESULT_LINE
 
 pass() { N_PASS=$((N_PASS+1)); _row PASS "$CASE" "${1:-}"; }
 red()  { N_RED=$((N_RED+1));   _row RED  "$CASE" "${1:-}"; }
+#: `NOTE` — an observation with no verdict (e.g. a SHOULD-level field). Printed, never counted:
+#: counting it as PASS inflates the green total with something nobody asserted.
+note() { _row NOTE "$CASE" "${1:-}"; }
 gap()  { N_GAP=$((N_GAP+1));   _row GAP  "$CASE" "${1:-}"; }
 #: `admission-only`). It is printed, never silently dropped, and it counts as neither green nor red:
 #: a scoped-out obligation is a documentation fact, not a product result. Do NOT use it for a check

@@ -41,8 +41,7 @@ ledger_has_delivered() {
 
 ledger_delivered_last() {
   [ -s "$1" ] || return 1
-  grep -aE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" | tail -1 | cut -c1-160 && return 0
-  grep -aE '"event"[[:space:]]*:[[:space:]]*"dispatch"' "$1" | tail -1 | cut -c1-160
+  grep -aE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" | tail -1 | cut -c1-160 && return 0  grep -aE '"event"[[:space:]]*:[[:space:]]*"dispatch"' "$1" | tail -1 | cut -c1-160
 }
 
 # ── one watcher per host ──────────────────────────────────────────────────────────────────────
@@ -131,4 +130,34 @@ ledger_dedupe() {  # ledger_dedupe <out> — collapse the watcher's re-reads int
   [ -s "$out/audit.log" ] || return 0
   awk '!seen[$0]++' "$out/audit.log" > "$out/audit.log.d" 2>/dev/null && mv "$out/audit.log.d" "$out/audit.log"
   return 0
+}
+
+#: The ack that belongs to *this* delivery: an `event: ack` line that appears AFTER the last
+#: `inbound` line, and whose count (when the line carries one) is non-zero.
+#:
+#: Why this exists: `ledger_has <audit> ack` passes on ANY ack line, including one written by an
+#: earlier mail or by the arming handshake. That is a false-green class — the probe can sit
+#: unacked while the cell reports "queued then acked". It also cannot tell "acked 1 of 3" from
+#: "acked 3 of 3", which is exactly the `acked=0` case the s6 window exposes.
+ledger_ack_after_inbound() {  # ledger_ack_after_inbound <audit.log> → prints the qualifying line
+  [ -s "$1" ] || return 1
+  awk '
+    { line[NR] = $0 }
+    /("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"/ { last_in = NR }
+    END {
+      if (last_in == 0) exit 1
+      for (i = last_in + 1; i <= NR; i++) {
+        if (line[i] ~ /"event"[[:space:]]*:[[:space:]]*"ack"/) { print line[i]; exit 0 }
+      }
+      exit 1
+    }
+  ' "$1" | {
+    read -r candidate || exit 1
+    # A count of zero is "nothing was acked", however the line is worded.
+    count="$(printf '%s' "$candidate" | grep -oE '"acked"[[:space:]]*:[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+$')"
+    if [ -n "${count:-}" ] && [ "$count" -eq 0 ] 2>/dev/null; then
+      exit 1
+    fi
+    printf '%s\n' "$candidate"
+  }
 }

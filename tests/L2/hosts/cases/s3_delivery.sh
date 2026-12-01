@@ -39,15 +39,20 @@ fi
 
 # Ack: the delivery was handed to the session. The adapter already waited; wait again (bounded) in
 # case the case runs before the adapter's own window closes.
+#
+# The ack must belong to THIS mail: `ledger_has ack` matches any ack line ever written (an earlier
+# mail's, the arming handshake's), which is a false-green class — the probe can stay unacked while
+# the cell says "acked". `ledger_ack_after_inbound` requires the line to come after this delivery's
+# inbound line and, when it carries a count, to say `acked >= 1`.
+_ack_line=""
 for _ in $(seq 1 60); do
-  ledger_has "$audit" ack && break
+  _ack_line="$(ledger_ack_after_inbound "$audit" 2>/dev/null)" && [ -n "$_ack_line" ] && break
   sleep 1
 done
 
-if ledger_has "$audit" ack; then
-  pass "queued then acked (SDK ledger: $(ledger_last "$audit" ack))"
-elif ledger_has "$audit" stream; then
-  red "delivered into the session but never acked — the pull loop armed and the mail is in the ledger ($(ledger_last "$audit" stream))"
+if [ -n "${_ack_line:-}" ]; then
+  pass "queued then acked (SDK ledger: $(printf '%s' "$_ack_line" | cut -c1-160))"
 else
-  red "delivered into the session but never acked (no stream event either — the pull never armed)"
+  # Do not claim more than the evidence: "entered the inbound chain" is not "landed in a session".
+  red "the mail entered the inbound chain but no ack for it followed (no ack line after the inbound line, or acked=0) — last line: $(tail -1 "$audit" 2>/dev/null | cut -c1-140)"
 fi

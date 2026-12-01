@@ -48,7 +48,11 @@ if [ "$_model" = "single" ]; then
   elif grep -qaE 'failed[^a-zA-Z]{0,8}(wake|L3)' "$out"/*.log 2>/dev/null; then
     pass "second address rejected with the failed layer (C1 + C18: failed=wake), code not consumed ($host)"
   elif grep -qaiE "SINGLE_ADDRESS_HOST|second-address|only supports one address|already bound" "$out"/*.log 2>/dev/null; then
-    pass "second address rejected (typed refusal, code not consumed) — C18 layer not visible in the model-written log (paraphrased)"
+    # Prose only. A PASS must rest on the product's structured output; a paraphrase proves the
+    # *model* mentioned a refusal, not that the SDK produced a typed one. Measured (2026-11-30):
+    # the same commit flipped this cell RED→PASS between runs because the phrasing changed.
+    # Fixture weakness ⇒ GAP, never green.
+    gap "second address appears refused in model-written prose but no typed tool result / failed layer was captured — C1 unproven, fixture cannot see the structured answer ($host)"
   else
     red "no typed second-address refusal in the evidence — the host either shadowed the first address silently or never attempted the bind (C1 unproven)"
   fi

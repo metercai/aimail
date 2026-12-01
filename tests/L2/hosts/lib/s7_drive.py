@@ -303,7 +303,10 @@ def main() -> int:
         "deleted": victim,
         "used": used,
         "reason": reason,          # read from the plugin's own dispatch line (session-gone when redirected)
-        "root_ok": bool(acked2 and used and used != victim),
+        # NOT a root comparison: this used to be `acked and used and used != victim`, i.e. an alias
+        # of the identity check. It could never fail independently, and when `used` was empty it
+        # reported "root changed" — a verdict about a comparison nobody performed (audit D7).
+        "root_ok": None,
         "redirected": bool(acked2 and used and used != victim),
         "landed_in_existing": bool(landed and landed in s2),
         "delivered_anywhere": bool(landed),

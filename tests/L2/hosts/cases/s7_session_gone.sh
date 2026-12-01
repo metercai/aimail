@@ -26,43 +26,26 @@ CASE="S7 session-gone"   # never inherit the previous label
 # (附 E `投递确认: probe`). An `admission-only` host's dispatch surface only says "accepted", so it
 # can never report "the target was gone": C17 is N/A there, not a failure. The host adapter declares
 # its capability; anything unknown is a fixture GAP (never a silent pass).
-# Three values, because "we cannot prove it" and "it does not apply" are different claims:
-#   probe            — the host can be asked whether a session exists ⇒ judge normally;
-#   unconfirmed      — no confirmation surface. C17 is STILL judged: a measured ack-with-nothing-
-#                      written is a drop, and "we cannot see it" must not become "we do not look"
-#                      (that is exactly how a measured loss would be laundered into N/A);
-#   no-session-model — the host has no session the inbound path could allocate or re-attach
-#                      (session identity belongs to the CLI) ⇒ the obligation is vacuous.
+# Split the obligation in two, because only one half depends on the host's capability:
+#
+#   host-INDEPENDENT (judged on every host, always): the reply was acked; the downgrade is
+#     recorded as `session-gone`; the thread root survived. All three come from the SDK ledger /
+#     thread record, which every SDK writes regardless of host.
+#   host-DEPENDENT (scoped): *which* session took the mail (`used`). That needs a probe.
+#
+# It used to be all-or-nothing: an `unconfirmed` host with a signed risk acceptance skipped the
+# whole stage, including the three facts that do not need the host at all. That is how a measured
+# "acked and possibly dropped" hides an unacked queue (2026-11-30 audit).
 case "${HOST_DELIVERY_CONFIRMATION:-probe}" in
-  no-session-model)
-    na_scope "S7 session-gone — host has no allocatable session model (contract §16 C17 适用范围): the obligation is vacuous"
-    return 0 2>/dev/null || exit 0
-    ;;
-  probe|unconfirmed|"") : ;;
+  no-session-model) _identity=na ;;
+  probe|"")         _identity=judge ;;
+  unconfirmed)
+    if [ -n "${HOST_RISK_ACCEPTED:-}" ]; then _identity=risk; else _identity=judge; fi ;;
   *)
     gap "S7 session-gone — unknown HOST_DELIVERY_CONFIRMATION='${HOST_DELIVERY_CONFIRMATION}' (expected probe|unconfirmed|no-session-model)"
     return 0 2>/dev/null || exit 0
     ;;
 esac
-
-# Owner ruling (2026-11-25): hosts without a public landing-confirmation API will not get one from
-# the host side, so "ack without landing" is an ACCEPTED RISK for those hosts. It must be signed
-# (HOST_RISK_ACCEPTED carries the reference) and it is printed with whatever evidence exists — the
-# check is not deleted, and the row is neither green nor red.
-if [ "${HOST_DELIVERY_CONFIRMATION:-probe}" = "unconfirmed" ] && [ -n "${HOST_RISK_ACCEPTED:-}" ]; then
-  _detail="signed: ${HOST_RISK_ACCEPTED}"
-  if [ -f "$_f" ]; then
-    _detail="$_detail; measured: $(python3 -c '
-import json,sys
-d=json.load(open(sys.argv[1]))
-print("acked=%s used=%r reason=%r" % (d.get("acked"), d.get("used"), d.get("reason")))
-' "$_f" 2>/dev/null || echo "s7_gone.json unreadable")"
-  else
-    _detail="$_detail; measured: no s7_gone.json (host hook absent)"
-  fi
-  risk_accepted "S7 session-gone — no public landing API; owner accepted 'acked but possibly not landed' ($_detail)"
-  return 0 2>/dev/null || exit 0
-fi
 
 if [ ! -f "$_f" ]; then
   gap "S7 session-gone — no s7_gone.json: host hook 'host_s7_session_gone' not implemented, C17 unproven"
@@ -75,18 +58,45 @@ fi
 IFS='|' read -r _gok _gdel _guse _greason _groot < <(python3 - "$_f" <<'PYJ'
 import json,sys
 d=json.load(open(sys.argv[1]))
-vals=["1" if d.get("acked") else "0", d.get("deleted","-"), d.get("used","-"),
-      d.get("reason","-"), "1" if d.get("root_ok") else "0"]
+def obs(key, truthy):
+    # A field the fixture did not observe must be null. `null` ⇒ GAP (we did not look);
+    # false ⇒ RED (we looked and it was wrong). Fabricating a default is how a non-observation
+    # becomes a verdict — audit D7.
+    if d.get(key) is None:
+        return "-"
+    return "1" if truthy(d.get(key)) else "0"
+vals=["1" if d.get("acked") else "0", d.get("deleted") or "-", d.get("used") or "-",
+      "-" if d.get("reason") is None else d.get("reason"),
+      obs("root_ok", bool)]
 print("|".join(str(v).replace("|", "/").replace("\n", " ") for v in vals))
 PYJ
 ) || { gap "S7 session-gone — s7_gone.json unparsable"; return 0 2>/dev/null || exit 0; }
 
 [ "$_gok" = "1" ] && pass "S7 session-gone — reply was acked (not left pending)" \
                    || red "S7 session-gone — reply was NOT accepted after the downgrade; C17 wants a redirect, not an endless pending"
+case "$_greason" in
+  -) gap "S7 session-gone — the downgrade reason was not captured by this host's fixture (null, not ''); C17's 'recorded as session-gone' is unproven here" ;;
+  *session-gone*) pass "S7 session-gone — the downgrade is recorded as 'session-gone'" ;;
+  *) red "S7 session-gone — downgrade reason '$_greason' does not name session-gone; the redirect is unobservable to ops" ;;
+esac
+if [ "$_groot" = "-" ]; then
+  gap "S7 session-gone — thread-root comparison was not performed by this fixture (root_ok=null); E2 lineage unproven (audit D7: it used to alias the identity check)"
+elif [ "$_groot" = "1" ]; then
+  pass "S7 session-gone — the thread root survived the re-attach"
+else
+  red "S7 session-gone — thread root changed on re-attach; E2 lineage lost"
+fi
+
 # An EMPTY `used` must not pass: the first version of this check compared "" against the deleted key,
 # found them different, and reported "used a new session" while nothing had been written at all — a
 # false green on the one assertion that detects message loss.
-if [ "${HOST_SESSION_MODEL:-allocatable}" = "deterministic-thread" ]; then
+#
+# This is the host-DEPENDENT half: it needs to know which session took the mail.
+if [ "$_identity" = "na" ]; then
+  na_scope "S7 session-gone — which session took the reply (contract §16 C17 allocation half): host has no allocatable session model"
+elif [ "$_identity" = "risk" ]; then
+  risk_accepted "S7 session-gone — signed: ${HOST_RISK_ACCEPTED}; the session that took the reply is not observable on this host (measured used='${_guse}'); the acked/reason/root assertions above ARE judged"
+elif [ "${HOST_SESSION_MODEL:-allocatable}" = "deterministic-thread" ]; then
   # This host derives the session/thread id FROM the thread root (deerflow: sha of
   # system+address+root; hermes: agent:<id>:aimail:dm:<hash>). Deleting the thread and re-attaching
   # therefore recreates the SAME id — "a different id" is not an observable here, and asserting it
@@ -104,11 +114,5 @@ elif [ -z "$_guse" ] || [ "$_guse" = "-" ]; then
 else
   red "S7 session-gone — delivery reused the deleted session key ($_guse); C17 redirect not performed"
 fi
-case "$_greason" in
-  *session-gone*) pass "S7 session-gone — the downgrade is recorded as 'session-gone'" ;;
-  *) red "S7 session-gone — downgrade reason '$_greason' does not name session-gone; the redirect is unobservable to ops" ;;
-esac
-[ "$_groot" = "1" ] && pass "S7 session-gone — the thread root survived the re-attach" \
-                     || red "S7 session-gone — thread root changed on re-attach; E2 lineage lost"
 
 return 0 2>/dev/null || exit 0

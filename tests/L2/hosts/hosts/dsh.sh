@@ -8,6 +8,9 @@
 set -uo pipefail
 HOST_NAME=dsh
 HOST_DELIVERY_CONFIRMATION=probe      # 附 E: 会话注册表可查 + resume 失败即 session-gone ⇒ C17 可证
+# dsh composes a profile tree (`mail tools: N`), which is what lets s1 judge "the plugin loaded".
+# No other host has that concept, so s1 asks for the declaration instead of assuming it everywhere.
+HOST_COMPOSED_PROFILE=1
 DSH_IMAGE="${DSH_IMAGE:-aimail-host-dsh:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
