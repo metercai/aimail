@@ -120,15 +120,35 @@ fi
 
 echo
 echo "════ verdict table (green here is what R2/R4 read)"
-for f in "$OUT"/*.log; do
-  [ -f "$f" ] || continue
-  [ "$(basename "$f")" = "matrix.log" ] && continue   # the aggregate, not a row
-  printf '%-32s %s\n' "$(basename "$f" .log)" \
-    "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+' "$f" | tail -1)"
-done
+if [ "$SERIAL" = 0 ]; then
+  # Concurrent mode has no per-row logs: the rows live in the aggregate, one line per assertion with
+  # a `[host]` prefix. Count them per host so the table reads the same as in serial mode.
+  _hosts="$(grep -aoE '^\[[a-z]+\] ' "$OUT/matrix.log" 2>/dev/null | tr -d '[] ' | sort -u | tr '\n' ' ')"
+  for h in $_hosts; do
+    _p=$(grep -acE "^\[$h\] PASS" "$OUT/matrix.log" 2>/dev/null || true)
+    _r=$(grep -acE "^\[$h\] RED" "$OUT/matrix.log" 2>/dev/null || true)
+    _g=$(grep -acE "^\[$h\] GAP" "$OUT/matrix.log" 2>/dev/null || true)
+    _n=$(grep -acE "^\[$h\] N/A" "$OUT/matrix.log" 2>/dev/null || true)
+    _k=$(grep -acE "^\[$h\] RISK-ACCEPTED" "$OUT/matrix.log" 2>/dev/null || true)
+    printf '%-32s PASS=%-3s RED=%-3s GAP=%-3s N/A=%-3s RISK-ACCEPTED=%s\n' \
+      "$h" "${_p:-0}" "${_r:-0}" "${_g:-0}" "${_n:-0}" "${_k:-0}"
+  done
+  printf '%-32s %s\n' "TOTAL" "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+' "$OUT/matrix.log" | tail -1)"
+else
+  for f in "$OUT"/*.log; do
+    [ -f "$f" ] || continue
+    printf '%-32s %s\n' "$(basename "$f" .log)" \
+      "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+' "$f" | tail -1)"
+  done
+fi
 echo
 echo "════ every RED/GAP (grouped, for triage)"
-grep -ahE "^RED|^GAP" "$OUT"/*.log 2>/dev/null | sed 's/^[[:space:]]*//' | sort | uniq -c | sort -rn | head -30
+if [ "$SERIAL" = 0 ]; then
+  grep -ahE "^\[[a-z]+\] (RED|GAP)" "$OUT/matrix.log" 2>/dev/null \
+    | sed -E 's/^\[[a-z]+\][[:space:]]+//' | sed 's/[[:space:]]\+/ /g' | sort | uniq -c | sort -rn | head -30
+else
+  grep -ahE "^RED|^GAP" "$OUT"/*.log 2>/dev/null | sed 's/^[[:space:]]*//' | sort | uniq -c | sort -rn | head -30
+fi
 echo
 cat <<'NOTE'
 Reminder of what this table does NOT decide:

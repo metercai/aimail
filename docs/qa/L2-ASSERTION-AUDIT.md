@@ -240,3 +240,30 @@ hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.jso
 - 签 A：s4 增加"同一证据里不得出现 `success: true`"（需按"含 second-address 语义的那一行"取值）。
 - 签 B：维持现状，把"成功标志"划给 C18/UX，并在 GATE.md 写明。
 - 建议：**A**。
+
+---
+
+## 8. 并发执行（一个 gateway，多个宿主）暴露的时间假设
+
+2026-12-01 门禁改成"一个 gateway + 五宿主并发"（`run-matrix.sh --stages-by-host`，并发上限
+`L2_CONCURRENCY=3`）。首轮 `--quick`：`PASS=74 RED=0 GAP=0 N/A=4`，约 10 分钟（原来 5 行串行约 1 小时）。
+
+**同一份代码的第二次并发跑**：`PASS=71 RED=1 GAP=2`，失败全部落在 S4：
+
+```text
+[dsh] RED S4 multi-address  only 1 binding(s) after the second activation
+[dsh] GAP S4 multi-address  reconcile line for 2 bindings not in the log tail
+[pi]  GAP S4 multi-address  second address refused in prose but no typed failure envelope was captured
+```
+
+三条都不是新缺陷类别，而是同一类的**执行器版本**：s4 假设"第二次 bind 与 reconcile 行在读取时已经就绪"
+（串行时总成立），并发下模型 turn 与 gateway 的时序被拉长。处理口径：
+
+| 项 | 结论 |
+|---|---|
+| `only 1 binding(s)` | 需要**有界等待** `max_bindings >= 2`（现状是一次采样 `journey_state`），或改为向 gateway 查询绑定数（产品状态，而非适配器快照） |
+| `reconcile line not in the log tail` | 同上有界等待；GAP 正确（读不到 ≠ 没发生），但不该在并发下常态出现 |
+| pi 的 typed 结果缺失 | 并发下模型工具帧更易被截断；这属"证据面不稳定"，要么让适配器把 typed 结果直接落盘（不经过模型日志），要么维持在 GAP 并降低并发 |
+
+**不做的处理**：不把并发上限降到 1 来"修绿"——那等于把串行伪装成并发；也不把 s4 的红改成 GAP。
+下一步应当在 s4 里加有界等待 + 让适配器直接落盘第二次 bind 的 typed 结果，然后连续跑两轮并发门禁确认稳定。
