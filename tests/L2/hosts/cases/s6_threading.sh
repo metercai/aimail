@@ -74,8 +74,17 @@ if [ "${_n1:--1}" -lt 0 ] 2>/dev/null || [ "$_s1" = "-" ]; then
   return 0 2>/dev/null || exit 0
 fi
 
-[ "$_ok" = "1" ] && pass "S6 threading — all three mails were accepted by the host (acked)" \
-                 || red "S6 threading — the host did not accept every mail (acked=$_ok); session identity cannot be judged"
+# The ack is judged here as **C9**, not as part of C8: a probe mail that never got acked means
+# nothing was delivered, so there is no mapping to judge — and on an S-class host (pi) the C8
+# allocation half is out of scope by contract §16, so a RED labelled C8 would be a scope
+# violation printed by the gate itself. Measured (2026-11-30, two runs of the same commit):
+# acked=[false,false,false] (pi) and [true,false,false] (openclaw) in the failing runs,
+# [true,true,true] in the following ones — i.e. the probe mails missed the driver's wait window.
+# That is a queue/latency fact and belongs to C9; it is never "C8 violated".
+CASE="C9 ack (S6 precondition)"
+[ "$_ok" = "1" ] && pass "all three probe mails were accepted and acked within the wait window" \
+                 || red "no delivery observed within the wait window (acked=$_ok) — the probe mails were not acked, so C8/C17 have nothing to judge; a mail stuck unacked is a queue defect, not a mapping verdict"
+CASE="S6 threading"
 # Nothing delivered ⇒ there is no identity to judge. Without this, pi printed three PASS lines about
 # session reuse off two snapshots that these mails never wrote (acked was 0 for all three).
 if [ "$_ok" != "1" ]; then return 0 2>/dev/null || exit 0; fi
