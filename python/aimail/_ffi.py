@@ -20,8 +20,16 @@ from typing import Any
 
 #: ABI major this Python code was written against. Generated from `aimail-contract`
 #: (see `cargo xtask gen`) so it cannot drift from the Rust constant by hand.
-from ._contract_generated import ABI_MAJOR as EXPECTED_ABI_MAJOR
-from ._contract_generated import AUDIT_TEMPLATES_DID, CAPABILITY_BITS
+#
+# Two import shapes, for the same reason `aimail_base` has two: the package (`aimail._ffi`) and, in a
+# source checkout where `python/aimail` is on sys.path, the flat module (`_ffi`). Both resolve to the
+# same generated file, so there is still one constant table.
+try:  # package context
+    from ._contract_generated import ABI_MAJOR as EXPECTED_ABI_MAJOR
+    from ._contract_generated import AUDIT_TEMPLATES_DID, CAPABILITY_BITS
+except ImportError:  # checkout context
+    from _contract_generated import ABI_MAJOR as EXPECTED_ABI_MAJOR
+    from _contract_generated import AUDIT_TEMPLATES_DID, CAPABILITY_BITS
 
 _INSTALL_HINT = (
     "This looks like a wheel built for a different ABI. Reinstall the published package "
@@ -35,11 +43,35 @@ class CoreUnavailable(RuntimeError):
 
 
 try:  # pragma: no cover - the happy path is exercised by every other test
-    from . import _core  # type: ignore[attr-defined]
+    try:  # package context
+        from . import _core  # type: ignore[attr-defined]
+    except ImportError:  # checkout context: python/aimail is on sys.path
+        import _core  # type: ignore[import-not-found]
 except ImportError as exc:  # pragma: no cover - depends on the build state
     raise CoreUnavailable(
         f"aimail._core is not available ({exc}). {_INSTALL_HINT}"
     ) from exc
+
+
+# ── S7: the contract entry points the SDK calls instead of implementing ────────────────────────────
+#
+# Re-exported rather than wrapped: the kernel returns the shapes the callers already use (a header
+# dict, a bare string, a tuple), so a wrapper here would be the place where a shape drifts back into
+# two versions. `# type: ignore[attr-defined]` because `_core` is a runtime extension module and is
+# invisible to the type checker — the ABI check above is what makes that safe.
+anchor_id = _core.anchor_id
+anchor_header = _core.anchor_header
+thread_root = _core.thread_root
+chat_id = _core.chat_id
+sign_v1 = _core.sign_v1
+compute_api_signature = _core.compute_api_signature
+route_decide = _core.route_decide
+evidence_line = _core.evidence_line
+tool_spec_json = _core.tool_spec_json
+preprocess_enrich = _core.preprocess_enrich
+fill_template = _core.fill_template
+contacts_path = _core.contacts_path
+PullSession = _core.PullSession
 
 
 def abi_version() -> tuple[int, int]:

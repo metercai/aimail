@@ -75,8 +75,12 @@ SYMBOL_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "hmac-sign",
         re.compile(
-            r"\bhmac\.new\s*\(|\bhmac\.compare_digest\b|\bcreateHmac\s*\(|\bcompute_api_signature\b"
-            r"|\bcomputeApiSignature\b|\b_sign_request\b|\bsignedHeaders\s*\("
+            r"\bhmac\.new\s*\(|\bhmac\.compare_digest\b|\bcreateHmac\s*\("
+            # The two signer names count only where they are *implemented*: a call site that delegates
+            # to the kernel is the goal. (The first version counted the delegation line itself, so
+            # deleting the implementation left the number unchanged — a gate blind to its own success.)
+            r"|\bdef compute_api_signature\b|\bdef computeApiSignature\b|\bexport function computeApiSignature\b"
+            r"|\bdef _sign_request\b|\bdef signedHeaders\s*\("
         ),
         "the v1 HMAC base string is aimail-auth's; recomputing it here is the drift that breaks live clients",
     ),

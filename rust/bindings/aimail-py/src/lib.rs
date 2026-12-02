@@ -84,6 +84,34 @@ fn sign_v1(
         .map(|signed| (signed.timestamp, signed.signature))
 }
 
+/// The v1 signature as the header dict the SDKs send, or `None` for an empty key.
+///
+/// This is the shape the Python side's callers already use (`{"X-Api-Timestamp": …,
+/// "X-Api-Signature": …}`), which is why it is a separate export from `sign_v1`: a caller that has to
+/// rebuild the dict itself is a caller that can spell a header wrong.
+#[pyfunction]
+#[pyo3(signature = (api_key, method, path, body=None, timestamp_ms=None))]
+fn compute_api_signature(
+    api_key: &str,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    timestamp_ms: Option<i64>,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let stamp = timestamp_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+            .unwrap_or(0)
+    });
+    aimail_auth::sign_v1(api_key, method, path, body.unwrap_or(&[]), stamp).map(|signed| {
+        let mut headers = std::collections::BTreeMap::new();
+        headers.insert("X-Api-Timestamp".to_string(), signed.timestamp);
+        headers.insert("X-Api-Signature".to_string(), signed.signature);
+        headers
+    })
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -389,6 +417,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
+    m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
