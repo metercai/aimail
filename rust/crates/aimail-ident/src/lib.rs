@@ -199,7 +199,18 @@ pub fn thread_root(payload: &serde_json::Value, headers: &serde_json::Value) -> 
 fn first_ref(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::Array(items) => items.first().map(first_ref).unwrap_or_default(),
-        serde_json::Value::String(text) => text.trim().to_string(),
+        // The string form is a *list* in a header: `"<a@x> <b@x>"` means two references, and the
+        // thread root is the first one. Returning the whole string (the bug this replaces) put every
+        // reply in a new thread whenever a gateway sent the header form — which reads downstream as
+        // "the model forgot the conversation".
+        serde_json::Value::String(text) => text
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches(['<', '>'])
+            .trim()
+            .to_string(),
         serde_json::Value::Null => String::new(),
         other => other.to_string().trim_matches('"').trim().to_string(),
     }

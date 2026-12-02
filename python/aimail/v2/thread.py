@@ -55,26 +55,13 @@ def _header(headers: Mapping[str, Any], *names: str) -> str:
 # `thread_root` keeps a one-line adapter because the Python callers rely on both arguments being
 # optional: the kernel takes JSON values, so absent arguments become `{}` (which is exactly "no thread
 # information" — the same meaning the docstring above gave).
-# NOT delegated yet: `aimail_ident::thread_root` does not split a whitespace-separated `references`
-# string, so `"<root@x> <second@x>"` comes back as `root@x> <second@x` instead of `root@x`. The Python
-# rule (`_first_ref`) splits and strips; the kernel must match before this line can call it, or every
-# mail whose gateway sends the string form lands in a new thread. Recorded as a GAP in §15.
-def thread_root(payload: Optional[Mapping[str, Any]] = None,
-                headers: Optional[Mapping[str, Any]] = None) -> str:
-    payload = payload or {}
-    headers = headers or {}
-    refs = payload.get("references")
-    first = _first_ref(refs)
-    if not first:
-        first = _first_ref(headers.get("references") or _header(headers, "references"))
-    in_reply_to = str(payload.get("in_reply_to") or "").strip()
-    if not in_reply_to:
-        in_reply_to = _header(headers, "in-reply-to", "in_reply_to")
-    message_id = str(payload.get("message_id") or "").strip()
-    if not message_id:
-        message_id = _header(headers, "message-id", "message_id")
-    root = (first or in_reply_to or message_id).strip().strip("<>").strip()
-    return root
+# S7-L1: the thread root is the kernel's. It was deliberately left behind for one round because the
+# kernel did not split a whitespace-separated `references` string (K1 in §15.5): delegating it sent
+# every reply into a new thread. The kernel now splits and strips like `_first_ref` did, and two
+# `ident.json` cases pin it, so the delegation is safe.
+thread_root = lambda payload=None, headers=None: _ffi.thread_root(  # noqa: E731
+    json.dumps(payload or {}), json.dumps(headers or {})
+)
 
 
 chat_id_for = lambda root, anchor="": _ffi.chat_id(root, anchor)  # noqa: E731

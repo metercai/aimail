@@ -1,5 +1,5 @@
 {
-  "why": "M1.5 byte-compatibility: these expectations were produced by the SHIPPED Python (python/aimail/v2/*.py) before the Rust port. The Rust implementation must reproduce them exactly — a drift here moves a user's mail into a new session after an upgrade.",
+  "why": "M1.5 byte-compatibility: these expectations were produced by the SHIPPED Python (python/aimail/v2/*.py) before the Rust port. The Rust implementation must reproduce them exactly — a drift here moves a user's mail into a new session after an upgrade. The two string-form references cases (2026-12-02) exist because the kernel did not split them: `\"<a@x> <b@x>\"` was returned whole, which sends every reply into a new thread.",
   "generated_by": "python/aimail/v2/{anchor,agent_system_id,thread}.py",
   "cases": [
     {
@@ -112,6 +112,22 @@
       "payload": {},
       "headers": {},
       "expected": ""
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "references": "<root@x> <second@x>"
+      },
+      "headers": {},
+      "expected": "root@x"
+    },
+    {
+      "kind": "thread_root",
+      "payload": {
+        "references": "<only@x>"
+      },
+      "headers": {},
+      "expected": "only@x"
     },
     {
       "kind": "chat_id",
