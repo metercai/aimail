@@ -394,10 +394,28 @@ pub fn create_private_dirs(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|error| StoreError::Io(error, dir.to_path_buf()))
 }
 
+/// A unique sibling for an atomic write: `<name>.<pid>.<seq>.tmp`.
+///
+/// Unique rather than `<path>.tmp`, because "atomic" is a promise about *one* writer and private files
+/// have several: a hub restart overlaps the outgoing process's last write with the incoming one's first,
+/// and the Python and Node hosts can touch the same pointer. A shared temp name makes the loser's rename
+/// fail with ENOENT — that is how a status file once passed locally and died on clean CI only.
+/// pid + a per-process counter is enough: these are processes on one machine, not a network.
+fn temp_sibling(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().map_or_else(
+        || "tmp".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    path.with_file_name(format!("{name}.{}.{seq}.tmp", std::process::id()))
+}
+
 #[cfg(unix)]
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt as _;
-    let tmp = path.with_extension("tmp");
+    let tmp = temp_sibling(path);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -410,14 +428,23 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()
         .map_err(|error| StoreError::Io(error, tmp.clone()))?;
     drop(file);
-    std::fs::rename(&tmp, path).map_err(|error| StoreError::Io(error, path.to_path_buf()))
+    finish(tmp, path)
 }
 
 #[cfg(not(unix))]
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
+    let tmp = temp_sibling(path);
     std::fs::write(&tmp, bytes).map_err(|error| StoreError::Io(error, tmp.clone()))?;
-    std::fs::rename(&tmp, path).map_err(|error| StoreError::Io(error, path.to_path_buf()))
+    finish(tmp, path)
+}
+
+/// Rename the temp over the target, and never leave the temp behind when that fails.
+fn finish(tmp: PathBuf, path: &Path) -> Result<()> {
+    if let Err(error) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(StoreError::Io(error, path.to_path_buf()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

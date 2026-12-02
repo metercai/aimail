@@ -9,8 +9,6 @@
  * No HTTP listener, no HMAC, no webhook fields, no bridge key.
  */
 import { promises as fs } from 'node:fs'
-import * as path from 'node:path'
-
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
@@ -66,8 +64,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** Monotonic per-process counter for `writeStatus()` temp names (see the ENOENT note there). */
-let writeStatusSeq = 0
+import { kernel } from '../native.js'
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
@@ -513,24 +510,10 @@ export class MailHub {
   }
 
   private async writeStatus(): Promise<void> {
-    const p = statusPath()
-    await fs.mkdir(path.dirname(p), { recursive: true })
-    const body = this.statusBody()
-    // Unique temp name per writer: `restart` (plugin install takes effect only after a restart)
-    // overlaps the old hub's final write with the new hub's first one, and a SHARED `${p}.tmp`
-    // makes the loser's rename fail with ENOENT — exactly what L3 hit on clean CI machines while
-    // local runs (faster, no overlap) passed. pid + a counter is enough: the writers are in-process
-    // timers and one short-lived predecessor, not separate machines.
-    writeStatusSeq += 1
-    const tmp = `${p}.${process.pid}.${writeStatusSeq}.tmp`
-    try {
-      await fs.writeFile(tmp, JSON.stringify(body, null, 2) + '\n', { mode: 0o600 })
-      await fs.rename(tmp, p)
-    } catch (e) {
-      // Never let bookkeeping kill the hub: a failed rename must not propagate to the timer.
-      await fs.unlink(tmp).catch(() => {})
-      throw e
-    }
+    // The kernel owns the atomic write now (unique temp, 0600 at creation, 0700 parent). It has to be
+    // unique per writer: a restart overlaps the old hub's last write with the new hub's first, and a
+    // shared `${p}.tmp` made the loser's rename fail with ENOENT — CI only, since local runs do not overlap.
+    kernel().writePrivateText(statusPath(), JSON.stringify(this.statusBody(), null, 2) + '\n', true)
   }
 }
 

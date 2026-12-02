@@ -25,6 +25,7 @@ import {
   setAgentIdentity,
   type AgentConfig,
 } from '../core/index.js'
+import { kernel } from '../native.js'
 
 const POINTER_PATH = path.join(
   process.env.HOME ?? process.env.USERPROFILE ?? '',
@@ -119,15 +120,10 @@ export function readPointer(): SystemPointer {
 
 /** Write the ~/.pi pointer (mkdir -p, JSON). */
 export function writePointer(ptr: SystemPointer): void {
-  fs.mkdirSync(path.dirname(POINTER_PATH), { recursive: true })
-  fs.writeFileSync(
+  kernel().writePrivateText(
     POINTER_PATH,
-    JSON.stringify(
-      { system_id: ptr.system_id ?? '', email: ptr.email ?? '' },
-      null,
-      2,
-    ) + '\n',
-    { mode: 0o600 },
+    JSON.stringify({ system_id: ptr.system_id ?? '', email: ptr.email ?? '' }, null, 2) + '\n',
+    true,
   )
 }
 

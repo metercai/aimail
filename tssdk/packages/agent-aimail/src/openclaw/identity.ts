@@ -22,6 +22,7 @@ import {
   loadConfigByEmail,
   type AgentConfig,
 } from '../core/index.js'
+import { kernel } from '../native.js'
 
 /**
  * Default agent id (owner ruling 2026-10-16): openclaw is a MULTI-agent host
@@ -94,15 +95,10 @@ export async function readPointer(): Promise<SystemPointer> {
 /** Write the ~/.openclaw/.agentmail pointer (mkdir -p, JSON). */
 export async function writePointer(ptr: SystemPointer): Promise<void> {
   const p = pointerPath()
-  await fs.promises.mkdir(path.dirname(p), { recursive: true })
-  await fs.promises.writeFile(
+  kernel().writePrivateText(
     p,
-    JSON.stringify(
-      { system_id: ptr.system_id ?? '', email: ptr.email ?? '' },
-      null,
-      2,
-    ) + '\n',
-    { mode: 0o600 },
+    JSON.stringify({ system_id: ptr.system_id ?? '', email: ptr.email ?? '' }, null, 2) + '\n',
+    true,
   )
 }
 
@@ -141,7 +137,7 @@ export function ensureHooksWiring(): 'kept' | 'created' | 'no-config' | 'disable
   }
   if (!changed) return 'kept'
   cfg.hooks = hooks
-  fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 })
+  kernel().writePrivateText(p, JSON.stringify(cfg, null, 2) + '\n', false)
   return 'created'
 }
 

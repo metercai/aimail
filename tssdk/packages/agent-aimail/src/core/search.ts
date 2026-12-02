@@ -16,10 +16,10 @@
  * snapshot call existed in agent-level.ts; 2026-11-02 L3 moved it into the
  * shared pipeline so every host's inbound is searchable.
  */
-import { promises as fsp } from 'node:fs'
-import * as fs from 'node:fs'
+import { promises as fsp, type Dirent } from 'node:fs'
 import * as path from 'node:path'
 import { agentMailDir } from './meta.js'
+import { kernel } from '../native.js'
 
 const TEXT_ATTACH_EXTS = new Set([
   '.txt', '.md', '.markdown', '.json', '.csv', '.eml', '.log',
@@ -78,7 +78,7 @@ export async function openSearchIndex(email: string): Promise<any | null> {
     const mod: any = await import('node:sqlite')
     const DatabaseSync = mod.DatabaseSync
     const p = searchIndexPath(email)
-    await fsp.mkdir(path.dirname(p), { recursive: true, mode: 0o700 })
+    kernel().ensurePrivateDir(path.dirname(p))
     const db = new DatabaseSync(p)
     try { await fsp.chmod(p, 0o600) } catch { /* best-effort */ }
     try {
@@ -192,7 +192,7 @@ async function scanSnapshotFiles(email: string, words: string[], scope: string,
   since: string, until: string, fromSub: string, limit: number): Promise<SearchHit[]> {
   const root = agentMailDir(email)
   const out: SearchHit[] = []
-  let dirs: fs.Dirent[] = []
+  let dirs: Dirent[] = []
   try { dirs = await fsp.readdir(root, { withFileTypes: true }) } catch { return out }
   const months = dirs
     .filter(d => d.isDirectory() && /^\d{6}$/.test(d.name))

@@ -19,6 +19,7 @@ import { saveLocalMeta, saveInboundSnapshot, threadPath, agentMailDir } from './
 import { boardInviteFrom, registerBoardGateway } from './board.js'
 import type { AgentConfig, EnrichedPayload, InboundPayload } from './types.js'
 import type { ToolCtx, ToolResult } from './tools.js'
+import { kernel } from '../native.js'
 
 // ── inbound routing (mirror Python bridge routing — Q3) ─────────
 // The gateway/bridge injects a per-recipient X-AIMail-Email header on each
@@ -528,8 +529,7 @@ export async function processInboundMail(
           const credsPath = path.join(systemDir(ctx.systemId), cleanAddr(ctx.email), 'board_creds.json')
           const existing = JSON.parse(await fsp.readFile(credsPath, 'utf-8').catch(() => '{}')) as Record<string, unknown>
           existing[inv.boardId] = { gateway_url: inv.gatewayUrl, token: inv.token }
-          await fsp.mkdir(path.dirname(credsPath), { recursive: true })
-          await fsp.writeFile(credsPath, JSON.stringify(existing, null, 2) + '\n', { mode: 0o600 })
+          kernel().writePrivateText(credsPath, JSON.stringify(existing, null, 2) + '\n', true)
         } catch {
           /* non-fatal */
         }
