@@ -487,3 +487,34 @@ S5 是最后一块"补件"（量最大：py 约 408 行 / ts 869 行），进门
 3. `bash tests/L2/hosts/run-release-gate.sh --quick --only dsh` 的入站证据行字节不变。
 
 **不要**在本块顺手改 `check-core-boundary` 的行数基线：13 步搬完后再一次性降（否则 ts/py 两侧同时长胖，棘轮必红）。
+
+### 16.4 S7-L1 进门条件（ident/auth 层）—— 开工前必须先解决的一件事
+
+S7 的每一层都是同一套四步（改调用 → 删旧实现 → `--layer N --check` 归零 → `--update` 锁定 → L2 字节比对），
+但 **L1 有一个前置**，不解决会连 pytest 都跑不起来：
+
+`python/aimail/_ffi.py` 用 `from . import _core` 加载扩展，这是**安装后的布局**（`aimail/_core.abi3.so`）。
+在源码 checkout 里没有这个文件，`import _ffi` 直接抛 `CoreUnavailable`。而 L1 的第一步就是让
+`v2/anchor.py`、`v2/thread.py`、`aimail_base.compute_api_signature` 改调 `_ffi` —— 于是 435 个 pytest 会在
+collection 阶段就红。
+
+三条可选路径（**按推荐顺序**，都要在 L1 的第一个提交里定下来并在 §14 记一行）：
+
+1. **L0 里 stage 一份**：`tests/L0/stage-core.sh` 在 pytest 之前把 `rust/target/debug/lib_core.so` 复制成
+   `python/aimail/_core.abi3.so`（gitignore），与仓库既有的 `tests/L0/stage-resources.sh` 同构。优点：pytest 与
+   wheel 走同一条 import 路径；缺点：需要在 L0 末尾清理，且要核查 `test_wheel_layout.py` 的
+   `CoreUnavailable` 断言不会因 staged 文件改变语义。
+2. **`_ffi` 加 dev-load seam**：环境变量（如 `AIMAIL_CORE_LIB`）存在时按路径 `spec_from_file_location` 加载。
+   优点：不动 L0 布局；缺点：一个"开发回退"入口可能掩盖 wheel 里缺扩展的真实故障，必须 fail-closed（文件不存在即
+   抛同一条 `CoreUnavailable`），并且要在 §15 记成有到期日的临时开关（纪律 5）。
+3. **L0 跑 `maturin develop`**：最接近发布，但把 L0 从 ~2.5 分钟推到分钟级，与 R4-c 的取舍直接冲突 —— 不推荐。
+
+L1 的删除清单（`--layer 1` 的 17 处命中就是它）：
+
+| 侧 | 改调用 | 删掉 |
+|---|---|---|
+| py | `v2/anchor.py::anchor_id/anchor_header`、`v2/thread.py::thread_root/chat_id_for/thread_id_for`、`v2/agent_system_id.py::derive_agent_system_id`、`aimail_base::compute_api_signature` | 上列函数体（保留薄封装名，避免调用点全改） |
+| ts | `core/anchor-id.ts::anchorId/anchorHeader`、`core/api-signature.ts::computeApiSignature`、`runtime/session-router.ts::threadRoot` | 同上；顺带消掉 I5 里 `ident.json#11/#12` 两条声明式偏差（R1 记录的那两个 TS 差异） |
+
+**顺序纪律**：先删旧实现再改调用会红一片，所以是"改调用 → 立刻删 → 跑 `--layer 1 --check`"。若某一步让
+`check-core-boundary` 的行数或符号指标上升，说明新代码把契约行为又写了一遍 —— 停下来重画，不要调基线。
