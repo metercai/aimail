@@ -284,7 +284,7 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 - [x] R4-a `pull_run` 句柄 + `stop()` — **S6b**（`PullSession.step/stop/state`；宿主驱动、无线程回调；证据 `S6b-pull-session.md`）
 - [x] R4-b `aimail-node` 新 crate + node 冒烟 — **S6c**（`rust/bindings/aimail-node` + `tests/L0/node/core-smoke.mjs`；证据 `S6c-node.md`）；平台子包命名属 §10 D-1，随 S8 落地
 - [x] R4-c L0 core 冒烟 — **S6a**（`cargo build -p aimail-py` + importlib 加载，不跑 maturin）
-- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — **GAP：未做**（门禁已就位，五层命中数即待办清单）
+- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — 🟡 **L1-py 的 auth 半边完成**（`compute_api_signature` 改调内核、13→14 个 FFI 导出、层 1 17→15；证据 `L1py-auth.md`）；L1 余项：ident 半边、py 入站 hmac 随 v1 退役、ts 侧（待 `native` 入口）
 - [ ] R6-a maturin matrix 4 平台 — **GAP：未做**
 - [ ] R6-b napi matrix 4 平台 — **GAP：未做**
 - [ ] R6-c native-smoke job ×4 — **GAP：未做**
@@ -355,6 +355,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v20 | L1-py(auth) 落地：签名实现下沉；同时修掉载体门禁把**调用点**计入 `hmac-sign` 的盲点（18 里有 14 个是调用点，真实实现 4 处）；层 1 17→15 |
 | 2026-12-02 | v19 | S7 前置落地：源码 checkout 的 `_core` 加载缝（staging + 新套件 + gitignore），py 侧 L1 由此解锁；ts 侧待 S8 的 `native` 入口 |
 | 2026-12-02 | v18 | S6c 落地：`aimail-node`（napi）+ `node tests/L0/node/core-smoke.mjs` 接进 L0；**R4 收口**，下一步 S7（L1–L5 逐层替换） |
 | 2026-12-02 | v17 | S6b 落地：`PullSession`（step/stop/state，宿主驱动、无 GIL 回调）+ 状态机不再自写台账（避免未填占位符进日志），向量随之更新 |
