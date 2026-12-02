@@ -443,3 +443,30 @@ S1–S8，每块仍是一块一提交、一块一判据。**顺序约束只有�
 
 S3 与 S5 的前半（13 步富化的纯函数部分）互不依赖，可以并行；S3 是主线（它决定 S4 能否落地）。
 S1/S2 已完成，所以本节的 S3 是唯一没有前置的块。
+
+### 16.3 S5 进门清单：13 步富化在两侧的落点（下一块开工时直接用）
+
+S5 是最后一块"补件"（量最大：py 约 408 行 / ts 869 行），进门时不需要重新找代码，按下面这张表逐项搬。
+两侧行号是本次实测；**判据是"同一封样例信 → 同一份富化 JSON"**（py 侧先产 golden，Rust 侧比对），而不是逐行翻译。
+
+| # | 步骤 | py（`aimail_base.preprocess_mail_payload`） | ts（`core/preprocess.ts`） | 备注 |
+|---|---|---|---|---|
+| 1 | 头解析（显示名） | 1052–1099 | 124–153 | 先取显示名再剥头 |
+| 2 | recipients / sender | 1099–1119 | 557–590 | |
+| 3 | persona 从 `to` 提取 | 1120–1146 | 86–123 | `persona.profile@domain` |
+| 4 | persona 校验 + `direct_message` / `mentioned` | 1147–1179 | 628–647 | persona-aware 匹配 |
+| 5 | B1 画像批量（一次联系人往返） | 1180–1209 | 648–675 | 走工具侧 `manage_contacts` |
+| 6 | B2 thread_summary 预载（纯本地） | 1210–1231 | 676–704 | 读本地 store（S1 已就位） |
+| 7-8 | 附件下载 → md | 1232–1300 | 154–210 | 缺 key/配置时降级，不 panic |
+| 9 | board 邀请/凭据、WhoAmI 询问 | 1318–1326 | 211–234 | |
+| 10 | role_calibrator（welcome / persona 更新） | 1327–1358 | — | ts 侧在 tools |
+| 11 | board 上下文注入（board_id / board_role） | 1359–1369 | 211–234 | |
+| 12 | L4 网关头 → L5 本地 prompt_rules | 1370–1408 | 798–838 | 规则就在本地，不联网 |
+| 13 | 剥后端字段 + 入站日志 + `build_ctx` 模板 | 1301–1317 / 1321+ | 705–797 | 模板占位符语义要下沉，取值留宿主 |
+
+**判据（S5 完成的三条，缺一不可）**：
+1. `cargo test -p aimail-preprocess` 含"同一样例信 → golden JSON"的比对（至少 6 个样例：普通信 / 回复信 / ping / 带附件 / 带 persona / 带 prompt_rules）；
+2. `cargo xtask vectors` 增一个 `preprocess.json`（同样的样例，两侧可复用）；
+3. `bash tests/L2/hosts/run-release-gate.sh --quick --only dsh` 的入站证据行字节不变。
+
+**不要**在本块顺手改 `check-core-boundary` 的行数基线：13 步搬完后再一次性降（否则 ts/py 两侧同时长胖，棘轮必红）。
