@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alias;
+pub mod binding;
 pub mod ledger;
 pub mod search;
 pub mod snapshot;

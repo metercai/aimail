@@ -74,6 +74,14 @@ if [ -f rust/Cargo.toml ]; then
   # deliberate edit to the freeze record and an `abi minor`, never a quiet refactor.
   ( cd rust && cargo xtask freeze ) || { echo "[L0] FAIL: cargo xtask freeze (a frozen surface moved — see docs/aimail-m1-freeze.md)"; exit 1; }
   echo "[L0] rust kernel: fmt/clippy/test green; generated shims match aimail-contract"
+  # Binding byte-invariance (R3-d / S1): the kernel may rewrite a user's binding file (pause,
+  # provenance backfill, re-activation). If a rewrite changes a byte, every diff drifts and every
+  # L2 evidence line that quotes file content stops matching. The check double-writes the same
+  # document with the shipped Python and with aimail-store::binding, then compares path, bytes,
+  # 0600/0700 permissions and a read→write round trip.
+  python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py >/dev/null \
+    || { echo "[L0] FAIL: binding byte-equivalence (the kernel would rewrite user files differently; see rust/crates/aimail-store/scripts/compare-binding-bytes.py)"; exit 1; }
+  echo "[L0] binding bytes: kernel == SDK (path, bytes, 0600/0700, read→write round trip)"
 fi
 # Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.
 # §8.2 forbidden symbols (own HTTP/SSE client, own signing, own routing) and §8.3 size caps are
