@@ -86,6 +86,21 @@ if [ "$_cb_rc" -ne 0 ]; then
   exit 1
 fi
 
+# M1 carrier gates (R1, docs/aimail-m1-remediation.md §6/§7). Two judgements, both ratchets:
+#   symbols (D1/G-I2)  — the SDKs must not own an HTTP client, an SSE frame parser, an HMAC signer
+#                        or an FTS index; aimail-transport/auth/store do (a second copy is a second
+#                        contract, and the first M1 drifted exactly here).
+#   legacy  (D2/G-CARRIER) — the old implementations still in the SDKs, per R5 layer; each number
+#                        must reach 0 as that layer is absorbed, and `--update` refuses an increase
+#                        (locking in a regression is how the first M1 was signed off early).
+_cc_rc=0
+python3 tools/check-carrier.py --check || _cc_rc=$?
+if [ "$_cc_rc" -ne 0 ]; then
+  echo "[L0] FAIL: carrier ratchet rc=$_cc_rc (1=regression, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+echo "[L0] carrier: no new contract implementation in the SDKs (D1/D2 ratchets hold)"
+
 # Zero-bridge symbol ratchet (2026-09-28 SDK de-bridging, owner ruling): Environment (bridge/routing) is self-held by CLI ——
 # SDK only does best-effort "inbound live/down" notification (`aimail address -a <addr> --inbound-live`).
 # Static negative assertions four (hit = 0): ① AST identifiers in pysdk/**/*.py ② tssdk/packages/*/src + test

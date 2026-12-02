@@ -22,7 +22,7 @@ import logging
 import os
 import time
 import urllib.error
-import urllib.request
+import urllib.request  # carrier-allowed: host-local deerflow run API, not contract transport
 from typing import Any, Callable, Dict, Optional
 
 import aimail_base as _base
@@ -58,9 +58,9 @@ def _post(url: str, payload: dict, *, headers: Optional[dict] = None,
     data = json.dumps(payload).encode()
     hdrs = {"content-type": "application/json", "accept": "application/json"}
     hdrs.update(headers or {})
-    req = urllib.request.Request(url, data=data, method="POST", headers=hdrs)
+    req = urllib.request.Request(url, data=data, method="POST", headers=hdrs)  # carrier-allowed: host-local run API
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # carrier-allowed: host-local run API
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
@@ -73,9 +73,9 @@ def _post(url: str, payload: dict, *, headers: Optional[dict] = None,
 
 def _get(url: str, *, timeout: float = 30.0) -> tuple:
     """GET one host resource. Same envelope as ``_post`` (status, parsed body)."""
-    req = urllib.request.Request(url, method="GET", headers={"accept": "application/json"})
+    req = urllib.request.Request(url, method="GET", headers={"accept": "application/json"})  # carrier-allowed: host-local
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # carrier-allowed: host-local run API
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:

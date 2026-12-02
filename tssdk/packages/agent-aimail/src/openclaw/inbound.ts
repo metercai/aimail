@@ -127,7 +127,7 @@ export async function deliverToAgent(
   void api
   const hooksToken = readHooksToken()
   const agentId = effectiveDispatchAgentId(opts.agentId)
-  const r = await fetch(`http://127.0.0.1:${gatewayPort()}${hooksPath()}/agent`, {
+  const r = await fetch(`http://127.0.0.1:${gatewayPort()}${hooksPath()}/agent`, { // carrier-allowed: host hook loopback
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

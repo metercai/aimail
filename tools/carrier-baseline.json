@@ -1,0 +1,16 @@
+{
+ "_comment": "M1 carrier ratchet (docs/aimail-m1-remediation.md R1). symbols = D1/G-I2 families (HTTP client, SSE parse, HMAC, FTS) still owned by the SDKs; legacy = D2/G-CARRIER old implementations per R5 layer. Only decreases are accepted: a number going up is the drift this gate exists to stop. Regenerate: python3 tools/check-carrier.py --update",
+ "symbols": {
+  "http-client": 16,
+  "sse-parse": 17,
+  "hmac-sign": 18,
+  "fts-index": 10
+ },
+ "legacy": {
+  "1": 17,
+  "2": 42,
+  "3": 12,
+  "4": 47,
+  "5": 11
+ }
+}
