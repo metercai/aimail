@@ -1,0 +1,170 @@
+# -*- coding: utf-8 -*-
+"""I5 — the Python SDK recomputes the shared conformance vectors itself.
+
+Why this file exists (M1 remediation R1-c, `docs/aimail-m1-remediation.md` §7 G-I5)
+-----------------------------------------------------------------------------------
+`cargo xtask vectors` proves the *kernel* matches the vectors. It says nothing about
+whether the Python SDK — which ships to users today — still produces the same bytes. The
+first M1 was signed off with "the kernel has N passing cases", while the two SDKs kept
+their own copies of the same logic; a drift between them was invisible until a host broke.
+
+So the vectors become a three-language contract: the same JSON file is executed by
+`cargo xtask vectors` (Rust), by this suite (Python), and by
+`tssdk/packages/agent-aimail/test/conformance-vectors.test.ts` (TypeScript). Each side
+recomputes the expected value **with its own code**, and a mismatch names the vector.
+
+Coverage is declared, not discovered
+------------------------------------
+Every file under `rust/crates/aimail-conformance/vectors/` must appear either in `COVERED`
+(an executor below recomputes it) or in `DECLARED_GAPS` (with the reason and the layer
+that will cover it). A new vector file therefore fails this suite until someone decides —
+"a vector nobody runs proves nothing" applies to the SDK side too, and silently skipping
+files is how a gate becomes decoration.
+
+After R5 the covered families keep working here because the SDK body is replaced by an
+FFI call to the kernel: the vectors stay the contract, only the implementation moves.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, "python/aimail")  # same convention as the other L0 py suites (repo root CWD)
+
+import aimail_base  # noqa: E402
+import _contract_generated as gen  # noqa: E402
+from v2 import agent_system_id as v2_asid  # noqa: E402
+from v2 import anchor as v2_anchor  # noqa: E402
+from v2 import thread as v2_thread  # noqa: E402
+
+_REPO = Path(__file__).resolve().parents[3]
+_VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
+
+#: Vector files this suite recomputes with the shipped Python.
+COVERED = {
+    "hmac_v1.json": "v1 API signature (aimail_base.compute_api_signature)",
+    "ident.json": "anchor/thread identity (v2/anchor.py, v2/thread.py, v2/agent_system_id.py)",
+    "did_constants.json": "mail-layer wire constants (_contract_generated.py from aimail-contract)",
+}
+
+#: Vector files NOT recomputed here yet — reason + the layer that will cover them.
+#: Printed on every run so the gap stays visible; never silently dropped.
+DECLARED_GAPS = {
+    "tools.json": (
+        "L5: the 15 tool semantics still live in python/aimail/aimail_tools.py; the Python side "
+        "recomputes them here once R5-L5 moves the semantics behind the kernel"
+    ),
+    "slot_policy.json": (
+        "L3: the slot decision table belongs to aimail-transport::slot; the Python side has the "
+        "backoff numbers but no slot state machine, so a recomputation today would assert "
+        "against a different implementation than the one that will ship"
+    ),
+    "entry_results.json": (
+        "M2: entry-side header parsing is DID mail-layer behaviour; no SDK implementation exists "
+        "before the M2 trust loop"
+    ),
+    "sealed_refuse.json": (
+        "M2: sealed-v1 refusal is DID mail-layer behaviour; no SDK implementation exists before M2"
+    ),
+}
+
+
+def _load(name: str) -> dict:
+    return json.loads((_VECTORS / name).read_text(encoding="utf-8"))
+
+
+def _fail(vector: str, index: int, case: dict, expected, actual) -> None:
+    label = case.get("kind") or case.get("name") or "?"
+    pytest.fail(f"{vector} case #{index} ({label}): expected {expected!r}, got {actual!r}")
+
+
+def test_every_vector_file_has_an_executor_or_a_declared_gap() -> None:
+    files = sorted(p.name for p in _VECTORS.glob("*.json"))
+    assert files, f"no vectors under {_VECTORS} — the kernel vectors are the contract surface"
+    unknown = [f for f in files if f not in COVERED and f not in DECLARED_GAPS]
+    assert not unknown, (
+        "vector file(s) with no Python executor and no declared gap: "
+        + ", ".join(unknown)
+        + " — add an executor here (I5) or declare the gap with a reason and the layer that covers it"
+    )
+    stale = [f for f in COVERED if f not in files]
+    assert not stale, f"declared covered but missing on disk: {', '.join(stale)}"
+    stale_gap = [f for f in DECLARED_GAPS if f not in files]
+    assert not stale_gap, f"declared gap but missing on disk: {', '.join(stale_gap)}"
+
+
+def test_declared_gaps_are_printed() -> None:
+    """A gap that only exists in a document is a gap nobody budgeted for."""
+    for name, why in sorted(DECLARED_GAPS.items()):
+        print(f"[I5-py] GAP {name}: {why}")
+
+
+def test_hmac_v1_vectors() -> None:
+    data = _load("hmac_v1.json")
+    cases = data.get("cases") or []
+    assert cases, "hmac_v1.json has no cases"
+    for i, case in enumerate(cases):
+        key = case.get("key", "")
+        body = case.get("body_utf8", "").encode("utf-8")
+        got = aimail_base.compute_api_signature(
+            key,
+            case["method"],
+            case["path"],
+            body,
+            int(case["timestamp_ms"]),
+        )
+        want = case.get("expected") or {}
+        actual = {
+            "timestamp": (got or {}).get("X-Api-Timestamp"),
+            "signature": (got or {}).get("X-Api-Signature"),
+        }
+        if actual != {"timestamp": want.get("timestamp"), "signature": want.get("signature")}:
+            _fail("hmac_v1.json", i, case, want, actual)
+
+
+def test_ident_vectors() -> None:
+    data = _load("ident.json")
+    cases = data.get("cases") or []
+    assert cases, "ident.json has no cases"
+    for i, case in enumerate(cases):
+        kind = case["kind"]
+        if kind == "anchor_id":
+            actual = v2_anchor.anchor_id(case["email"], case["anchor"])
+        elif kind == "anchor_header":
+            actual = v2_anchor.anchor_header(case["bindings"])
+        elif kind == "asid":
+            actual = v2_asid.derive_agent_system_id(case["home"], case["fingerprint"])
+        elif kind == "thread_root":
+            actual = v2_thread.thread_root(case.get("payload") or {}, case.get("headers") or {})
+        elif kind == "chat_id":
+            actual = v2_thread.chat_id_for(case["root"], case.get("anchor", ""))
+        else:
+            pytest.fail(
+                f"ident.json case #{i}: no Python executor for kind {kind!r} (I5 coverage drifted)"
+            )
+        if actual != case["expected"]:
+            _fail("ident.json", i, case, case["expected"], actual)
+
+
+def test_did_constants_vectors() -> None:
+    """The generated Python shim must equal the vector's wire values.
+
+    Not a behaviour test: it is the third copy of the mail-layer constants, so the only way
+    for it to be green is for the vector and `cargo xtask gen` to agree.
+    """
+    data = _load("did_constants.json")
+    consts = data.get("constants") or {}
+    assert consts, "did_constants.json has no constants"
+    for name, want in consts.items():
+        if not hasattr(gen, name):
+            pytest.fail(
+                f"did_constants.json: no Python shim constant {name} — add it to aimail-contract "
+                f"and re-run `cargo xtask gen`"
+            )
+        actual = getattr(gen, name)
+        ok = list(actual) == list(want) if isinstance(want, list) else actual == want
+        if not ok:
+            pytest.fail(f"did_constants.json {name}: expected {want!r}, got {actual!r}")
