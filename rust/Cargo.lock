@@ -67,6 +67,7 @@ dependencies = [
 name = "aimail-preprocess"
 version = "0.0.0"
 dependencies = [
+ "aimail-contract",
  "aimail-host",
  "aimail-store",
  "aimail-tools",
@@ -89,9 +90,15 @@ dependencies = [
 name = "aimail-py"
 version = "0.0.0"
 dependencies = [
+ "aimail-auth",
  "aimail-contract",
+ "aimail-host",
+ "aimail-ident",
+ "aimail-preprocess",
+ "aimail-route",
  "aimail-types",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]

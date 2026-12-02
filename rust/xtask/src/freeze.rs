@@ -280,31 +280,58 @@ fn ports() -> Finding {
 
 // ── 3. the FFI surface and its JSON keys ──────────────────────────────────────────────────
 
-/// The FFI is deliberately two functions; the JSON keys are `CapabilitySet`'s wire names.
+/// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
+/// **and** an `abi minor`; removing one is a break for every installed wheel.
+const FFI_EXPORTS: [&str; 13] = [
+    "abi_version",
+    "anchor_header",
+    "anchor_id",
+    "capabilities",
+    "chat_id",
+    "contacts_path",
+    "evidence_line",
+    "fill_template",
+    "preprocess_enrich",
+    "route_decide",
+    "sign_v1",
+    "thread_root",
+    "tool_spec_json",
+];
+
+/// The FFI surface is pinned by name: an export added or removed is a deliberate edit here **and** an
+/// `abi minor`. `#[pyo3(signature = …)]` may sit between the decorator and the `fn`, so attributes are
+/// skipped rather than mistaken for the name (that bug hid two exports while this list was written).
 fn ffi(root: &Path) -> Finding {
     let mut finding = Finding::new(SURFACES[2]);
     let source = root.join("rust/bindings/aimail-py/src/lib.rs");
     let text = std::fs::read_to_string(&source).unwrap_or_default();
-    let mut exported: Vec<String> = text
-        .lines()
-        .collect::<Vec<&str>>()
-        .windows(2)
-        .filter(|pair| pair[0].trim() == "#[pyfunction]")
-        .map(|pair| {
-            let line = pair[1].trim();
-            let name = line
-                .trim_start_matches("fn ")
-                .split('(')
-                .next()
-                .unwrap_or("")
-                .to_string();
-            name
-        })
-        .collect();
+
+    // Parse rather than pattern-match a fixed shape: `#[pyo3(signature = …)]` legitimately sits
+    // between the decorator and the `fn`, and a check that cannot see those exports is worse than no
+    // check (it "holds" while the surface changed).
+    let mut exported: Vec<String> = Vec::new();
+    let mut pending = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "#[pyfunction]" {
+            pending = true;
+            continue;
+        }
+        if !pending || trimmed.starts_with("#[") || trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("fn ") {
+            if let Some(name) = rest.split('(').next() {
+                exported.push(name.trim().to_string());
+            }
+            pending = false;
+        }
+    }
     exported.sort();
+    let expected: Vec<String> = FFI_EXPORTS.iter().map(|name| (*name).to_string()).collect();
     finding.expect(
         "FFI: the exported python functions",
-        "abi_version, capabilities",
+        &expected.join(", "),
         &exported.join(", "),
     );
 
@@ -464,7 +491,9 @@ fn versions(root: &Path) -> Finding {
     let mut finding = Finding::new(SURFACES[5]);
     let (major, minor) = contract::abi_version();
     finding.expect("abi major", "1", &major.to_string());
-    finding.expect("abi minor", "0", &minor.to_string());
+    // S6: the FFI surface grew (seven exports + the enrichment entry), which is additive —
+    // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
+    finding.expect("abi minor", "1", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

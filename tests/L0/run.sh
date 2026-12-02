@@ -82,6 +82,12 @@ if [ -f rust/Cargo.toml ]; then
   python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py >/dev/null \
     || { echo "[L0] FAIL: binding byte-equivalence (the kernel would rewrite user files differently; see rust/crates/aimail-store/scripts/compare-binding-bytes.py)"; exit 1; }
   echo "[L0] binding bytes: kernel == SDK (path, bytes, 0600/0700, read→write round trip)"
+  # Core smoke (S6 / R4-c): the native extension must load *the way the wheel would*. Deliberately not
+  # `maturin develop` — that is minutes per run; importlib over the cdylib is a second and answers the
+  # questions L0 asks: does it import, is the ABI pair what Python expects, does a vector-pinned call
+  # still return the pinned value.
+  ( cd rust && cargo build -q -p aimail-py ) || { echo "[L0] FAIL: cargo build -p aimail-py (core smoke cannot run without the extension)"; exit 1; }
+  python3 tests/L0/pysdk/core-smoke.py || { echo "[L0] FAIL: core smoke (the native extension is not loadable/consistent — see tests/L0/pysdk/core-smoke.py)"; exit 1; }
 fi
 # Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.
 # §8.2 forbidden symbols (own HTTP/SSE client, own signing, own routing) and §8.3 size caps are

@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""core-smoke.py — import the native extension the way the wheel would, without maturin (S6 / R4-c).
+
+Why this exists and why it is not `maturin develop`: maturin builds a wheel, installs it and resolves
+dependencies, which takes minutes; L0 runs on every commit. The thing L0 must know is much smaller —
+"the extension loads, its ABI pair is what the Python side expects, and a real call returns the value
+the vectors pin". `importlib` over the cdylib answers exactly that in about a second.
+
+What it would catch: a pyo3 signature that stopped compiling into a module, an ABI minor left behind
+when the surface grew, a panicking `PyResult`, an export that was renamed without touching the
+Python caller, and a `tool_spec_json()` that no longer parses.
+
+Usage: python3 tests/L0/pysdk/core-smoke.py          (expects `cargo build -p aimail-py` to have run)
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+def fail(message: str) -> None:
+    print(f"[core-smoke] FAIL: {message}")
+    raise SystemExit(1)
+
+
+def find_extension() -> Path:
+    """The cdylib cargo produced (`lib_core.so` / `.dylib` / `core.dll`)."""
+    debug = REPO / "rust" / "target" / "debug"
+    for name in ("lib_core.so", "lib_core.dylib", "core.dll", "lib_core.dll"):
+        candidate = debug / name
+        if candidate.is_file():
+            return candidate
+    fail(
+        f"no native extension under {debug} — run `cargo build -p aimail-py` first "
+        "(the L0 rust step does it; a bare pytest run does not)"
+    )
+    raise SystemExit(1)
+
+
+def main() -> int:
+    path = find_extension()
+    spec = importlib.util.spec_from_file_location("_core", path)
+    if spec is None or spec.loader is None:
+        fail(f"cannot build an import spec for {path}")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:  # noqa: BLE001 — any load failure is the verdict
+        fail(f"importing {path.name} raised {error!r}")
+
+    abi = module.abi_version()
+    if tuple(abi) != (1, 1):
+        fail(f"abi_version() = {abi}, expected (1, 1) — the FFI surface grew, so the minor must move with it")
+    print(f"  ✓ abi_version() = {tuple(abi)}")
+
+    # The vector-pinned value: `anchor_id` is the same hash the gateway re-checks, so a drift here
+    # would silently re-point every mailbox.
+    anchor = module.anchor_id("Alice@Test.Local", "/work")
+    expected_anchor = "dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337"
+    if anchor != expected_anchor:
+        fail(f"anchor_id() = {anchor!r}, expected {expected_anchor!r} (see ident.json)")
+    print("  ✓ anchor_id() matches the conformance vector")
+
+    spec_text = module.tool_spec_json()
+    try:
+        parsed = json.loads(spec_text)
+    except ValueError as error:
+        fail(f"tool_spec_json() is not JSON: {error}")
+    tools = parsed.get("tools") if isinstance(parsed, dict) else parsed
+    if not isinstance(tools, list) or len(tools) != 15:
+        fail(f"tool_spec_json() carries {len(tools) if isinstance(tools, list) else '?'} tools, expected 15")
+    print("  ✓ tool_spec_json() parses and carries 15 tools")
+
+    # One call per remaining export: a name that exists but panics on its happy path is worse than a
+    # missing one, because the caller only finds out in production.
+    calls = {
+        "capabilities": lambda: module.capabilities(),
+        "anchor_header": lambda: module.anchor_header([("Alice@Test.Local", "/work")]),
+        "thread_root": lambda: module.thread_root('{"references": ["<r1>"]}', "{}"),
+        "chat_id": lambda: module.chat_id("root-1", ""),
+        "sign_v1": lambda: module.sign_v1("k-1", "GET", "/api/v1/whoami", "", 1765144656000),
+        "route_decide": lambda: module.route_decide(True, True, True, "none", None, None, None),
+        "evidence_line": lambda: module.evidence_line("session-gone", "t1", "/w", "s0", "s1"),
+        "fill_template": lambda: module.fill_template("hi {{A}}", '{"A":"there"}'),
+        "contacts_path": lambda: module.contacts_path(["a@x.test"]),
+        "preprocess_enrich": lambda: module.preprocess_enrich(
+            '{"message_id": "m1", "to": "reviewer.alice@x.test"}', str(REPO / "no-such-home")
+        ),
+    }
+    for name, call in calls.items():
+        try:
+            value = call()
+        except Exception as error:  # noqa: BLE001
+            fail(f"{name}() raised {error!r}")
+        if name == "thread_root" and value != "r1":
+            fail(f"thread_root() = {value!r}, expected 'r1'")
+        if name == "capabilities" and set(value) != {
+            "did-sign",
+            "did-verify",
+            "sealed-v1",
+            "did-http-auth",
+        }:
+            fail(f"capabilities() = {value!r}")
+        if name == "route_decide" and not str(value).startswith("{"):
+            fail(f"route_decide() = {value!r}, expected a JSON object")
+    print(f"  ✓ {len(calls)} further export(s) answered on their happy path")
+
+    print("[L0] core smoke: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

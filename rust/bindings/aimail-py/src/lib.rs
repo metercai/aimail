@@ -1,6 +1,7 @@
 //! `aimail._core` — the native half of the Python package.
 //!
-//! M1 ships exactly two things here, and both are deliberate:
+//! M1 ships the ABI pair, the capability bits, and the seven kernel entry points the SDKs call
+//! once their old implementations are deleted (S6). The rule for what belongs here has not changed:
 //!
 //! * [`abi_version`] — the pair the Python side asserts at import (rule F5). A wheel whose
 //!   ABI major does not match what `python/aimail/_ffi.py` expects must fail loudly at import,
@@ -8,8 +9,10 @@
 //! * [`capabilities`] — the four feature bits (rule F24), all `false` for the whole of M1. They
 //!   exist now so the four frontends agree on the shape before M2/M3 switch behaviour on.
 //!
-//! Nothing else is exposed yet on purpose: every further entry point is part of the frozen FFI
-//! surface (master §5.5), so it is added when the case it serves exists, not in anticipation.
+//! Every further entry point is part of the frozen FFI surface (master §5.5), so it is added when
+//! the case it serves exists, not in anticipation. Not yet here: `pull_run` (a handle + `stop()`
+//! needs a thread and a sink that calls *back* into Python, which is the GIL-reentry risk the plan
+//! names — it lands with S6b, together with the L0 test that proves the process can exit).
 
 #![forbid(unsafe_code)]
 
@@ -38,12 +41,224 @@ fn capabilities(py: Python<'_>) -> PyResult<Py<PyDict>> {
     Ok(dict.into())
 }
 
+/// The anchor identifier the gateway stores and re-checks (`sha256(lower(email) + NUL + anchor)`).
+#[pyfunction]
+fn anchor_id(email: &str, anchor: &str) -> String {
+    aimail_ident::anchor_id(email, anchor)
+}
+
+/// The `X-Aimail-Anchor` value for a set of `(email, workspace_path)` pairs.
+#[pyfunction]
+fn anchor_header(bindings: Vec<(String, String)>) -> String {
+    aimail_ident::anchor_header(
+        bindings
+            .iter()
+            .map(|(email, anchor)| (email.as_str(), anchor.as_str())),
+    )
+}
+
+/// The thread root of one delivery: `References[0]` → `In-Reply-To` → `Message-ID`.
+#[pyfunction]
+fn thread_root(payload_json: &str, headers_json: &str) -> PyResult<String> {
+    let payload = parse_json(payload_json, "payload")?;
+    let headers = parse_json(headers_json, "headers")?;
+    Ok(aimail_ident::thread_root(&payload, &headers))
+}
+
+/// The deterministic hermes `chat_id` for a thread root.
+#[pyfunction]
+fn chat_id(root: &str, anchor: &str) -> String {
+    aimail_ident::chat_id_for(root, anchor)
+}
+
+/// The v1 signature headers, or `None` when the key is empty (parity: the SDK sends no headers).
+#[pyfunction]
+fn sign_v1(
+    api_key: &str,
+    method: &str,
+    path: &str,
+    body: &str,
+    timestamp_ms: i64,
+) -> Option<(String, String)> {
+    aimail_auth::sign_v1(api_key, method, path, body.as_bytes(), timestamp_ms)
+        .map(|signed| (signed.timestamp, signed.signature))
+}
+
+/// The routing decision for one delivery, as `(decision, marker, reason)`.
+///
+/// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
+/// passed as `Option<bool>` rather than a bool with a sentinel.
+#[pyfunction]
+#[pyo3(signature = (has_binding, paused, has_anchor, edge_kind, edge_session, edge_from, session_alive))]
+fn route_decide(
+    has_binding: bool,
+    paused: bool,
+    has_anchor: bool,
+    edge_kind: &str,
+    edge_session: Option<String>,
+    edge_from: Option<String>,
+    session_alive: Option<bool>,
+) -> String {
+    let edge = match (edge_kind, edge_session, edge_from) {
+        ("followup", Some(session), _) => aimail_route::EdgeState::Followup {
+            session_id: session,
+        },
+        ("anchor-moved", Some(session), Some(from)) => aimail_route::EdgeState::AnchorMoved {
+            session_id: session,
+            from_anchor: from,
+        },
+        _ => aimail_route::EdgeState::None,
+    };
+    let decision = aimail_route::decide(&aimail_route::RouteInput {
+        has_binding,
+        paused,
+        has_anchor,
+        edge,
+        session_alive,
+    });
+    let kind = match decision {
+        aimail_route::RouteDecision::New { .. } => "new",
+        aimail_route::RouteDecision::Followup { .. } => "followup",
+        aimail_route::RouteDecision::Gone { .. } => "gone",
+        aimail_route::RouteDecision::Refused { .. } => "refused",
+    };
+    format!(
+        "{{\"decision\":\"{kind}\",\"marker\":{},\"reason\":{}}}",
+        opt_json(decision.marker().map(str::to_string)),
+        opt_json(
+            decision
+                .reason()
+                .map(|reason| format!("{reason:?}").to_lowercase())
+        ),
+    )
+}
+
+/// The C16/C17 evidence line, when the case has one.
+///
+/// The lines are built by `aimail-route` from explicit strings rather than from a decision value:
+/// `anchor-moved` needs the abandoned anchor and `session-gone` needs the rehang target, and both are
+/// known to the caller at different moments (the rehang only after the host allocates a session).
+#[pyfunction]
+#[pyo3(signature = (kind, thread, current_anchor, previous=None, rehang=None))]
+fn evidence_line(
+    kind: &str,
+    thread: &str,
+    current_anchor: &str,
+    previous: Option<&str>,
+    rehang: Option<&str>,
+) -> Option<String> {
+    match kind {
+        "anchor-moved" => Some(aimail_route::anchor_moved_line(
+            aimail_route::EdgeKind::Thread,
+            previous.unwrap_or(""),
+            current_anchor,
+            thread,
+        )),
+        "session-gone" => Some(aimail_route::session_gone_line(
+            previous.unwrap_or(""),
+            rehang.unwrap_or(""),
+            thread,
+        )),
+        _ => None,
+    }
+}
+
+/// `Some("x")` → `"\"x\""`, `None` → `null`, for the small JSON the routing entry returns.
+fn opt_json(value: Option<String>) -> String {
+    match value {
+        Some(text) => format!("\"{}\"", text.replace('"', "\\\"")),
+        None => "null".to_string(),
+    }
+}
+
+/// The shared tool spec, byte for byte (the Python copy is generated from it).
+#[pyfunction]
+fn tool_spec_json() -> &'static str {
+    aimail_contract::tool_spec_json()
+}
+
+/// The pure enrichment core for one payload, as JSON.
+///
+/// What this returns is exactly what is ported so far: the address's persona/profile/system, the
+/// recipients line, the template context and the thread summary when one exists. The host-injected
+/// context values stay on the host: an empty `HostContext` is used here, so an adapter that has them
+/// passes them into the template itself.
+#[pyfunction]
+fn preprocess_enrich(payload_json: &str, home: &str) -> PyResult<String> {
+    let mut payload = parse_json(payload_json, "payload")?;
+    let home = std::path::Path::new(home);
+    let summary = aimail_preprocess::thread::preload(&mut payload, home);
+    let to = payload
+        .get("to")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let address = aimail_preprocess::enrich::parse_address(&to, "");
+    let context = aimail_host::HostContext::default();
+    let ctx = aimail_preprocess::enrich::build_ctx(&payload, &context);
+    let out = serde_json::json!({
+        "persona": address.persona,
+        "profile": address.profile,
+        "sys_name": address.sys_name,
+        "recipients_text": aimail_preprocess::enrich::recipients_text(&payload),
+        "ctx": ctx,
+        "thread_summary": if summary { payload.get("thread_summary").cloned() } else { None },
+    });
+    Ok(out.to_string())
+}
+
+/// Render one `{{KEY}}` template (the role-prompt step).
+#[pyfunction]
+fn fill_template(text: &str, ctx_json: &str) -> PyResult<String> {
+    let parsed = parse_json(ctx_json, "ctx")?;
+    let mut ctx = std::collections::BTreeMap::new();
+    if let Some(object) = parsed.as_object() {
+        for (key, value) in object {
+            ctx.insert(
+                key.clone(),
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| value.to_string()),
+            );
+        }
+    }
+    Ok(aimail_preprocess::enrich::fill_template(text, &ctx))
+}
+
+/// The contacts endpoint path for a batch lookup (the base URL is the caller's).
+#[pyfunction]
+fn contacts_path(addresses: Vec<String>) -> Option<String> {
+    aimail_preprocess::contacts::path(&addresses)
+}
+
+/// Parse a JSON argument, with a message that names which argument was wrong.
+fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
+    serde_json::from_str(text).map_err(|error| {
+        pyo3::exceptions::PyValueError::new_err(format!("{what} is not valid JSON: {error}"))
+    })
+}
+
 /// The module definition. `module-name = "aimail._core"` in pyproject decides where it lands.
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(abi_version, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
-    m.add("__doc__", "AIMail kernel: ABI and capability surface")?;
+    m.add_function(wrap_pyfunction!(anchor_id, m)?)?;
+    m.add_function(wrap_pyfunction!(anchor_header, m)?)?;
+    m.add_function(wrap_pyfunction!(thread_root, m)?)?;
+    m.add_function(wrap_pyfunction!(chat_id, m)?)?;
+    m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
+    m.add_function(wrap_pyfunction!(route_decide, m)?)?;
+    m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
+    m.add_function(wrap_pyfunction!(preprocess_enrich, m)?)?;
+    m.add_function(wrap_pyfunction!(fill_template, m)?)?;
+    m.add_function(wrap_pyfunction!(contacts_path, m)?)?;
+    m.add(
+        "__doc__",
+        "AIMail kernel: ABI, capability surface and the contract entry points",
+    )?;
     Ok(())
 }
 
@@ -54,7 +269,7 @@ mod tests {
     #[test]
     fn abi_version_matches_the_contract_crate() {
         // The binding must not carry its own copy of the version: one source, one number.
-        assert_eq!(super::abi_version(), (1, 0));
+        assert_eq!(super::abi_version(), (1, 1));
         assert_eq!(super::abi_version(), aimail_contract::abi_version());
     }
 

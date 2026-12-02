@@ -1044,6 +1044,8 @@ mod tests {
 
     #[test]
     fn abi_version_is_reexported_for_the_bindings() {
-        assert_eq!(abi_version(), (1, 0));
+        // The number itself lives in aimail-contract; this asserts the re-export is the same one.
+        assert_eq!(abi_version(), aimail_contract::abi_version());
+        assert_eq!(abi_version().0, 1);
     }
 }
