@@ -49,7 +49,11 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
         tools: (spec.tools ?? spec).length,
       }));
     `) as { abi: number[]; anchor: string; root: string; tools: number }
-    expect(facts.abi).toEqual([1, 2])
+    // Major is the compatibility promise; the minor only ever grows additively (S7: 1.3 added the
+    // pointer and board documents). Pinning the minor here would turn every additive export into a
+    // test edit, which is exactly the churn the freeze's named list already prevents.
+    expect(facts.abi[0]).toBe(1)
+    expect(facts.abi[1]).toBeGreaterThanOrEqual(2)
     expect(facts.anchor).toBe('dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337')
     expect(facts.root).toBe('root@x')
     expect(facts.tools).toBe(15)

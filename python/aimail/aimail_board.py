@@ -14,7 +14,7 @@ import re
 from typing import Optional, Tuple
 
 from aimail_tools import _GatewayClient
-from aimail_base import _load_profile_config, _board_gateways, _board_creds_path
+from aimail_base import _load_profile_config, _board_gateways, aimail_home, _ffi
 
 
 logger = logging.getLogger(__name__)
@@ -66,12 +66,12 @@ def _resolve_gateway_url(board_id: str) -> str:
 
 
 def _get_board_token(board_id: str) -> Optional[str]:
-    """Get board token from persisted creds file."""
+    """The board token this agent holds, from the kernel's credential document."""
     try:
-        creds_path = _board_creds_path()
-        if creds_path is not None and creds_path.exists():
-            creds = json.loads(creds_path.read_text())
-            return creds.get(board_id, {}).get("token")
+        cfg = _load_profile_config() or {}
+        sid, addr = cfg.get("system_id", ""), cfg.get("email", "")
+        if sid and addr:
+            return _ffi.board_credential_token(str(aimail_home()), sid, addr, board_id)
     except Exception:
         pass
     return None

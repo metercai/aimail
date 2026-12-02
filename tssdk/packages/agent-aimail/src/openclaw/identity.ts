@@ -80,26 +80,15 @@ export function agentIdentity(): string {
   return 'openclaw/unknown'
 }
 
-/** Read the ~/.openclaw/.agentmail pointer. Missing/corrupt → {}. */
+/** Read the host pointer through the kernel. Missing/corrupt → {}. */
 export async function readPointer(): Promise<SystemPointer> {
-  try {
-    const raw = fs.readFileSync(pointerPath(), 'utf-8')
-    const parsed = JSON.parse(raw) as SystemPointer
-    if (parsed && typeof parsed === 'object') return parsed
-  } catch {
-    /* missing or unreadable → empty pointer */
-  }
-  return {}
+  const raw = kernel().pointerReadJson(pointerPath())
+  return raw ? (JSON.parse(raw) as SystemPointer) : {}
 }
 
-/** Write the ~/.openclaw/.agentmail pointer (mkdir -p, JSON). */
+/** Write the host pointer through the kernel (0700 parent, 0600, atomic). */
 export async function writePointer(ptr: SystemPointer): Promise<void> {
-  const p = pointerPath()
-  kernel().writePrivateText(
-    p,
-    JSON.stringify({ system_id: ptr.system_id ?? '', email: ptr.email ?? '' }, null, 2) + '\n',
-    true,
-  )
+  kernel().pointerWriteJson(pointerPath(), ptr.system_id ?? '', ptr.email ?? '')
 }
 
 /**

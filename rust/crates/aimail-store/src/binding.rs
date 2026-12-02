@@ -355,13 +355,19 @@ impl BindingFile {
             .collect()
     }
 
-    /// `<home>/systems/<system_id>/<address>/<binding file>`.
+    /// `<home>/systems/<system_id>/<address>/` — the directory every per-address document lives in.
     #[must_use]
-    pub fn path_for(&self, system_id: &str, address: &str) -> PathBuf {
+    pub fn address_dir(&self, system_id: &str, address: &str) -> PathBuf {
         self.home
             .join("systems")
             .join(system_id)
             .join(Self::dir_name(address))
+    }
+
+    /// `<home>/systems/<system_id>/<address>/<binding file>`.
+    #[must_use]
+    pub fn path_for(&self, system_id: &str, address: &str) -> PathBuf {
+        self.address_dir(system_id, address)
             .join(aimail_contract::naming::BINDING_FILE)
     }
 

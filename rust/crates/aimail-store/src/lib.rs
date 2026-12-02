@@ -17,7 +17,9 @@
 
 pub mod alias;
 pub mod binding;
+pub mod board;
 pub mod ledger;
+pub mod pointer;
 pub mod search;
 pub mod snapshot;
 pub mod thread_ledger;

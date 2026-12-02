@@ -10,11 +10,10 @@
  * still keys board_creds.json and fills the gateway URL path — zero
  * gateway change.
  */
-import { promises as fsp } from 'node:fs'
 import { createHash } from 'node:crypto'
-import * as path from 'node:path'
 import { GatewayClient } from './gateway.js'
-import { AIMAIL_HOME, cleanAddr, loadAgentConfig } from './config.js'
+import { AIMAIL_HOME, loadAgentConfig } from './config.js'
+import { kernel } from '../native.js'
 import type { AgentConfig } from './types.js'
 import type { ToolCtx, ToolResult } from './tools.js'
 
@@ -59,9 +58,9 @@ export function normalizeBoardHandle(handle: string): { ok: true; boardId: strin
   return { ok: true, boardId: deriveBoardIdFromAddress(h) }
 }
 
-/** board_creds.json at systems/{sid}/{cleaned_addr}/board_creds.json. */
-function boardCredsPath(systemId: string, email: string): string {
-  return path.join(AIMAIL_HOME(), 'systems', systemId, cleanAddr(email), 'board_creds.json')
+/** The board token this agent holds, from the kernel's credential document. */
+function boardToken(systemId: string, email: string, boardId: string): string | undefined {
+  return kernel().boardCredentialToken(AIMAIL_HOME(), systemId, email, boardId) ?? undefined
 }
 
 /**
@@ -88,26 +87,13 @@ export function boardInviteFrom(
   return { boardId, boardEmail, gatewayUrl, token }
 }
 
-interface BoardCredsFile {
-  [boardId: string]: { token?: string; [k: string]: unknown }
-}
-
-async function loadBoardCreds(systemId: string, email: string): Promise<BoardCredsFile> {
-  try {
-    return JSON.parse(await fsp.readFile(boardCredsPath(systemId, email), 'utf-8')) as BoardCredsFile
-  } catch {
-    return {}
-  }
-}
-
 async function boardClient(
   ctx: ToolCtx,
   boardId: string,
 ): Promise<{ client: GatewayClient; email: string }> {
   const cfg = await loadAgentConfig(ctx.systemId, ctx.email ?? '')
   if (!cfg || !cfg.api_key) throw new Error('aimail not configured for this agent')
-  const creds = await loadBoardCreds(ctx.systemId, cfg.email)
-  const token = creds[boardId]?.token
+  const token = boardToken(ctx.systemId, cfg.email, boardId)
   const client = new GatewayClient(boardGatewayUrl(boardId, cfg), token || cfg.api_key, 30_000, cfg.email)
   return { client, email: cfg.email }
 }

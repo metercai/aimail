@@ -2234,14 +2234,8 @@ def _resolve_agent_email() -> str:
     _resolver = _abm._PROFILE_DIR_RESOLVER
     pdir = _resolver() if _resolver else ""
     if pdir:
-        pointer = Path(pdir) / ".agentmail"
-        if pointer.is_file():
-            try:
-                pd = json.loads(pointer.read_text())
-                return pd.get("email", "")
-            except Exception:
-                pass
-    return ""
+        pointer = Path(pdir) / _contract.POINTER_FILE
+        return str((_abm._ffi.pointer_read(str(pointer)) or {}).get("email", ""))
 
 
 def _aimail_dir() -> Path:

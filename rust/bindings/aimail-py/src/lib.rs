@@ -258,6 +258,72 @@ fn write_binding_config_json(path: &str, json_text: &str) -> PyResult<String> {
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
 
+/// The system pointer at an explicit path as a dict, or `None` when unusable.
+///
+/// The path stays the caller's: a pointer lives in the host's profile directory. The two-field document
+/// does not — three writers produced it byte for byte — and neither does the tolerant read: the pointer is
+/// a cache and the binding is the authority. A dict rather than JSON text because that is the shape the
+/// Python callers already index (`pointer.get("system_id")`).
+#[pyfunction]
+fn pointer_read(path: &str) -> Option<std::collections::BTreeMap<String, String>> {
+    aimail_store::pointer::read(std::path::Path::new(path)).map(|pointer| {
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("system_id".to_string(), pointer.system_id);
+        fields.insert("email".to_string(), pointer.email);
+        fields
+    })
+}
+
+/// Write a pointer through the kernel: `0700` parent, `0600` at creation, atomic rename.
+#[pyfunction]
+fn pointer_write_json(path: &str, system_id: &str, email: &str) -> PyResult<String> {
+    let pointer = aimail_store::pointer::Pointer {
+        system_id: system_id.to_string(),
+        email: email.to_string(),
+    };
+    aimail_store::pointer::write(std::path::Path::new(path), &pointer)
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
+/// `<home>/systems/<system_id>/<address>/board_creds.json` — one credential file per address directory.
+#[pyfunction]
+fn board_creds_path(home: &str, system_id: &str, address: &str) -> String {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    aimail_store::board::creds_path(&layout, system_id, address)
+        .to_string_lossy()
+        .to_string()
+}
+
+/// The board token this agent holds for one board, or `None` when it has not joined.
+#[pyfunction]
+fn board_credential_token(
+    home: &str,
+    system_id: &str,
+    address: &str,
+    board_id: &str,
+) -> Option<String> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let path = aimail_store::board::creds_path(&layout, system_id, address);
+    aimail_store::board::token(&path, board_id)
+}
+
+/// Merge one board credential into the document (an invite landed): other boards and unknown keys survive.
+#[pyfunction]
+fn board_upsert_credential(
+    home: &str,
+    system_id: &str,
+    address: &str,
+    board_id: &str,
+    gateway_url: &str,
+    token: &str,
+) -> PyResult<String> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let path = aimail_store::board::creds_path(&layout, system_id, address);
+    aimail_store::board::upsert(&path, board_id, gateway_url, token)
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
 /// The archive name for a binding path (same directory, the caller's suffix).
 ///
 /// The suffix stays the caller's constant: it is the same one the reader looks for, and duplicating it in
@@ -584,6 +650,11 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(archived_binding_path, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(ensure_private_dir, m)?)?;
+    m.add_function(wrap_pyfunction!(pointer_read, m)?)?;
+    m.add_function(wrap_pyfunction!(pointer_write_json, m)?)?;
+    m.add_function(wrap_pyfunction!(board_creds_path, m)?)?;
+    m.add_function(wrap_pyfunction!(board_credential_token, m)?)?;
+    m.add_function(wrap_pyfunction!(board_upsert_credential, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
@@ -603,9 +674,10 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     #[test]
-    fn abi_version_matches_the_contract_crate() {
-        // The binding must not carry its own copy of the version: one source, one number.
-        assert_eq!(super::abi_version(), (1, 2));
+    fn abi_version_is_the_contracts_one() {
+        // The binding must not carry its own copy of the version: one source, one number. Pinning the
+        // literal here made an additive export fail this test instead of the freeze's named list,
+        // which is the gate that actually knows whether the surface is still compatible.
         assert_eq!(super::abi_version(), aimail_contract::abi_version());
     }
 

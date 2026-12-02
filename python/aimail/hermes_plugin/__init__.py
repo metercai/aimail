@@ -196,10 +196,7 @@ def register(ctx: Any) -> None:
 
             pointer = os.path.join(agent_home, _POINTER_FILE)
             try:
-                with open(pointer, encoding="utf-8") as fh:
-                    import json as _json
-
-                    doc = _json.load(fh) or {}
+                doc = _base_for_resolver._ffi.pointer_read(pointer) or {}
                 if doc.get("email") and doc.get("system_id"):
                     from aimail_base import load_agent_config  # type: ignore
 

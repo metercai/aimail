@@ -208,6 +208,62 @@ pub fn ensure_private_dir(path: String) -> napi::Result<()> {
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
+/// The system pointer at an explicit path, re-rendered by the kernel, or `null` when unusable.
+///
+/// The path stays the caller's (a pointer lives in the host's profile directory); the two-field document
+/// and its tolerant read do not — three writers produced the same bytes.
+#[napi]
+pub fn pointer_read_json(path: String) -> Option<String> {
+    aimail_store::pointer::read(std::path::Path::new(&path)).map(|pointer| pointer.render())
+}
+
+/// Write a pointer through the kernel: `0700` parent, `0600` at creation, atomic rename.
+#[napi]
+pub fn pointer_write_json(path: String, system_id: String, email: String) -> napi::Result<String> {
+    let pointer = aimail_store::pointer::Pointer { system_id, email };
+    aimail_store::pointer::write(std::path::Path::new(&path), &pointer)
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// `<home>/systems/<system_id>/<address>/board_creds.json` — one credential file per address directory.
+#[napi]
+pub fn board_creds_path(home: String, system_id: String, address: String) -> String {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    aimail_store::board::creds_path(&layout, &system_id, &address)
+        .to_string_lossy()
+        .to_string()
+}
+
+/// The board token this agent holds for one board, or `null` when it has not joined.
+#[napi]
+pub fn board_credential_token(
+    home: String,
+    system_id: String,
+    address: String,
+    board_id: String,
+) -> Option<String> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let path = aimail_store::board::creds_path(&layout, &system_id, &address);
+    aimail_store::board::token(&path, &board_id)
+}
+
+/// Merge one board credential into the document (an invite landed): other boards and unknown keys survive.
+#[napi]
+pub fn board_upsert_credential(
+    home: String,
+    system_id: String,
+    address: String,
+    board_id: String,
+    gateway_url: String,
+    token: String,
+) -> napi::Result<String> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let path = aimail_store::board::creds_path(&layout, &system_id, &address);
+    aimail_store::board::upsert(&path, &board_id, &gateway_url, &token)
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
 /// The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`).
 #[napi]
 pub fn meta_rel_path(message_id: String) -> Option<String> {

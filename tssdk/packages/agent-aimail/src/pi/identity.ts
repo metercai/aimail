@@ -106,25 +106,15 @@ export function initIdentity(): void {
   setAgentIdentity(agentIdentity())
 }
 
-/** Read the ~/.pi pointer. Missing/corrupt → {}. */
+/** Read the host pointer through the kernel. Missing/corrupt → {}. */
 export function readPointer(): SystemPointer {
-  try {
-    const raw = fs.readFileSync(POINTER_PATH, 'utf-8')
-    const parsed = JSON.parse(raw) as SystemPointer
-    if (parsed && typeof parsed === 'object') return parsed
-  } catch {
-    /* missing or unreadable → empty pointer */
-  }
-  return {}
+  const raw = kernel().pointerReadJson(POINTER_PATH)
+  return raw ? (JSON.parse(raw) as SystemPointer) : {}
 }
 
-/** Write the ~/.pi pointer (mkdir -p, JSON). */
+/** Write the ~/.pi pointer through the kernel (0700 parent, 0600, atomic). */
 export function writePointer(ptr: SystemPointer): void {
-  kernel().writePrivateText(
-    POINTER_PATH,
-    JSON.stringify({ system_id: ptr.system_id ?? '', email: ptr.email ?? '' }, null, 2) + '\n',
-    true,
-  )
+  kernel().pointerWriteJson(POINTER_PATH, ptr.system_id ?? '', ptr.email ?? '')
 }
 
 // No inbound endpoint: pi has no listener any more (retired 2026-11-25). Mail arrives by pulling

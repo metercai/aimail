@@ -12,7 +12,7 @@
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { GatewayClient } from './gateway.js'
-import { cleanAddr, loadAgentConfig, systemDir } from './config.js'
+import { AIMAIL_HOME, cleanAddr, loadAgentConfig, systemDir } from './config.js'
 import { sendMail, sanitizeMessageId } from './tools.js'
 import { appendLog } from './log.js'
 import { saveLocalMeta, saveInboundSnapshot, threadPath, agentMailDir } from './meta.js'
@@ -523,13 +523,12 @@ export async function processInboundMail(
     const inv = boardInviteFrom(bodyRaw, fromRaw)
     if (inv) {
       registerBoardGateway(inv.boardId, inv.gatewayUrl)
-      // token persistence (board_creds.json) when the invite carries one
+      // board credentials: the kernel merges the entry into the address directory's document
       if (inv.token && ctx.systemId && ctx.email) {
         try {
-          const credsPath = path.join(systemDir(ctx.systemId), cleanAddr(ctx.email), 'board_creds.json')
-          const existing = JSON.parse(await fsp.readFile(credsPath, 'utf-8').catch(() => '{}')) as Record<string, unknown>
-          existing[inv.boardId] = { gateway_url: inv.gatewayUrl, token: inv.token }
-          kernel().writePrivateText(credsPath, JSON.stringify(existing, null, 2) + '\n', true)
+          kernel().boardUpsertCredential(
+            AIMAIL_HOME(), ctx.systemId, ctx.email, inv.boardId, inv.gatewayUrl, inv.token,
+          )
         } catch {
           /* non-fatal */
         }

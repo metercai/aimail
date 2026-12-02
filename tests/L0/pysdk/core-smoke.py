@@ -54,8 +54,10 @@ def main() -> int:
         fail(f"importing {path.name} raised {error!r}")
 
     abi = module.abi_version()
-    if tuple(abi) != (1, 2):
-        fail(f"abi_version() = {abi}, expected (1, 2) — the FFI surface grew, so the minor must move with it")
+    # Major is the compatibility promise; the minor grows additively (the freeze pins the exact
+    # export list by name, so pinning the minor here would only add churn).
+    if tuple(abi)[0] != 1 or tuple(abi)[1] < 2:
+        fail(f"abi_version() = {abi}, expected 1.x with x >= 2")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
     # The vector-pinned value: `anchor_id` is the same hash the gateway re-checks, so a drift here

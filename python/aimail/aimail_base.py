@@ -311,16 +311,11 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     # Try ~/.aimail/systems/{system_id}/aimail_gateway.json
     resolved_sid = system_id
     if not resolved_sid:
-        # Resolve from HERMES_PROFILE_DIR/.agentmail pointer
+        # Resolve from the profile pointer (host profile dir + the contract file name).
         profile_dir = _PROFILE_DIR_RESOLVER() if _PROFILE_DIR_RESOLVER else None
         if profile_dir:
-            pointer = Path(profile_dir) / ".agentmail"
-            if pointer.is_file():
-                try:
-                    pointer_data = json.loads(pointer.read_text())
-                    resolved_sid = pointer_data.get("system_id", "")
-                except Exception:
-                    pass
+            pointer = Path(profile_dir) / POINTER_FILE
+            resolved_sid = (_ffi.pointer_read(str(pointer)) or {}).get("system_id", "")
         if not resolved_sid:
             # Not an "error" but "not installed on this machine/adapter layer has not injected pointer": callers (inbound preprocessing,
             # platform hooks) all degrade to "no gateway" —— B1 contact profile and attachment download skipped, the email itself
@@ -474,12 +469,8 @@ def check_profile_pointer() -> bool:
             profile_dir = None
     ok = False
     if profile_dir:
-        pointer = Path(profile_dir) / ".agentmail"
-        if pointer.is_file():
-            try:
-                ok = bool(json.loads(pointer.read_text()).get("system_id"))
-            except Exception:  # noqa: BLE001 — corrupted pointer treated as not installed
-                ok = False
+        pointer = Path(profile_dir) / POINTER_FILE
+        ok = bool((_ffi.pointer_read(str(pointer)) or {}).get("system_id"))
     if not ok:
         logger.warning(
             "[aimail_gateway] no resolvable .agentmail pointer (profile dir %r) — "
@@ -685,15 +676,8 @@ def _read_pointer(pointer: Path) -> dict:
 
 
 def _write_pointer(pointer: Path, system_id: str, email: str) -> None:
-    """Write {dir}/.aimail pointer (single source of truth for system identity).
-
-    Audit D2: The original implementation uses the default umask (measured 0664 files / 0775 directories) + non-atomic write ⇒
-    Unified to use atomic_write_private (dir 0700, tmp 0600, atomic replace).
-    """
-    atomic_write_private(
-        pointer,
-        json.dumps({"system_id": system_id, "email": email}, indent=2, ensure_ascii=False) + "\n",
-    )
+    """Write the profile pointer (system identity), through the kernel: 0700 parent, 0600, atomic."""
+    _ffi.pointer_write_json(str(pointer), str(system_id), str(email))
 
 
 def _board_creds_path() -> Optional[Path]:
@@ -713,8 +697,7 @@ def _board_creds_path() -> Optional[Path]:
         addr = cfg.get("email", "")
         if not sid or not addr:
             return None
-        cleaned = _clean_agent_dir_name(addr)
-        return _aimail_system_dir(sid) / cleaned / "board_creds.json"
+        return Path(_ffi.board_creds_path(str(aimail_home()), sid, addr))
     except Exception:
         return None
 
@@ -726,19 +709,12 @@ def _store_board_credential(board_id: str, gateway_url: str, token: str) -> None
     silently not persisted), now promoted to the shared core as the default implementation, so platforms get persistence without injection.
     """
     try:
-        creds_path = _board_creds_path()
-        if creds_path is None:
-            return
-        creds = {}
-        if creds_path.exists():
-            try:
-                creds = json.loads(creds_path.read_text())
-            except Exception:
-                pass
-        creds[board_id] = {"gateway_url": gateway_url, "token": token}
-        # token is as sensitive as api_key: dir 0700 + tmp 0600 + atomic replace (Audit D2:
-        # original mkdir had no mode, so if this function created the dir first, it would be wider than 0700).
-        atomic_write_private(creds_path, json.dumps(creds, indent=2))
+        cfg = _load_profile_config() or {}
+        sid, addr = cfg.get("system_id", ""), cfg.get("email", "")
+        if sid and addr:
+            _ffi.board_upsert_credential(
+                str(aimail_home()), sid, addr, board_id, gateway_url, token
+            )
     except Exception:
         pass
 
@@ -876,9 +852,8 @@ def resolve_system_id_for_email(email: str = "") -> str:
         resolver = _PROFILE_DIR_RESOLVER
         pdir = resolver() if resolver else ""
         if pdir:
-            ptr = Path(pdir) / ".agentmail"
-            if ptr.is_file():
-                return str(json.loads(ptr.read_text()).get("system_id", ""))
+            ptr = Path(pdir) / POINTER_FILE
+            return str((_ffi.pointer_read(str(ptr)) or {}).get("system_id", ""))
     except Exception:
         pass
     return ""
@@ -936,20 +911,16 @@ def _log_ping_event(dir_: str, ping_id: str, payload: dict, pong_status: str = "
             if not any(_candidates):
                 _home = os.environ.get("AGENT_HOME", "")
                 if _home:
-                    _candidates.append(os.path.join(_home, ".agentmail"))
+                    _candidates.append(os.path.join(_home, POINTER_FILE))
             for _ptr in _candidates:
                 if not _ptr:
                     continue
                 _p = Path(_ptr)
                 if _p.is_dir():
-                    _p = _p / ".agentmail"
-                if _p.is_file():
-                    try:
-                        _email = json.loads(_p.read_text()).get("email", "")
-                    except Exception:
-                        pass
-                    if _email:
-                        break
+                    _p = _p / POINTER_FILE
+                _email = (_ffi.pointer_read(str(_p)) or {}).get("email", "")
+                if _email:
+                    break
         # Canonical per-agent log: {logs}/aimail.{cleaned_addr}.log
         _log_path = aimail_log_path(_email)
         _log_dir = _log_path.parent

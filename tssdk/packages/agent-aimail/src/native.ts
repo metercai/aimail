@@ -69,6 +69,28 @@ export interface KernelNative {
   ensurePrivateDir(path: string): void
   /** Write a private file (`0700` parent, `0600` at creation, atomic rename). */
   writePrivateText(path: string, text: string, ensureDir: boolean): void
+  /** The system pointer at an explicit path, or `null` when absent/unusable (it is a cache). */
+  pointerReadJson(path: string): string | null
+  /** Write a system pointer (`0700` parent, `0600` at creation, atomic rename). */
+  pointerWriteJson(path: string, systemId: string, email: string): string
+  /** The board credential file for one address: `<home>/systems/<sid>/<addr>/board_creds.json`. */
+  boardCredsPath(home: string, systemId: string, address: string): string
+  /** The board token this agent holds, or `null` when it has not joined. */
+  boardCredentialToken(
+    home: string,
+    systemId: string,
+    address: string,
+    boardId: string,
+  ): string | null
+  /** Merge one board credential in (other boards and unknown keys survive). */
+  boardUpsertCredential(
+    home: string,
+    systemId: string,
+    address: string,
+    boardId: string,
+    gatewayUrl: string,
+    token: string,
+  ): string
   /** The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`). */
   metaRelPath(messageId: string): string | null
   /** The shared tool spec, byte for byte. */
