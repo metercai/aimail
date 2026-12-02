@@ -14,13 +14,14 @@ Judged clauses (contract `docs/aimail-host-sse-contract-v2.md` 附 C.1):
   A2b C1.4  a stranger's SSE right after    → 409   (the continuation must not release the slot)
   A2c       mail injected after the fallback still reaches the holder
   A3  C1.5  two concurrent polls, different ids → exactly one 200, the other 409
-  A4  C1.7  a half-open (frozen) holder → a new client id takes over within TTL+epsilon
+  A4p C1.7  a poll holder that goes silent      → takeover within the poll TTL (120 s)
+  A4s C1.7  a frozen (half-open) stream holder   → takeover within the stream TTL (600 s)
 
 Every step records what the gateway actually answered. A clause whose observation never happened
 is reported as GAP, never as PASS: the judgement function below has no default-true branch.
 
 Usage: python3 lease_conformance.py --binding <binding.json> --smtp <port>
-                                    [--ttl 180] [--epsilon 30] [--out <json>]
+                                    [--ttl-poll 120] [--ttl-stream 600] [--epsilon 30] [--skip-ttl] [--out <json>]
 Exit code is always 0 — the caller reads the JSON (`verdict` + `checks`); a checker that exits
 non-zero on RED would be indistinguishable from a checker that crashed.
 """
@@ -76,6 +77,7 @@ class Reader:
         self.seen: list[int] = []
         self.status: int | None = None
         self.body = ""
+        self.error = ""
         self._stop = threading.Event()
         self._resp = None
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -98,10 +100,19 @@ class Reader:
                 self.body = e.read(300).decode("utf-8", "replace")
             except Exception:  # noqa: BLE001
                 pass
+            finally:
+                # A refusal is a *response*: reading its body without closing leaked one socket per
+                # probe, and after ~15 refusals every later urlopen in this process failed with
+                # EMFILE — which reads exactly like "the gateway went away" (status 0 everywhere).
+                try:
+                    e.close()
+                except Exception:  # noqa: BLE001
+                    pass
             return
         except Exception as e:  # noqa: BLE001
             self.status = 0
             self.body = "connect failed: %s" % e
+            self.error = "%s: %s" % (type(e).__name__, e)
             return
         if not self.drain:
             while not self._stop.is_set():
@@ -141,6 +152,12 @@ class Reader:
                 self._resp.close()
         except Exception:  # noqa: BLE001
             pass
+        # Do not leave the reader thread holding a socket while the caller moves on: a stale
+        # keeper would look like a second holder to the next probe.
+        try:
+            self._thread.join(2)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def poll(cfg: dict, client_id: str, timeout_ms: int = 1500, limit: int = 20) -> dict:
@@ -158,6 +175,11 @@ def poll(cfg: dict, client_id: str, timeout_ms: int = 1500, limit: int = 20) -> 
             raw = e.read(300).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             raw = ""
+        finally:
+            try:
+                e.close()          # same leak as in Reader: a refused poll is still a response
+            except Exception:  # noqa: BLE001
+                pass
         status = e.code
     except Exception as e:  # noqa: BLE001
         return {"status": 0, "error": "poll failed: %s" % e, "ids": []}
@@ -218,7 +240,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--binding", required=True)
     ap.add_argument("--smtp", type=int, required=True)
-    ap.add_argument("--ttl", type=float, default=float(os.environ.get("SLOT_LEASE_TTL_S", 180)))
+    # The two contract constants (附 C.1 C1.7). Defaults mirror the gateway's
+    # SLOT_POLL_LEASE_SECS / SLOT_STREAM_LEASE_SECS; the gate passes them explicitly so a change on
+    # either side shows up as a red instead of drifting quietly.
+    ap.add_argument("--ttl-poll", type=float,
+                    default=float(os.environ.get("SLOT_LEASE_TTL_POLL_S", 120)))
+    ap.add_argument("--ttl-stream", type=float,
+                    default=float(os.environ.get("SLOT_LEASE_TTL_STREAM_S", 600)))
     ap.add_argument("--epsilon", type=float, default=30.0)
     ap.add_argument("--skip-ttl", action="store_true",
                     help="record C1.7 as N/A instead of waiting TTL+epsilon (quick mode); the row is "
@@ -229,7 +257,8 @@ def main() -> int:
     cfg = json.load(open(a.binding, encoding="utf-8"))
     email = str(cfg.get("email") or "")
     pid = os.getpid()
-    evidence: dict = {"ttl": a.ttl, "epsilon": a.epsilon, "checks": [], "steps": []}
+    evidence: dict = {"ttl_poll": a.ttl_poll, "ttl_stream": a.ttl_stream,
+                      "epsilon": a.epsilon, "checks": [], "steps": []}
 
     def record(clause: str, verdict: dict, **extra) -> None:
         evidence["checks"].append({"clause": clause, **verdict, **extra})
@@ -285,6 +314,75 @@ def main() -> int:
         H.stop()
         time.sleep(1.5)
 
+    # ── A4p / A4s: the two TTLs (C1.7) ─────────────────────────────────────────────────────
+    # They are different numbers because the two transports prove liveness differently: a poll
+    # holder renews by polling (120 s), a stream holder renews by connecting (600 s ≥ the 300 s
+    # stream life, so a healthy stream can never be displaced mid-stream). Asserting one number for
+    # both would either kill healthy poll-only hosts or let a frozen stream holder sit for the rest
+    # of the day.
+    def _takeover(cap: float, label: str) -> tuple:
+        # Cadence matters: the guard here is the gateway's own lease arithmetic, so probing every
+        # few seconds only adds connect churn (and churn is what a half-open holder's slot release
+        # would be confused with). 12 s of patience per attempt covers a slow accept; 8 s between
+        # attempts keeps the cap tight without hammering.
+        t0 = time.time()
+        last = None
+        last_err = ""
+        while time.time() - t0 < cap:
+            cand = Reader(cfg, "lease-take-%s-%d-%d" % (label, pid, int(time.time()))).start().wait(12)
+            last, last_err = cand.status, cand.error
+            if cand.status == 200:
+                cand.stop()
+                return round(time.time() - t0, 1), last
+            cand.stop()
+            time.sleep(8)
+        return None, "%s%s" % (last, (" (%s)" % last_err) if last_err else "")
+
+    # A4p: a client that polls once and then goes silent must lose the slot within the poll TTL.
+    poll_id = "lease-polldead-%d" % pid
+    first = poll(cfg, poll_id, timeout_ms=1000)
+    evidence["steps"].append({"step": "A4p-poll-holder", **first})
+    if first.get("status") != 200:
+        record("C1.7", {"result": "GAP",
+                        "detail": "the poll holder could not take the slot (status %s) — the slot "
+                                  "was not free, so the poll TTL was never exercised"
+                                  % first.get("status")}, check="poll-ttl")
+    else:
+        cap = a.ttl_poll + a.epsilon
+        took, last = _takeover(cap, "poll")
+        evidence["steps"].append({"step": "A4p-poll-ttl-takeover", "seconds_until_takeover": took,
+                                  "last_status": last, "cap_seconds": cap})
+        record("C1.7", judge(200 if took is not None else 409, 200,
+                             what="takeover after a silent poll holder (cap %.0f s, ttl %.0f s) — "
+                                  "last attempt answered %s" % (cap, a.ttl_poll, last)),
+               observed=took, check="poll-ttl", cap_seconds=cap)
+
+    # A4s: a frozen stream holder must lose the slot within the stream TTL.
+    if a.skip_ttl:
+        record("C1.7", {"result": "N/A",
+                        "detail": "stream TTL probe skipped (--skip-ttl, quick mode): a frozen "
+                                  "stream holder's takeover (%.0f s) is NOT verified in this run"
+                                  % a.ttl_stream}, check="stream-ttl")
+    else:
+        F = Reader(cfg, "lease-frozen-%d" % pid, drain=False).start().wait(30)
+        evidence["steps"].append({"step": "A4s-frozen-holder", "status": F.status})
+        if F.status != 200:
+            record("C1.7", {"result": "GAP",
+                            "detail": "the frozen holder could not take the slot (status %s)" % F.status},
+                   check="stream-ttl")
+        else:
+            cap = a.ttl_stream + a.epsilon
+            took, last = _takeover(cap, "stream")
+            evidence["steps"].append({"step": "A4s-stream-ttl-takeover",
+                                      "seconds_until_takeover": took, "last_status": last,
+                                      "cap_seconds": cap})
+            record("C1.7", judge(200 if took is not None else 409, 200,
+                                 what="takeover after a frozen stream holder (cap %.0f s, ttl "
+                                      "%.0f s) — last attempt answered %s"
+                                      % (cap, a.ttl_stream, last)),
+                   observed=took, check="stream-ttl", cap_seconds=cap)
+        F.stop()
+
     # ── A3: two concurrent polls, different client ids (C1.5) ──────────────────────────────
     res: dict = {}
 
@@ -314,47 +412,6 @@ def main() -> int:
                         "detail": "concurrent polls answered %s — a long-poll must take the slot, "
                                   "so two clients must not both be served" % statuses})
 
-    # ── A4: a frozen holder must lose the slot within TTL+epsilon (C1.7) ───────────────────
-    frozen_id = "lease-frozen-%d" % pid
-    if a.skip_ttl:
-        record("C1.7", {"result": "N/A",
-                        "detail": "TTL probe skipped (--skip-ttl, quick mode): a frozen holder's "
-                                  "takeover is NOT verified in this run"})
-        F = None
-    else:
-        F = Reader(cfg, frozen_id, drain=False).start().wait(30)
-        evidence["steps"].append({"step": "A4-frozen-holder", "status": F.status,
-                                  "client": frozen_id})
-        if F.status != 200:
-            record("C1.7", {"result": "GAP",
-                            "detail": "the frozen holder could not take the slot (status %s) — the "
-                                      "slot was not free, so TTL was never exercised" % F.status})
-        else:
-            t0 = time.time()
-            takeover = None
-            last = None
-            cap = a.ttl + a.epsilon
-            while time.time() - t0 < cap:
-                cand = Reader(cfg, "lease-take-%d-%d" % (pid, int(time.time()))).start().wait(6)
-                last = cand.status
-                cand.stop()
-                if cand.status == 200:
-                    takeover = round(time.time() - t0, 1)
-                    break
-                time.sleep(4)
-            evidence["steps"].append({"step": "A4-takeover", "seconds_until_takeover": takeover,
-                                      "last_status": last, "cap_seconds": cap})
-            if takeover is None:
-                record("C1.7", {"result": "RED",
-                                "detail": "a frozen holder was not displaced within %.0f s (TTL "
-                                          "%.0f + epsilon %.0f); the last new client got %s"
-                                          % (cap, a.ttl, a.epsilon, last)},
-                       observed=None, cap_seconds=cap)
-            else:
-                record("C1.7", {"result": "PASS",
-                                "detail": "frozen holder displaced after %s s (TTL %s)"
-                                          % (takeover, a.ttl)}, observed=takeover)
-        F.stop()
 
     # ── verdict ───────────────────────────────────────────────────────────────────────────
     results = [c["result"] for c in evidence["checks"]]

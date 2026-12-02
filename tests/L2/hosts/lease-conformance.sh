@@ -12,7 +12,7 @@
 #
 # Usage: bash tests/L2/hosts/lease-conformance.sh [--out DIR] [--ttl SECONDS] [--keep]
 #   GW_HTTP_PORT / GW_SMTP_PORT   ports for the throwaway gateway (default 18580/12580)
-#   SLOT_LEASE_TTL_S              lease TTL asserted against 附 C.1 (default 180)
+#   SLOT_LEASE_TTL_POLL_S / SLOT_LEASE_TTL_STREAM_S   the two 附 C.1 TTLs (default 120 / 600)
 #
 # Output: ledger-shaped lines on stdout — `C15 lease <clause> PASS|RED|GAP — <what was observed>`.
 # Exit code is always 0 (unless the arguments are wrong): the caller reads the ledger lines, and a
@@ -21,11 +21,11 @@ set -uo pipefail
 V2="$(cd "$(dirname "$0")" && pwd)"
 cd "$V2/../../.." || exit 2
 ROOT="$(pwd)"
-OUT="${OUT:-/tmp/l2-lease}"; TTL="${SLOT_LEASE_TTL_S:-180}"; KEEP=0; EXTRA=""
+OUT="${OUT:-/tmp/l2-lease}"; TTL="${SLOT_LEASE_TTL_STREAM_S:-600}"; KEEP=0; EXTRA=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
-    --ttl) TTL="$2"; shift 2 ;;
+    --ttl-stream) TTL="$2"; shift 2 ;;
     --keep) KEEP=1; shift ;;
     --skip-ttl) EXTRA="$EXTRA --skip-ttl"; shift ;;   # quick mode: C1.7 recorded N/A, never green
     *) echo "unknown arg $1"; exit 2 ;;
@@ -107,9 +107,10 @@ python3 "$V2/lib/gw.py" wl --gateway "$GW_URL" --key "${GW_ADMIN:-}" --identity 
   --system "${GW_SID:-}" --addr "$ADDR" --sender ext-sender@example.com \
   >"$OUT/whitelist.log" 2>&1 || echo "── WARNING: whitelist entry failed (see $OUT/whitelist.log)" >&2
 
-echo "── lease conformance: TTL ${TTL}s, takeover cap TTL+30s"
+echo "── lease conformance: poll TTL ${SLOT_LEASE_TTL_POLL_S:-120}s, stream TTL ${TTL}s"
 if ! python3 "$V2/lib/lease_conformance.py" --binding "$BINDING" --smtp "$((GW_SMTP_PORT + 1))" \
-      --ttl "$TTL" --epsilon 30 --out "$OUT/lease.json" $EXTRA >"$OUT/lease.log" 2>&1; then
+      --ttl-poll "${SLOT_LEASE_TTL_POLL_S:-120}" --ttl-stream "$TTL" --epsilon 30 \
+      --out "$OUT/lease.json" $EXTRA >"$OUT/lease.log" 2>&1; then
   echo "GAP C15 lease C1.1 — the checker crashed (see $OUT/lease.log)"
   exit 0
 fi
@@ -119,7 +120,7 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 order = {"RED": 0, "GAP": 1, "N/A": 2, "PASS": 3}    # worst first: a red must not scroll past
 for c in sorted(d["checks"], key=lambda c: order.get(c["result"], 4)):
     print("%s C15 lease %s — %s" % (c["result"], c["clause"], c["detail"]))
-print("C15 lease verdict: %s (TTL=%ss)" % (d["verdict"], d["ttl"]))
+print("C15 lease verdict: %s (poll TTL=%ss, stream TTL=%ss)" % (d["verdict"], d["ttl_poll"], d["ttl_stream"]))
 PY
 exit 0
 exit 0
