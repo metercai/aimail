@@ -1,6 +1,5 @@
 /**
  * Minimal contract tests for the inbound chain:
- *   - verifySignature (webhook HMAC)
  *   - cleanAddr / parseAimailPersona / baseEmail (address contract)
  *   - processInboundMail (15-step preprocess + B1/B2/B3 + ping/pong intercept + logs)
  *
@@ -14,7 +13,6 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { createHmac } from 'node:crypto'
 import {
-  verifySignature,
   processInboundMail,
   parseAimailPersona,
   baseEmail,
@@ -90,36 +88,6 @@ afterAll(async () => {
 
 // ── HMAC (X-Webhook-Signature) ─────────────────────────────────
 
-describe('verifySignature', () => {
-  const body = JSON.stringify({ subject: 'hi', to: [AGENT_EMAIL] })
-
-  it('accepts a valid sha256 hmac of the raw body', () => {
-    expect(verifySignature(Buffer.from(body), sign(Buffer.from(body), 's3cret'), 's3cret')).toBe(true)
-  })
-
-  it('accepts a valid signature computed from a string body', () => {
-    expect(verifySignature(body, sign(body, 's3cret'), 's3cret')).toBe(true)
-  })
-
-  it('rejects a signature from a different secret', () => {
-    expect(verifySignature(Buffer.from(body), sign(Buffer.from(body), 'other'), 's3cret')).toBe(false)
-  })
-
-  it('rejects a signature computed over a tampered body', () => {
-    const sig = sign(Buffer.from(body), 's3cret')
-    const tampered = JSON.stringify({ subject: 'hijack', to: [AGENT_EMAIL] })
-    expect(verifySignature(Buffer.from(tampered), sig, 's3cret')).toBe(false)
-  })
-
-  it('rejects empty signature or secret', () => {
-    expect(verifySignature(Buffer.from(body), '', 's3cret')).toBe(false)
-    expect(verifySignature(Buffer.from(body), sign(Buffer.from(body), 's3cret'), '')).toBe(false)
-  })
-
-  it('rejects wrong-length signatures without comparing content', () => {
-    expect(verifySignature(Buffer.from(body), 'ab', 's3cret')).toBe(false)
-  })
-})
 
 // ── address contract ───────────────────────────────────────────
 

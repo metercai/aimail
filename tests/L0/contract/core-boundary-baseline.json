@@ -18,7 +18,6 @@
    "tssdk/packages/agent-aimail/src/core/api-signature.ts": 2,
    "tssdk/packages/agent-aimail/src/core/board.ts": 3,
    "tssdk/packages/agent-aimail/src/core/index.ts": 1,
-   "tssdk/packages/agent-aimail/src/core/preprocess.ts": 3,
    "tssdk/packages/agent-aimail/src/core/provision.ts": 1,
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
@@ -33,7 +32,7 @@
  "sizes": {
   "py-core": 7854,
   "py-plugins": 1301,
-  "ts-core": 7693,
+  "ts-core": 7674,
   "ts-runtime": 473,
   "ts-hosts": 4547
  }

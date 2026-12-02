@@ -5,8 +5,8 @@
  * Handler chain (mirrors dsh inbound):
  *   recipient resolution (resolveByRecipient: exact → persona-strip fallback,
  *   so mail to a role alias routes to the owning agent)
- *   → verifySignature (byte-exact HMAC, mail-core)
  *   → processInboundMail (13-step chain + ping/pong intercept)
+ * No signature check: the v1 push target is retired; the pull loop reaches this handler in-process.
  *   → agent turn with the full enriched JSON payload (rendering parity =
  *     json.dumps equivalence, established acceptance bar).
  *

@@ -180,7 +180,6 @@ export {
   PING_PREFIX,
   PONG_PREFIX,
   processInboundMail,
-  verifySignature,
   logPingEvent,
   logAimailInbound,
   parseAimailPersona,
