@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod attachments;
+pub mod contacts;
 pub mod enrich;
 pub mod roles;
 pub mod thread;

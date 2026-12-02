@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 aimail-types.workspace = true
+aimail-contract.workspace = true
 aimail-host.workspace = true
 aimail-store.workspace = true
 aimail-tools.workspace = true

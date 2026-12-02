@@ -54,6 +54,16 @@ pub const CONTENT_V1_FIRST_LINE: &str = "Content-v1";
 /// Evidence-line templates for the pull loop (F26): the ledger may only carry these.
 pub mod ledger;
 
+/// Gateway endpoints the client calls (inventory §2 A: "端点" is contract surface).
+///
+/// They live here, not in an SDK, because an endpoint written twice is two chances to typo a path
+/// that only fails against a live gateway. Only the ones with a consumer today are listed; the
+/// rest arrive with theirs (a constant nobody calls is a comment with intent).
+pub mod endpoints {
+    /// Batch contact profile lookup: `?addresses=<comma-joined>` (B1 in the enrichment pipeline).
+    pub const CONTACTS: &str = "/api/v1/contacts";
+}
+
 /// Error codes the mail layer reports (spec §5), snake_case and stable.
 pub mod codes {
     /// No signature header at all — accepted as-is (mixed-state compatibility).
