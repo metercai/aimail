@@ -19,6 +19,8 @@
 pub mod aggregate;
 pub mod http;
 pub mod pull;
+pub mod pull_machine;
+pub mod pull_run;
 pub mod slot;
 pub mod sse;
 
