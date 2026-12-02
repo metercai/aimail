@@ -355,6 +355,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v19 | S7 前置落地：源码 checkout 的 `_core` 加载缝（staging + 新套件 + gitignore），py 侧 L1 由此解锁；ts 侧待 S8 的 `native` 入口 |
 | 2026-12-02 | v18 | S6c 落地：`aimail-node`（napi）+ `node tests/L0/node/core-smoke.mjs` 接进 L0；**R4 收口**，下一步 S7（L1–L5 逐层替换） |
 | 2026-12-02 | v17 | S6b 落地：`PullSession`（step/stop/state，宿主驱动、无 GIL 回调）+ 状态机不再自写台账（避免未填占位符进日志），向量随之更新 |
 | 2026-12-02 | v16 | S6a 落地：pyo3 13 个导出 + ABI minor 1.1 + L0 core 冒烟（importlib，不跑 maturin）；修冻结面 FFI 解析缺陷（`#[pyo3(...)]` 夹在中间会漏看导出） |
@@ -488,7 +489,11 @@ S5 是最后一块"补件"（量最大：py 约 408 行 / ts 869 行），进门
 
 **不要**在本块顺手改 `check-core-boundary` 的行数基线：13 步搬完后再一次性降（否则 ts/py 两侧同时长胖，棘轮必红）。
 
-### 16.4 S7-L1 进门条件（ident/auth 层）—— 开工前必须先解决的一件事
+### 16.4 S7-L1 进门条件（ident/auth 层）—— ✅ 已解决（方案 1 落地）
+
+**2026-12-02 更新**：选方案 1 并落地——`tests/L0/pysdk/core_stage.py` 在 pytest 之前把 `lib_core.so` 复制成 `python/aimail/_core.abi3.so`（`.gitignore` 忽略），conftest 调用它，新套件 `test_ffi_source_checkout.py` 钉住「checkout 里 `_ffi` 可 import + ABI 一致 + 产物未被跟踪」。证据 `S7-pre-ffi-seam.md`。**TS 侧仍缺同样的缝**：`agent-aimail` 还没有 `native` 入口（§10 D-1 的平台子包命名），所以 L1 的 ts 半边要等 S8 的打包决策，py 半边可以先做。
+
+<details><summary>原始三条路径（保留作为决策记录）</summary>
 
 S7 的每一层都是同一套四步（改调用 → 删旧实现 → `--layer N --check` 归零 → `--update` 锁定 → L2 字节比对），
 但 **L1 有一个前置**，不解决会连 pytest 都跑不起来：
@@ -518,3 +523,5 @@ L1 的删除清单（`--layer 1` 的 17 处命中就是它）：
 
 **顺序纪律**：先删旧实现再改调用会红一片，所以是"改调用 → 立刻删 → 跑 `--layer 1 --check`"。若某一步让
 `check-core-boundary` 的行数或符号指标上升，说明新代码把契约行为又写了一遍 —— 停下来重画，不要调基线。
+
+</details>
