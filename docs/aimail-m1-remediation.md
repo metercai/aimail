@@ -280,9 +280,9 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 - [x] R3-e B1 批量联系人画像（地址顺序 / 查询编码 / 解析 / 注入）— **S5b-4**（`aimail-preprocess::contacts` + `aimail-contract::endpoints`，9 例；证据 `S5b4-contacts.md`）
 - [x] R3-e 提示词链（whoami > 校准 > board > 网关头）— **S5b-5**（`aimail-preprocess::prompt_chain`，7 例；证据 `S5b5-prompt-chain.md`）。**13 步的可下沉部分至此全部落地**；board 凭据写入仍属 `aimail-tools`（已有 154 例向量）
 - [x] R3-f engine 编排：reconcile 计数/证据行/§8.4 状态面（**S5c**，`aimail-engine::reconcile`）+ hot-add 与逐封重读（**S5c-2**，`aimail-engine::arm`）；证据 `S5c-reconcile.md`、`S5c2-hotadd.md`
-- [ ] R4-a pyo3 导出集合 + ABI 1.1 — **GAP：未做**
+- [x] R4-a pyo3 导出集合（13 个）+ ABI 1.1 — **S6a**（`tests/L0/pysdk/core-smoke.py`；证据 `S6a-ffi.md`）；`pull_run`（句柄 + `stop()`）仍待做，理由见 §16
 - [ ] R4-b `aimail-node` 新 crate + 平台子包骨架 — **GAP：未做**
-- [ ] R4-c L0 core 冒烟 — **GAP：未做**
+- [x] R4-c L0 core 冒烟 — **S6a**（`cargo build -p aimail-py` + importlib 加载，不跑 maturin）
 - [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — **GAP：未做**（门禁已就位，五层命中数即待办清单）
 - [ ] R6-a maturin matrix 4 平台 — **GAP：未做**
 - [ ] R6-b napi matrix 4 平台 — **GAP：未做**
@@ -354,6 +354,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v16 | S6a 落地：pyo3 13 个导出 + ABI minor 1.1 + L0 core 冒烟（importlib，不跑 maturin）；修冻结面 FFI 解析缺陷（`#[pyo3(...)]` 夹在中间会漏看导出） |
 | 2026-12-02 | v15 | S5b-5 落地：提示词链（严格优先级、只认一个命中、半匹配不注入）；**S5 的可下沉部分完成**，R3 收口，下一步 S6（FFI/ABI 1.1） |
 | 2026-12-02 | v14 | S5b-4 落地：B1 批量画像（发送者排第一、查询编码与 Python 逐字一致、非 200 不半注入），端点常量进 `aimail-contract`；S5 只剩 board 邀请/凭据 |
 | 2026-12-02 | v13 | S5b-3 落地：附件落盘策略（按消息分目录、basename 守卫、docx/xlsx/html 转 md、PDF 不转）；S5 剩余 B1/board |
@@ -434,7 +435,7 @@ S1–S8，每块仍是一块一提交、一块一判据。**顺序约束只有�
 | S3 | `pull::run` + 8 条时序分支（纯 `PullMachine`，I/O 在外层） | R3-b | **✅ 完成** | `cargo test -p aimail-transport pull_machine`（11 例）+ `pull_run`（4 例，含 D-3 语义） | `S3-pull-machine.md` |
 | S4 | `pull_timing.json` + `xtask vectors` 执行器 + py/ts 复用 | R3-c | **✅ 完成** | `cargo xtask vectors`（222 例 / 8 文件）+ 注入即红 + 两侧声明式缺口 | `S4-pull-timing.md` |
 | S5 | 13 步富化 + engine 编排 | R3-e/f | ✅ **可下沉部分完成**：纯核（S5a）、编排（S5c/S5c-2）、role 查找（S5b-1）、B2 摘要（S5b-2）、附件落盘（S5b-3）、B1 画像（S5b-4）、提示词链（S5b-5） | `cargo xtask vectors`（251 / 9）+ `-p aimail-engine`（22）+ `-p aimail-preprocess`（49） | `S5a-…`、`S5c-…`、`S5c2-…`、`S5b1-…`…`S5b5-prompt-chain.md` |
-| S6 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | R4 | 待 S5 | `bash tests/L0/run.sh` 含 core 冒烟；`node -e "require('./native').abiVersion()"`；`cargo xtask freeze` | `S6-ffi.md` |
+| S6 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | R4 | 🟡 **S6a 完成**（13 个导出 + ABI 1.1 + L0 core 冒烟）；`pull_run` 与 `aimail-node` 待做 | `bash tests/L0/run.sh` 含 core 冒烟；`node -e "require('./native').abiVersion()"`；`cargo xtask freeze` | `S6-ffi.md` |
 | S7 | L1→L5 逐层替换（每层：改调用 → 删旧实现 → 该层归零 → L2 字节比对） | R5 | 待 S6 | `python3 tools/check-carrier.py --layer N --check` == 0；`bash tests/L2/hosts/run-release-gate.sh --quick --only dsh` | 每层一个提交 + `tests/evidence/l2/<ts>-<host>/` |
 | S8 | 四平台 matrix + native-smoke + 重签冻结 | R6/R7 | 待 S7 | D1/D2 归零 + D3 四格 + `cargo xtask freeze` | `S8-artifacts.txt` |
 
