@@ -284,7 +284,7 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 - [x] R4-a `pull_run` 句柄 + `stop()` — **S6b**（`PullSession.step/stop/state`；宿主驱动、无线程回调；证据 `S6b-pull-session.md`）
 - [x] R4-b `aimail-node` 新 crate + node 冒烟 — **S6c**（`rust/bindings/aimail-node` + `tests/L0/node/core-smoke.mjs`；证据 `S6c-node.md`）；平台子包命名属 §10 D-1，随 S8 落地
 - [x] R4-c L0 core 冒烟 — **S6a**（`cargo build -p aimail-py` + importlib 加载，不跑 maturin）
-- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — 🟡 **L1-py 基本完成**：auth（`compute_api_signature`，`L1py-auth.md`）+ ident（`anchor_id`/`anchor_header`/`chat_id_for`/`derive_agent_system_id`，`L1py-ident.md`）已下沉，层 1 17→**11**；余项：`thread_root`（**内核偏差待修**，见 §15.5）、py 入站 hmac（随 v1 退役）、ts 侧（待 `native` 入口）
+- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — 🟡 **L1-py 基本完成**：auth（`compute_api_signature`，`L1py-auth.md`）+ ident（`anchor_id`/`anchor_header`/`chat_id_for`/`derive_agent_system_id`，`L1py-ident.md`）已下沉，层 1 17→**11**；余项：py 入站 hmac（随 v1 退役）、ts 侧（待 `native` 入口）；K1 已修、`thread_root` 已下沉（`K1-thread-root.md`）
 - [ ] R6-a maturin matrix 4 平台 — **GAP：未做**
 - [ ] R6-b napi matrix 4 平台 — **GAP：未做**
 - [ ] R6-c native-smoke job ×4 — **GAP：未做**
@@ -355,6 +355,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v22 | K1 修复（内核 `thread_root` 切分字符串形态 references）+ `thread_root` 下沉；层 1 17→10 |
 | 2026-12-02 | v21 | L1-py(ident) 落地：三个纯派生下沉，层 1 17→11；**发现内核 `thread_root` 对字符串形态 references 不切分**（已回退并登记） |
 | 2026-12-02 | v20 | L1-py(auth) 落地：签名实现下沉；同时修掉载体门禁把**调用点**计入 `hmac-sign` 的盲点（18 里有 14 个是调用点，真实实现 4 处）；层 1 17→15 |
 | 2026-12-02 | v19 | S7 前置落地：源码 checkout 的 `_core` 加载缝（staging + 新套件 + gitignore），py 侧 L1 由此解锁；ts 侧待 S8 的 `native` 入口 |
@@ -532,4 +533,4 @@ L1 的删除清单（`--layer 1` 的 17 处命中就是它）：
 
 | # | 偏差 | 后果 | 修法（下一步） |
 |---|---|---|---|
-| K1 | `aimail_ident::thread_root` 对**字符串形态**的 `references` 不按空白切分、也不去尖括号（`"<root@x> <second@x>"` → `root@x> <second@x`） | 网关发字符串形态时，每封回信都落进新线程（上下文丢失，且看起来像"模型失忆"） | 在 `aimail-ident` 里按 `_first_ref` 语义切分并去 `<>`；给 `ident.json` 加两条字符串形态用例（单引用/多引用）；然后 `v2/thread.py` 才能改调内核 |
+| K1 | `aimail_ident::thread_root` 对**字符串形态**的 `references` 不按空白切分、也不去尖括号 | 网关发字符串形态时，每封回信都落进新线程 | ✅ **已修**（2026-12-02）：`first_ref` 切分去括号 + `ident.json` 两条字符串形态用例 + `v2/thread.py` 改调内核；证据 `K1-thread-root.md` |
