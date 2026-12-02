@@ -55,6 +55,10 @@ export interface KernelNative {
     body: Buffer,
     timestampMs: number,
   ): string[] | null
+  /** The binding file path for one address, as the layout decides it. */
+  bindingPath(home: string, systemId: string, address: string): string
+  /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */
+  writeBindingJson(home: string, systemId: string, address: string, jsonText: string): string
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /** The pull loop handle (`step` / `stop` / `state`). */

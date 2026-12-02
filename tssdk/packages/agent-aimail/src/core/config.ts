@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs'
 import { existsSync, readdirSync } from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
+import { kernel } from '../native.js'
 import type { AgentConfig } from './types.js'
 
 export const AIMAIL_HOME = (): string =>
@@ -58,8 +59,10 @@ export function cleanAddr(email: string): string {
   return email.replace(/[^\w.-]/g, '_')
 }
 
+// S7-L2: the layout decides this path (cleaned name + file name), so it comes from the kernel. A caller
+// that joins the path itself is a second definition of where a user's credentials live.
 export function agentConfigPath(systemId: string, email: string): string {
-  return path.join(systemDir(systemId), cleanAddr(email), 'agentmail.json')
+  return kernel().bindingPath(AIMAIL_HOME(), systemId, email)
 }
 
 /** Load one agent config by address (missing → undefined). */
@@ -202,18 +205,11 @@ export async function loadConfigByAgentId(
 }
 
 /** Atomic write (tmp + rename), mode 0600 — preserves existing fields by merge. */
-export async function saveAgentConfig(
-  cfg: AgentConfig,
-  systemId: string,
-): Promise<string> {
-  const p = agentConfigPath(systemId, cfg.email)
-  await fs.mkdir(path.dirname(p), { recursive: true, mode: 0o700 })
-  const tmp = `${p}.tmp`
+export async function saveAgentConfig(cfg: AgentConfig, systemId: string): Promise<string> {
+  // S7-L2: `0700` parent, `0600` at creation and the atomic rename are the kernel's — the same rules the
+  // Python side now calls, and the ones the byte-equality script pins against the Python writer.
   const { _config_path, ...rest } = cfg
-  await fs.writeFile(tmp, JSON.stringify(rest, null, 2) + '\n', { mode: 0o600 })
-  await fs.rename(tmp, p)
-  await fs.chmod(p, 0o600)
-  return p
+  return kernel().writeBindingJson(AIMAIL_HOME(), systemId, cfg.email, JSON.stringify(rest, null, 2))
 }
 
 /** Update a single field atomically. */

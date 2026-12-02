@@ -129,6 +129,18 @@ pub fn write_binding_json(
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
+/// The binding file path for one address (`systems/<sid>/<cleaned address>/<binding file>`).
+///
+/// Exported because the *layout* decides it (the cleaned-name rule, the file name) and a caller that
+/// builds the path itself is a second definition of where a user's credentials live.
+#[napi]
+pub fn binding_path(home: String, system_id: String, address: String) -> String {
+    aimail_store::binding::BindingFile::at(home)
+        .path_for(&system_id, &address)
+        .to_string_lossy()
+        .to_string()
+}
+
 /// The shared tool spec, byte for byte.
 #[napi]
 pub fn tool_spec_json() -> String {
