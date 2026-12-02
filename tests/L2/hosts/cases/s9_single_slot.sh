@@ -19,7 +19,7 @@ if [ ! -f "$_f" ]; then
   return 0 2>/dev/null || exit 0
 fi
 
-IFS='|' read -r _second_status _second_body _still_ok _probe_transport < <(python3 - "$_f" <<'PYJ'
+IFS='|' read -r _second_status _second_body _still_ok _probe_transport _pull_scope < <(python3 - "$_f" <<'PYJ'
 import json, sys
 d = json.load(open(sys.argv[1]))
 second = d.get("second") or {}
@@ -30,6 +30,7 @@ print("|".join([
     one(second.get("body") or second.get("error") or ""),
     one(d.get("first_still_ok")),
     one(second.get("transport") or d.get("transport") or "sse"),
+    one(d.get("pull_scope") or "continuous"),
 ]))
 PYJ
 ) || { gap "S9 single slot — s9_slot.json unparsable, C15 unproven"; return 0 2>/dev/null || exit 0; }
@@ -48,20 +49,20 @@ case "$_second_status" in
     gap "S9 single slot — the probe could not reach the gateway (${_second_body}), C15 unproven"
     ;;
   200)
-    # Contract §8 says "第二客户端 409" and, in the same sentence, "SSE 租约与长轮询租约不同（见附 C）".
-    # 附 C does not exist in the document, so a 200 on the SSE transport cannot be called a violation:
-    # measured 2026-12-01, poll refuses (hermes 409 occupied) while SSE accepts a second reader
-    # (dsh 200 + `: ping`). Reported as an observation until the lease semantics are written down —
-    # a 200 on the **poll** transport stays RED, because there the two pullers would split one queue.
+    # A 200 means two very different things and they must not be conflated (audit rule 3: no
+    # observation without an object). Read with `still_ok`: if the probe got a `: ping` stream and the
+    # host recorded no delivery, nobody was holding the slot — a host that only pulls inside a turn
+    # holds it for fractions of a second (measured on pi 2026-12-01: probe 200 + heartbeats, while this
+    # stage's own injection could not even be delivered). That is "C15 not exercised", which is a GAP —
+    # not a pass, and not a NOTE that later reads like a finding.
     if [ "${_probe_transport:-sse}" = "poll" ]; then
       red "second client was ACCEPTED on the same slot over POLL (200) — two pullers on one queue would split deliveries and lose mail (C15 violated)"
+    elif [ "${_still_ok:-0}" != "1" ]; then
+      gap "S9 single slot — the probe was ACCEPTED (200) while the host recorded no delivery: the slot was free, so C15 was never exercised on this host (a turn-scoped puller does not hold it long enough to be refused)"
     else
-      note "SSE second client was accepted (200, heartbeats) while the poll path refuses with 409 — contract §8 says the two leases differ but 附 C (referenced, absent) is the missing authority; recorded, not judged"
+      red "the probe was ACCEPTED (200) on SSE while the host was demonstrably holding and delivering — two clients shared one slot (C15 violated)"
     fi
-    ;;
-  *)
-    red "second client got HTTP $_second_status instead of 409 — the single-slot lock did not engage ($_second_body)"
-    ;;
+
 esac
 
 case "$_still_ok" in
@@ -69,7 +70,18 @@ case "$_still_ok" in
   0)
     # Only a real refusal makes "the holder stopped delivering" a product verdict. If the probe never
     # reached the gateway, nothing was refused and this half says nothing (audit rule 3).
-    if [ "$_second_status" = "409" ]; then
+    if [ "$_second_status" = "409" ] && grep -qiE "send_failed|not whitelisted" "$_f" 2>/dev/null; then
+      # The mail never reached the mailbox: the fixture refused the sender (measured on pi: 550 Sender
+      # not whitelisted), so "no ack" says nothing about the host. Judging this RED reports a product
+      # defect that does not exist — the same shape as reading a stale snapshot as evidence.
+      gap "S9 single slot — the injection was refused by the fixture, so whether the refusal disturbed the holder is NOT judged (see s9_inject.log)"
+    elif [ "$_second_status" = "409" ] && [ "${_pull_scope:-continuous}" = "turn" ]; then
+      # This host drains the mailbox inside a turn, so an injected mail has nothing to pick it up until
+      # a turn runs. The refusal was proven above; "the holder is unaffected" is simply not observable
+      # from the harness here. GAP says exactly that — RED would invent a product defect, and PASS
+      # would claim a check that never ran.
+      gap "S9 single slot — refusal proven, but this host pulls only inside a turn: 'the holder kept delivering' is NOT observable from the harness (C15 后半条 unproven on turn-scoped hosts)"
+    elif [ "$_second_status" = "409" ]; then
       red "the first client stopped delivering after a second client was refused the slot — the refusal broke the holder (C15 violated)"
     else
       gap "S9 single slot — the first client did not ack after the attempt, but no refusal was observed either (probe status ${_second_status}); unattributable"

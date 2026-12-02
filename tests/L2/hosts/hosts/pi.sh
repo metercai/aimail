@@ -14,6 +14,11 @@ HOST_NAME=pi
 # (no session-file lock, no way to detect a foreign writer) ⇒ single-address host.
 HOST_ADDRESS_MODEL=single
 HOST_DELIVERY_CONFIRMATION=no-session-model  # 附 E: 会话身份由 CLI 决定，入站无分配/改挂入口 ⇒ C17 义务为空
+# Pull scope: this host drains the mailbox inside a turn, so it holds the single slot only for the
+# duration of that turn. C15's "第二个客户端 409" and "第一个不受影响" therefore cannot be observed
+# from outside a turn (measured 2026-12-01: pi's probe walked straight into a free slot, dsh refused
+# correctly but never acked the injected mail). The s9 case reads this instead of pretending either.
+HOST_PULL_SCOPE=turn
 HOST_CAN_ALLOCATE_SESSION=0  # 附 E/C8 证明范围: CLI 决定会话，插件只持有当前会话（newSession 只在 command ctx）
 PI_IMAGE="${PI_IMAGE:-aimail-host-pi:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

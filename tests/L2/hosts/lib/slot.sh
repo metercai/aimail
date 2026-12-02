@@ -33,6 +33,14 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   acked_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
   acked_before="${acked_before:-0}"
 
+  # The injection must be accepted before it can prove anything: a sender outside the whitelist is
+  # refused by the SMTP server (measured on pi 2026-12-01: 550 Sender not whitelisted) and the missing
+  # ack then looks exactly like "the refusal broke the holder". Whitelist first, and record the
+  # answer either way so the case can tell a fixture refusal from a product verdict.
+  python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/gw.py" wl --gateway "${GW_URL:-}" \
+    --key "${GW_ADMIN:-}" --identity "${GW_SID:-}" --system "${GW_SID:-}" --addr "$addr" \
+    --sender ext-sender@example.com >"$out/s9_whitelist.log" 2>&1 || true
+
   # One mail, injected after the refused attempt: if the holder was disturbed, this is what gets lost.
   python3 - "$addr" "$port" "$out/s9_inject.log" <<'PY' >/dev/null 2>&1 || true
 import smtplib, sys
@@ -63,16 +71,28 @@ PY
     sleep 1
   done
 
-  python3 - "$out" "$acked_before" "$acked_after" <<'PY' >/dev/null 2>&1 || true
+  python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" <<'PY' >/dev/null 2>&1 || true
 import json, os, sys
 out, before, after = sys.argv[1], int(sys.argv[2] or 0), int(sys.argv[3] or 0)
+pull_scope = sys.argv[4] if len(sys.argv) > 4 else "continuous"
 try:
     second = json.load(open(os.path.join(out, "s9_second.json"), encoding="utf-8"))
 except Exception:
     second = {"status": None, "error": "s9_second.json missing"}
 first_still_ok = 1 if after > before else 0
+try:
+    inject = open(os.path.join(out, "s9_inject.log"), encoding="utf-8").read().strip()
+except Exception:
+    inject = ""
 json.dump({"second": second, "first_still_ok": first_still_ok,
-           "acks_before": before, "acks_after": after},
+           "acks_before": before, "acks_after": after,
+           # Why the injection outcome matters: `first_still_ok=0` is only a product verdict when the
+           # mail actually reached the mailbox. A refused send (whitelist) is a fixture failure.
+           "inject_log": inject[-200:],
+           # A turn-scoped host holds the slot only inside a turn, so "the holder kept delivering"
+           # cannot be observed from here at all. Recording the property lets the case say GAP
+           # (not proven) instead of RED (product defect) — they are not the same claim.
+           "pull_scope": pull_scope},
           open(os.path.join(out, "s9_slot.json"), "w", encoding="utf-8"), indent=2)
 PY
   return 0
