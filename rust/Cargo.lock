@@ -68,6 +68,8 @@ name = "aimail-preprocess"
 version = "0.0.0"
 dependencies = [
  "aimail-host",
+ "aimail-store",
+ "aimail-tools",
  "aimail-types",
  "serde_json",
 ]

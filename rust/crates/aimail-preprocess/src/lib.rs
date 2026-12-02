@@ -18,6 +18,7 @@
 
 pub mod enrich;
 pub mod roles;
+pub mod thread;
 
 use aimail_types::VerdictPolicy;
 
