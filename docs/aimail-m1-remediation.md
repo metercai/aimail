@@ -349,6 +349,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v7 | S4 落地：`pull_timing.json` 12 例回放 + xtask 执行器 + 冻结面登记；R3 只剩 S5（13 步富化 + 编排） |
 | 2026-12-02 | v6 | S3 落地（`pull_machine` + `pull_run`，8 条时序分支与 D-3 语义各有判据）；§16 状态更新，S4 成为下一步 |
 | 2026-12-02 | v5 | 按新评估重排为 S1–S8（§16）；S1（`store/binding.rs` 字节等价）与 S2（transport `http.rs`）已落地并附证据 |
 | 2026-12-02 | v4 | R1 落地（`tools/check-carrier.py` + 基线 + py/ts 向量执行器 + L0 接线 + 红/绿证据）、R2 落地（四个载体端口 + `FakeHost` + 设计文档 §5.6）、`HostVerdict` 收敛为一份（`aimail-types`）；补 §15 GAP 台账 |
@@ -418,8 +419,8 @@ S1–S8，每块仍是一块一提交、一块一判据。**顺序约束只有�
 | S1 | `store/binding.rs`（读/写/扫描/去重/分组/代表/armable/fresh_target + 双写字节比较） | R3-d | **✅ 完成** | `python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py`；`cargo test -p aimail-store`（47） | `S1-binding-bytes.md` |
 | S2 | transport `http.rs`（信封归一 / 两套超时 / 进程稳定 client id / SSE 逐块） | R3-a | **✅ 完成** | `cargo test -p aimail-transport`（53 + 5 socket） | `S2-http-client.md` |
 | S3 | `pull::run` + 8 条时序分支（纯 `PullMachine`，I/O 在外层） | R3-b | **✅ 完成** | `cargo test -p aimail-transport pull_machine`（11 例）+ `pull_run`（4 例，含 D-3 语义） | `S3-pull-machine.md` |
-| S4 | `pull_timing.json` + `xtask vectors` 执行器 + py/ts 复用 | R3-c | 下一步（S3 已就位） | `cargo xtask vectors`（新增 1 文件不回归 210 例）+ 两侧向量套件 | `S4-pull-timing.md` |
-| S5 | 13 步富化 + engine 编排 | R3-e/f | 待 S3 | `cargo test --workspace`；engine 状态面一条断言 | `S5-preprocess-engine.md` |
+| S4 | `pull_timing.json` + `xtask vectors` 执行器 + py/ts 复用 | R3-c | **✅ 完成** | `cargo xtask vectors`（222 例 / 8 文件）+ 注入即红 + 两侧声明式缺口 | `S4-pull-timing.md` |
+| S5 | 13 步富化 + engine 编排 | R3-e/f | 下一步（S3/S4 已就位） | `cargo test --workspace`；engine 状态面一条断言 | `S5-preprocess-engine.md` |
 | S6 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | R4 | 待 S5 | `bash tests/L0/run.sh` 含 core 冒烟；`node -e "require('./native').abiVersion()"`；`cargo xtask freeze` | `S6-ffi.md` |
 | S7 | L1→L5 逐层替换（每层：改调用 → 删旧实现 → 该层归零 → L2 字节比对） | R5 | 待 S6 | `python3 tools/check-carrier.py --layer N --check` == 0；`bash tests/L2/hosts/run-release-gate.sh --quick --only dsh` | 每层一个提交 + `tests/evidence/l2/<ts>-<host>/` |
 | S8 | 四平台 matrix + native-smoke + 重签冻结 | R6/R7 | 待 S7 | D1/D2 归零 + D3 四格 + `cargo xtask freeze` | `S8-artifacts.txt` |
