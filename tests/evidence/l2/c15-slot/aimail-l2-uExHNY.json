@@ -1,0 +1,111 @@
+{
+  "email": "l2dsh@test.local",
+  "steps": [
+    {
+      "step": "E1-one-reader-baseline",
+      "mail": "<s9-e1@example.com>",
+      "readers": {
+        "A": {
+          "status": 200,
+          "seen": [
+            2
+          ],
+          "pings": 0
+        }
+      }
+    },
+    {
+      "step": "E1-second-reader-fanout",
+      "mail": "<s9-e2@example.com>",
+      "readers": {
+        "A": {
+          "status": 200,
+          "seen": [
+            2,
+            3
+          ]
+        },
+        "B": {
+          "status": 409,
+          "seen": [],
+          "pings": 0
+        }
+      }
+    },
+    {
+      "step": "E2-ack-then-third-reader",
+      "mail": "<s9-e3@example.com>",
+      "acked": [
+        2,
+        3
+      ],
+      "ack_status": 200,
+      "readers": {
+        "A": {
+          "status": 200,
+          "seen": [
+            2,
+            3,
+            4
+          ]
+        },
+        "B": {
+          "status": 409,
+          "seen": []
+        },
+        "C": {
+          "status": 409,
+          "seen": []
+        }
+      }
+    },
+    {
+      "step": "E3-reconnect-replay",
+      "unacked_before": [],
+      "readers": {
+        "B2": {
+          "status": 409,
+          "seen": [],
+          "pings": 0
+        }
+      }
+    },
+    {
+      "step": "E4-clean-exit-release",
+      "status": 200,
+      "seconds_until_accept": 0.2
+    },
+    {
+      "step": "E5-half-open-holder",
+      "status": 200
+    },
+    {
+      "step": "E5-second-client-while-held",
+      "status": 409
+    },
+    {
+      "step": "E5-half-open-ttl",
+      "seconds_until_takeover": null,
+      "last_status": 409,
+      "cap_seconds": 120.0
+    },
+    {
+      "step": "E6-same-client-id-poll",
+      "status": 200,
+      "body": "{\"batches\":[{\"body\":{\"attachments\":[],\"body\":\"slot experiment e3\",\"cc\":[],\"created_at\":\"2026-12-02T02:22:46.552Z\",\"forward_at\":\"2026-12-02T02:22:46.576525025+00:00\",\"forwarder\":\"relay@aimail-relay.local\",\"from\":\"ext-sender@example.com\",\"headers\":{\"from\":\"ext-sender@example.com\",\"message_id\":\"<s9-e3@",
+      "ids": [
+        4
+      ],
+      "client": "exp-H-2694262"
+    },
+    {
+      "step": "E7-different-client-id-poll",
+      "status": 200,
+      "body": "{\"batches\":[{\"body\":{\"attachments\":[],\"body\":\"slot experiment e3\",\"cc\":[],\"created_at\":\"2026-12-02T02:22:46.552Z\",\"forward_at\":\"2026-12-02T02:22:46.576525025+00:00\",\"forwarder\":\"relay@aimail-relay.local\",\"from\":\"ext-sender@example.com\",\"headers\":{\"from\":\"ext-sender@example.com\",\"message_id\":\"<s9-e3@",
+      "ids": [
+        4
+      ],
+      "client": "exp-X-2694262"
+    }
+  ]
+}

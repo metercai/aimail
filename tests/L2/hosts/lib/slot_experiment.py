@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
 
 STREAM_PATH = "/api/v1/agent-system/pending/stream"
 ACK_PATH = "/api/v1/agent-system/pending/ack"
+POLL_PATH = "/api/v1/agent-system/pending"
 
 
 class Reader:
@@ -152,6 +153,48 @@ class Reader:
         except Exception:
             return 0
 
+    def poll(self, client_id: str, timeout_ms: int = 1000, limit: int = 20) -> dict:
+        """One long-poll round on the SAME key and the SAME headers as the stream, differing only in
+        `X-Aimail-Client`. E6 passes the SSE holder's own id (the combination the contract describes:
+        one client, two transports); E7 passes a stranger's id."""
+        body = json.dumps({"limit": limit, "timeout_ms": timeout_ms}).encode()
+        from aimail_base import compute_api_signature
+
+        email = str(self.cfg.get("email") or "").lower()
+        anchor = str(self.cfg.get("workspace_path") or "")
+        h = {"Content-Type": "application/json", "X-Aimail-Client": client_id,
+             "X-Api-Identity": email,
+             "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or "")}
+        if email and anchor:
+            h["X-Aimail-Anchor"] = "%s;%s" % (
+                email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())
+        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "POST",
+                                       POLL_PATH, body) or {})
+        req = urllib.request.Request(str(self.cfg.get("gateway_url") or "").rstrip("/") + POLL_PATH,
+                                     data=body, headers=h, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_ms / 1000.0 + 20) as resp:
+                raw = resp.read(4000).decode("utf-8", "replace")
+                status = resp.status
+        except urllib.error.HTTPError as e:
+            try:
+                raw = e.read(400).decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001
+                raw = ""
+            status = e.code
+        except Exception as e:  # noqa: BLE001
+            return {"status": 0, "error": "request failed: %s" % e, "client": client_id}
+        ids: list[int] = []
+        try:
+            payload = json.loads(raw)
+            for batch in payload.get("batches") or []:
+                for d in batch.get("deliveries") or []:
+                    if isinstance(d.get("id"), int):
+                        ids.append(d["id"])
+        except Exception:  # noqa: BLE001 — non-JSON body is reported verbatim
+            pass
+        return {"status": status, "body": raw[:300], "ids": ids, "client": client_id}
+
 
 def inject(smtp_port: int, email: str, label: str) -> str:
     from email.message import EmailMessage
@@ -196,8 +239,11 @@ def main() -> int:
     ap.add_argument("--binding", required=True)
     ap.add_argument("--smtp", type=int, required=True)
     ap.add_argument("--seconds", type=float, default=12.0, help="how long to watch after each step")
-    a = ap.parse_args()
+    ap.add_argument("--ttl-cap", type=float,
+                    default=float(os.environ.get("SLOT_TTL_CAP", "300") or 300),
+                    help="how long E5 keeps probing for takeover (a frozen holder releases only on TTL)")
 
+    a = ap.parse_args()
     cfg = json.load(open(a.binding, encoding="utf-8"))
     if a.hold:
         return hold_mode(cfg, a.client or "hold-%d" % os.getpid())
@@ -298,7 +344,7 @@ def main() -> int:
         t0 = time.time()
         accepted_at = None
         last = None
-        while time.time() - t0 < 300:
+        while time.time() - t0 < a.ttl_cap:
             cand = Reader(cfg, "exp-T-%d-%d" % (os.getpid(), int(time.time() * 10)))
             cand.start()
             dl = time.time() + 5
@@ -314,12 +360,88 @@ def main() -> int:
             "step": "E5-half-open-ttl",
             "seconds_until_takeover": None if accepted_at is None else round(accepted_at, 1),
             "last_status": last,
-            "cap_seconds": 300,
+            "cap_seconds": a.ttl_cap,
         })
     else:
         out["steps"].append({"step": "E5-half-open-ttl",
                              "note": "holder could not take the slot (status %r)" % H.status})
+    # ── E6..E10: one client, two transports — and whether the poll path honours the slot ─────
+    # Contract intent (2026-12-01): the SSE stream and the long-poll are a *combination* for one
+    # client — same key, same client id — so a half-open SSE must not lock that same client out of
+    # the poll fallback. A *different* client id must be refused while the lease is live; that is
+    # C15's 409 and it is what makes the single slot exclusive.
+    #
+    # The first pass of this experiment mixed two variables: whether the queue held pending mail,
+    # and whether the incumbent reader was reading. E7 (stranger poll, pending mail) answered 200 and
+    # *received the mail* while E9 (stranger poll, live reader) answered 409 — the same transport,
+    # opposite verdicts. So the queue state is drained before E6/E7 and re-primed before E10.
+    if H.status == 200:
+        drained = H.ack(list(A.seen) + list(B.seen) + list(C.seen) + list(B2.seen))
+        out["steps"].append({"step": "E6-precondition-ack-drain",
+                             "acked_ids": list(A.seen), "ack_status": drained})
+        out["steps"].append({"step": "E6-same-client-id-poll-empty",
+                             **H.poll(H.client_id, timeout_ms=3000)})
+
+        # E6b decides what E7's 200 means. If the same-id poll merely *reads* alongside the SSE lease,
+        # H still holds it and a stranger's SSE must still be refused. If the poll moved the lease onto
+        # the poll transport (released when that response ended), the stranger's SSE now succeeds —
+        # and that mechanism is what 附 C has to name, because it decides what "the holder" means.
+        after_poll = Reader(cfg, "exp-A6b-%d" % os.getpid())
+        after_poll.start()
+        dl = time.time() + 10
+        while time.time() < dl and after_poll.status is None:
+            time.sleep(0.2)
+        out["steps"].append({"step": "E6b-stranger-sse-after-same-id-poll",
+                             "status": after_poll.status, "holder_still_connected": True})
+        after_poll.stop()
+        out["steps"].append({"step": "E7-different-client-id-poll-empty",
+                             **H.poll("exp-X-%d" % os.getpid(), timeout_ms=3000)})
+
+        m10 = inject(a.smtp, email, "e10")
+        settle(6)
+        stolen = H.poll("exp-Z-%d" % os.getpid(), timeout_ms=3000)
+        out["steps"].append({"step": "E10-different-client-id-poll-with-pending-mail",
+                             "mail": m10, **stolen})
+
+    # A fresh mail for E8/E9, and the half-open holder lets go so the SSE side starts clean.
     H.stop()
+    time.sleep(1.5)
+    res: dict = {}
+
+    def _poll(cid: str) -> None:
+        res[cid] = H.poll(cid, timeout_ms=6000)
+
+    m8 = inject(a.smtp, email, "e8")
+    settle(5)
+    t1 = threading.Thread(target=_poll, args=("exp-P1-%d" % os.getpid(),), daemon=True)
+    t2 = threading.Thread(target=_poll, args=("exp-P2-%d" % os.getpid(),), daemon=True)
+    t1.start(); time.sleep(0.3); t2.start()
+    t1.join(30); t2.join(30)
+    out["steps"].append({"step": "E8-two-concurrent-polls", "mail": m8, "polls": {
+        cid: {"status": r.get("status"), "ids": r.get("ids")} for cid, r in res.items()}})
+
+    # E9: SSE reader that DOES read + a stranger's poll, one mail in between. Both transports are
+    # live at the moment of injection, so whatever the gateway fans out is visible on both sides.
+    S = Reader(cfg, "exp-S-%d" % os.getpid())
+    S.start()
+    settle(3)
+    poll_holder: dict = {}
+
+    def _poll_e9() -> None:
+        poll_holder.update(H.poll("exp-Y-%d" % os.getpid(), timeout_ms=12000))
+
+    t3 = threading.Thread(target=_poll_e9, daemon=True)
+    t3.start()
+    time.sleep(1.5)
+    m9 = inject(a.smtp, email, "e9")
+    t3.join(30)
+    settle(3)
+    out["steps"].append({
+        "step": "E9-cross-transport-double-delivery", "mail": m9,
+        "sse": {"status": S.status, "seen": list(S.seen)},
+        "poll": {"status": poll_holder.get("status"), "ids": poll_holder.get("ids")},
+    })
+    S.stop()
 
     for r in (A, B, C, B2, D):
         r.stop()
