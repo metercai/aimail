@@ -1,0 +1,485 @@
+{
+  "why": "The pull loop is the one piece of M1 that all five hosts implemented slightly differently, and the difference never showed up as a failing test \u2014 it showed up as a mailbox that stopped delivering on one host and not the others. These cases replay the loop's judgement (probe, degrade, rotate, re-probe, stop) as event documents, so 'the loop behaves the same everywhere' becomes one command (`cargo xtask vectors`) instead of an L2 run per host. Executor: rust/crates/aimail-transport::pull_machine via `cargo xtask vectors`; the SDK sides replay the same file once S7 replaces their loop with a kernel call.",
+  "about": "Events are what a driver observes (a probe answer, a frame, a drop, a poll result, a raw monotonic tick). `expect.effects` is the ordered list of effect kinds the machine must return for that event; `expect` at the top level is the final state. Effect kinds: probe / open-stream / poll / sleep / ledger / stop.",
+  "player": {
+    "limit": 20,
+    "interval_ms": 30000
+  },
+  "cases": [
+    {
+      "name": "a probe decides the transport: an event stream is opened, once",
+      "clause": "S2 auto probe",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0,
+          "expect": {
+            "effects": [
+              "probe"
+            ]
+          }
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream; charset=utf-8",
+          "at_ms": 0,
+          "expect": {
+            "effects": [
+              "ledger",
+              "open-stream"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "stream",
+        "stopped": false,
+        "delivered": 0
+      }
+    },
+    {
+      "name": "a 200 that is not a stream is a refused probe, not an empty stream",
+      "clause": "S2 auto probe",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "application/json",
+          "at_ms": 0,
+          "expect": {
+            "effects": [
+              "ledger",
+              "poll"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll",
+        "stopped": false
+      }
+    },
+    {
+      "name": "one dropped stream backs off and re-opens instead of demoting the transport",
+      "clause": "S2 consecutive-failure rule",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "proxy reset",
+          "at_ms": 1000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "sleep",
+              "open-stream"
+            ],
+            "sleep_ms": 1000
+          }
+        }
+      ],
+      "expect": {
+        "mode": "stream",
+        "stop_reason": ""
+      }
+    },
+    {
+      "name": "three consecutive drops demote to polling (the third is the pattern)",
+      "clause": "S2 consecutive-failure rule",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "a",
+          "at_ms": 1000
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "b",
+          "at_ms": 2000
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "c",
+          "at_ms": 3000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "poll"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll"
+      }
+    },
+    {
+      "name": "a delivered frame resets the streak, so isolated drops never accumulate",
+      "clause": "S2 consecutive-failure rule",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "a",
+          "at_ms": 1000
+        },
+        {
+          "kind": "stream_accepted",
+          "at_ms": 2000
+        },
+        {
+          "kind": "stream_frame",
+          "mails": 1,
+          "at_ms": 3000
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "b",
+          "at_ms": 4000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "sleep",
+              "open-stream"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "stream",
+        "delivered": 1
+      }
+    },
+    {
+      "name": "a ping timeout is a transport event, never an authentication failure",
+      "clause": "S5 ping window",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "ping_timeout",
+          "at_ms": 30000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "sleep",
+              "open-stream"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "stream",
+        "stopped": false
+      }
+    },
+    {
+      "name": "a stream is rotated at its lifetime, before a proxy decides to cut it",
+      "clause": "S4 stream rotation",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "tick",
+          "at_ms": 299000,
+          "expect": {
+            "effects": []
+          }
+        },
+        {
+          "kind": "tick",
+          "at_ms": 300000,
+          "expect": {
+            "effects": [
+              "sleep",
+              "open-stream"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "stream",
+        "stop_reason": ""
+      }
+    },
+    {
+      "name": "an empty poll waits one interval; a busy one is not throttled",
+      "clause": "S6 poll self-pacing",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_rejected",
+          "reason": "no stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "poll_empty",
+          "at_ms": 1000,
+          "expect": {
+            "effects": [
+              "sleep",
+              "poll"
+            ],
+            "sleep_ms": 30000
+          }
+        },
+        {
+          "kind": "poll_delivered",
+          "mails": 3,
+          "at_ms": 31000,
+          "expect": {
+            "effects": [
+              "poll"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll",
+        "delivered": 3
+      }
+    },
+    {
+      "name": "polling re-probes on its own cadence: a fallback is not a destination",
+      "clause": "S2 re-probe cadence",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_rejected",
+          "reason": "no stream",
+          "at_ms": 1000
+        },
+        {
+          "kind": "tick",
+          "at_ms": 600000,
+          "expect": {
+            "effects": []
+          }
+        },
+        {
+          "kind": "tick",
+          "at_ms": 601000,
+          "expect": {
+            "effects": [
+              "probe"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll"
+      }
+    },
+    {
+      "name": "an auth failure stops the group and is never retried",
+      "clause": "S3 auth-fatal",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "probe_rejected",
+          "reason": "no stream",
+          "at_ms": 0
+        },
+        {
+          "kind": "poll_failed",
+          "reason": "401 invalid signature",
+          "auth": true,
+          "at_ms": 1000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "stop"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll",
+        "stopped": true,
+        "stop_reason": "auth-fatal"
+      }
+    },
+    {
+      "name": "stop is immediate and the machine stays silent afterwards",
+      "clause": "S6 cancel",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0
+        },
+        {
+          "kind": "stop",
+          "at_ms": 5,
+          "expect": {
+            "effects": [
+              "stop"
+            ]
+          }
+        },
+        {
+          "kind": "poll_empty",
+          "at_ms": 6,
+          "expect": {
+            "effects": []
+          }
+        }
+      ],
+      "expect": {
+        "stopped": true,
+        "stop_reason": "stopped"
+      }
+    },
+    {
+      "name": "the whole sequence: connect, frame, drop, poll, takeover, stop",
+      "clause": "S2/S4/S6 \u5168\u5e8f\u5217",
+      "events": [
+        {
+          "kind": "start",
+          "at_ms": 0,
+          "expect": {
+            "effects": [
+              "probe"
+            ]
+          }
+        },
+        {
+          "kind": "probe_accepted",
+          "content_type": "text/event-stream",
+          "at_ms": 0,
+          "expect": {
+            "effects": [
+              "ledger",
+              "open-stream"
+            ]
+          }
+        },
+        {
+          "kind": "stream_accepted",
+          "at_ms": 0,
+          "expect": {
+            "effects": []
+          }
+        },
+        {
+          "kind": "stream_frame",
+          "mails": 2,
+          "at_ms": 1000,
+          "expect": {
+            "effects": []
+          }
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "rotation",
+          "at_ms": 2000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "sleep",
+              "open-stream"
+            ]
+          }
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "rotation",
+          "at_ms": 3000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "sleep",
+              "open-stream"
+            ]
+          }
+        },
+        {
+          "kind": "stream_dropped",
+          "reason": "takeover by another client",
+          "at_ms": 4000,
+          "expect": {
+            "effects": [
+              "ledger",
+              "poll"
+            ]
+          }
+        },
+        {
+          "kind": "poll_empty",
+          "at_ms": 5000,
+          "expect": {
+            "effects": [
+              "sleep",
+              "poll"
+            ]
+          }
+        },
+        {
+          "kind": "stop",
+          "at_ms": 6000,
+          "expect": {
+            "effects": [
+              "stop"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "mode": "poll",
+        "stopped": true,
+        "stop_reason": "stopped",
+        "delivered": 2
+      }
+    }
+  ]
+}

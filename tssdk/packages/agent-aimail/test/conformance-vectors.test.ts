@@ -56,6 +56,10 @@ const DECLARED_GAPS: Record<string, string> = {
   'tools.json':
     'L5: the 15 tool semantics still live in src/core/tools.ts; the TS side recomputes them here ' +
     'once R5-L5 moves the semantics behind the kernel',
+  'pull_timing.json':
+    'S4/S7: the pull loop judgement moved to aimail-transport::pull_machine; src/core/address-code.ts ' +
+    'still runs its own loop, so a TS replay would assert against a different implementation. Replayed ' +
+    'on the Rust side today, and here once S7 replaces the SDK loop with a kernel call',
   'slot_policy.json':
     'L3: the slot decision table belongs to aimail-transport::slot; the TS side has the backoff ' +
     'numbers (core/pull-contract.ts) but no slot state machine',

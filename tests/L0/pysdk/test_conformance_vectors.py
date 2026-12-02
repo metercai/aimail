@@ -57,6 +57,12 @@ DECLARED_GAPS = {
         "L5: the 15 tool semantics still live in python/aimail/aimail_tools.py; the Python side "
         "recomputes them here once R5-L5 moves the semantics behind the kernel"
     ),
+    "pull_timing.json": (
+        "S4/S7: the pull loop's judgement is now aimail-transport::pull_machine; the Python SDK still "
+        "has its own loop, so replaying this file here would assert against a different "
+        "implementation than the one that will ship. Replayed on the Rust side today "
+        "(`cargo xtask vectors`), and here once S7 makes the SDK call the kernel"
+    ),
     "slot_policy.json": (
         "L3: the slot decision table belongs to aimail-transport::slot; the Python side has the "
         "backoff numbers but no slot state machine, so a recomputation today would assert "

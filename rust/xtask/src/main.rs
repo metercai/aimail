@@ -325,6 +325,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "hmac_v1.json" => run_hmac_v1(&json),
             "tools.json" => run_tools(&json),
             "slot_policy.json" => run_slot_policy(&json),
+            "pull_timing.json" => run_pull_timing(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -771,4 +772,210 @@ fn run_did_constants(json: &serde_json::Value) -> (usize, usize) {
         serde_json::json!(aimail_contract::CAPABILITY_BITS),
     );
     (ran, bad)
+}
+
+/// Replay the pull loop's judgement (`pull_machine`) from `pull_timing.json` (S4 / R3-c).
+///
+/// Why a replay and not a per-host L2 run: the loop's decisions (degrade, rotate, re-probe, stop)
+/// are the part all five hosts disagreed about, and they are invisible in a fixture that only says
+/// "a mail arrived". Here the *events* are the data, so a change in judgement is a failing case
+/// with a name — in microseconds, on every L0 run, for every host at once.
+fn run_pull_timing(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_transport::pull_machine::{Effect, Mode, PullMachine};
+
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] pull_timing.json: no cases array");
+        return (0, 1);
+    };
+    let player = json.get("player").cloned().unwrap_or(serde_json::json!({}));
+    let limit = player
+        .get("limit")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(20) as u32;
+    let interval_ms = player
+        .get("interval_ms")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(30_000);
+
+    let kind_of = |effect: &Effect| -> &'static str {
+        match effect {
+            Effect::Probe => "probe",
+            Effect::OpenStream => "open-stream",
+            Effect::Poll { .. } => "poll",
+            Effect::Sleep { .. } => "sleep",
+            Effect::Ledger { .. } => "ledger",
+            Effect::Stop { .. } => "stop",
+        }
+    };
+
+    let mut ran = 0;
+    let mut bad = 0;
+    for case in cases {
+        ran += 1;
+        let name = case
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("<unnamed case>");
+        let mut machine = PullMachine::new(limit, interval_ms);
+        let mut case_failed = false;
+
+        for (index, step) in case
+            .get("events")
+            .and_then(|v| v.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .enumerate()
+        {
+            let at = step
+                .get("at_ms")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            let Some(event) = pull_event_of(step) else {
+                eprintln!("[vectors] pull_timing.json {name}: event #{index} has an unknown kind");
+                case_failed = true;
+                break;
+            };
+            let effects = machine.on(event, at);
+            let Some(expect) = step.get("expect") else {
+                continue;
+            };
+            let want: Vec<String> = expect
+                .get("effects")
+                .and_then(|v| v.as_array())
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let got: Vec<String> = effects.iter().map(|e| kind_of(e).to_string()).collect();
+            if got != want {
+                eprintln!(
+                    "[vectors] pull_timing.json {name}: event #{index} ({}) expected effects {want:?}, got {got:?}",
+                    step.get("kind").and_then(|v| v.as_str()).unwrap_or("?")
+                );
+                case_failed = true;
+                break;
+            }
+            if let Some(want_ms) = expect.get("sleep_ms").and_then(serde_json::Value::as_u64) {
+                let got_ms = effects.iter().find_map(|effect| match effect {
+                    Effect::Sleep { ms, .. } => Some(*ms),
+                    _ => None,
+                });
+                if got_ms != Some(want_ms) {
+                    eprintln!(
+                        "[vectors] pull_timing.json {name}: event #{index} expected a {want_ms} ms wait, got {got_ms:?}"
+                    );
+                    case_failed = true;
+                    break;
+                }
+            }
+        }
+
+        if case_failed {
+            bad += 1;
+            continue;
+        }
+        if let Some(expect) = case.get("expect") {
+            if let Some(want) = expect.get("mode").and_then(|v| v.as_str()) {
+                let got = match machine.state.mode {
+                    Mode::Auto => "auto",
+                    Mode::Stream => "stream",
+                    Mode::Poll => "poll",
+                };
+                if got != want {
+                    eprintln!(
+                        "[vectors] pull_timing.json {name}: final mode {got}, table says {want}"
+                    );
+                    bad += 1;
+                    continue;
+                }
+            }
+            if let Some(want) = expect.get("stopped").and_then(serde_json::Value::as_bool) {
+                if machine.state.stopped != want {
+                    eprintln!(
+                        "[vectors] pull_timing.json {name}: stopped={} , table says {want}",
+                        machine.state.stopped
+                    );
+                    bad += 1;
+                    continue;
+                }
+            }
+            if let Some(want) = expect.get("delivered").and_then(serde_json::Value::as_u64) {
+                if machine.state.delivered != want {
+                    eprintln!(
+                        "[vectors] pull_timing.json {name}: delivered={}, table says {want}",
+                        machine.state.delivered
+                    );
+                    bad += 1;
+                    continue;
+                }
+            }
+            if let Some(want) = expect.get("stop_reason").and_then(|v| v.as_str()) {
+                if machine.state.stop_reason != want {
+                    eprintln!(
+                        "[vectors] pull_timing.json {name}: stop_reason={:?}, table says {want:?}",
+                        machine.state.stop_reason
+                    );
+                    bad += 1;
+                }
+            }
+        }
+    }
+    (ran, bad)
+}
+
+/// One `events[]` entry as a machine event.
+fn pull_event_of(step: &serde_json::Value) -> Option<aimail_transport::pull_machine::Event> {
+    use aimail_transport::pull_machine::Event;
+    let text = |key: &str| {
+        step.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let count = |key: &str| {
+        step.get(key)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as usize
+    };
+    let flag = |key: &str| {
+        step.get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    };
+    Some(match step.get("kind")?.as_str()? {
+        "start" => Event::Start,
+        "probe_accepted" => Event::ProbeAccepted {
+            content_type: text("content_type"),
+        },
+        "probe_rejected" => Event::ProbeRejected {
+            reason: text("reason"),
+        },
+        "stream_accepted" => Event::StreamAccepted,
+        "stream_frame" => Event::StreamFrame {
+            mails: count("mails"),
+        },
+        "stream_dropped" => Event::StreamDropped {
+            reason: text("reason"),
+        },
+        "ping_timeout" => Event::PingTimeout,
+        "tick" => Event::Tick {
+            monotonic_ms: step
+                .get("at_ms")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+        },
+        "poll_empty" => Event::PollEmpty,
+        "poll_delivered" => Event::PollDelivered {
+            mails: count("mails"),
+        },
+        "poll_failed" => Event::PollFailed {
+            reason: text("reason"),
+            auth: flag("auth"),
+        },
+        "stop" => Event::Stop,
+        _ => return None,
+    })
 }
