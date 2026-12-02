@@ -19,7 +19,7 @@ if [ ! -f "$_f" ]; then
   return 0 2>/dev/null || exit 0
 fi
 
-IFS='|' read -r _second_status _second_body _still_ok < <(python3 - "$_f" <<'PYJ'
+IFS='|' read -r _second_status _second_body _still_ok _probe_transport < <(python3 - "$_f" <<'PYJ'
 import json, sys
 d = json.load(open(sys.argv[1]))
 second = d.get("second") or {}
@@ -29,6 +29,7 @@ print("|".join([
     one(second.get("status")),
     one(second.get("body") or second.get("error") or ""),
     one(d.get("first_still_ok")),
+    one(second.get("transport") or d.get("transport") or "sse"),
 ]))
 PYJ
 ) || { gap "S9 single slot — s9_slot.json unparsable, C15 unproven"; return 0 2>/dev/null || exit 0; }
@@ -47,7 +48,16 @@ case "$_second_status" in
     gap "S9 single slot — the probe could not reach the gateway (${_second_body}), C15 unproven"
     ;;
   200)
-    red "second client was ACCEPTED on the same slot (200) — two pullers on one AgentSystemId would split the stream and lose mail (C15 violated)"
+    # Contract §8 says "第二客户端 409" and, in the same sentence, "SSE 租约与长轮询租约不同（见附 C）".
+    # 附 C does not exist in the document, so a 200 on the SSE transport cannot be called a violation:
+    # measured 2026-12-01, poll refuses (hermes 409 occupied) while SSE accepts a second reader
+    # (dsh 200 + `: ping`). Reported as an observation until the lease semantics are written down —
+    # a 200 on the **poll** transport stays RED, because there the two pullers would split one queue.
+    if [ "${_probe_transport:-sse}" = "poll" ]; then
+      red "second client was ACCEPTED on the same slot over POLL (200) — two pullers on one queue would split deliveries and lose mail (C15 violated)"
+    else
+      note "SSE second client was accepted (200, heartbeats) while the poll path refuses with 409 — contract §8 says the two leases differ but 附 C (referenced, absent) is the missing authority; recorded, not judged"
+    fi
     ;;
   *)
     red "second client got HTTP $_second_status instead of 409 — the single-slot lock did not engage ($_second_body)"

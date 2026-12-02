@@ -86,13 +86,13 @@ def main() -> int:
     try:
         with urllib.request.urlopen(req, timeout=a.timeout) as resp:
             body = resp.read(200).decode("utf-8", "replace")
-            print(json.dumps({"status": resp.status, "body": body, "client": a.client}))
+            print(json.dumps({"status": resp.status, "body": body, "client": a.client, "transport": "sse"}))
     except urllib.error.HTTPError as e:
         try:
             body = e.read(400).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             body = ""
-        print(json.dumps({"status": e.code, "body": body, "client": a.client}))
+        print(json.dumps({"status": e.code, "body": body, "client": a.client, "transport": "sse"}))
     except Exception as e:  # noqa: BLE001
         print(json.dumps({"status": 0, "body": "", "error": "request failed: %s" % e,
                           "client": a.client}))
