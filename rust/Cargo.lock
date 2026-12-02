@@ -81,6 +81,7 @@ dependencies = [
  "aimail-ident",
  "aimail-route",
  "aimail-store",
+ "aimail-tools",
  "aimail-transport",
  "napi",
  "napi-derive",

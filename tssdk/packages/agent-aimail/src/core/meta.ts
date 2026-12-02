@@ -10,6 +10,7 @@
  * explosion. Replaces the former gateway agent_state msg:{mid} key (removed
  * gateway-side in the 2026-08-24 localization refactor).
  */
+import { kernel } from '../native.js'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
@@ -36,10 +37,9 @@ export function agentMailDir(email: string): string {
   return path.join(AIMAIL_HOME(), 'systems', sid, cleanAddr(email), 'mail')
 }
 
-/** meta/{first2}/{safe_mid}.json — first-2-char shard (256 buckets). */
+/** meta/{first2}/{safe_mid}.json — the shard rule is the kernel's (`meta_rel_path`). */
 export function localMetaPath(email: string, messageId: string): string {
-  const k = sanitizeMessageId(messageId)
-  return path.join(agentMailDir(email), 'meta', k.slice(0, 2), `${k}.json`)
+  return path.join(agentMailDir(email), kernel().metaRelPath(messageId)!)
 }
 
 /** threads/{first2}/{safe_tid}.json — same sharding strategy as meta. */
@@ -112,9 +112,9 @@ export async function saveLocalMeta(
   }
   try {
     const p = localMetaPath(email, mid)
-    await fs.mkdir(path.dirname(p), { recursive: true, mode: 0o700 })
+    await fs.mkdir(path.dirname(p), { recursive: true })
     const tmp = `${p}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 })
+    kernel().writePrivateText(tmp, JSON.stringify(payload, null, 2), false)
     await fs.chmod(tmp, 0o600)
     await fs.rename(tmp, p)
   } catch (e) {
@@ -245,7 +245,7 @@ export async function saveOutboundSnapshot(
   try {
     await fs.mkdir(snapshotDir, { recursive: true, mode: 0o700 })
     const tmp = `${snapshotPath}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 })
+    kernel().writePrivateText(tmp, JSON.stringify(payload, null, 2), false)
     await fs.chmod(tmp, 0o600)
     await fs.rename(tmp, snapshotPath)
     // Incremental FTS5 index AFTER the snapshot file is on disk.
@@ -291,7 +291,7 @@ export async function saveInboundSnapshot(
   try {
     await fs.mkdir(snapshotDir, { recursive: true, mode: 0o700 })
     const tmp = `${snapshotPath}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 })
+    kernel().writePrivateText(tmp, JSON.stringify(payload, null, 2), false)
     await fs.chmod(tmp, 0o600)
     await fs.rename(tmp, snapshotPath)
     // Incremental FTS5 index AFTER the snapshot file is on disk.

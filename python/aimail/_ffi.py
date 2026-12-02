@@ -70,6 +70,7 @@ write_binding_json = _core.write_binding_json
 write_private_text = _core.write_private_text
 find_binding_by_agent_id = _core.find_binding_by_agent_id
 scan_agent_scope_bindings = _core.scan_agent_scope_bindings
+append_private_text = _core.append_private_text
 route_decide = _core.route_decide
 evidence_line = _core.evidence_line
 tool_spec_json = _core.tool_spec_json

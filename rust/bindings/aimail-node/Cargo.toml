@@ -20,6 +20,7 @@ aimail-auth.workspace = true
 aimail-route.workspace = true
 aimail-transport.workspace = true
 aimail-store.workspace = true
+aimail-tools.workspace = true
 napi = { version = "2", default-features = false, features = ["napi4"] }
 napi-derive = "2"
 serde_json.workspace = true

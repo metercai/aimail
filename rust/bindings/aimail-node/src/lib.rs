@@ -173,6 +173,24 @@ pub fn scan_bindings_json(home: String, system_id: String) -> String {
     serde_json::Value::Array(docs).to_string()
 }
 
+/// Write a private file the way the store does: `0700` parent, `0600` at creation, atomic rename.
+#[napi]
+pub fn write_private_text(path: String, text: String, ensure_dir: bool) -> napi::Result<()> {
+    let target = std::path::PathBuf::from(path);
+    let result = if ensure_dir {
+        aimail_store::private::write_text(&target, text.as_bytes()).map(|_| ())
+    } else {
+        aimail_store::private::write_atomic(&target, text.as_bytes())
+    };
+    result.map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`).
+#[napi]
+pub fn meta_rel_path(message_id: String) -> Option<String> {
+    aimail_tools::ids::meta_rel_path(&message_id)
+}
+
 /// The shared tool spec, byte for byte.
 #[napi]
 pub fn tool_spec_json() -> String {

@@ -615,11 +615,8 @@ def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] =
 
 
 def append_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 0o700) -> None:
-    """Private log append (logs cannot be atomically replaced): tighten directory + create file with 0600."""
-    _ensure_private_dir(path.parent, ensure_dir_mode)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as f:
-        f.write(text)
+    """Private log append — the kernel sets the mode at creation (S7-L2)."""
+    _ffi.append_private_text(str(path), text, bool(ensure_dir_mode))
 
 
 def set_agent_context(agent_id: str, system_id: str = "") -> None:

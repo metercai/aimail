@@ -41,6 +41,35 @@ pub mod private {
     pub use crate::create_private_dirs as ensure_dir;
     pub use crate::write_private as write_atomic;
 
+    /// Append to a private file, creating it `0600` and its parent `0700`.
+    ///
+    /// A log cannot be replaced atomically — appending is the operation, and the mode has to be set at
+    /// creation, not after.
+    pub fn append_text(path: &Path, bytes: &[u8]) -> crate::StoreResult<()> {
+        use std::io::Write as _;
+        if let Some(parent) = path.parent() {
+            ensure_dir(parent)?;
+        }
+        #[cfg(unix)]
+        let file = {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .mode(0o600)
+                .open(path)
+        };
+        #[cfg(not(unix))]
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path);
+        let mut file = file.map_err(|error| crate::StoreError::Io(error, path.to_path_buf()))?;
+        file.write_all(bytes)
+            .map_err(|error| crate::StoreError::Io(error, path.to_path_buf()))?;
+        Ok(())
+    }
+
     /// Write `bytes` to `path` atomically, creating the parent as `0700` first.
     ///
     /// Returns the path, so a caller can keep its "return the Path" contract.

@@ -224,6 +224,19 @@ fn scan_agent_scope_bindings(home: &str, system_id: &str) -> PyResult<String> {
         .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
 }
 
+/// Append to a private file (ledger lines): `0700` parent, `0600` at creation.
+#[pyfunction]
+#[pyo3(signature = (path, text, ensure_dir=true))]
+fn append_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<()> {
+    let target = std::path::Path::new(path);
+    if ensure_dir {
+        aimail_store::private::ensure_dir(target.parent().unwrap_or(std::path::Path::new(".")))
+            .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))?;
+    }
+    aimail_store::private::append_text(target, text.as_bytes())
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -535,6 +548,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(find_binding_by_agent_id, m)?)?;
     m.add_function(wrap_pyfunction!(scan_agent_scope_bindings, m)?)?;
+    m.add_function(wrap_pyfunction!(append_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;

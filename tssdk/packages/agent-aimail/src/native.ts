@@ -63,6 +63,10 @@ export interface KernelNative {
   readBindingJson(home: string, systemId: string, address: string): string | null
   /** Every binding under one system as a JSON array, sorted by path. */
   scanBindingsJson(home: string, systemId: string): string
+  /** Write a private file (`0700` parent, `0600` at creation, atomic rename). */
+  writePrivateText(path: string, text: string, ensureDir: boolean): void
+  /** The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`). */
+  metaRelPath(messageId: string): string | null
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /** The pull loop handle (`step` / `stop` / `state`). */
