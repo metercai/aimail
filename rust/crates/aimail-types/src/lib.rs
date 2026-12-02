@@ -641,6 +641,102 @@ pub struct ConfirmRequest {
     pub summary: String,
 }
 
+// ---------------------------------------------------------------------------------------------
+// F27 — what the host did with one delivery (one vocabulary for six adapters)
+// ---------------------------------------------------------------------------------------------
+
+/// What a host did with one delivery.
+///
+/// **One type, three crates.** Before this lived here it existed twice — the transport loop's
+/// decision and (from R2) the host's session write — with different variant sets, which is exactly
+/// the "same contract, two vocabularies" drift the carrier migration removes. The values are the
+/// ones the shipped SDKs and the L2 fixtures already speak (`accepted` / skip / raise), plus the
+/// two the contract names for hosts that cannot confirm (`unconfirmed`, §8.3) and for hosts with no
+/// session model at all (`unsupported`, §11.3).
+///
+/// `Skipped` is the remediation plan's "refused, but it will fix itself" (`paused`, unknown
+/// target): the mail stays pending, is retried, and is **not** an error. A host that refuses for a
+/// reason that will not fix itself (policy, sandbox, no creatable session) reports `Failed`, so the
+/// operator sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "verdict")]
+pub enum HostVerdict {
+    /// Written into the target session.
+    Accepted {
+        /// Human-readable detail (never a secret).
+        #[serde(default)]
+        detail: String,
+    },
+    /// The host took it (queued / appended) but cannot prove it: ack, mark `unconfirmed`.
+    Unconfirmed {
+        /// Human-readable detail.
+        #[serde(default)]
+        detail: String,
+    },
+    /// Declined for a reason that will change by itself (`paused`, unknown target).
+    Skipped {
+        /// The host's reason word, verbatim (`paused` / `unknown`).
+        reason: String,
+    },
+    /// The host raised, or refused in a way that will not fix itself.
+    Failed {
+        /// Error text for the ledger line.
+        detail: String,
+    },
+    /// The host has no session model at all (contract §11.3): report, never pretend.
+    Unsupported {
+        /// Human-readable detail.
+        #[serde(default)]
+        detail: String,
+    },
+}
+
+impl HostVerdict {
+    /// Whether the loop must ack — only a delivery that landed may be acked (rule A4).
+    #[must_use]
+    pub fn requires_ack(&self) -> bool {
+        matches!(self, Self::Accepted { .. } | Self::Unconfirmed { .. })
+    }
+
+    /// Whether the id may stay in the dedup set (landed, or the host took it).
+    ///
+    /// `false` means "forget it": a skipped id must be re-pullable, otherwise a paused address that
+    /// is resumed never sees the mail it skipped.
+    #[must_use]
+    pub fn keep_seen(&self) -> bool {
+        self.requires_ack()
+    }
+
+    /// Whether this counts as an error in the loop's stats.
+    #[must_use]
+    pub fn counts_as_error(&self) -> bool {
+        matches!(self, Self::Failed { .. } | Self::Unsupported { .. })
+    }
+
+    /// A stable token for the state line and the ledger.
+    #[must_use]
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::Accepted { .. } => "accepted",
+            Self::Unconfirmed { .. } => "unconfirmed",
+            Self::Skipped { .. } => "skipped",
+            Self::Failed { .. } => "failed",
+            Self::Unsupported { .. } => "unsupported",
+        }
+    }
+
+    /// The detail or reason, whatever the variant.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Accepted { detail }
+            | Self::Unconfirmed { detail }
+            | Self::Failed { detail }
+            | Self::Unsupported { detail } => detail,
+            Self::Skipped { reason } => reason,
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     // Test code may assert hard: a failed expectation is the point.
@@ -648,6 +744,43 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn only_landed_verdicts_are_acked_and_kept_seen() {
+        let accepted = HostVerdict::Accepted {
+            detail: "session s1".into(),
+        };
+        let unconfirmed = HostVerdict::Unconfirmed {
+            detail: "queued".into(),
+        };
+        let skipped = HostVerdict::Skipped {
+            reason: "paused".into(),
+        };
+        let failed = HostVerdict::Failed {
+            detail: "sandbox".into(),
+        };
+        let unsupported = HostVerdict::Unsupported {
+            detail: "no session model".into(),
+        };
+        assert!(accepted.requires_ack() && accepted.keep_seen());
+        assert!(unconfirmed.requires_ack(), "§8.3: taken but unprovable");
+        for verdict in [&skipped, &failed, &unsupported] {
+            assert!(
+                !verdict.requires_ack(),
+                "{} must stay pending",
+                verdict.token()
+            );
+            assert!(
+                !verdict.keep_seen(),
+                "{} must be re-pullable next round",
+                verdict.token()
+            );
+        }
+        assert!(!accepted.counts_as_error());
+        assert!(!skipped.counts_as_error(), "paused is not a failure");
+        assert!(failed.counts_as_error());
+        assert!(unsupported.counts_as_error());
+        assert_eq!(skipped.detail(), "paused");
+    }
     fn binding_json() -> serde_json::Value {
         serde_json::json!({
             "email": "a@test.local",

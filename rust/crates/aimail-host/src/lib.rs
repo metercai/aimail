@@ -15,8 +15,17 @@
 //!   (feature surface, reported to the four frontends)
 //!
 //! They are not interchangeable and must not be merged into one struct.
+//! The four carrier ports (F25–F28) live in [`carrier`]: clock, ledger, session, context. They are
+//! what the pull loop needs from a host, and their shapes are frozen with the DID ports.
 
-#![forbid(unsafe_code)]
+pub mod carrier;
+pub mod fake;
+
+pub use carrier::{
+    ClockPort, ContextPort, HostContext, HostVerdict, LedgerPort, ManualClock, SessionPort,
+    SessionState, SystemClock,
+};
+pub use fake::FakeHost;
 
 use aimail_types::{AnchorRecord, ConfirmRequest, KeyPurpose, KeyRef, PublicKey, Reason};
 use serde::{Deserialize, Serialize};

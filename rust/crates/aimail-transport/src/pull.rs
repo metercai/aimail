@@ -24,6 +24,8 @@
 #![forbid(unsafe_code)]
 
 /// Default poll interval (milliseconds), mirroring `aimail_base.DEFAULT_PULL_INTERVAL_MS`.
+use aimail_types::HostVerdict;
+
 pub const DEFAULT_PULL_INTERVAL_MS: i64 = 30_000;
 
 /// Default batch size, mirroring `aimail_base.DEFAULT_PULL_LIMIT`.
@@ -490,25 +492,10 @@ mod pacing_tests {
 
 /// What the host said it did with one delivery, and what the loop must do about it.
 ///
-/// Transcribed from `_deliver_batches`'s three documented outcomes (three-client parity with the
-/// TS `deliverBatches` / `PullDeliveryResult`). This is the pending→ack chain's decision point: it
-/// is where "acknowledge", "retry", and "leave it for next round" are told apart.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HostVerdict {
-    /// The host took the mail (`None`/void, or `{"status": "accepted"}`).
-    Accepted,
-    /// The host declined for a reason that will change by itself: `paused` or `unknown`.
-    Skipped {
-        /// The host's reason word, verbatim.
-        reason: String,
-    },
-    /// The host failed (raised). The mail stays pending server-side.
-    Failed {
-        /// The error text, for the log line.
-        detail: String,
-    },
-}
-
+/// The verdict itself lives in `aimail-types` ([`aimail_types::HostVerdict`]) because the host port
+/// produces it, this loop judges it, and the engine records it: one vocabulary, three readers.
+/// What is local here is the *decision*: this is the pending→ack chain's only decision point,
+/// where "acknowledge", "retry", and "leave it for next round" are told apart.
 /// What the loop does after one delivery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AckDecision {
@@ -526,24 +513,15 @@ pub struct AckDecision {
 
 impl AckDecision {
     /// Decide for one host verdict.
+    ///
+    /// The judgement itself lives on `HostVerdict` (one vocabulary for host/loop/engine); this is
+    /// the loop's view of the same three questions.
     #[must_use]
     pub fn of(verdict: &HostVerdict) -> Self {
-        match verdict {
-            HostVerdict::Accepted => Self {
-                ack: true,
-                error: false,
-                keep_seen: true,
-            },
-            HostVerdict::Skipped { .. } => Self {
-                ack: false,
-                error: false,
-                keep_seen: false,
-            },
-            HostVerdict::Failed { .. } => Self {
-                ack: false,
-                error: true,
-                keep_seen: false,
-            },
+        Self {
+            ack: verdict.requires_ack(),
+            error: verdict.counts_as_error(),
+            keep_seen: verdict.keep_seen(),
         }
     }
 
@@ -581,10 +559,26 @@ mod ack_tests {
 
     use super::*;
 
+    fn accepted() -> HostVerdict {
+        HostVerdict::Accepted {
+            detail: String::new(),
+        }
+    }
+
     #[test]
     fn accepted_is_acked_and_stays_seen() {
-        let decision = AckDecision::of(&HostVerdict::Accepted);
+        let decision = AckDecision::of(&accepted());
         assert!(decision.ack && !decision.error && decision.keep_seen);
+    }
+
+    #[test]
+    fn an_unconfirmed_delivery_is_still_acked() {
+        // §8.3: the host took the mail but cannot prove it. The risk was accepted at activation,
+        // so the mail must not be pulled again just because the proof is missing.
+        let decision = AckDecision::of(&HostVerdict::Unconfirmed {
+            detail: "queued".into(),
+        });
+        assert!(decision.ack && decision.keep_seen && !decision.error);
     }
 
     #[test]
@@ -619,9 +613,22 @@ mod ack_tests {
     }
 
     #[test]
+    fn an_unsupported_host_is_visible_as_an_error() {
+        let decision = AckDecision::of(&HostVerdict::Unsupported {
+            detail: "no session model".into(),
+        });
+        assert!(!decision.ack);
+        assert!(
+            decision.error,
+            "a host that cannot deliver must show up in the state line, not vanish"
+        );
+        assert!(!decision.keep_seen);
+    }
+
+    #[test]
     fn a_mixed_batch_acks_only_what_landed() {
         let (acks, errors, forget) = AckDecision::summarise([
-            (1, HostVerdict::Accepted),
+            (1, accepted()),
             (
                 2,
                 HostVerdict::Skipped {
@@ -634,7 +641,7 @@ mod ack_tests {
                     detail: "boom".into(),
                 },
             ),
-            (4, HostVerdict::Accepted),
+            (4, accepted()),
         ]);
         assert_eq!(
             acks,

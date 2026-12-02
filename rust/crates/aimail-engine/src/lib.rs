@@ -22,8 +22,8 @@
 #![forbid(unsafe_code)]
 
 use aimail_route::RouteDecision;
-use aimail_transport::pull::{HostVerdict, PullFailure};
-use aimail_types::{DeliverOutcome, Reason};
+use aimail_transport::pull::PullFailure;
+use aimail_types::{DeliverOutcome, HostVerdict, Reason};
 
 /// What one delivery attempt amounts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +55,9 @@ impl DeliveryPlan {
         }
 
         match verdict {
-            HostVerdict::Accepted => {
+            // `Unconfirmed` is a delivered mail that the host cannot prove (§8.3): the outcome is
+            // the same one, with the caveat carried by `decision.reason()`.
+            HostVerdict::Accepted { .. } | HostVerdict::Unconfirmed { .. } => {
                 let outcome = DeliverOutcome::Delivered {
                     reason: decision.reason(),
                 };
@@ -73,7 +75,7 @@ impl DeliveryPlan {
                 retry: true,
                 marker: Some("deferred"),
             },
-            HostVerdict::Failed { .. } => Self {
+            HostVerdict::Failed { .. } | HostVerdict::Unsupported { .. } => Self {
                 outcome: None,
                 ack: false,
                 retry: true,
@@ -105,6 +107,12 @@ mod tests {
     use super::*;
     use aimail_route::{RefusalReason, RouteDecision};
 
+    fn accepted() -> HostVerdict {
+        HostVerdict::Accepted {
+            detail: String::new(),
+        }
+    }
+
     fn followup() -> RouteDecision {
         RouteDecision::Followup {
             session_id: "s1".into(),
@@ -113,7 +121,7 @@ mod tests {
 
     #[test]
     fn an_accepted_delivery_is_acked() {
-        let plan = DeliveryPlan::of(&followup(), &HostVerdict::Accepted);
+        let plan = DeliveryPlan::of(&followup(), &accepted());
         assert_eq!(
             plan.outcome,
             Some(DeliverOutcome::Delivered { reason: None })
@@ -163,7 +171,7 @@ mod tests {
                 reason: RefusalReason::Paused,
             },
             // even if a host somehow said it accepted
-            &HostVerdict::Accepted,
+            &accepted(),
         );
         assert_eq!(
             plan.outcome,
@@ -182,7 +190,7 @@ mod tests {
             &RouteDecision::New {
                 abandoned_anchor: Some("anchor-old".into()),
             },
-            &HostVerdict::Accepted,
+            &accepted(),
         );
         assert!(plan.ack, "the mail did land (in a new session)");
         assert_eq!(
@@ -214,7 +222,7 @@ mod tests {
         let gone = RouteDecision::Gone {
             previous: "sess-old".into(),
         };
-        let plan = DeliveryPlan::of(&gone, &HostVerdict::Accepted);
+        let plan = DeliveryPlan::of(&gone, &accepted());
         assert_eq!(plan.marker, Some("session-gone"));
         assert_eq!(
             gone.evidence_line("<root@test.local>", "anchor-new", Some("sess-new")),

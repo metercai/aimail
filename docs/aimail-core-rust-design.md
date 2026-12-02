@@ -397,7 +397,36 @@ pub trait Confirm: Send + Sync {                   // F22（规范 §2.2：绑�
 
 // 上述端口引用的 KeyPurpose / KeyRef / PublicKey / AnchorRecord / ConfirmRequest 全部定义在
 // aimail-types（不在此文件另立类型），以免 4 个前端各出现一份形状不同的结构。
-```
+
+### 5.6 载体端口形状表（F25–F28，R2 已落地）
+
+循环所需的地基只有这四个（迁移 §3.2 的 F25–F28）。它们**已经实现**在 `aimail-host`
+（`carrier` + `fake` 两个模块），形状与 F20–F22 一样冻结：`cargo xtask freeze` 会编译一份实现，
+改签名即红。字段与判据：
+
+| 端口 | 方法 | 语义要点（判据） |
+|---|---|---|
+| `ClockPort` | `now_ms()` / `monotonic_ms()` / `sleep_ms(ms)` | **两只表**：`now_ms` 只用于时间戳（要与网关同墙钟），`monotonic_ms` 只用于退避、租约、轮换（钟被校时不跳变）。`sleep_ms` 不是取消点：循环在短等待之间自查 stop，避免 `stop()` 卡一整个退避 |
+| `LedgerPort` | `line(template, fields)` | `LedgerTemplate` 的字段是私有的，**只能**取自 `aimail-contract::ledger` 的常量；渲染由 `LedgerTemplate::render` 完成，漏填的占位符**留在行里可见**（`{reason}`），不静默变空 |
+| `SessionPort` | `exists(&key) -> Option<bool>` / `write(&key, body) -> HostVerdict` | `exists` 是三态：`Some(true)` 在、`Some(false)` 已消失、`None` **判不了**；`SessionState::of` 是唯一判定点，`None` ⇒ `Unknown` ⇒ `is_gone()==false`（S5）。`write` 四态见下 |
+| `ContextPort` | `context() -> HostContext` | 只读；字段全 `Option`/可空，`HostContext::default()` 是合法上下文（缺失即降级，不 panic）；`persona` 只有在 `personas_supported` 时才渲染 |
+
+`HostVerdict` 四态与 ack 的关系（与契约 A4 同构，任何一侧不得自行发明）：
+
+| 值 | 含义 | ack |
+|---|---|---|
+| `Accepted` | 已写入目标会话 | 是 |
+| `Unconfirmed` | 宿主收下了（入队/append），但无法回读确认 | 是（§8.3 风险接受档） |
+| `Refused` | 宿主拒绝（无会话、策略、沙箱） | **否**，邮件保持 pending 并重试 |
+| `Unsupported` | 该宿主根本没有会话模型（§11.3） | **否**，由引擎上报而不是假装投递 |
+
+`FakeHost`（`aimail-host::fake`）把四个端口合成一个可脚本对象：手动时钟、内存台账、可预设的会话存在性
+与写入判定、可替换的上下文。时序向量（`pull_timing.json`，R3-c）就是用它回放
+“connect → frame → deliver → ack → drop → poll → takeover → stop”，因此“循环只在某个宿主里才对”的
+漂移会先在这一层红。
+
+**载体端口不属于 §5.5 的 DID 预留面**：§5.5 是 M1 定形状、M2 起实现的端口（密钥/锚点/确认），
+本节是 M1 就要接线的循环端口。两者都在 `aimail-host`，但一个是“将来要用的形状”，一个是“现在就在跑的接口”。
 
 ---
 

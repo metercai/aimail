@@ -51,6 +51,10 @@ pub const CONTENT_V1_FIRST_LINE: &str = "Content-v1";
 
 /// Reason/error codes the mail layer emits (spec §8). Values are the wire strings, so they are
 /// compared by the gate and by the gateway.
+/// Evidence-line templates for the pull loop (F26): the ledger may only carry these.
+pub mod ledger;
+
+/// Error codes the mail layer reports (spec §5), snake_case and stable.
 pub mod codes {
     /// No signature header at all — accepted as-is (mixed-state compatibility).
     pub const DID_ABSENT: &str = "did_absent";
