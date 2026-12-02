@@ -2376,7 +2376,10 @@ def replay_inbound_delivery(cfg, mail: dict, url: str, secret: str,
             "pulled delivery %r carries no JSON payload — not acking"
             % (mail.get("id"),))
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    sig = hmac.new(str(secret).encode(), body, hashlib.sha256).hexdigest()
+    # This signs the *host's* own inbound webhook (the host verifies it with its own secret); the
+    # gateway never sees it, so it is host wiring, not contract transport. The gateway-facing v1
+    # signature is the kernel's (`_ffi.compute_api_signature`).
+    sig = hmac.new(str(secret).encode(), body, hashlib.sha256).hexdigest()  # carrier-allowed: host webhook, not gateway
     req = urllib.request.Request(
         url, data=body, method="POST",
         headers={"Content-Type": "application/json; charset=utf-8",
