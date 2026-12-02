@@ -58,6 +58,11 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # refused, so any ack after this point is the host still doing its job.
   acked_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
   acked_before="${acked_before:-0}"
+  # Whether the host even SAW the mail is a separate fact from whether it acked it: "no ack" caused by
+  # "never arrived" is a fixture/transport problem, not "the refusal broke the holder" (measured on
+  # openclaw 2026-12-02: audit stops before the injection).
+  inbound_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/audit.log" 2>/dev/null || true)"
+  inbound_before="${inbound_before:-0}"
 
   # The injection must be accepted before it can prove anything: a sender outside the whitelist is
   # refused by the SMTP server (measured on pi 2026-12-01: 550 Sender not whitelisted) and the missing
@@ -76,8 +81,10 @@ m = EmailMessage()
 m["From"] = "ext-sender@example.com"
 m["To"] = addr
 m["Subject"] = "S9 slot probe"
-m["Message-ID"] = "<s9-slot@example.com>"
-m.set_content("single-slot probe <s9-slot@example.com>")
+import os, time
+mark = "s9-%d-%d" % (os.getpid(), int(time.time()))
+m["Message-ID"] = "<%s@example.com>" % mark
+m.set_content("single-slot probe <%s@example.com>" % mark)
 try:
     s = smtplib.SMTP("127.0.0.1", port, timeout=20)
     s.send_message(m)
@@ -103,7 +110,7 @@ PY
 
   # Bounded wait for one more ack (the watcher feeds audit.log while the journey runs).
   local i=0
-  while [ "$i" -lt 180 ]; do
+  while [ "$i" -lt 300 ]; do
     acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
     acked_after="${acked_after:-0}"
     [ "$acked_after" -gt "$acked_before" ] 2>/dev/null && break
@@ -122,10 +129,15 @@ PY
     wait "$kick_pid" 2>/dev/null || true
   fi
 
-  python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" <<'PY' >/dev/null 2>&1 || true
+  inbound_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/audit.log" 2>/dev/null || true)"
+  inbound_after="${inbound_after:-0}"
+
+  python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" "$inbound_before" "$inbound_after" <<'PY' >/dev/null 2>&1 || true
 import json, os, sys
 out, before, after = sys.argv[1], int(sys.argv[2] or 0), int(sys.argv[3] or 0)
 pull_scope = sys.argv[4] if len(sys.argv) > 4 else "continuous"
+inbound_before = int(sys.argv[5] or 0) if len(sys.argv) > 5 else 0
+inbound_after = int(sys.argv[6] or 0) if len(sys.argv) > 6 else 0
 try:
     second = json.load(open(os.path.join(out, "s9_second.json"), encoding="utf-8"))
 except Exception:
@@ -143,7 +155,8 @@ json.dump({"second": second, "first_still_ok": first_still_ok,
            # A turn-scoped host holds the slot only inside a turn, so "the holder kept delivering"
            # cannot be observed from here at all. Recording the property lets the case say GAP
            # (not proven) instead of RED (product defect) — they are not the same claim.
-           "pull_scope": pull_scope},
+           "pull_scope": pull_scope,
+           "inbound_before": inbound_before, "inbound_after": inbound_after},
           open(os.path.join(out, "s9_slot.json"), "w", encoding="utf-8"), indent=2)
 PY
   return 0

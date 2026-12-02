@@ -19,7 +19,7 @@ if [ ! -f "$_f" ]; then
   return 0 2>/dev/null || exit 0
 fi
 
-IFS='|' read -r _second_status _second_body _still_ok _probe_transport _pull_scope < <(python3 - "$_f" <<'PYJ'
+IFS='|' read -r _second_status _second_body _still_ok _probe_transport _pull_scope _in_before _in_after < <(python3 - "$_f" <<'PYJ'
 import json, sys
 d = json.load(open(sys.argv[1]))
 second = d.get("second") or {}
@@ -31,6 +31,8 @@ print("|".join([
     one(d.get("first_still_ok")),
     one(second.get("transport") or d.get("transport") or "sse"),
     one(d.get("pull_scope") or "continuous"),
+    one(d.get("inbound_before")),
+    one(d.get("inbound_after")),
 ]))
 PYJ
 ) || { gap "S9 single slot — s9_slot.json unparsable, C15 unproven"; return 0 2>/dev/null || exit 0; }
@@ -75,6 +77,10 @@ case "$_still_ok" in
       # not whitelisted), so "no ack" says nothing about the host. Judging this RED reports a product
       # defect that does not exist — the same shape as reading a stale snapshot as evidence.
       gap "S9 single slot — the injection was refused by the fixture, so whether the refusal disturbed the holder is NOT judged (see s9_inject.log)"
+    elif [ "$_second_status" = "409" ] && [ "${_in_after:-0}" -le "${_in_before:-0}" ] 2>/dev/null; then
+      # The mail never showed up in the host's own ledger: it was refused or lost before reaching the
+      # host (transport, whitelist, arming). That cannot prove "the refusal broke the holder".
+      gap "S9 single slot — refusal proven, but the injected mail never reached the host (inbound ${_in_before}→${_in_after}): C15 后半条 unattributable"
     elif [ "$_second_status" = "409" ] && [ "${_pull_scope:-continuous}" = "turn" ]; then
       # This host drains the mailbox inside a turn, so an injected mail has nothing to pick it up until
       # a turn runs. The refusal was proven above; "the holder is unaffected" is simply not observable
@@ -82,7 +88,7 @@ case "$_still_ok" in
       # would claim a check that never ran.
       gap "S9 single slot — refusal proven, but this host pulls only inside a turn: 'the holder kept delivering' is NOT observable from the harness (C15 后半条 unproven on turn-scoped hosts)"
     elif [ "$_second_status" = "409" ]; then
-      red "the first client stopped delivering after a second client was refused the slot — the refusal broke the holder (C15 violated)"
+      red "the first client stopped delivering after a second client was refused the slot (inbound ${_in_before}→${_in_after}, acks unchanged) — the refusal broke the holder (C15 violated)"
     else
       gap "S9 single slot — the first client did not ack after the attempt, but no refusal was observed either (probe status ${_second_status}); unattributable"
     fi

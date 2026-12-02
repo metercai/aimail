@@ -25,7 +25,11 @@ V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # slot.sh runs this in the background and waits for a sentinel 409 before it probes.
 slot_kick() {
   local out="$1" ctr
+  # Diagnostics first: the earlier "No such container" happened while the container was provably
+  # alive (s9_go_seen.log), so the next run must record what docker itself sees at this instant.
+  docker ps -a --format '{{.Names}} {{.Status}}' > "$out/s9_ps_kick.txt" 2>&1 || true
   ctr="$(cat "$out/container_name" 2>/dev/null)"
+  echo "container_name=$ctr" >> "$out/s9_ps_kick.txt"
   [ -n "$ctr" ] || { echo "slot_kick: no container_name recorded"; exit 4; }
   docker exec "$ctr" bash -lc '
     set -u
@@ -33,7 +37,7 @@ slot_kick() {
     URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
     [ -n "$URL" ] || { echo "slot_kick: no web url in the container"; exit 4; }
     printf "Check your AIMail mailbox now. If new mail arrives, read it and reply to the sender. Stay available and keep checking until this turn ends.\n" > /tmp/s9_prompt.txt
-    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=240 DSH_KEEPALIVE_TICKS=1 \
+    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=120 DSH_KEEPALIVE_TICKS=1 \
       python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_prompt.txt
   '
 }
@@ -42,7 +46,9 @@ slot_kick() {
 # one more turn is what pulls and acks it. Same container, same session store, different prompt file.
 slot_kick_drain() {
   local out="$1" ctr
+  docker ps -a --format '{{.Names}} {{.Status}}' > "$out/s9_ps_drain.txt" 2>&1 || true
   ctr="$(cat "$out/container_name" 2>/dev/null)"
+  echo "container_name=$ctr" >> "$out/s9_ps_drain.txt"
   [ -n "$ctr" ] || { echo "slot_kick_drain: no container_name recorded"; exit 4; }
   docker exec "$ctr" bash -lc '
     set -u
@@ -151,8 +157,11 @@ PY
         # Do not exit on the flag alone: echo once so a missing flag is visible in the container log.
         echo "s9_go seen after ${i}s" >> /out/s9_go_seen.log
         : > /out/s9_waited
+        # The bound must outlast the whole check, including a kick turn (measured 2026-12-01: the
+        # kick ran ~200 s and the 300 s bound expired while the check was still running, so the
+        # container vanished mid-check and the drain found nothing to exec into).
         i=0
-        while [ ! -f /out/s9_done ] && [ $i -lt 300 ]; do i=$((i+1)); sleep 1; done
+        while [ ! -f /out/s9_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
       fi
       # s6 (contract C8) — placed AFTER the if/else: the branch above differs per configuration and
       # the first attempt sat in the branch that these runs never take (measured: ready existed,

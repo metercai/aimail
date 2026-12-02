@@ -182,6 +182,55 @@ PY
   return 0
 }
 
+_pi_live_start() {  # _pi_live_start <out>
+  # A live rpc session is what holds the single slot: the extension arms the pull on load and keeps
+  # it while the process lives. s9 needs exactly this — without a running host the probe walks into
+  # an empty slot (measured 2026-12-01: 200 + heartbeats, and "C15 never exercised").
+  local out="$1" hdir="$out/home"
+  mkdir -p "$hdir"
+  rm -f "$out/pi.fifo"; mkfifo "$out/pi.fifo"
+  ( sleep 600 > "$out/pi.fifo" & ) 2>/dev/null || true
+  local name="l2pi-live-$$"
+  printf '%s\n' "$name" > "$out/pi-live.name"
+  docker run --rm -i --network host --name "$name" \
+    -e "LLM_API_KEY=${LLM_API_KEY:?}" \
+    -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
+    -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
+    -v "${SDK_TARBALL_DIR:?}:/tmp/sdk:ro" -v "$out:/out" \
+    --entrypoint bash "$PI_IMAGE" -lc '
+      set -u
+      export HOME=/root
+      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      pi install /root/pkg/package >/tmp/install.log 2>&1 || true
+      mkdir -p /root/ws && cd /root/ws
+      exec pi --mode rpc
+    ' >"$out/pi-live.log" 2>&1 <"$out/pi.fifo" &
+  echo $! > "$out/pi-live.pid"
+  ledger_watch_start "$name" "$out" /root/.aimail/systems
+  local _i pid; pid="$(cat "$out/pi-live.pid")"
+  for _i in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || break
+    ledger_has "$out/audit.log" stream && break
+    sleep 2
+  done
+  kill -0 "$pid" 2>/dev/null || echo "live session exited during boot (see $out/pi-live.log)" >> "$out/inject.log"
+}
+
+_pi_live_stop() {  # _pi_live_stop <out>
+  local out="$1" name="" pid=""
+  [ -f "$out/pi-live.name" ] && name="$(cat "$out/pi-live.name")"
+  [ -f "$out/pi-live.pid" ] && pid="$(cat "$out/pi-live.pid")"
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  [ -n "$name" ] && docker rm -f "$name" >/dev/null 2>&1 || true
+  sleep 1
+}
+
+# C15's second half on this host: the LIVE SESSION is the puller (the delivery stage proves it —
+# inject while `pi --mode rpc` is up and the mail gets acked). So there is deliberately no
+# `slot_kick_drain` here: stopping the session to run a turn would stop the only thing that can
+# pull. The first version did exactly that and reported `still_ok=0` (measured 2026-12-01).
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
@@ -226,7 +275,14 @@ host_journey() {
   # was ever pulled, so a long-lived rpc session cannot demonstrate C8/C17 on this host.
   # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
   case " ${STAGES:-} " in
-  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  *" s9 "*)
+    # The host must be RUNNING for C15 to mean anything: start the live rpc session, let the
+    # extension arm the pull (ledger `event=stream`), then probe. The drain hook inside slot_check
+    # stops it and runs one turn to ack the injected mail.
+    _pi_live_start "$out"
+    slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    _pi_live_stop "$out"
+    ;;
   esac
 
   case " ${STAGES:-} " in
