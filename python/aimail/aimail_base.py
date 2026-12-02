@@ -2029,27 +2029,14 @@ def existing_binding_webhook_secret(system_id: str, email: str) -> str:
     return str(d.get("webhook_secret") or "").strip()
 
 
-def write_binding_config(path, cfg) -> None:
-    """Atomically rewrite a binding in the **existing binding format** (private 0600).
+# S7-L2: the *field policy* ("which keys may a binding file carry, and where does webhook_secret sit") is
+# the binding format, so it lives next to the format (`BindingDoc::persistable`). What is left here is one
+# call: build the document the caller has, let the kernel drop its bookkeeping and write it `0600`.
+def _write_binding_config(path, cfg) -> None:
+    _ffi.write_binding_config_json(str(path), json.dumps(dict(cfg or {}), ensure_ascii=False))
 
-    The format is byte-for-byte identical to ``save_agent_config`` / TS ``saveBinding`` (JSON indent=2,
-    UTF-8 original, trailing newline, tmp+rename, 0600 —— use ``atomic_write_private``, i.e., private
-    persistence, eliminating any global-readable window from "write then chmod"). Internal fields (prefixed with ``_``,
-    e.g., ``_config_path``) are not persisted; ``webhook_secret`` follows ``api_key`` (consistent with
-    ``saveBinding`` has the same relative position of webhook_url/webhook_secret to api_key).
-    """
-    src = cfg if isinstance(cfg, dict) else {}
-    fields: Dict[str, object] = {}
-    for k, v in src.items():
-        if str(k).startswith("_"):
-            continue
-        fields[k] = v
-        if k == "api_key" and src.get("webhook_secret"):
-            fields["webhook_secret"] = src["webhook_secret"]
-    if src.get("webhook_secret") and "webhook_secret" not in fields:
-        fields["webhook_secret"] = src["webhook_secret"]
-    atomic_write_private(Path(path),
-                         json.dumps(fields, indent=2, ensure_ascii=False) + "\n")
+
+write_binding_config = _write_binding_config
 
 
 def ensure_binding_webhook_secret(cfg) -> dict:

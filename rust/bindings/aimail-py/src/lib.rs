@@ -237,6 +237,20 @@ fn append_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<()>
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
 
+/// Persist a binding document at an explicit path: field policy + atomic `0600` write.
+///
+/// The policy (drop `_`-prefixed bookkeeping, keep `webhook_secret` beside `api_key`) is the *binding
+/// format*, so it lives next to the format rather than in whichever language happens to write the file.
+#[pyfunction]
+fn write_binding_config_json(path: &str, json_text: &str) -> PyResult<String> {
+    let doc = aimail_store::binding::BindingDoc::parse(json_text.as_bytes())
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+    let target = std::path::Path::new(path);
+    aimail_store::private::write_text(target, doc.persistable().render().as_bytes())
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
 /// The archive name for a binding path (same directory, the caller's suffix).
 ///
 /// The suffix stays the caller's constant: it is the same one the reader looks for, and duplicating it in
@@ -561,6 +575,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scan_agent_scope_bindings, m)?)?;
     m.add_function(wrap_pyfunction!(append_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(archived_binding_path, m)?)?;
+    m.add_function(wrap_pyfunction!(write_binding_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;

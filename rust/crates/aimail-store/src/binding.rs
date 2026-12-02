@@ -285,6 +285,34 @@ impl BindingDoc {
         let want = gateway_url.trim_end_matches('/');
         want.is_empty() || self.text("gateway_url").trim_end_matches('/') == want
     }
+
+    /// The fields that may be persisted, as a document.
+    ///
+    /// Two rules, and both are about what a *file* may say rather than what a runtime object knows:
+    /// keys starting with `_` are the caller's bookkeeping (`_config_path` and friends) and are never
+    /// written; `webhook_secret` follows `api_key`, because the two are the same capability issued at the
+    /// same moment and a reader that finds one expects the other next to it.
+    #[must_use]
+    pub fn persistable(&self) -> Self {
+        let mut fields = JsonObject::new();
+        for (key, value) in &self.fields {
+            if key.starts_with('_') {
+                continue;
+            }
+            fields.insert(key.clone(), value.clone());
+            if key == "api_key" {
+                if let Some(secret) = self.fields.get("webhook_secret") {
+                    fields.insert("webhook_secret".to_string(), secret.clone());
+                }
+            }
+        }
+        if let Some(secret) = self.fields.get("webhook_secret") {
+            fields
+                .entry("webhook_secret".to_string())
+                .or_insert_with(|| secret.clone());
+        }
+        Self { fields }
+    }
 }
 
 /// The `shared_addr_` prefix a V1 activation system carries (a gateway-side fact).
