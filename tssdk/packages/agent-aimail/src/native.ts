@@ -55,6 +55,8 @@ export interface KernelNative {
     body: Buffer,
     timestampMs: number,
   ): string[] | null
+  /** `asid_<32 hex>` from the agent home and the machine fingerprint. */
+  deriveAgentSystemId(agentHome: string, hardwareFingerprint: string): string
   /** The binding file path for one address, as the layout decides it. */
   bindingPath(home: string, systemId: string, address: string): string
   /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */

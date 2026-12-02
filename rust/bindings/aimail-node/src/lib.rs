@@ -72,6 +72,19 @@ pub fn thread_root(payload_json: String, headers_json: String) -> napi::Result<S
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
+/// `asid_<32 hex>` from the agent home and the machine fingerprint.
+///
+/// The host still supplies both inputs (its home, its fingerprint seam); the derivation — which is what
+/// must never drift, because two hosts that derive the same id aggregate each other's mail — is here.
+#[napi]
+pub fn derive_agent_system_id(
+    agent_home: String,
+    hardware_fingerprint: String,
+) -> napi::Result<String> {
+    aimail_ident::derive_agent_system_id(&agent_home, &hardware_fingerprint)
+        .map_err(|error| napi::Error::from_reason(format!("agent system id: {error}")))
+}
+
 /// The deterministic hermes `chat_id` for a thread root.
 #[napi]
 pub fn chat_id(root: String, anchor: String) -> String {

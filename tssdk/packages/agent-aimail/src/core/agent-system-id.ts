@@ -6,10 +6,9 @@
  * it only as the SSE aggregation client identity. The derivation is pure given
  * its inputs so tests and restarts are deterministic.
  */
-import { createHash } from 'node:crypto'
+import { kernel } from '../native.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
-import * as path from 'node:path'
 
 export interface AgentSystemIdInputs {
   /** Stable host/agent home (e.g. ~/.dsh, ~/.openclaw, ~/.pi). */
@@ -19,18 +18,12 @@ export interface AgentSystemIdInputs {
 }
 
 /** Pure derivation, exposed for tests and host-specific fingerprint seams. */
-export function deriveAgentSystemId(inputs: AgentSystemIdInputs): string {
-  const home = path.resolve(inputs.agentHome.trim() || '/')
-  const fp = inputs.hardwareFingerprint.trim()
-  if (!fp) throw new Error('agent system id: empty hardware fingerprint')
-  const digest = createHash('sha256')
-    .update('aimail-agent-system-v1\0')
-    .update(home)
-    .update('\0')
-    .update(fp)
-    .digest('hex')
-  return `asid_${digest.slice(0, 32)}`
-}
+// S7-L1: the derivation is the kernel's. What stays here is the host seam: which home and which
+// fingerprint to use (`AIMAIL_AGENT_HOME`, `AIMAIL_HARDWARE_FINGERPRINT`, the machine id) — that is host
+// introspection, and the kernel is not allowed to do I/O for it.
+export const deriveAgentSystemId = (inputs: AgentSystemIdInputs): string =>
+  kernel().deriveAgentSystemId(inputs.agentHome, inputs.hardwareFingerprint)
+
 
 async function readMachineId(): Promise<string> {
   for (const p of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {

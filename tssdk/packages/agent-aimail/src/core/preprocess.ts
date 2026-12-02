@@ -861,7 +861,11 @@ export async function processInboundMail(
  */
 export function verifySignature(rawBody: Buffer | string, signature: string, secret: string): boolean {
   if (!signature || !secret) return false
-  const expected = createHmac('sha256', secret).update(rawBody).digest('hex')
+  // carrier-allowed: this verifies the *host's own* in-process inbound route (openclaw/dsh hand mail to
+  // the SDK over an HTTP route inside the host process, signed with the host's webhook secret); the
+  // gateway never sees this signature. Its mirror image is the Python `replay_inbound_delivery`, which
+  // *signs* the same hand-off. Not a gateway-contract transport implementation.
+  const expected = createHmac('sha256', secret).update(rawBody).digest('hex')  // carrier-allowed: host's own inbound route
   const sigBuf = Buffer.from(signature, 'utf8')
   const expBuf = Buffer.from(expected, 'utf8')
   if (sigBuf.length !== expBuf.length) return false
