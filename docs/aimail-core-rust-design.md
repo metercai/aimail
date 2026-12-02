@@ -568,8 +568,14 @@ pub enum ErrorCode {
 
 | 产物 | 技术 | 目标平台 |
 |---|---|---|
-| Python 原生模块 `aimail._core`（嵌在 `agent-aimail` wheel 内） | PyO3 + **abi3-py39**（一个 wheel 覆盖 3.9+），maturin 构建 | manylinux x86_64/aarch64、musllinux、macOS x86_64/arm64、win x64/arm64 |
-| Node 原生插件 | **napi-rs**（N-API ABI 稳定，兼容 Electron） | 同上 |
+| Python 原生模块 `aimail._core`（嵌在 `agent-aimail` wheel 内） | PyO3 + **abi3-py39**（一个 wheel 覆盖 3.9+），maturin 构建 | **4 平台**（与网关 pin 同一张表）：linux-x64、linux-arm64、macos-arm64、win-x64 |
+| Node 原生插件 | **napi-rs**（N-API ABI 稳定，兼容 Electron） | 同上 4 平台 |
+
+> 平台口径（owner 裁定 2026-12-02）：**与网关二进制完全一致的 4 个平台**，不是 7 个。
+> **开发机只构建 linux-x64**；其余三个平台只在 GitHub Actions 的 runner 上编译
+> （`ubuntu-24.04-arm` / `macos-latest` / `windows-latest`），本地 L0 永远只跑 linux-x64。
+> 以后要扩平台（musllinux、macos-x64、win-arm64 等）：在这张表加一行 + `tests/env/pins.env`
+> 加一行 + CI matrix 加一格，不改代码。详见 [`aimail-m1-remediation.md`](aimail-m1-remediation.md) §1。
 | 契约向量执行器 | `cargo run -p aimail-conformance` | CI |
 
 选择理由：`napi-rs` 而非 neon/node-gyp（N-API 跨 Node/Electron 版本稳定，无需按 ABI 重编）；

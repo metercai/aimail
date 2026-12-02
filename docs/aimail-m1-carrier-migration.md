@@ -71,6 +71,15 @@
 | F20 | `Keystore`（generate/sign/public/rotate，`KeyPurpose` 三值） | 假实现测试；默认 File 实现（M1 只写不读，见 F7） |
 | F21 | `AnchorResolver`（Delegated / Selfcheck / Direct），M1 默认 `Delegated` 且不联网 | 单测：`Delegated` 不发请求 |
 | F22 | `RecipientKeyResolver`（M1 恒 `Unsupported`）+ `Confirm`（M1 恒 `true`，不弹窗） | 单测：`Unsupported` 映射为 `kem_no_slot`，不得 panic |
+| **F25** | `ClockPort`（`now()`，可注入；测试用确定性时钟） | 单测：注入后 `pull` 节奏/退避可逐事件复现 |
+| **F26** | `LedgerPort`（一行一条证据；格式由内核常量决定） | 单测：措辞来自 `aimail-contract`，调用方不能自拼 |
+| **F27** | `SessionPort`（`exists()` 三态 `Some(true)/Some(false)/None`，写入返回 `HostVerdict`） | 单测：`None` 不触发 session-gone（S5） |
+| **F28** | `ContextPort`（模型/人格/当前时间等渲染上下文；只读） | 单测：缺失字段降级不 panic |
+
+> **补列说明（2026-12-02）**：§6 规范点 S2 写的是"策略与状态机在内核；宿主只提供 clock/ledger/会话"，
+> 但原清单只有 DID 面四个端口（F20–F22），**漏列了循环所需这四个**——这正是 M1.7/M1.8 只能做到
+> "crate 有实现、两侧没接线"的结构性原因。补列后地基清单为 **24 + 4 = 28 项**。
+> 复盘与补救见 [`aimail-m1-remediation.md`](aimail-m1-remediation.md)。
 
 ### 3.3 存储（`aimail-store`）
 
@@ -243,6 +252,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | M1.8 | ⬜ M2 | 适配器改为调内核决策（`hermes/deerflow` 的 `v2/thread.resolve` 走 FFI 并删除各自 C16/C17 措辞）：需 `aimail-py` 导出 route 面（abi minor），且 L0 必须先能构建 `_core` | 现由两处适配器各自实现，措辞与内核格式不同 | — |
 | M1.9 | 🟡 | 预处理管线（四阶段、吞掉终止、策略门控） | preprocess 5 测试 | `f082fce5` |
 | M1.9 | ✅ 15/15 | `aimail-tools`：tool spec 单源迁入 `aimail-contract`（Python 副本由 `xtask gen` 生成）；15 工具语义全齐 —— board 6 / contacts 3 / summary 2 / search 1 / send / role_calibrator / `aimail_address` 生命周期（bind 三态顺序、单地址宿主在花码前拒绝、pause/resume/unbind 原因表、激活七类错误码） | `cargo xtask vectors` → `tools.json` 154 例（全部由已发布 Python 生成，其中 address 24 例）+ crate 58 单测 | `d3536a4e` / `655711aa` / `284255a0` |
+| **M1.11** | **载体接线（补）** | `aimail-node`(napi) 新建；`aimail-py` 导出 ident/auth/route/engine/preprocess/tools/pull 最小面；ABI minor 1.0→1.1；两侧改调内核并**删除旧实现**（循环/路由/证据行/binding 路径权限）；L0 增加构建 `_core` 与两条冒烟 | 出口三判据：I2 符号棘轮归零、旧实现 grep 归零、4 平台可装可 import（见 §5.1） | 载体替换真正落地；此前 M1.5–M1.9 只完成内核侧 | 按层回退（ident/auth → store → transport → route/engine → tools） |
 | M1.10 | ✅ | 冻结声明签署：七项逐条落成 `docs/aimail-m1-freeze.md`（含两处文档漂移与一条 GAP 登记）；ABI 落定为 1.0；双轨开关 0 个（模式扫描） | `cargo xtask freeze`（已入 L0）：七表面 + 开关扫描，破了打印表面名/期望/实际 | `de92e8ef` |
 | M1.10 | ✅ | `publish.yml` maturin dry-run 通过（run `46503555186`）：wheel `cp39-abi3-manylinux_2_34_x86_64` + sdist + 干净 venv 验证 PASS；pypi/plugin/l3 按 dry_run 跳过 | 该 run 之前连修四个真缺陷：YAML 非法（工作流从未注册 ⇒ `workflow_dispatch` 不存在）、验证器缺 `build` 前端、验证器模块清单含已退役 `gateway_api`、wheel 未 staging 资源（干净 checkout 无 skills） | `9fcfd089` / `3ded0eb7` / `b0b23944` / `11c62516` |
 
@@ -268,7 +278,13 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
     （枚举线值、审计模板、FFI 键名）逐条对过；`capabilities()` 由 binding 单测与 freeze 同时断言。
 [x] capabilities() == {did-sign:false, did-verify:false, sealed-v1:false, did-http-auth:false}
     —— `CapabilitySet::all_off()` 默认即此值（`aimail-types` 单测 + `aimail-py` 单测 + `cargo xtask freeze`）。
-[x] 24 项地基全部落地，且每项有单测或向量
+[ ] **载体归零（M1.11，2026-12-02 补）**：三条同时成立才允许签冻结 —
+    (a) I2 符号棘轮归零（两个 SDK 内无 HTTP 客户端 / SSE 解析 / HMAC / FTS，脚本判）；
+    (b) 旧实现 grep 归零（循环、路由决策、证据行措辞、binding 路径与权限，脚本判）；
+    (c) pyo3 与 napi 两个原生包在 **4 平台**（与网关 pin 同一张表）可装可 import。
+    现状：三条全部不成立 —— M1.5–M1.9 只完成了内核侧，两侧仍各自实现契约。
+    复盘与步骤：`docs/aimail-m1-remediation.md`（R0–R7）。
+[x] 24 项地基全部落地，且每项有单测或向量（2026-12-02 起为 **28 项**：补列 F25–F28 四个载体端口）
     —— 见 §4.7 M1.4 行与 `docs/aimail-m1-freeze.md`。
 ```
 
