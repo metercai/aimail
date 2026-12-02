@@ -91,6 +91,23 @@ pub fn sign_v1(
         .map(|signed| vec![signed.timestamp, signed.signature])
 }
 
+/// The v1 signature over **raw bytes**, for callers whose body is a `Uint8Array`.
+///
+/// `signV1` takes a string; handing it a binary body would encode and re-decode it, and any byte that
+/// is not valid UTF-8 comes back as a replacement character — a different hash, a signature the gateway
+/// rejects, and no clue why. `Buffer` is the shape napi uses for "these are bytes".
+#[napi]
+pub fn sign_v1_bytes(
+    api_key: String,
+    method: String,
+    path: String,
+    body: napi::bindgen_prelude::Buffer,
+    timestamp_ms: i64,
+) -> Option<Vec<String>> {
+    aimail_auth::sign_v1(&api_key, &method, &path, body.as_ref(), timestamp_ms)
+        .map(|signed| vec![signed.timestamp, signed.signature])
+}
+
 /// The shared tool spec, byte for byte.
 #[napi]
 pub fn tool_spec_json() -> String {

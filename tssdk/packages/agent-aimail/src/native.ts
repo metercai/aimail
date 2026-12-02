@@ -47,6 +47,14 @@ export interface KernelNative {
     body: string,
     timestampMs: number,
   ): string[] | null
+  /** v1 signature over raw bytes as `[timestamp, signature]`, or `null` for an empty key. */
+  signV1Bytes(
+    apiKey: string,
+    method: string,
+    path: string,
+    body: Buffer,
+    timestampMs: number,
+  ): string[] | null
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /** The pull loop handle (`step` / `stop` / `state`). */

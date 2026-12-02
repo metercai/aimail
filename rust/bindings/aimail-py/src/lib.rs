@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn abi_version_matches_the_contract_crate() {
         // The binding must not carry its own copy of the version: one source, one number.
-        assert_eq!(super::abi_version(), (1, 1));
+        assert_eq!(super::abi_version(), (1, 2));
         assert_eq!(super::abi_version(), aimail_contract::abi_version());
     }
 

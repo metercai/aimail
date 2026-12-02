@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 1;
+pub const ABI_MINOR: u16 = 2;
 
 /// The `(major, minor)` pair the bindings assert at load time (rule F5).
 ///
@@ -185,11 +185,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn abi_version_is_one_one() {
+    fn abi_version_is_one_two() {
         assert_eq!(
             abi_version(),
-            (1, 1),
-            "S6: additive exports ⇒ minor, never major"
+            (1, 2),
+            "S6/S7: additive exports ⇒ minor, never major"
         );
     }
 

@@ -49,7 +49,7 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
         tools: (spec.tools ?? spec).length,
       }));
     `) as { abi: number[]; anchor: string; root: string; tools: number }
-    expect(facts.abi).toEqual([1, 1])
+    expect(facts.abi).toEqual([1, 2])
     expect(facts.anchor).toBe('dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337')
     expect(facts.root).toBe('root@x')
     expect(facts.tools).toBe(15)
