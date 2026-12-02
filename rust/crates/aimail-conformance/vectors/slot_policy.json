@@ -1,0 +1,94 @@
+{
+  "about": "附 C.1 单槽策略（客户端一半）的判定表。执行者：`cargo xtask vectors`（aimail-transport::slot）。SDK 侧的 C15 测试 SHOULD 用同一份表，因为宿主矩阵里出现两种行为就是这里漂了。",
+  "clauses": {
+    "C1.2": "同 client id 可重新取槽：轮转不是释放",
+    "C1.3": "SSE 与长轮询是同一客户端的组合：回落是接续",
+    "C1.4": "回落 MUST NOT 释放槽",
+    "C1.5": "长轮询本身也占槽",
+    "C1.7": "僵死由租约过期兜底；等待时长就是 TTL"
+  },
+  "cases": [
+    {
+      "name": "stream accepted",
+      "clause": "C1.1",
+      "state": {"transport": "stream", "holding": false},
+      "event": {"kind": "stream_accepted"},
+      "expected": {"decision": "keep_streaming", "holding": true}
+    },
+    {
+      "name": "rotation keeps the lease (C1.2)",
+      "clause": "C1.2",
+      "state": {"transport": "stream", "holding": true},
+      "event": {"kind": "stream_rotated"},
+      "expected": {"decision": "rotate_stream", "holding": true}
+    },
+    {
+      "name": "dropped stream falls back as a continuation (C1.3)",
+      "clause": "C1.3",
+      "state": {"transport": "stream", "holding": true},
+      "event": {"kind": "stream_dropped"},
+      "expected": {"decision": "fall_back_to_poll", "holding": true}
+    },
+    {
+      "name": "dropped stream before we ever held it (C1.3)",
+      "clause": "C1.3",
+      "state": {"transport": "stream", "holding": false},
+      "event": {"kind": "stream_dropped"},
+      "expected": {"decision": "fall_back_to_poll", "holding": false}
+    },
+    {
+      "name": "a stranger's stream connect waits a whole stream lease (C1.7)",
+      "clause": "C1.7",
+      "state": {"transport": "stream", "holding": false},
+      "event": {"kind": "stream_occupied"},
+      "expected": {"decision": "wait_for_lease", "seconds": 600, "holding": false}
+    },
+    {
+      "name": "holder's own poll is accepted (C1.3/C1.4)",
+      "clause": "C1.4",
+      "state": {"transport": "stream", "holding": true},
+      "event": {"kind": "poll_accepted"},
+      "expected": {"decision": "stay_on_poll", "holding": true}
+    },
+    {
+      "name": "a refused poll waits a whole poll lease (C1.5/C1.7)",
+      "clause": "C1.5",
+      "state": {"transport": "poll", "holding": false},
+      "event": {"kind": "poll_occupied"},
+      "expected": {"decision": "wait_for_lease", "seconds": 120, "holding": false}
+    },
+    {
+      "name": "one transport failure backs off and keeps polling",
+      "clause": "C1.3",
+      "state": {"transport": "poll", "holding": true},
+      "event": {"kind": "poll_failed", "consecutive": 1},
+      "expected": {"decision": "retry_poll", "backoff_seconds": 1, "holding": true}
+    },
+    {
+      "name": "three transport failures probe the stream again (a fallback is not a destination)",
+      "clause": "C1.3",
+      "state": {"transport": "poll", "holding": true},
+      "event": {"kind": "poll_failed", "consecutive": 3},
+      "expected": {"decision": "probe_stream_again", "holding": true}
+    },
+    {
+      "name": "auth rejection stops and is never read as a slot answer",
+      "clause": "C1.1",
+      "state": {"transport": "stream", "holding": true},
+      "event": {"kind": "auth_rejected"},
+      "expected": {"decision": "stop_auth_rejected", "holding": false}
+    }
+  ],
+  "takeover": [
+    {"transport": "stream", "holder_silent_secs": null, "expected_seconds": 600},
+    {"transport": "poll", "holder_silent_secs": null, "expected_seconds": 120},
+    {"transport": "poll", "holder_silent_secs": 100, "expected_seconds": 20},
+    {"transport": "stream", "holder_silent_secs": 900, "expected_seconds": 0}
+  ],
+  "constants": {
+    "stream_lease_secs": 600,
+    "poll_lease_secs": 120,
+    "max_stream_life_secs": 300,
+    "poll_hold_max_ms": 50000
+  }
+}

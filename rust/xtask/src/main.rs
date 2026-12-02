@@ -324,6 +324,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "ident.json" => run_ident(&json),
             "hmac_v1.json" => run_hmac_v1(&json),
             "tools.json" => run_tools(&json),
+            "slot_policy.json" => run_slot_policy(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -430,6 +431,132 @@ fn run_hmac_v1(json: &serde_json::Value) -> (usize, usize) {
             eprintln!("  ✗ hmac_v1: {method} {path} ts={ts} expected {want}, got {got:?}");
         }
     }
+    (ran, bad)
+}
+
+
+/// `slot_policy.json` — 附 C.1 的单槽策略（客户端一半），judged by the kernel implementation in
+/// `aimail-transport::slot`. The point of executing this here is drift: every SDK that re-implements
+/// the combination rule ends up disagreeing about what a fallback means, and the host matrix then
+/// reports five different C15 verdicts for one contract. The table is the contract's, the executor is
+/// the kernel's, and the SDK tests read the same file.
+fn run_slot_policy(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_transport::slot::{
+        decide, takeover_wait_secs, Decision, SlotEvent, SlotState, Transport, POLL_LEASE_SECS,
+        STREAM_LEASE_SECS,
+    };
+
+    let mut ran = 0;
+    let mut bad = 0;
+
+    if let Some(consts) = json.get("constants") {
+        for (key, got) in [
+            ("stream_lease_secs", STREAM_LEASE_SECS),
+            ("poll_lease_secs", POLL_LEASE_SECS),
+        ] {
+            ran += 1;
+            let want = consts.get(key).and_then(serde_json::Value::as_u64);
+            if want != Some(got) {
+                bad += 1;
+                eprintln!("[vectors] slot_policy.json: {key} = {got}, table says {want:?}");
+            }
+        }
+    }
+
+    let transport = |v: Option<&serde_json::Value>| match v.and_then(|v| v.as_str()) {
+        Some("stream") => Some(Transport::Stream),
+        Some("poll") => Some(Transport::Poll),
+        _ => None,
+    };
+
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] slot_policy.json: no cases array");
+        return (0, 1);
+    };
+    for case in cases {
+        ran += 1;
+        let name = case.get("name").and_then(|v| v.as_str()).unwrap_or("?");
+        let st = case.get("state");
+        let state = SlotState {
+            transport: transport(st.and_then(|s| s.get("transport"))),
+            holding: st
+                .and_then(|s| s.get("holding"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        };
+        let ev = case.get("event");
+        let kind = ev.and_then(|e| e.get("kind")).and_then(|v| v.as_str()).unwrap_or("");
+        let event = match kind {
+            "stream_accepted" => SlotEvent::StreamAccepted,
+            "stream_rotated" => SlotEvent::StreamRotated,
+            "stream_dropped" => SlotEvent::StreamDropped,
+            "stream_occupied" => SlotEvent::StreamOccupied,
+            "poll_accepted" => SlotEvent::PollAccepted,
+            "poll_occupied" => SlotEvent::PollOccupied,
+            "poll_failed" => SlotEvent::PollFailed {
+                consecutive: ev
+                    .and_then(|e| e.get("consecutive"))
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1) as u32,
+            },
+            "auth_rejected" => SlotEvent::AuthRejected,
+            other => {
+                bad += 1;
+                eprintln!("[vectors] slot_policy.json: {name}: unknown event {other}");
+                continue;
+            }
+        };
+        let (decision, next) = decide(state, event);
+        let (got, secs, backoff) = match decision {
+            Decision::KeepStreaming => ("keep_streaming", None, None),
+            Decision::RotateStream => ("rotate_stream", None, None),
+            Decision::FallBackToPoll => ("fall_back_to_poll", None, None),
+            Decision::StayOnPoll => ("stay_on_poll", None, None),
+            Decision::WaitForLease { seconds } => ("wait_for_lease", Some(seconds), None),
+            Decision::RetryPoll { backoff_seconds } => ("retry_poll", None, Some(backoff_seconds)),
+            Decision::ProbeStreamAgain => ("probe_stream_again", None, None),
+            Decision::StopAuthRejected => ("stop_auth_rejected", None, None),
+        };
+        let want = case.get("expected");
+        let want_decision = want.and_then(|w| w.get("decision")).and_then(|v| v.as_str());
+        let want_holding = want.and_then(|w| w.get("holding")).and_then(serde_json::Value::as_bool);
+        let want_seconds = want.and_then(|w| w.get("seconds")).and_then(serde_json::Value::as_u64);
+        let want_backoff = want
+            .and_then(|w| w.get("backoff_seconds"))
+            .and_then(serde_json::Value::as_u64);
+        let mut ok = want_decision == Some(got);
+        if let Some(h) = want_holding {
+            ok = ok && h == next.holding;
+        }
+        if let Some(s) = want_seconds {
+            ok = ok && secs == Some(s);
+        }
+        if let Some(b) = want_backoff {
+            ok = ok && backoff == Some(b);
+        }
+        if !ok {
+            bad += 1;
+            eprintln!(
+                "[vectors] slot_policy.json: {name}: got {got} (holding={}, secs={secs:?}, backoff={backoff:?})",
+                next.holding
+            );
+        }
+    }
+
+    if let Some(takeovers) = json.get("takeover").and_then(|t| t.as_array()) {
+        for case in takeovers {
+            ran += 1;
+            let t = transport(case.get("transport")).unwrap_or(Transport::Stream);
+            let silent = case.get("holder_silent_secs").and_then(serde_json::Value::as_u64);
+            let want = case.get("expected_seconds").and_then(serde_json::Value::as_u64);
+            let got = takeover_wait_secs(t, silent);
+            if want != Some(got) {
+                bad += 1;
+                eprintln!("[vectors] slot_policy.json: takeover {t:?}/{silent:?}: got {got}, table says {want:?}");
+            }
+        }
+    }
+
     (ran, bad)
 }
 

@@ -800,6 +800,13 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 推论（写出来免得被当成 bug）：**长轮询持有者退出时不立即释放**，最迟一个 poll TTL 后释放；
 只有 SSE 连接关闭能瞬时释放（实测 0.2 s）。这就是 C1.6 对两种传输的准确说法。
 
+**实现位置（规范）**：这套策略在**内核**里，只有一份 —— `aimail-transport::slot`
+（`decide()` + 两个租约常数 + `takeover_wait_secs()`），判定表以可执行向量固化在
+`rust/crates/aimail-conformance/vectors/slot_policy.json`，由 `cargo xtask vectors` 执行（入 L0）。
+宿主的 SDK 适配层 MUST NOT 再实现一份：三个 SDK 需要在同一张表上达成一致，否则同一个契约在宿主
+矩阵里会给出不同结论——这正是"契约漂移"的形状。SDK 侧接线（py 经 FFI、ts 经生成表）是后续里程碑，
+在新接线落地之前，SDK 的 C15 测试 SHOULD 直接读同一份向量文件做对表。
+
 **门禁口径**（L2 `s9`，`CLAUSE-15`）：C1.1 由第二个 client id 的 `409` 判定；C1.3/C1.4 由
 "同 id 发一次回落长轮询得 200，随后陌生人 SSE 仍须 409"判定；C1.5 由两个不同 id 的并发长轮询
 "恰好一个 200"判定；C1.7 由半开持有者在 TTL+ε 内被接管判定。四条都是硬断言，

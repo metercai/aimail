@@ -18,6 +18,7 @@
 
 pub mod aggregate;
 pub mod pull;
+pub mod slot;
 pub mod sse;
 
 use aimail_types::Reason;
