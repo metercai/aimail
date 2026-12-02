@@ -42,7 +42,7 @@ try {
 }
 
 const abi = native.abiVersion()
-if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 1) {
+if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 2) {
   fail(`abiVersion() = ${JSON.stringify(abi)}, expected [1, 1]`)
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)

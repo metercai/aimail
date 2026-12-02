@@ -54,8 +54,8 @@ def main() -> int:
         fail(f"importing {path.name} raised {error!r}")
 
     abi = module.abi_version()
-    if tuple(abi) != (1, 1):
-        fail(f"abi_version() = {abi}, expected (1, 1) — the FFI surface grew, so the minor must move with it")
+    if tuple(abi) != (1, 2):
+        fail(f"abi_version() = {abi}, expected (1, 2) — the FFI surface grew, so the minor must move with it")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
     # The vector-pinned value: `anchor_id` is the same hash the gateway re-checks, so a drift here

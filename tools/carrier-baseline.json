@@ -3,11 +3,11 @@
  "symbols": {
   "http-client": 16,
   "sse-parse": 17,
-  "hmac-sign": 3,
+  "hmac-sign": 1,
   "fts-index": 10
  },
  "legacy": {
-  "1": 6,
+  "1": 4,
   "2": 42,
   "3": 12,
   "4": 47,

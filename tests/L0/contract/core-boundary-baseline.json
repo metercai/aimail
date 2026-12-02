@@ -16,7 +16,7 @@
    "tssdk/packages/agent-aimail/src/core/agent-system-client.ts": 2,
    "tssdk/packages/agent-aimail/src/core/agent-system-id.ts": 1,
    "tssdk/packages/agent-aimail/src/core/anchor-id.ts": 1,
-   "tssdk/packages/agent-aimail/src/core/api-signature.ts": 7,
+   "tssdk/packages/agent-aimail/src/core/api-signature.ts": 2,
    "tssdk/packages/agent-aimail/src/core/board.ts": 3,
    "tssdk/packages/agent-aimail/src/core/index.ts": 1,
    "tssdk/packages/agent-aimail/src/core/preprocess.ts": 3,
@@ -34,7 +34,7 @@
  "sizes": {
   "py-core": 7876,
   "py-plugins": 1301,
-  "ts-core": 7730,
+  "ts-core": 7725,
   "ts-runtime": 473,
   "ts-hosts": 4547
  }

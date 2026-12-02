@@ -284,7 +284,7 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 - [x] R4-a `pull_run` 句柄 + `stop()` — **S6b**（`PullSession.step/stop/state`；宿主驱动、无线程回调；证据 `S6b-pull-session.md`）
 - [x] R4-b `aimail-node` 新 crate + node 冒烟 — **S6c**（`rust/bindings/aimail-node` + `tests/L0/node/core-smoke.mjs`；证据 `S6c-node.md`）；平台子包命名属 §10 D-1，随 S8 落地
 - [x] R4-c L0 core 冒烟 — **S6a**（`cargo build -p aimail-py` + importlib 加载，不跑 maturin）
-- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — 🟡 **L1-py 基本完成**：auth（`compute_api_signature`，`L1py-auth.md`）+ ident（`anchor_id`/`anchor_header`/`chat_id_for`/`derive_agent_system_id`，`L1py-ident.md`）已下沉，层 1 17→**11**；ts 侧已下沉 anchor（`anchor-id.ts`）与 `threadRoot`（`session-router.ts`，层 1 9→6；证据 `L1ts-ident.md`）；余项：K1 已修、`thread_root` 已下沉（`K1-thread-root.md`）、py 宿主 webhook 签名已定性为宿主接线并豁免（`L1py-hmac-host.md`）
+- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — 🟡 **L1-py 基本完成**：auth（`compute_api_signature`，`L1py-auth.md`）+ ident（`anchor_id`/`anchor_header`/`chat_id_for`/`derive_agent_system_id`，`L1py-ident.md`）已下沉，层 1 17→**11**；ts 侧已下沉 anchor（`anchor-id.ts`）与 `threadRoot`（`session-router.ts`，层 1 9→6；证据 `L1ts-ident.md`）；ts 侧签名也已下沉（`api-signature.ts`，ABI 1.2 + `signV1Bytes`，层 1 6→4；证据 `L1ts-auth.md`）；**层 1 余 4 命中**，均属 L4/L5 面或已定性项。余项：K1 已修、`thread_root` 已下沉（`K1-thread-root.md`）、py 宿主 webhook 签名已定性为宿主接线并豁免（`L1py-hmac-host.md`）
 - [ ] R6-a maturin matrix 4 平台 — **GAP：未做**
 - [ ] R6-b napi matrix 4 平台 — **GAP：未做**
 - [ ] R6-c native-smoke job ×4 — **GAP：未做**
@@ -355,6 +355,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v26 | L1-ts(auth) 落地：`signV1Bytes`（Buffer）+ ABI 1.2 + `computeApiSignature` 下沉；层 1 6→4、hmac-sign 3→1 |
 | 2026-12-02 | v25 | L1-ts 落地：anchorId/anchorHeader/threadRoot 改调内核，I5 两条声明式偏差自动失效并删除；层 1 9→6 |
 | 2026-12-02 | v24 | ts 侧 `native` 入口落地（`src/native.ts` + `./native` 导出 + 3 例判据，含「进程能退出」与 fail-closed）；ts 侧下沉可开工 |
 | 2026-12-02 | v23 | L1-py 收尾：宿主 webhook 签名定性为宿主接线（层 1 10→9、hmac-sign 4→3），层 1 只剩 ts 半边 |
