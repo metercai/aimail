@@ -326,6 +326,7 @@ fn run_vectors(check: bool) -> ExitCode {
             "tools.json" => run_tools(&json),
             "slot_policy.json" => run_slot_policy(&json),
             "pull_timing.json" => run_pull_timing(&json),
+            "preprocess_enrich.json" => run_preprocess_enrich(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -978,4 +979,119 @@ fn pull_event_of(step: &serde_json::Value) -> Option<aimail_transport::pull_mach
         "stop" => Event::Stop,
         _ => return None,
     })
+}
+
+/// Replay the pure enrichment core from `preprocess_enrich.json` (S5, first half).
+///
+/// The expectations were generated from the shipped Python (`aimail-preprocess/scripts/
+/// gen-enrich-vector.py`), so this compares the port against the implementation it replaces rather
+/// than against itself. Only the pure part is here: contacts, attachments and role files are I/O
+/// and stay with the caller.
+fn run_preprocess_enrich(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_host::HostContext;
+    use aimail_preprocess::enrich::{build_ctx, fill_template, parse_address, recipients_text};
+    use std::collections::BTreeMap;
+
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] preprocess_enrich.json: no cases array");
+        return (0, 1);
+    };
+    let mut ran = 0;
+    let mut bad = 0;
+    for case in cases {
+        ran += 1;
+        let kind = case
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("<unnamed>");
+        let expected = case
+            .get("expected")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let mismatch = match kind {
+            "persona" => {
+                let parsed = parse_address(
+                    case.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                    case.get("system_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                );
+                let want = |key: &str| {
+                    expected
+                        .get(key)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let got = serde_json::json!({
+                    "persona": parsed.persona,
+                    "profile": parsed.profile,
+                    "sys_name": parsed.sys_name,
+                });
+                let want = serde_json::json!({
+                    "persona": want("persona"),
+                    "profile": want("profile"),
+                    "sys_name": want("sys_name"),
+                });
+                (got != want).then(|| format!("got {got}, table says {want}"))
+            }
+            "recipients_text" => {
+                let payload = case
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({}));
+                let got = recipients_text(&payload);
+                let want = expected.as_str().unwrap_or("").to_string();
+                (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            "fill_template" => {
+                let text = case.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                let mut ctx: BTreeMap<String, String> = BTreeMap::new();
+                if let Some(map) = case.get("ctx").and_then(|v| v.as_object()) {
+                    for (key, value) in map {
+                        ctx.insert(key.clone(), scalar_text(value));
+                    }
+                }
+                let got = fill_template(text, &ctx);
+                let want = expected.as_str().unwrap_or("").to_string();
+                (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            "build_ctx" => {
+                let payload = case
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({}));
+                let built = build_ctx(&payload, &HostContext::default());
+                let mut want: BTreeMap<String, String> = BTreeMap::new();
+                if let Some(map) = expected.as_object() {
+                    for (key, value) in map {
+                        want.insert(key.clone(), value.as_str().unwrap_or("").to_string());
+                    }
+                }
+                let got: BTreeMap<String, String> = built.into_iter().collect();
+                (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            other => {
+                eprintln!("[vectors] preprocess_enrich.json: unknown kind {other:?}");
+                bad += 1;
+                continue;
+            }
+        };
+        if let Some(detail) = mismatch {
+            eprintln!("[vectors] preprocess_enrich.json {kind}: {detail}");
+            bad += 1;
+        }
+    }
+    (ran, bad)
+}
+
+/// A JSON scalar as the string the Python `str()` would give (numbers, bools, nulls).
+fn scalar_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Bool(flag) => if *flag { "True" } else { "False" }.to_string(),
+        serde_json::Value::Null => "None".to_string(),
+        serde_json::Value::Number(number) => number.to_string(),
+        other => other.to_string(),
+    }
 }

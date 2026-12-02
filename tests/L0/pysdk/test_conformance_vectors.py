@@ -48,6 +48,10 @@ COVERED = {
     "hmac_v1.json": "v1 API signature (aimail_base.compute_api_signature)",
     "ident.json": "anchor/thread identity (v2/anchor.py, v2/thread.py, v2/agent_system_id.py)",
     "did_constants.json": "mail-layer wire constants (_contract_generated.py from aimail-contract)",
+    "preprocess_enrich.json": (
+        "the pure enrichment core (aimail_base.parse_aimail_persona / _recipients_text / "
+        "fill_template / build_ctx)"
+    ),
 }
 
 #: Vector files NOT recomputed here yet — reason + the layer that will cover them.
@@ -153,6 +157,36 @@ def test_ident_vectors() -> None:
             )
         if actual != case["expected"]:
             _fail("ident.json", i, case, case["expected"], actual)
+
+
+def test_preprocess_enrich_vectors() -> None:
+    """The pure enrichment core: this file was *generated* from these very functions.
+
+    On the Python side the check is therefore a contract statement, not a discovery — and that is
+    exactly the point: it pins what the other two languages must reproduce, and it fails the day
+    someone edits `parse_aimail_persona` without regenerating the vector.
+    """
+    data = _load("preprocess_enrich.json")
+    cases = data.get("cases") or []
+    assert cases, "preprocess_enrich.json has no cases"
+    for i, case in enumerate(cases):
+        kind = case["kind"]
+        if kind == "persona":
+            persona, profile, sys_name = aimail_base.parse_aimail_persona(
+                case["email"], case.get("system_name", "")
+            )
+            actual = {"persona": persona, "profile": profile, "sys_name": sys_name}
+        elif kind == "recipients_text":
+            actual = aimail_base._recipients_text(dict(case.get("payload") or {}))
+        elif kind == "fill_template":
+            actual = aimail_base.fill_template(case["text"], dict(case.get("ctx") or {}))
+        elif kind == "build_ctx":
+            built = aimail_base.build_ctx(dict(case.get("payload") or {}), {}, None)
+            actual = {key: str(value) for key, value in built.items()}
+        else:
+            pytest.fail(f"preprocess_enrich.json case #{i}: no Python executor for kind {kind!r}")
+        if actual != case["expected"]:
+            _fail("preprocess_enrich.json", i, case, case["expected"], actual)
 
 
 def test_did_constants_vectors() -> None:

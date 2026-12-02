@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 aimail-types.workspace = true
+aimail-host.workspace = true
+serde_json.workspace = true

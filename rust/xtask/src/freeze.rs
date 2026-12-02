@@ -584,10 +584,12 @@ fn read_version(path: &Path, prefix: &str) -> Option<String> {
 
 /// The frozen vector set: a file added without an executor is already red in `cargo xtask
 /// vectors`; here the *names* are pinned so a rename cannot quietly drop a family of cases.
-const VECTOR_FILES: [&str; 8] = [
+const VECTOR_FILES: [&str; 9] = [
     "did_constants.json",
     "entry_results.json",
     "hmac_v1.json",
+    // S5: the pure enrichment core (persona math, recipients, template, ctx).
+    "preprocess_enrich.json",
     // S4: the pull loop's judgement (degrade / rotate / re-probe / stop) replayed from events.
     "pull_timing.json",
     "ident.json",

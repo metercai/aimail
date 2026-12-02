@@ -1,0 +1,302 @@
+{
+  "why": "S5: the enrichment pipeline decides what the model is told about a mail (persona, recipients, template fields, ctx). The expectations here were produced by the shipped Python (`parse_aimail_persona`, `_recipients_text`, `fill_template`, `build_ctx`) before the port, so a drift is one failing case with a name rather than a behaviour change nobody notices. The three host-injected ctx values (SOUL/skills/toolset) are pinned at their un-injected fallback: the values themselves stay on the host (inventory §2.1).",
+  "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx}",
+  "cases": [
+    {
+      "kind": "persona",
+      "email": "support.ql-biopharm.myco@aimail.token.tm",
+      "system_name": "myco",
+      "expected": {
+        "persona": "support",
+        "profile": "ql-biopharm",
+        "sys_name": "myco"
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "ql-biopharm.myco@aimail.token.tm",
+      "system_name": "myco",
+      "expected": {
+        "persona": "",
+        "profile": "ql-biopharm",
+        "sys_name": "myco"
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "myco@aimail.token.tm",
+      "system_name": "myco",
+      "expected": {
+        "persona": "",
+        "profile": "default",
+        "sys_name": "myco"
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "support.alice@agent.com",
+      "system_name": "",
+      "expected": {
+        "persona": "support",
+        "profile": "alice",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "alice@agent.com",
+      "system_name": "",
+      "expected": {
+        "persona": "",
+        "profile": "alice",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "alice@agent.com",
+      "system_name": "alice",
+      "expected": {
+        "persona": "",
+        "profile": "default",
+        "sys_name": "alice"
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "",
+      "system_name": "",
+      "expected": {
+        "persona": "",
+        "profile": "",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "no-at-sign",
+      "system_name": "",
+      "expected": {
+        "persona": "",
+        "profile": "no-at-sign",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "a.b.c.d@x.test",
+      "system_name": "",
+      "expected": {
+        "persona": "a.b.c",
+        "profile": "d",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "a.b.c.d@x.test",
+      "system_name": "d",
+      "expected": {
+        "persona": "a.b",
+        "profile": "c",
+        "sys_name": "d"
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "support.ql-biopharm.myco@aimail.token.tm",
+      "system_name": "",
+      "expected": {
+        "persona": "support.ql-biopharm",
+        "profile": "myco",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "persona",
+      "email": "trail.@x.test",
+      "system_name": "",
+      "expected": {
+        "persona": "trail",
+        "profile": "",
+        "sys_name": ""
+      }
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": {
+          "to": [
+            "a@x.test",
+            "b@x.test"
+          ],
+          "cc": [
+            "c@x.test"
+          ]
+        }
+      },
+      "expected": "a@x.test b@x.test c@x.test"
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": {
+          "to": [],
+          "cc": []
+        }
+      },
+      "expected": ""
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": {
+          "to": [
+            "only@x.test"
+          ]
+        }
+      },
+      "expected": "only@x.test"
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": "a@x.test, b@x.test"
+      },
+      "expected": "a@x.test, b@x.test"
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": ""
+      },
+      "expected": ""
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {},
+      "expected": ""
+    },
+    {
+      "kind": "recipients_text",
+      "payload": {
+        "recipients": {
+          "cc": [
+            "cc-only@x.test"
+          ]
+        }
+      },
+      "expected": "cc-only@x.test"
+    },
+    {
+      "kind": "fill_template",
+      "text": "from {{INQUIRY_SENDER}} about {{INQUIRY_SUBJECT}}",
+      "ctx": {
+        "INQUIRY_SENDER": "a@x.test",
+        "INQUIRY_SUBJECT": "hello"
+      },
+      "expected": "from a@x.test about hello"
+    },
+    {
+      "kind": "fill_template",
+      "text": "{{A}}{{A}}{{A}}",
+      "ctx": {
+        "A": "x"
+      },
+      "expected": "xxx"
+    },
+    {
+      "kind": "fill_template",
+      "text": "no placeholders",
+      "ctx": {
+        "A": "x"
+      },
+      "expected": "no placeholders"
+    },
+    {
+      "kind": "fill_template",
+      "text": "{{MISSING}} stays",
+      "ctx": {
+        "A": "x"
+      },
+      "expected": "{{MISSING}} stays"
+    },
+    {
+      "kind": "fill_template",
+      "text": "count={{N}}",
+      "ctx": {
+        "N": 3
+      },
+      "expected": "count=3"
+    },
+    {
+      "kind": "fill_template",
+      "text": "{{}}",
+      "ctx": {
+        "": "empty-key"
+      },
+      "expected": "empty-key"
+    },
+    {
+      "kind": "fill_template",
+      "text": "",
+      "ctx": {},
+      "expected": ""
+    },
+    {
+      "kind": "build_ctx",
+      "payload": {},
+      "expected": {
+        "AGENTMAIL_ADDRESS": "",
+        "BOARD_ID": "",
+        "BOARD_ROLE": "",
+        "FROM_ROLE": "",
+        "INQUIRY_SENDER": "",
+        "INQUIRY_SUBJECT": "",
+        "SOUL_MD_CONTENT": "",
+        "SKILLS_LIST": "",
+        "TOOLSET_LIST": ""
+      }
+    },
+    {
+      "kind": "build_ctx",
+      "payload": {
+        "my_aimail_addr": "me@x.test",
+        "board_id": "bbbbbbbbbbbbbbbbbbbb",
+        "board_role": "reviewer",
+        "from_role": "support",
+        "from": "them@x.test",
+        "subject": "hi"
+      },
+      "expected": {
+        "AGENTMAIL_ADDRESS": "me@x.test",
+        "BOARD_ID": "bbbbbbbbbbbbbbbbbbbb",
+        "BOARD_ROLE": "reviewer",
+        "FROM_ROLE": "support",
+        "INQUIRY_SENDER": "them@x.test",
+        "INQUIRY_SUBJECT": "hi",
+        "SOUL_MD_CONTENT": "",
+        "SKILLS_LIST": "",
+        "TOOLSET_LIST": ""
+      }
+    },
+    {
+      "kind": "build_ctx",
+      "payload": {
+        "my_aimail_addr": "me@x.test",
+        "subject": "only two"
+      },
+      "expected": {
+        "AGENTMAIL_ADDRESS": "me@x.test",
+        "BOARD_ID": "",
+        "BOARD_ROLE": "",
+        "FROM_ROLE": "",
+        "INQUIRY_SENDER": "",
+        "INQUIRY_SUBJECT": "only two",
+        "SOUL_MD_CONTENT": "",
+        "SKILLS_LIST": "",
+        "TOOLSET_LIST": ""
+      }
+    }
+  ]
+}

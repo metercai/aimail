@@ -16,6 +16,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod enrich;
+
 use aimail_types::VerdictPolicy;
 
 /// The stages of the inbound pipeline, in order.

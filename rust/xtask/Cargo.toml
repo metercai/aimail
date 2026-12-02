@@ -20,5 +20,6 @@ aimail-auth.workspace = true
 aimail-tools.workspace = true
 aimail-store.workspace = true
 aimail-host.workspace = true
+aimail-preprocess.workspace = true
 serde.workspace = true
 serde_json.workspace = true

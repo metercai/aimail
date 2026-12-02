@@ -56,6 +56,11 @@ const DECLARED_GAPS: Record<string, string> = {
   'tools.json':
     'L5: the 15 tool semantics still live in src/core/tools.ts; the TS side recomputes them here ' +
     'once R5-L5 moves the semantics behind the kernel',
+  'preprocess_enrich.json':
+    'S5: src/core/preprocess.ts keeps the pipeline inline (parseAimailPersona is exported, the ' +
+    'recipients/template/ctx trio is not), so a TS replay would cover one kind of four. Declared ' +
+    'until R5-L4 moves the enrichment behind the kernel; the persona half is already pinned by ' +
+    'test/core/inbound-pipeline-parity.test.ts',
   'pull_timing.json':
     'S4/S7: the pull loop judgement moved to aimail-transport::pull_machine; src/core/address-code.ts ' +
     'still runs its own loop, so a TS replay would assert against a different implementation. Replayed ' +
