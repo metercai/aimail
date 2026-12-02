@@ -14,6 +14,14 @@ set -uo pipefail
 slot_check() {  # slot_check <out> <addr> <smtp_port>
   local out="$1" addr="$2" port="$3"
   local client="s9-$$-$RANDOM-$RANDOM"
+
+  # Measurement mode (2026-12-01): instead of the single probe, run the three observations 附 C needs
+  # (fan-out, ack ownership, reconnect replay) with several readers attached to this same live slot.
+  if [ "${SLOT_EXPERIMENT:-0}" = "1" ]; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/slot_experiment.py" \
+      --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
+    return 0
+  fi
   local acked_before acked_after=0
 
   # The host is client #1 (its stream/pull is armed at this point). We are client #2.

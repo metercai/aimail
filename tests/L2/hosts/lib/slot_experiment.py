@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""slot_experiment.py — the three facts 附 C needs, measured on a live gateway.
+
+The question the contract leaves open (2026-12-01): §8 says "第二客户端 409" *and* "SSE 租约与长轮询
+租约不同（见附 C）", and 附 C does not exist. Before writing it, three behaviours must be observed:
+
+  E1  fan-out vs unicast — with two SSE readers connected, does a new mail arrive at both?
+  E2  ack ownership      — after one reader acks an id, does another reader still receive it?
+  E3  disconnect/replay  — when a reader drops with an uncaked delivery, what does a reconnecting
+                           reader receive?
+
+Design notes: the readers are the only consumers (no host SDK is attached), so nothing acks behind our
+back. Every wait is bounded and every step records the ids it actually saw; when nothing arrives the
+output says `seen: []` rather than inferring.
+
+Usage: python3 slot_experiment.py --binding <binding.json> --smtp <port> [--seconds 12]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import queue
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
+
+STREAM_PATH = "/api/v1/agent-system/pending/stream"
+ACK_PATH = "/api/v1/agent-system/pending/ack"
+
+
+class Reader:
+    """One SSE reader: own client id, own connection, records the delivery ids it is handed."""
+
+    def __init__(self, cfg: dict, client_id: str):
+        self.cfg = cfg
+        self.client_id = client_id
+        self.seen: list[int] = []
+        self.status: int | None = None
+        self.frames = 0
+        self.pings = 0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._resp = None
+
+    def _headers(self) -> dict:
+        from aimail_base import compute_api_signature
+
+        email = str(self.cfg.get("email") or "").lower()
+        anchor = str(self.cfg.get("workspace_path") or "")
+        h = {
+            "Accept": "text/event-stream",
+            "X-Aimail-Client": self.client_id,
+            "X-Api-Identity": email,
+            "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or ""),
+        }
+        if email and anchor:
+            h["X-Aimail-Anchor"] = "%s;%s" % (
+                email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest()
+            )
+        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "GET",
+                                       STREAM_PATH, b"") or {})
+        return h
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        url = str(self.cfg.get("gateway_url") or "").rstrip("/") + STREAM_PATH
+        req = urllib.request.Request(url, headers=self._headers(), method="GET")
+        try:
+            self._resp = urllib.request.urlopen(req, timeout=30)
+            self.status = self._resp.status
+        except urllib.error.HTTPError as e:
+            self.status = e.code
+            return
+        except Exception:
+            self.status = 0
+            return
+        buf_event = ""
+        while not self._stop.is_set():
+            try:
+                line = self._resp.readline()
+            except Exception:
+                break
+            if not line:
+                break
+            text = line.decode("utf-8", "replace").rstrip("\n")
+            if text.startswith("event:"):
+                buf_event = text.split(":", 1)[1].strip()
+            elif text.startswith(": ping"):
+                self.pings += 1
+            elif text.startswith("data:"):
+                self.frames += 1
+                if buf_event in ("mail", ""):
+                    try:
+                        payload = json.loads(text.split(":", 1)[1].strip())
+                    except Exception:
+                        continue
+                    for batch in payload.get("batches") or []:
+                        for d in batch.get("deliveries") or []:
+                            did = d.get("id")
+                            if isinstance(did, int) and did not in self.seen:
+                                self.seen.append(did)
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            if self._resp is not None:
+                self._resp.close()
+        except Exception:
+            pass
+
+    def ack(self, ids: list[int]) -> int:
+        body = json.dumps({"ids": ids}).encode()
+        from aimail_base import compute_api_signature
+
+        email = str(self.cfg.get("email") or "").lower()
+        anchor = str(self.cfg.get("workspace_path") or "")
+        h = {"Content-Type": "application/json", "X-Aimail-Client": self.client_id,
+             "X-Api-Identity": email,
+             "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or "")}
+        if email and anchor:
+            h["X-Aimail-Anchor"] = "%s;%s" % (
+                email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())
+        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "POST",
+                                       ACK_PATH, body) or {})
+        req = urllib.request.Request(str(self.cfg.get("gateway_url") or "").rstrip("/") + ACK_PATH,
+                                     data=body, headers=h, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.status
+        except urllib.error.HTTPError as e:
+            return e.code
+        except Exception:
+            return 0
+
+
+def inject(smtp_port: int, email: str, label: str) -> str:
+    from email.message import EmailMessage
+    import smtplib
+
+    mid = "<s9-%s@example.com>" % label
+    m = EmailMessage()
+    m["From"] = "ext-sender@example.com"
+    m["To"] = email
+    m["Subject"] = "S9 experiment %s" % label
+    m["Message-ID"] = mid
+    m.set_content("slot experiment %s" % label)
+    s = smtplib.SMTP("127.0.0.1", smtp_port, timeout=20)
+    s.send_message(m)
+    s.quit()
+    return mid
+
+
+def settle(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--binding", required=True)
+    ap.add_argument("--smtp", type=int, required=True)
+    ap.add_argument("--seconds", type=float, default=12.0, help="how long to watch after each step")
+    a = ap.parse_args()
+
+    cfg = json.load(open(a.binding, encoding="utf-8"))
+    email = str(cfg.get("email") or "")
+    out: dict = {"email": email, "steps": []}
+
+    A = Reader(cfg, "exp-A-%d" % os.getpid())
+    A.start()
+    settle(3)
+
+    # ── E1: fan-out vs unicast ────────────────────────────────────────────────────────────────
+    m1 = inject(a.smtp, email, "e1")
+    settle(a.seconds)
+    out["steps"].append({
+        "step": "E1-one-reader-baseline", "mail": m1,
+        "readers": {"A": {"status": A.status, "seen": list(A.seen), "pings": A.pings}},
+    })
+
+    B = Reader(cfg, "exp-B-%d" % os.getpid())
+    B.start()
+    settle(3)
+    m2 = inject(a.smtp, email, "e2")
+    settle(a.seconds)
+    out["steps"].append({
+        "step": "E1-second-reader-fanout", "mail": m2,
+        "readers": {
+            "A": {"status": A.status, "seen": list(A.seen)},
+            "B": {"status": B.status, "seen": list(B.seen), "pings": B.pings},
+        },
+    })
+
+    # ── E2: ack ownership — one reader acks, a third reader appears ────────────────────────────
+    ack_ids = list(A.seen) or list(B.seen)
+    ack_status = A.ack(ack_ids) if ack_ids else 0
+    settle(2)
+    C = Reader(cfg, "exp-C-%d" % os.getpid())
+    C.start()
+    settle(3)
+    m3 = inject(a.smtp, email, "e3")
+    settle(a.seconds)
+    out["steps"].append({
+        "step": "E2-ack-then-third-reader", "mail": m3, "acked": ack_ids,
+        "ack_status": ack_status,
+        "readers": {
+            "A": {"status": A.status, "seen": list(A.seen)},
+            "B": {"status": B.status, "seen": list(B.seen)},
+            "C": {"status": C.status, "seen": list(C.seen)},
+        },
+    })
+
+    # ── E3: disconnect with an unacked delivery, then reconnect ────────────────────────────────
+    before_b = list(B.seen)
+    B.stop()
+    settle(2)
+    B2 = Reader(cfg, "exp-B2-%d" % os.getpid())
+    B2.start()
+    settle(a.seconds)
+    out["steps"].append({
+        "step": "E3-reconnect-replay", "unacked_before": before_b,
+        "readers": {"B2": {"status": B2.status, "seen": list(B2.seen), "pings": B2.pings}},
+    })
+
+    for r in (A, B, C, B2):
+        r.stop()
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
