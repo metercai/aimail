@@ -1,158 +1,329 @@
-# M1 回归计划：把"载体替换"真正做完
+# M1 补救实施计划（载体替换）
 
-> 立此文档的原因：M1 的台账已把 M1.5–M1.9 勾成 ✅，但代码里两个 SDK 仍各自实现契约，
-> 内核只被 `xtask` 引用来跑向量。不是进度落后，是**出口标准比执行标准宽**，于是"没接线的
-> 内核"也能被勾成完成。本文件把目标、平台矩阵、偏差、补救步骤与防漂移机制一次写清，
-> 后续所有"完成"都按这里的判据判。
+> **版本** v2 · 2026-12-02 · 仓库 `/home/ubuntu/aimail`（SDK）与 `/home/ubuntu/aimail-gateway`（网关）
+> **执行者**：可能是一个全新的会话。本文件是唯一的执行依据；聊天记录不作依据。
+> **一句话**：M1 的实质是"把契约行为换成 `rust/` 唯一实现、py/ts 只剩业务对接"。台账把它勾成完成了，
+> 但代码里两个 SDK 仍各自实现契约。本文件定义"怎样才算真做完"，以及每一步的可执行判据。
 
-## 0. 目标（唯一判据，三条缺一不可）
+---
 
-M1 的真实目标 = **载体替换**：契约行为由 `rust/` 唯一实现；py/ts 只保留业务对接（宿主生命周期、
-会话、回调、模型交互），不得再实现契约。
+## 0. 给新会话的 30 秒摘要
 
-1. **I2 归零**：两个 SDK 内不出现 HTTP 客户端、SSE 解析、HMAC 签名、FTS 建表（符号级棘轮）。
-2. **旧实现 grep 归零**：`reconcile`/`pull` 状态机、路由决策、证据行措辞、binding 路径与权限
-   在 SDK 侧的旧实现全部删除（脚本可判，见 §5）。
-3. **两个原生包在 4 平台可装可 import**：pyo3 的 `aimail._core` 与 napi 的 `@aimail/core`。
+- 现状：内核 crate 大体齐了，**但 5 个面的行为仍在 py/ts 各自实现**，3 个面（HTTP 客户端、binding 存储、
+  富化管线与编排、pull 驱动）连内核实现都缺。
+- 已真下沉的只有：契约常量/命名/ABI/能力位/审计模板（经 `cargo xtask gen` 生成物）+ 工具 spec。
+- 本轮（2026-12-02）已完成的只是**计划修正**（R0），代码一行没动。
+- 要做的是 R1→R7，**顺序不可乱**：门禁先立，再补端口/驱动，再接 FFI，再删旧实现，最后打包与重签冻结。
 
-任何一步如果不满足这三条之一，**不许勾 ✅**，也不许签冻结。
+## 1. 完成定义（DoD）
 
-## 1. 平台矩阵（4 个，与网关 pin 对齐；开发机只做 1 个）
+M1 只在下面三条同时成立时才算完成（缺一不可，任何一条不成立就不许签冻结）：
 
-| 网关 pin 名 | maturin wheel tag | napi triple | 谁编译 | GitHub runner |
+| # | 判据 | 判定命令 |
+|---|---|---|
+| D1 | **I2 归零**：两个 SDK 内不出现 HTTP 客户端、SSE 解析、HMAC 签名、FTS 建表 | `python3 tools/check-carrier.py symbols`（R1 新建） |
+| D2 | **旧实现归零**：循环、路由决策、证据行措辞、binding 路径与权限在 SDK 侧全部删除 | `python3 tools/check-carrier.py legacy`（R1 新建） |
+| D3 | **两个原生包 4 平台可装可 import**：pyo3 的 `aimail._core` 与 napi 的 Node 包 | CI `native-matrix` 四格 + 本地 `bash tests/L0/run.sh` 的 core 冒烟 |
+
+**反面定义（以下都不算完成，本次漂移的四种形态）**：
+
+1. 内核里有实现、有单测，但 SDK 没调用（"零接线"）。
+2. SDK 调用了内核，但旧实现没删（双轨并存）。
+3. 只有 linux-x64 能装，其余平台"应该能"（无证据）。
+4. 出口表比执行判据宽（§5.1 缺"载体归零"——这是本次漂移的直接原因）。
+
+## 2. 现状快照（2026-12-02 审计，可复现）
+
+### 2.1 八面核对（权威清单：`docs/aimail-core-rust-inventory.md`）
+
+| 面 | 内核实现 | 两侧已改调用 | 状态 |
+|---|---|---|---|
+| A 契约常量/词表 | ✅ 生成物覆盖命名/ABI/能力位/DID 头名/审计模板/工具 spec | ✅ 读生成物 | **已下沉（子集）** |
+| A 剩余：端点、头名、pull 数值、激活错误码、binding 必填字段、ping/pong 前缀、skip 词表 | ❌ 生成物里没有 | ❌ py 11 / ts 17 处手写 | 未下沉 |
+| B 身份与纯派生 | ✅ `aimail-ident` | ❌ | 内核完成、零接线 |
+| C 签名 | ✅ `aimail-auth` | ❌ | 内核完成、零接线 |
+| C SSE 解析 | ✅ `transport::sse` | ❌ | 内核完成、零接线 |
+| C **HTTP 客户端** | ❌ transport 无 HTTP 依赖 | ❌ | **未实现** |
+| C **pull 驱动** | 🟡 零件齐、无 `pull::run` | ❌ | 部分 |
+| D binding 读写/扫描/分组/armable | ❌ store 里没有 binding | ❌ | **未实现** |
+| D 目录/权限/原子写 | 🟡 store 内部有 | ❌ | 部分 |
+| D alias/台账/snapshot/thread/FTS | ✅ store 有（fts5） | ❌ | 内核完成、零接线 |
+| E 13 步富化 | ❌ 只有阶段枚举与 `run()` 骨架 | ❌ | **未实现** |
+| F 路由/证据行 | ✅ `aimail-route` | ❌ | 内核完成、零接线 |
+| G 编排（reconcile/分组/hot-add/拒绝记忆） | ❌ 只有 `DeliveryPlan` 映射 | ❌ | **未实现** |
+| H 15 工具 | ✅ `aimail-tools`（154 向量） | ❌ | 内核完成、零接线 |
+
+**结论数字**：真下沉 ≈ 1.5/8 面；内核完成但零接线 5 面；连内核实现都缺 3 面（HTTP/binding/富化+编排/驱动）。
+
+### 2.2 复现命令（新会话开场必跑）
+
+```bash
+cd /home/ubuntu/aimail
+git log --oneline -3                      # 期望含 743ba251（本计划）或更新
+grep -rn "pub trait " rust/crates/aimail-host/src/lib.rs            # 期望只有 DID 面四个 trait
+grep -rn "pub fn run" rust/crates/aimail-transport/src/pull.rs      # 期望无输出（驱动不存在）
+grep -rn "SessionPort\|ClockPort\|LedgerPort\|ContextPort" rust/    # 期望无输出
+grep -c "def _stream_round" python/aimail/aimail_tools.py           # 期望 1（旧实现还在）
+grep -rn "for (;;)" tssdk/packages/agent-aimail/src/core/address-code.ts | wc -l   # 期望 1
+```
+
+## 3. 平台矩阵（4 个，与网关 pin 同一张表）
+
+| 网关 pin 名 | wheel tag | napi triple | 谁编译 | runner |
 |---|---|---|---|---|
-| `linux-amd64` | `manylinux_2_34_x86_64` | `linux-x64-gnu` | **开发机**（本地唯一构建）+ CI 复核 | `ubuntu-latest` |
+| `linux-amd64` | `manylinux_2_34_x86_64` | `linux-x64-gnu` | **开发机 + CI 复核** | `ubuntu-latest` |
 | `linux-arm64` | `manylinux_2_34_aarch64` | `linux-arm64-gnu` | 仅 CI | `ubuntu-24.04-arm` |
 | `macos-arm64` | `macosx_11_0_arm64` | `darwin-arm64` | 仅 CI | `macos-latest` |
 | `windows-amd64` | `win_amd64` | `win32-x64-msvc` | 仅 CI | `windows-latest` |
 
-规则（写死，避免再漂）：
+纪律：本地 L0 **永远只跑 linux-amd64**；其余三平台只在 CI 编译，证据是 CI 产物 + 每平台一条 import/require 冒烟；
+平台清单唯一来源 `tests/env/pins.env`；扩平台 = 该文件加一行 + 本表加一行 + CI matrix 加一格，不改代码。
 
-- **本地 L0 永远只跑 `linux-amd64`**：快、可复现，不引入交叉编译工具链。
-- 其余三平台**只在 CI runner 上编译**，证据是 CI 产出的 wheel/tarball + 每个平台一条 import 冒烟。
-- 平台清单的**唯一来源**是 `tests/env/pins.env`（网关四资产已在其中）。新增平台 = 该文件加一行 +
-  上表加一行 + CI matrix 加一格；不改代码、不改契约。
-- 刻意**不**现在扩 musllinux / macOS-x64 / win-arm64：它们不属于当前 4 平台口径，
-  以后要加按上一条规矩加。
+## 4. 偏差清单（16 项，文件:行见 §2 与下表）
 
-## 2. 偏差清单（2026-12-02 代码审计结论）
-
-| # | 面 | 偏差 | 证据 |
+| # | 面 | 偏差 | 关键位置 |
 |---|---|---|---|
-| 1 | 载体 | `aimail-node` 不存在 | `rust/bindings/` 只有 `aimail-py` |
-| 2 | 载体 | `_core` 只导出 ABI 版本与能力位（四位全假），无行为 | `rust/bindings/aimail-py/src/lib.rs` |
-| 3 | 门禁 | L0 不构建 `_core`，FFI 改动无法在 L0 验证 | `tests/L0/run.sh` 无构建步骤 |
-| 4 | 打包 | 平台矩阵 1/4 | 发布工作流单 runner |
-| 5 | 内核 | `pull::run(control, sink)` 不存在，只有零件 | `rust/crates/aimail-transport/src/pull.rs` |
-| 6 | 内核 | 缺 clock/ledger/session/context 四个端口 | `rust/crates/aimail-host/src/lib.rs` 只有 DID 面四个 trait |
-| 7 | 内核 | 引擎只有决策映射，没有投递链 | `rust/crates/aimail-engine/src/lib.rs` |
-| 8 | 内核 | 存储 crate 零消费者，路径/权限仍由两侧自己管 | `python/aimail/aimail_base.py`、`tssdk/.../core/address-code.ts` |
-| 9 | 内核 | preprocess/tools/engine 无运行时消费者 | 依赖图只有 contract/types 被 binding 用 |
-| 10 | 旧实现 | py 侧两套循环仍在 | `aimail_tools._stream_round`、`v2/system_pull.py` |
-| 11 | 旧实现 | ts 侧循环仍在 | `core/address-code.ts` 的 `for(;;)`、`core/gateway.ts::streamRound` |
+| 1 | 载体 | `aimail-node` 不存在 | `rust/bindings/` |
+| 2 | 载体 | `_core` 只导出 ABI 版本 + 能力位 | `rust/bindings/aimail-py/src/lib.rs` |
+| 3 | 门禁 | L0 不构建 `_core` | `tests/L0/run.sh` |
+| 4 | 打包 | 平台矩阵 1/4 | `.github/workflows/publish.yml` |
+| 5 | 内核 | 无 `pull::run` | `rust/crates/aimail-transport/src/pull.rs` |
+| 6 | 内核 | 缺 clock/ledger/session/context 端口 | `rust/crates/aimail-host/src/lib.rs` |
+| 7 | 内核 | 引擎只有决策映射 | `rust/crates/aimail-engine/src/lib.rs` |
+| 8 | 内核 | store 无 binding；两侧自管路径/权限 | `python/aimail/aimail_base.py`、`tssdk/.../core/address-code.ts` |
+| 9 | 内核 | preprocess 只有阶段枚举 | `rust/crates/aimail-preprocess/src/lib.rs` |
+| 10 | 旧实现 | py 两套循环 | `aimail_tools._stream_round`、`v2/system_pull.py` |
+| 11 | 旧实现 | ts 循环 | `core/address-code.ts::startPolling`、`core/gateway.ts::streamRound` |
 | 12 | 旧实现 | 签名各一份 | py `aimail_base`；ts `core/api-signature.ts` |
 | 13 | 旧实现 | 证据行措辞各自实现 | `deerflow_plugin/runtime.py`、`openclaw/inbound.ts` |
-| 14 | 门禁 | 无 I2 符号闸门 | 现有测试只判"语言隔离" |
-| 15 | 门禁 | I5 三语言向量未落地 | 只有 Rust 跑向量 |
-| 16 | 门禁 | 无"旧实现归零"脚本 | 计划 §4.4 的判据无法执行 |
+| 14 | 门禁 | 无 I2 符号闸门 | `tests/L0/` |
+| 15 | 门禁 | I5 三语言向量未落地 | 只有 Rust 跑 vectors |
+| 16 | 门禁 | 无旧实现归零脚本 | `tools/`（不存在） |
 
-## 3. 计划本身的三个矛盾（已在本轮修正）
+## 5. 计划内部矛盾（已修，R0 完成）
 
-| # | 矛盾 | 修正 |
+| # | 矛盾 | 修正位置 |
 |---|---|---|
-| P-a | §3.2 端口清单只有 DID 面四个，但 §6 规范点 S2 与 P3 依赖 clock/ledger/会话端口 | `aimail-m1-carrier-migration.md` §3.2 补列 F25–F28 四个载体端口 |
-| P-b | §1.1 把"napi 平台包"写进 M1 范围，但 §4 没有任何步骤承载它 | 新增 **M1.11 载体接线**（含 napi） |
-| P-c | §5.1 出口表不含"两侧调用内核/旧实现归零"，比 §4.4 执行判据宽 | 出口表补三条（= 本文 §0 的三条） |
+| P-a | 端口清单只有 DID 面四个，缺 S2 依赖的四个载体端口 | `aimail-m1-carrier-migration.md` §3.2 补列 F25–F28（地基 24→28） |
+| P-b | "napi 平台包"在范围里、无步骤承载 | 同文件 §4 新增 M1.11 载体接线 |
+| P-c | 出口表比执行判据宽 | 同文件 §5.1 补三条硬判据（= 本文件 §1） |
 
-## 4. 补救步骤 R0–R7
+## 6. 实施步骤
 
-每步四件事：**做什么 / 判据（可机械执行）/ 证据落盘 / 回退**。
+> 每步四件套：**改动清单（文件/符号）· 判据命令 · 证据落盘 · 回退**。估时按"一个熟悉仓库的会话"计。
 
-### R0 计划修正（本轮）
-- 改 §3.2（补四端口）、§4（加 M1.11）、§5.1（补三条出口判据）；本文档入库。
-- **判据**：三处 diff 与本文 §0/§3 逐条对应；`git grep` 得到 §0 三条判据的原文位置。
-- **回退**：文档单提交，可整条回退。
+### R0 计划修正 ✅（2026-12-02 完成）
+- 产出：本文件 + 三处计划修正。提交 `743ba251`。
+- 判据：`git show 743ba251 --stat` 含上述四份文档。
 
-### R1 门禁先行（防止继续漂）
-- **G-I2 符号棘轮**：统计两个 SDK 内 HTTP 客户端/SSE 解析/HMAC/FTS 的命中数，写成"当前值为上限、
-  只许降"的 JSON 基线（与现有 boundary ratchet 同构）。
-- **G-CARRIER 载体归零脚本**：`tools/check-carrier-zero.py`，断言 SDK 侧旧实现符号不存在，
-  输出"还剩哪些"。
-- **G-I5 三语言向量执行器**：py 与 ts 各一个测试，读同一份 `vectors/*.json`。
-- **判据**：人为在 py 侧加一处 SSE 解析 → G-I2 与 G-CARRIER 同时变红；撤销后回绿。
-  G-I5 在 py/ts 各故意写错一个期望值 → 两侧各自变红。
-- **证据**：`tests/evidence/m1-remediation/R1-gates-redgreen.log`。
-- **回退**：门禁脚本与基线一个提交，回退不需要改代码。
+### R1 门禁先行（估 0.5 天）
+**改动清单**
+- 新建 `tools/check-carrier.py`：
+  - `symbols` 段：统计 py/ts 中 HTTP 客户端、SSE 解析、HMAC、FTS 的符号族命中；
+  - `legacy` 段：统计旧实现符号（见 §2.2 的 grep 全集，按层分组：ident/auth、store、transport、route/engine、tools）。
+  - 基线文件 `tools/carrier-baseline.json`：`{"symbols": {...}, "legacy": {"layer1": N, ...}}`，**当前值即上限，只许降**。
+  - 用法：`--check`（CI）、`--update`（仅允许降时通过）、`--layer <n>`（只看某层）。
+- 新建 `tests/L0/pysdk/test_conformance_vectors.py` 与 `tssdk/packages/agent-aimail/test/conformance-vectors.test.ts`：
+  读 `rust/crates/aimail-conformance/vectors/*.json`，用**本语言实现**复算期望值（I5）。
+- `tests/L0/run.sh` 增加两行调用（`check-carrier.py --check`、pytest 会自然收到新测试）。
 
-### R2 补端口（P3 的前置，形状一次定死）
-- `aimail-host` 增加 `ClockPort`、`LedgerPort`、`SessionPort`、`ContextPort`，形状与 §6 S2 一致；
-  附假宿主实现（无网络、确定性时钟）。
-- **判据**：假宿主能在无网络环境下驱动一轮投递决策（`clock.now()` 可注入、`ledger` 收行、`sessions.exists()` 三态）。
-- **证据**：`cargo test -p aimail-host` + 一节设计文档（端口形状表）。
-- **回退**：端口是新增 trait，无消费者前可整条回退。
-
-### R3 `pull::run(control, sink)`（循环下沉）
-- 实现驱动：聚合客户端、SSE/poll 两模式、节奏与回落、取消、统计；
-  事件序列做成**时序向量**：连接 → 帧 → 投递 → ack → 掉线 → 回落 → 轮询 → 接管 → stop。
-- **判据**：该向量在假宿主 + 确定性时钟下逐事件一致；`cargo xtask vectors` 增加该文件；
-  且同一向量文件可被 R5 的 py/ts 复用。
-- **证据**：`vectors/pull_timing.json` + 对应执行器输出。
-- **回退**：驱动与向量同提交；未接线前无行为影响。
-
-### R4 FFI 面 + L0 构建（让"内核可被调用"变成常态）
-- `aimail-py` 导出 ident/auth/route/engine/preprocess/tools/pull 的最小可用面；
-  新建 `aimail-node`（napi）导出同一集合；ABI minor 1.0 → 1.1。
-- **L0 增加**：构建 `_core`（linux-x64）并跑一条冒烟；`node -e` 加载 `@aimail/core` 并跑一条同款冒烟。
-- **判据**：L0 内两条冒烟绿；`cargo xtask freeze` 的 ABI 表面清单同步更新且绿。
-- **证据**：L0 日志 + freeze 输出。
-- **回退**：ABI minor 只增不改；若需回退，删导出并回到 1.0（不跨 major 即可）。
-
-### R5 两侧替换 + 删旧实现（按层，一次一层）
-顺序：ident/auth → store（binding 路径/权限/原子写）→ transport（循环）→ route/engine（含证据行措辞）→ tools。
-- **每层判据**：G-CARRIER 该层命中归零；L2 对应证据行**字节不变**；G-I2 命中数下降。
-- **证据**：每层一个提交 + L2 证据目录。
-- **回退**：每层独立提交，可单层回退（不回退已完成的下层）。
-
-### R6 四平台打包 + 安装矩阵
-- CI 增加 matrix（§1 表）：three CI-only platforms；本地仍只构 linux-x64。
-- npm 平台包策略（见 §7 决策 D-1）；wheel 按 maturin matrix 产出。
-- **判据**：4 平台各一条"装得上 + import/require 通过"的 CI 证据；`npm pack` 产物含对应平台的 `.node`。
-- **证据**：CI run 链接 + 产物 sha256 记录。
-- **回退**：只发 linux-x64（与今天等价），其余平台标记"未支持"，不得虚报。
-
-### R7 重新冻结
-- M1.10 的冻结状态改为"待收口"；R0–R6 全绿后重新签署。
-- **判据**：§0 三条 + `cargo xtask freeze` + L0/L2 绿 + L3（dsh）跑通。
-- **证据**：新的冻结声明一节，写明本轮的判据与证据路径。
-
-## 5. 防漂移机制（本计划的核心，比步骤更重要）
-
-五条硬规则：
-
-1. **✅ 判据前置**：任何一步勾 ✅ 必须附"脚本/命令 + 证据路径"。脚本不存在 ⇒ 不许勾。
-   （本次漂移的根因就是 M1.5–M1.9 的判据只有"crate 有测试"，没有"两侧已调用"。）
-2. **出口 ≥ 执行**：§5.1 出口表必须包含 §4 每步的执行判据；出口比执行宽就等于允许漂移。
-3. **三条棘轮只许降**：G-I2 命中数、适配层行数、旧实现 grep 命中数。
-4. **一次只切一层**：每步只替换一个契约面，并跑 L2 证据行字节比对；不允许"顺手一起改"。
-5. **双轨有到期日**：任何"新实现 + 旧实现并存"必须写进台账，带清理提交号；无到期日不许合并。
-
-三条新门禁（R1 落地，全部进 L0）：G-I2、G-CARRIER、G-I5。
-
-## 6. 依赖与批次
-
-```text
-R0 ─▶ R1 ─▶ R2 ─▶ R3 ─┬─▶ R4 ─▶ R5 ─▶ R7
-                      └─▶ R6 ────────────┘
+**判据**
+```bash
+# 1) 绿基线
+python3 tools/check-carrier.py --check && bash tests/L0/run.sh      # 全绿
+# 2) 人为注入必须变红（临时改、事后还原）
+printf '\n# sse_probe = "text/event-stream"\n' >> python/aimail/v2/events.py
+python3 tools/check-carrier.py --check || echo "RED as expected"
+git checkout python/aimail/v2/events.py
+# 3) I5 双侧红：把 py 侧某个向量期望值故意写错 → pytest 红；ts 侧同理 → vitest 红
 ```
+**证据**：`tests/evidence/m1-remediation/R1-*.log`（含"红一次 + 回绿"两段输出）。
+**回退**：脚本与基线单提交，回退不影响产品代码。
 
-- R0/R1 可与 L2 夹具线（5 宿主 C15）并行；网关发版仍排在"5 宿主 C15 一致"之后。
-- R5 是唯一允许分多次合入的步骤（按层），其余每步一次合入。
+### R2 四个载体端口（估 0.5–1 天）
+**改动清单**
+- `rust/crates/aimail-host/src/lib.rs` 新增：
+  - `ClockPort { now_ms() }`（测试用确定性实现 `ManualClock`）
+  - `LedgerPort { line(template_id, fields) }`（模板只能取自 `aimail-contract`，调用方不能自拼字符串）
+  - `SessionPort { exists(&key) -> Option<bool>; write(&key, msg) -> HostVerdict }`（三态，`None` 不得触发 session-gone）
+  - `ContextPort { context() -> HostContext }`（只读，缺字段降级不 panic）
+- 新增 `rust/crates/aimail-host/src/fake.rs`：`FakeHost` 同时实现四个端口，供 R3 的时序向量使用。
+- 设计文档补一节"端口形状表"（`docs/aimail-core-rust-design.md` §5.5 追加）。
 
-## 7. 开放决策（需要 owner 定，否则按建议执行）
+**判据**
+```bash
+cargo test -p aimail-host          # 含：确定性时钟 300 tick 不漂移、None 不触发 session-gone、缺字段不 panic
+cargo clippy --all-targets         # 零告警（本仓库门禁要求）
+```
+**证据**：`cargo test` 输出；设计文档端口表 diff。
+**回退**：纯新增 trait，无消费者前可整条回退。
 
-| # | 决策 | 建议 |
+### R3 内核补件 + `pull::run` 驱动（估 3–5 天，本轮最重）
+**改动清单**（顺序执行，每项独立提交）
+1. `rust/crates/aimail-transport`：引入 HTTP 栈（见 §10 D-5），新增 `http.rs`（错误信封归一、超时、进程稳定客户端 id 头）。
+2. `rust/crates/aimail-transport/src/pull.rs`：新增
+   `pub fn run<C: Control, S: Sink>(cfg: PullConfig, control: C, sink: S) -> RunReport`
+   —— `Control { should_stop(), sleep(ms) }`（由 `ClockPort` 实现）、`Sink { deliver(batch) -> HostVerdict, ledger(line) }`。
+   覆盖：auto 探测、连续失败才降级、健康轮重置 streak、ping 超时、单流寿命轮换、poll 自持间隔、重探节奏、取消。
+3. `rust/crates/aimail-store/src/binding.rs`（新）：binding 读/写/扫描/去重/按 (asid, gateway) 分组/代表地址/armable 判定，
+   路径与 0600/0700/原子写语义照抄现实现（**字节不变**）。
+4. `rust/crates/aimail-preprocess/src/lib.rs`：补 13 步富化（含渲染信封的默认实现）。
+5. `rust/crates/aimail-engine/src/lib.rs`：补编排（reconcile、分组、逐封重读 binding、hot-add、网关拒绝记忆、状态面）。
+6. 新建 `rust/crates/aimail-conformance/vectors/pull_timing.json`：时序向量
+   `connect → frame → deliver → ack → drop → poll → takeover → stop`，由 `xtask vectors` 重放；
+   该文件同时被 R5 的 py/ts 复用（I5）。
+
+**判据**
+```bash
+cargo test --workspace                                   # 全绿
+cargo xtask vectors                                      # 含 pull_timing，且原有 195 例不回归
+cargo xtask gen --check && cargo xtask freeze            # 不破冻结面
+# 行为等价：binding 写入字节与今天一致
+python3 - <<'PY'   # 用现实现写一份 binding，再用内核写一份，逐字节比较（由 R3 自带脚本提供）
+PY
+```
+**证据**：`tests/evidence/m1-remediation/R3-*.log` + `pull_timing.json` 执行输出。
+**回退**：每项独立提交；驱动未接线前不影响产品行为。
+
+### R4 FFI 面 + L0 构建冒烟（估 2–3 天）
+**改动清单**
+- `rust/bindings/aimail-py/src/lib.rs`：导出 `anchor_id`、`thread_root`、`sign_v1`、`route_decide`、`evidence_line`、
+  `preprocess_enrich`、`tool_spec_json`、`pull_run`（返回句柄 + `stop()`）。
+- `aimail-contract::abi_version`：minor 1.0 → **1.1**；`cargo xtask gen` 重新生成两侧常量。
+- 新建 `rust/bindings/aimail-node`（napi-rs）：导出同一集合；`package.json` 用平台子包命名（见 §10 D-1）。
+- `tests/L0/run.sh` 增加 **core 冒烟**（不跑 maturin，避免把 L0 拖到分钟级）：
+  `cargo build -p aimail-py` → 用 `importlib` 直接加载产物 → 断言 `abi_version()==(1,1)` + 调一次 `anchor_id`。
+
+**判据**
+```bash
+bash tests/L0/run.sh                       # 含 [L0] core smoke: ok
+cd tssdk && node -e "const c=require('./native'); if(!c.abiVersion) process.exit(1)"   # R4 提供脚本
+cargo xtask freeze                          # ABI 表面清单同步且绿
+```
+**证据**：L0 日志 + node 冒烟输出。
+**回退**：ABI minor 只增不改；回退 = 删导出 + 回到 1.0（不跨 major）。
+
+### R5 两侧替换 + 删旧实现（估 5–8 天，按层，每层一次合入）
+> 每层都必须：改调用 → 删旧实现 → `check-carrier --layer N` 归零 → L2 证据行字节比对。
+
+| 层 | py 侧要改/删 | ts 侧要改/删 |
 |---|---|---|
-| D-1 | npm 平台包怎么发（L2/L3 离线装 tarball，子包无法解析） | 主包 + 平台子包发布到 registry；同时 **CI 额外产出平台专用 tarball** 供离线夹具安装（两轨都有，互不替代） |
-| D-2 | windows 平台的 pyo3/napi 首轮验收范围 | 只要求"装得上 + import/require 通过"，不在 windows 上跑 L2 |
-| D-3 | sink 回调抛异常的语义 | 记 `Err` ⇒ **不 ack**（mail 保持 pending）+ 一行台账；写进契约，禁止两侧各自发明 |
-| D-4 | 循环下沉后 SDK 侧保留什么 | 只保留：宿主生命周期、会话写入、模型交互、配置读取、`stop()`/`AbortSignal` 映射 |
+| L1 ident/auth | `v2/anchor.py`、`v2/thread.py`、`v2/agent_system_id.py`、`aimail_base` 的签名 | `core/anchor-id.ts`、`runtime/session-router.ts`、`core/api-signature.ts` |
+| L2 store | `v2/binding.py`、`aimail_base` 的路径/权限/原子写 | `core/config.ts`、`core/address-code.ts` 的路径与 mode |
+| L3 transport | `aimail_tools._stream_round`、`v2/system_pull.py` 的循环 | `core/address-code.ts::startPolling`、`core/gateway.ts::streamRound` |
+| L4 route/engine | `hermes_plugin`/`deerflow_plugin` 内联路由与证据行措辞 | `runtime/routing.ts`、`dsh/inbound.ts`、`openclaw/inbound.ts` 的措辞 |
+| L5 tools | `aimail_tools` 15 工具语义 | `core/tools.ts`、`core/search.ts`、`core/board.ts` 等 |
+
+**判据（每层）**
+```bash
+python3 tools/check-carrier.py --layer N --check      # 该层命中 0
+bash tests/L2/hosts/run-release-gate.sh --quick      # 与基线矩阵比：证据行字节不变
+cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
+```
+**证据**：每层一个提交 + `tests/evidence/l2/<ts>-<host>/` 目录。
+**回退**：按层回退（不回退已完成的下层）。
+
+### R6 四平台打包 + 安装矩阵（估 1–2 天）
+**改动清单**
+- `.github/workflows/publish.yml`：maturin matrix 4 平台（见 §3）；新增 napi job（4 平台）。
+- 新 job `native-smoke`：每个平台一条 `pip install <wheel>; python -c "import aimail; aimail._core.abi_version()"`
+  与 `node -e "require('<tarball>').abiVersion()"`。
+- npm 平台包策略按 §10 D-1 落地。
+
+**判据**：4 条 CI 绿 + 产物 sha256 记录进 `tests/evidence/m1-remediation/R6-artifacts.txt`。
+**回退**：只发 linux-x64（等同今天），其余平台标记"未支持"，不得虚报。
+
+### R7 重新冻结（估 0.5 天）
+- `docs/aimail-m1-carrier-migration.md` §5.1 三条打勾；
+- `docs/aimail-m1-freeze.md` 增加"载体归零"一节（三条判据 + 证据路径）；
+- `cargo xtask freeze` 以 ABI 1.1 重跑。
+
+**判据**：D1/D2/D3 全绿 + `cargo xtask freeze` + `bash tests/L0/run.sh` + L2（`--quick` 起码）+ L3(dsh)。
+
+## 7. 三条新门禁的设计
+
+| 门禁 | 测什么 | 实现要点 | 误报处理 |
+|---|---|---|---|
+| **G-I2 符号棘轮** | SDK 内 HTTP 客户端/SSE 解析/HMAC/FTS 符号族 | 词表集中在脚本内；允许 `# carrier-allowed: <理由>` 行内豁免并单独打印，不静默丢弃 | 豁免只许新增不改（与既有 literal ratchet 同构） |
+| **G-CARRIER 旧实现归零** | 按层统计旧实现符号命中 | 基线 JSON 每层一个数，`--update` 仅在数值下降时通过 | 同左；层内新增符号必须改名，不能平摊 |
+| **G-I5 三语言向量** | py/ts 用本语言实现复算同一批向量 | py: pytest 读 JSON；ts: vitest 读同一 JSON；两侧失败信息要打印"期望/实际 + 向量名" | 向量本身的 `why` 字段是必填（已有先例） |
+
+## 8. 执行纪律（每次提交都要过一遍）
+
+1. **✅ 判据前置**：没有可执行脚本 + 证据路径，不许勾完成。
+2. **出口 ≥ 执行**：出口表必须覆盖执行判据，不得更宽。
+3. **三条棘轮只许降**：G-I2 命中、适配层行数、G-CARRIER 命中。
+4. **一次只切一层**：L1→L5 顺序执行，每层跑 L2 证据行字节比对。
+5. **双轨有到期日**：新旧并存必须写进台账并带清理提交号。
+6. **L0 常绿**：每次提交前 `bash tests/L0/run.sh`；红了先修再提交。
+7. **提交信息写"为什么"**，不写流水账；每块一个提交；推送前 `git log -1` 自查。
+
+## 9. 任务清单（可直接当 TODO）
+
+- [ ] R1-a `tools/check-carrier.py`（symbols + legacy + `--layer` + `--update`）
+- [ ] R1-b 基线 `tools/carrier-baseline.json`
+- [ ] R1-c py 向量执行器（pytest）
+- [ ] R1-d ts 向量执行器（vitest）
+- [ ] R1-e `tests/L0/run.sh` 接线 + 红/绿各一次证据
+- [ ] R2-a `ClockPort`/`LedgerPort`/`SessionPort`/`ContextPort`
+- [ ] R2-b `FakeHost` + 设计文档端口表
+- [ ] R3-a transport `http.rs`（错误信封/超时/客户端 id）
+- [ ] R3-b `pull::run` + 8 条时序分支单测
+- [ ] R3-c `pull_timing.json` 向量 + 执行器
+- [ ] R3-d `store/binding.rs`（字节等价）
+- [ ] R3-e preprocess 13 步
+- [ ] R3-f engine 编排
+- [ ] R4-a pyo3 导出集合 + ABI 1.1
+- [ ] R4-b `aimail-node` 新 crate + 平台子包骨架
+- [ ] R4-c L0 core 冒烟
+- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对
+- [ ] R6-a maturin matrix 4 平台
+- [ ] R6-b napi matrix 4 平台
+- [ ] R6-c native-smoke job ×4
+- [ ] R7 冻结重签 + §5.1 打勾
+
+## 10. 开放决策（未定则按"默认"执行）
+
+| # | 决策 | 默认 |
+|---|---|---|
+| D-1 | npm 平台包怎么发（离线夹具装 tarball 解析不到子包） | 主包 + 平台子包发布到 registry；**CI 额外产出平台专用 tarball** 供 L2/L3 离线安装 |
+| D-2 | windows 首轮验收范围 | 只要求"装得上 + import/require 通过"，不在 windows 跑 L2 |
+| D-3 | sink 回调抛异常语义 | 记 `Err` ⇒ **不 ack**（保持 pending）+ 一行台账；写进契约，禁止两侧各自发明 |
+| D-4 | 循环下沉后 SDK 侧保留什么 | 宿主生命周期、会话写入、模型交互、配置读取、`stop()`/取消映射 |
+| D-5 | HTTP 栈选型（R3 需要） | `tokio` + `reqwest`（需要流式读 SSE）；不用阻塞客户端，避免与取消语义打架 |
+
+## 11. 风险登记
+
+| # | 风险 | 缓解 |
+|---|---|---|
+| 1 | GIL 回调死锁（py） | 内核线程 `allow_threads` 后回调；回调内禁止再入内核（运行时断言 + `core-reentry`） |
+| 2 | napi 事件循环挂不住（ts） | `ThreadsafeFunction` 必须 `ref`；退出时 `unref` + release；专门一条"进程能退出"的测试 |
+| 3 | 接线期间旧实现被加回来 | R1 门禁先落地；L2 证据行字节比对 |
+| 4 | binding 字节漂移 | R3-d 用"双写逐字节比较"脚本，任何差异即失败 |
+| 5 | 4 平台构建在 CI 失败 | 先用 D-2 的窄验收（能装能 import），再逐步加测试 |
+| 6 | 与 L2 夹具线互相拖累 | 两条线分离：M1 补救不修改 L2 夹具；网关发版等"5 宿主 C15 一致"（见 §12） |
+
+## 12. 并行线：L2 夹具与网关发版（不属于本计划，但会互相影响）
+
+- **网关修复已完成未发版**：`/home/ubuntu/aimail-gateway` 提交 `0379aad`（长轮询租约不再随响应释放），
+  本地构建已验证 C15 七条全 PASS；`tests/env/pins.env` 仍指向 v1.0.22。
+- **5 宿主 C15 现状**：hermes/openclaw/deerflow = PASS（409 + 持有者继续投递）；dsh = C1.1 PASS +
+  后半条 GAP（容器保活已修，取信 turn 的 `docker exec` 通路待查）；pi = GAP（同一形状）。
+- **发版门**：5 宿主一致后才发网关新版本、提 pin。M1 补救（R1–R7）与这条线可并行，但**发版必须让路**。
+
+## 13. 文档地图（谁是权威）
+
+| 文档 | 角色 |
+|---|---|
+| `docs/aimail-core-rust-inventory.md` | **哪些该下沉**（8 面清单 + 判定口径） |
+| `docs/aimail-core-rust-design.md` | **怎么做**（crate 职责、端口、§6 投递主流程、I1–I8 不变式、P0–P6） |
+| `docs/aimail-m1-carrier-migration.md` | **里程碑与台账**（步骤、判据、执行记录；F25–F28 与 M1.11 已补） |
+| `docs/aimail-m1-remediation.md`（本文件） | **怎么补救**（判据、步骤、门禁、交接） |
+| `docs/aimail-m1-freeze.md` | 冻结面（R7 需增"载体归零"一节） |
+
+## 14. 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
+| 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
