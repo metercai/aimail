@@ -412,6 +412,27 @@ impl BindingFile {
         out
     }
 
+    /// Every binding file with the system directory it came from, sorted.
+    ///
+    /// The system id is not in the document — it is the directory name (`systems/<sid>/…`) — so a caller
+    /// that needs it (looking a binding up by agent id, reporting which system owns it) cannot derive it
+    /// from the doc alone. Returning it here keeps that knowledge in the layout instead of in each SDK.
+    #[must_use]
+    pub fn scan_with_system(&self, system_id: &str) -> Vec<(String, PathBuf, BindingDoc)> {
+        self.scan(system_id)
+            .into_iter()
+            .map(|(path, doc)| {
+                let system = path
+                    .parent()
+                    .and_then(|address_dir| address_dir.parent())
+                    .and_then(|system_dir| system_dir.file_name())
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                (system, path, doc)
+            })
+            .collect()
+    }
+
     /// The active, deduped bindings for one AgentSystemId (address-sorted).
     ///
     /// `include_paused` keeps paused rows so a caller can report "every member is paused";

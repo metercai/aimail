@@ -534,9 +534,14 @@ def _scan_systems_for_agent(agent_id: str, system_id: str = "") -> Optional[dict
     return None
 
 
-def load_agent_config(agent_id: str, system_id: str = "") -> Optional[dict]:
-    """Find the address-key config by agentId (shared layout agentmail.json, platform-agnostic)."""
-    return _scan_systems_for_agent(agent_id, system_id)
+# S7-L2: the lookup is the kernel's (`BindingFile::scan_with_system`, including the directory-derived
+# `system_id` and the `_config_path` stamp); the walk over the layout is gone from this module.
+def _load_agent_config(agent_id: str, system_id: str = "") -> Optional[dict]:
+    text = _ffi.find_binding_by_agent_id(str(aimail_home()), str(agent_id or ""), str(system_id or ""))
+    return None if text is None else json.loads(text)
+
+
+load_agent_config = _load_agent_config
 
 
 def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:
@@ -1951,9 +1956,10 @@ def resolve_agent_pull_settings(cfg, env=None, overrides=None) -> dict:
     return out
 
 
-def list_agent_scope_bindings(system_id: str = "") -> list:
-    """All agent-scope bindings (empty system_id = all systems; synonymous with TS listAgentConfigs)."""
-    return [c for c in iter_agentmail_configs(system_id) if is_agent_scope_binding(c)]
+# S7-L2: the scan and the "is this inbound material" predicate are the kernel's
+# (`BindingDoc::is_agent_scope`), so the two SDKs cannot disagree about which bindings may arm.
+list_agent_scope_bindings = lambda system_id="": json.loads(  # noqa: E731
+    _ffi.scan_agent_scope_bindings(str(aimail_home()), str(system_id or "")))
 
 
 def resolve_inbound_replay_target(cfg, default_url: str = "",

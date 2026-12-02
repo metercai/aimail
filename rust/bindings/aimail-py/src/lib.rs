@@ -165,6 +165,65 @@ fn write_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<Stri
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
 
+/// Find one binding by its host `agent_id`; the JSON document, or `None`.
+///
+/// `system_id` empty scans every system (the Python signature's default). The document gets the
+/// directory-derived `system_id` filled in when the file itself does not carry one — that fallback is
+/// the layout's knowledge, so it belongs next to the layout, not in each caller.
+#[pyfunction]
+#[pyo3(signature = (home, agent_id, system_id=""))]
+fn find_binding_by_agent_id(
+    py: Python<'_>,
+    home: &str,
+    agent_id: &str,
+    system_id: &str,
+) -> PyResult<Option<String>> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    for (system, path, doc) in layout.scan_with_system(system_id) {
+        if doc.text("agent_id") != agent_id.trim() {
+            continue;
+        }
+        let mut object = doc.fields().clone();
+        if !object.contains_key("system_id") {
+            object.insert("system_id".to_string(), serde_json::Value::String(system));
+        }
+        object.insert(
+            "_config_path".to_string(),
+            serde_json::Value::String(path.to_string_lossy().to_string()),
+        );
+        let text = serde_json::to_string(&serde_json::Value::Object(object))
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        let _ = py;
+        return Ok(Some(text));
+    }
+    Ok(None)
+}
+
+/// Every agent-scope binding as a JSON array (the Python `list_agent_scope_bindings`).
+///
+/// "Agent scope" is the kernel's predicate (`BindingDoc::is_agent_scope`): a system id **and** a key, and
+/// either a V1 activation artefact or a V2 `agent_system_id`. A filter written per SDK is a second
+/// definition of which bindings count as inbound material.
+#[pyfunction]
+#[pyo3(signature = (home, system_id=""))]
+fn scan_agent_scope_bindings(home: &str, system_id: &str) -> PyResult<String> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let mut docs = Vec::new();
+    for (_system, path, doc) in layout.scan_with_system(system_id) {
+        if !doc.is_agent_scope() {
+            continue;
+        }
+        let mut object = doc.fields().clone();
+        object.insert(
+            "_config_path".to_string(),
+            serde_json::Value::String(path.to_string_lossy().to_string()),
+        );
+        docs.push(serde_json::Value::Object(object));
+    }
+    serde_json::to_string(&serde_json::Value::Array(docs))
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -474,6 +533,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;
     m.add_function(wrap_pyfunction!(write_private_text, m)?)?;
+    m.add_function(wrap_pyfunction!(find_binding_by_agent_id, m)?)?;
+    m.add_function(wrap_pyfunction!(scan_agent_scope_bindings, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
