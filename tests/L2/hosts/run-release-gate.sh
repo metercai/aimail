@@ -118,7 +118,22 @@ else
   fi
 fi
 
-echo
+# ── C15 lease (附 C.1): the clauses a host journey cannot judge ─────────────────────────────────
+# The journey's s9 can only prove C1.1 from the outside (the host is the holder, and the harness
+# cannot present its client id). C1.4/C1.5/C1.7 are about the holder's own behaviour, so they need
+# a slot we hold ourselves — a throwaway gateway plus one address, ~40 s in quick mode, ~5 min with
+# the TTL probe. Rows are prefixed `[gw]` and land in the same aggregate, so a RED here is a RED in
+# the verdict table and in the triage list; nothing here can turn a red into a note.
+lease_gate() {
+  local args=""
+  [ "$QUICK" = 1 ] && args="--skip-ttl"
+  OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
+    bash "$V2/lease-conformance.sh" $args 2>&1 | tee "$OUT/gw-lease.log" \
+    | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
+  OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
+    bash "$V2/lease-conformance.sh" $args 2>&1 | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
+}
+lease_gate
 echo "════ verdict table (green here is what R2/R4 read)"
 if [ "$SERIAL" = 0 ]; then
   # Concurrent mode has no per-row logs: the rows live in the aggregate, one line per assertion with

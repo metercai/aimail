@@ -308,8 +308,9 @@ agent 内部命名面只有四个值。除此之外没有别的"契约常量"，
 - SSE 服务端行为：`event: mail`，data 形如 `{batches:[{body, deliveries:[{id,email,headers}]}]}`；
   心跳 `: ping` 每 15 秒；**单条流最长 300 秒**即关闭（重连是常态，不是异常）；每连接维护水位，
   重连会重发未 ack 的投递。
-- 单槽：同 `(AgentSystemId, Gateway)` 第二个客户端 409；SSE 租约与长轮询租约不同（见附 C），
-  退出 MUST 释放，崩溃由租约过期兜底。
+- 单槽：同 `(AgentSystemId, Gateway)` 第二个客户端 409；槽归 **API key**，持有者身份是
+  `X-Aimail-Client`（进程内稳定的 UUID），SSE 与长轮询是**同一个客户端的组合**而不是两套租约。
+  退出 MUST 释放，僵死进程由租约过期兜底。完整语义（含 TTL 常数）见 **附 C.1**，那里是规范文本。
 
 ### 8.2 两种传输模式
 
@@ -765,6 +766,39 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | welcome | `POST /api/v1/system/welcome` | gateway `welcome.rs` |
 | AgentSystemId 格式 | `asid_` + sha256(前缀+home+指纹) 前 32 hex | tssdk `agent-system-id.ts` |
 | binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `pysdk/aimail_contract.py` |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
+
+### C.1 单槽租约（§8 引用；2026-12-01 owner 裁定，以下为规范文本）
+
+槽的键是 **一把 API key**（网关回执原文：`another client holds the mailbox for this key (client …)`）。
+槽的持有者身份是请求头 **`X-Aimail-Client`**：进程内生成的 UUIDv4，进程活跃期间不变，
+进程重启或换进程即变，无结构、无规则、不对外可推导。三个客户端实现（pysdk / tssdk / bridge）
+MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连接、`POST …/pending`、`POST …/pending/ack`）。
+
+| # | 规则 | 规范用词 |
+|---|---|---|
+| C1.1 | 槽被某 client id 持有期间，其它 client id 一律 `409 occupied` | MUST |
+| C1.2 | 同一 client id 可重新取槽（重连、单流到寿命后的轮转） | MUST 成功 |
+| C1.3 | SSE 与长轮询是**同一个客户端的一个组合**：同 key + 同 client id，从 SSE 回落到长轮询（或反向）是**接续** | MUST 成功 |
+| C1.4 | 回落的那个请求**MUST NOT 释放槽**：接续之后槽仍归该 client id，其它 id 仍 `409` | MUST |
+| C1.5 | 长轮询**本身也占槽**：两个不同 client id 的并发长轮询，至多一个成功，另一个 `409` | MUST |
+| C1.6 | 进程退出（连接关闭 / 最后一次请求结束）即释放槽 | MUST，实测 0.2 s |
+| C1.7 | 僵死进程（连接半开、既不读也不再发请求）由**租约过期**兜底：过 TTL 后其它 client id MUST 能接管 | MUST |
+
+**TTL = 180 秒**（`SLOT_LEASE_TTL_S`，门禁用同一常数）。取值受两条约束夹住，不能随意调：
+
+0. TTL MUST 大于客户端自己的死链判定窗口，否则一个**健康**宿主在传输切换或慢读期间会被判死，
+   直接破坏 C1.3 的自然接续：SSE 心跳 15 s、无帧 30 s 判停滞（`PULL_STREAM_PING_TIMEOUT_S`）、
+   单次读上界 90 s（`PULL_STREAM_READ_TIMEOUT_S`）。⇒ TTL > 90 s。
+0. TTL MUST 小于宿主可接受的重启等待：崩溃后新进程应在**一个 TTL 周期内**接管收信。⇒ TTL ≤ 180 s。
+
+两条一夹，取 **180 s**：2× 单次读上界，6× 无帧判定，且崩溃恢复不超过 3 分钟。
+若未来要缩短 TTL，MUST 先提供显式续租通道（持有者在 TTL/2 内至少发一次任意已签名请求），
+否则缩短 TTL 等于把"慢但在活"的进程当成死进程。
+
+**门禁口径**（L2 `s9`，`CLAUSE-15`）：C1.1 由第二个 client id 的 `409` 判定；C1.3/C1.4 由
+"同 id 发一次回落长轮询得 200，随后陌生人 SSE 仍须 409"判定；C1.5 由两个不同 id 的并发长轮询
+"恰好一个 200"判定；C1.7 由半开持有者在 TTL+ε 内被接管判定。四条都是硬断言，
+读不到就是 GAP，**不把红改成 GAP**。
 
 ---
 
