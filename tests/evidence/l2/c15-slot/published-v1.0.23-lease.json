@@ -1,0 +1,121 @@
+{
+  "ttl_poll": 120.0,
+  "ttl_stream": 600.0,
+  "epsilon": 30.0,
+  "checks": [
+    {
+      "clause": "C1.1",
+      "result": "PASS",
+      "detail": "stranger SSE while a lease is held: 409",
+      "observed": 409
+    },
+    {
+      "clause": "C1.3",
+      "result": "PASS",
+      "detail": "holder's own long-poll (fallback): 200",
+      "observed": 200
+    },
+    {
+      "clause": "C1.4",
+      "result": "PASS",
+      "detail": "stranger SSE after the holder's fallback poll: 409",
+      "observed": 409,
+      "holder_connection_open": true
+    },
+    {
+      "clause": "C1.3",
+      "result": "PASS",
+      "detail": "mail after the fallback reached the holder",
+      "observed": [
+        1
+      ],
+      "check": "delivery"
+    },
+    {
+      "clause": "C1.7",
+      "result": "PASS",
+      "detail": "takeover after a silent poll holder (cap 150 s, ttl 120 s) — last attempt answered 200: 200",
+      "observed": 138.0,
+      "check": "poll-ttl",
+      "cap_seconds": 150.0
+    },
+    {
+      "clause": "C1.7",
+      "result": "PASS",
+      "detail": "takeover after a frozen stream holder (cap 630 s, ttl 600 s) — last attempt answered 200: 200",
+      "observed": 375.9,
+      "check": "stream-ttl",
+      "cap_seconds": 630.0
+    },
+    {
+      "clause": "C1.5",
+      "result": "PASS",
+      "detail": "exactly one poll took the slot, the other was refused"
+    }
+  ],
+  "steps": [
+    {
+      "step": "A1-holder-takes-slot",
+      "status": 200,
+      "client": "lease-holder-2833980"
+    },
+    {
+      "step": "A1-stranger-sse",
+      "status": 409
+    },
+    {
+      "step": "A2-holder-poll",
+      "status": 200,
+      "body": "{\"batches\":[]}",
+      "ids": []
+    },
+    {
+      "step": "A2b-stranger-sse-after-holder-poll",
+      "status": 409
+    },
+    {
+      "step": "A2c-delivery-after-fallback",
+      "mail": "<lease-a2c-1796204166@example.com>",
+      "before": [],
+      "after": [
+        1
+      ]
+    },
+    {
+      "step": "A4p-poll-holder",
+      "status": 200,
+      "body": "{\"batches\":[]}",
+      "ids": []
+    },
+    {
+      "step": "A4p-poll-ttl-takeover",
+      "seconds_until_takeover": 138.0,
+      "last_status": 200,
+      "cap_seconds": 150.0
+    },
+    {
+      "step": "A4s-frozen-holder",
+      "status": 200
+    },
+    {
+      "step": "A4s-stream-ttl-takeover",
+      "seconds_until_takeover": 375.9,
+      "last_status": 200,
+      "cap_seconds": 630.0
+    },
+    {
+      "step": "A3-two-concurrent-polls",
+      "polls": {
+        "lease-p1-2833980": {
+          "status": 200,
+          "ids": []
+        },
+        "lease-p2-2833980": {
+          "status": 409,
+          "ids": []
+        }
+      }
+    }
+  ],
+  "verdict": "PASS"
+}
