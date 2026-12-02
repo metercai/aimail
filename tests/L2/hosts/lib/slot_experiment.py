@@ -40,9 +40,10 @@ ACK_PATH = "/api/v1/agent-system/pending/ack"
 class Reader:
     """One SSE reader: own client id, own connection, records the delivery ids it is handed."""
 
-    def __init__(self, cfg: dict, client_id: str):
+    def __init__(self, cfg: dict, client_id: str, drain: bool = True):
         self.cfg = cfg
         self.client_id = client_id
+        self.drain = drain
         self.seen: list[int] = []
         self.status: int | None = None
         self.frames = 0
@@ -85,6 +86,13 @@ class Reader:
             return
         except Exception:
             self.status = 0
+            return
+        if not self.drain:
+            # Half-open simulation: the connection stays up (no FIN) but the client never reads. A host
+            # that is suspended or behind a black hole looks exactly like this to the server, and it is
+            # the only case where the lease TTL decides who may take over.
+            while not self._stop.is_set():
+                time.sleep(1)
             return
         buf_event = ""
         while not self._stop.is_set():
@@ -166,14 +174,33 @@ def settle(seconds: float) -> None:
     time.sleep(seconds)
 
 
+def hold_mode(cfg: dict, client_id: str) -> int:
+    """Child process: take the slot and hold it. The parent decides whether to close it cleanly, kill it,
+    or SIGSTOP it (a frozen host is the only case where the lease TTL actually matters — a killed process
+    closes its fds and the server sees EOF, which is indistinguishable from a clean exit)."""
+    r = Reader(cfg, client_id)
+    r.start()
+    for _ in range(60):
+        if r.status is not None:
+            break
+        time.sleep(0.5)
+    print(json.dumps({"status": r.status, "client": client_id}), flush=True)
+    while True:
+        time.sleep(1)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--hold", action="store_true", help="child mode: take the slot and hold it")
+    ap.add_argument("--client", default="", help="client id for --hold")
     ap.add_argument("--binding", required=True)
     ap.add_argument("--smtp", type=int, required=True)
     ap.add_argument("--seconds", type=float, default=12.0, help="how long to watch after each step")
     a = ap.parse_args()
 
     cfg = json.load(open(a.binding, encoding="utf-8"))
+    if a.hold:
+        return hold_mode(cfg, a.client or "hold-%d" % os.getpid())
     email = str(cfg.get("email") or "")
     out: dict = {"email": email, "steps": []}
 
@@ -233,7 +260,68 @@ def main() -> int:
         "readers": {"B2": {"status": B2.status, "seen": list(B2.seen), "pings": B2.pings}},
     })
 
-    for r in (A, B, C, B2):
+    # ── E4: does a CLEAN exit release the slot immediately? ──────────────────────────────────
+    A.stop()          # closes the socket the way an exiting process does
+    t0 = time.time()
+    D = Reader(cfg, "exp-D-%d" % os.getpid())
+    D.start()
+    deadline = t0 + 60
+    while time.time() < deadline and D.status is None:
+        time.sleep(0.2)
+    out["steps"].append({
+        "step": "E4-clean-exit-release", "status": D.status,
+        "seconds_until_accept": round(time.time() - t0, 2),
+    })
+
+    # E4's reader proved the release; it must let go before E5 can take the slot.
+    D.stop()
+    time.sleep(1.5)
+
+    # ── E5: half-open lease (frozen host) — how long until takeover is allowed? ───────────────
+    # SIGKILL would close the fds and the server would see EOF (indistinguishable from a clean exit),
+    # so the crash case that needs a TTL is a connection that stays *open* with nobody reading.
+    H = Reader(cfg, "exp-H-%d" % os.getpid(), drain=False)
+    H.start()
+    dl = time.time() + 20
+    while time.time() < dl and H.status is None:
+        time.sleep(0.2)
+    out["steps"].append({"step": "E5-half-open-holder", "status": H.status})
+    if H.status == 200:
+        probe = Reader(cfg, "exp-P-%d" % os.getpid())
+        probe.start()
+        dl = time.time() + 10
+        while time.time() < dl and probe.status is None:
+            time.sleep(0.2)
+        out["steps"].append({"step": "E5-second-client-while-held", "status": probe.status})
+        probe.stop()
+
+        t0 = time.time()
+        accepted_at = None
+        last = None
+        while time.time() - t0 < 300:
+            cand = Reader(cfg, "exp-T-%d-%d" % (os.getpid(), int(time.time() * 10)))
+            cand.start()
+            dl = time.time() + 5
+            while time.time() < dl and cand.status is None:
+                time.sleep(0.2)
+            last = cand.status
+            cand.stop()
+            if cand.status == 200:
+                accepted_at = time.time() - t0
+                break
+            time.sleep(3)
+        out["steps"].append({
+            "step": "E5-half-open-ttl",
+            "seconds_until_takeover": None if accepted_at is None else round(accepted_at, 1),
+            "last_status": last,
+            "cap_seconds": 300,
+        })
+    else:
+        out["steps"].append({"step": "E5-half-open-ttl",
+                             "note": "holder could not take the slot (status %r)" % H.status})
+    H.stop()
+
+    for r in (A, B, C, B2, D):
         r.stop()
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
