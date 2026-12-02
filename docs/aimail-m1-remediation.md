@@ -260,27 +260,30 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 
 ## 9. 任务清单（可直接当 TODO）
 
-- [ ] R1-a `tools/check-carrier.py`（symbols + legacy + `--layer` + `--update`）
-- [ ] R1-b 基线 `tools/carrier-baseline.json`
-- [ ] R1-c py 向量执行器（pytest）
-- [ ] R1-d ts 向量执行器（vitest）
-- [ ] R1-e `tests/L0/run.sh` 接线 + 红/绿各一次证据
-- [ ] R2-a `ClockPort`/`LedgerPort`/`SessionPort`/`ContextPort`
-- [ ] R2-b `FakeHost` + 设计文档端口表
-- [ ] R3-a transport `http.rs`（错误信封/超时/客户端 id）
-- [ ] R3-b `pull::run` + 8 条时序分支单测
-- [ ] R3-c `pull_timing.json` 向量 + 执行器
-- [ ] R3-d `store/binding.rs`（字节等价）
-- [ ] R3-e preprocess 13 步
-- [ ] R3-f engine 编排
-- [ ] R4-a pyo3 导出集合 + ABI 1.1
-- [ ] R4-b `aimail-node` 新 crate + 平台子包骨架
-- [ ] R4-c L0 core 冒烟
-- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对
-- [ ] R6-a maturin matrix 4 平台
-- [ ] R6-b napi matrix 4 平台
-- [ ] R6-c native-smoke job ×4
-- [ ] R7 冻结重签 + §5.1 打勾
+> 状态口径：`[x]` = **有可执行判据 + 证据路径且已跑绿**；`[ ]` 未做。R1/R2 已完成（证据在
+> `tests/evidence/m1-remediation/`），R3–R7 未做，逐项 GAP 理由见 §15。
+
+- [x] R1-a `tools/check-carrier.py`（symbols + legacy + `--layer` + `--update`）
+- [x] R1-b 基线 `tools/carrier-baseline.json`（当前上限：symbols 61 / legacy 1:17 2:42 3:12 4:47 5:11）
+- [x] R1-c py 向量执行器（pytest）：`tests/L0/pysdk/test_conformance_vectors.py`，覆盖 hmac_v1 / ident / did_constants
+- [x] R1-d ts 向量执行器（vitest）：`tssdk/packages/agent-aimail/test/conformance-vectors.test.ts`，同一覆盖
+- [x] R1-e `tests/L0/run.sh` 接线 + 红/绿各一次证据（`R1-carrier-gates.log`、`R1-i5-vectors.log`）
+- [x] R2-a `ClockPort`/`LedgerPort`/`SessionPort`/`ContextPort`（`aimail-host::carrier`）
+- [x] R2-b `FakeHost` + 设计文档端口表（`aimail-host::fake`、设计文档 §5.6）
+- [ ] R3-a transport `http.rs`（错误信封/超时/客户端 id）— **GAP：未做**（§15 G3-a）
+- [ ] R3-b `pull::run` + 8 条时序分支单测 — **GAP：未做**（§15 G3-b）
+- [ ] R3-c `pull_timing.json` 向量 + 执行器 — **GAP：未做**（依赖 R3-b）
+- [ ] R3-d `store/binding.rs`（字节等价）— **GAP：未做**（§15 G3-d）
+- [ ] R3-e preprocess 13 步 — **GAP：未做**
+- [ ] R3-f engine 编排 — **GAP：未做**（本轮只补了 `HostVerdict` 五态映射）
+- [ ] R4-a pyo3 导出集合 + ABI 1.1 — **GAP：未做**
+- [ ] R4-b `aimail-node` 新 crate + 平台子包骨架 — **GAP：未做**
+- [ ] R4-c L0 core 冒烟 — **GAP：未做**
+- [ ] R5-L1..L5 每层：改调用 / 删旧实现 / 该层归零 / L2 字节比对 — **GAP：未做**（门禁已就位，五层命中数即待办清单）
+- [ ] R6-a maturin matrix 4 平台 — **GAP：未做**
+- [ ] R6-b napi matrix 4 平台 — **GAP：未做**
+- [ ] R6-c native-smoke job ×4 — **GAP：未做**
+- [ ] R7 冻结重签 + §5.1 打勾 — **GAP：未做**（D1/D2 尚有 190 命中，不能签）
 
 ## 10. 开放决策（未定则按"默认"执行）
 
@@ -347,3 +350,54 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v4 | R1 落地（`tools/check-carrier.py` + 基线 + py/ts 向量执行器 + L0 接线 + 红/绿证据）、R2 落地（四个载体端口 + `FakeHost` + 设计文档 §5.6）、`HostVerdict` 收敛为一份（`aimail-types`）；补 §15 GAP 台账 |
+
+---
+
+## 15. GAP 台账（2026-12-02 本轮收尾状态）
+
+> 规则：**没跑过的不许勾**。本节逐条写"为什么没做、卡在谁身上、下一步第一件事"，供下一个会话直接接。
+> 三条 DoD 当前判定：**D1 红（61 命中）、D2 红（129 命中）、D3 红（无 4 平台产物）**。
+> 因此 M1 **不能重签冻结**，R7 未做。
+
+### 15.1 本轮已完成（可复跑）
+
+| 项 | 判据 | 证据 |
+|---|---|---|
+| R1 门禁 | `python3 tools/check-carrier.py --check`（绿）+ 注入 `event-stream` 变红 + 撤销回绿 + `--update` 拒绝上升 | `tests/evidence/m1-remediation/R1-carrier-gates.log` |
+| R1 I5 | py pytest / ts vitest 各"绿 → 改坏向量 → 红 → 还原 → 绿"，且**新增向量文件无执行器即红** | `tests/evidence/m1-remediation/R1-i5-vectors.log` |
+| R2 端口 | `cargo test -p aimail-host`（14）+ `-p aimail-contract`（10）+ `cargo clippy --all-targets -D warnings` + `cargo xtask freeze` | `tests/evidence/m1-remediation/R2-carrier-ports.log` |
+| L0 | `bash tests/L0/run.sh` → `PASS — all gates green`（含新增 carrier 门禁与两组向量套件） | L0 日志见提交说明 |
+
+### 15.2 未完成项（逐条理由）
+
+| # | 项 | 状态 | 为什么没做 / 下一步第一件事 |
+|---|---|---|---|
+| G3-a | transport `http.rs`（错误信封/超时/进程稳定 client id） | 未做 | 需要给 `aimail-transport` 引 `tokio` + `reqwest`（已确认 registry 可达，`cargo add --dry-run` 能解析）；第一步：加依赖 + `http.rs` 的 `Request/Response` 归一与 `X-Aimail-Client` 头，用本地 `127.0.0.1:0` 测试服务器验证超时与信封 |
+| G3-b | `pull::run(control, sink)` + 8 条时序分支 | 未做 | 依赖 G3-a 才能有真实 Link；第一步：把状态机（auto 探测 / 连续失败才降级 / 健康轮重置 streak / ping 超时 / 单流寿命轮换 / poll 自持间隔 / 重探 / 取消）抽成纯 `PullMachine`（事件进、Effect 出），用 `FakeHost` 跑 8 条 |
+| G3-c | `pull_timing.json` 向量 + 执行器 | 未做 | 依赖 G3-b：`cargo xtask vectors` 会拒绝"没有执行器的向量文件"，所以必须先有回放器，再落向量 |
+| G3-d | `store/binding.rs`（字节等价） | 未做 | 纯本地代码，不依赖网络，是最该先做的一块；第一步：照 `python/aimail/v2/binding.py` 的顺序/字段序/权限/原子写实现，再写"双写逐字节比较"脚本（计划 §11 风险 4） |
+| G3-e | preprocess 13 步 | 未做 | 体量最大的一块（py 约 408 行 / ts 869 行）；依赖 G3-d 的 store 与 R2 的 `ContextPort`（已就绪） |
+| G3-f | engine 编排（reconcile/分组/hot-add/拒绝记忆/状态面） | 未做 | 本轮只补了 `HostVerdict` 五态到 `DeliveryPlan` 的映射（`Unconfirmed` ⇒ 视同 Delivered；`Unsupported` ⇒ deferred）；下一步：分组与 hot-add 接 R2 端口 |
+| G4 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | 未做 | ABI minor 仍是 0，所以 `cargo xtask freeze` 依旧绿；一旦导出集合落地，必须同时改 `freeze::versions` 的期望值（这是"改冻结面 + 抬 minor"的规范路径） |
+| G5 | R5-L1..L5 逐层替换 | 未做 | 门禁已就位，五层命中数就是待办清单：L1 17 / L2 42 / L3 12 / L4 47 / L5 11。每层做完必须 `--layer N --check` 归零 + `--update` 锁定，再跑 L2 证据行字节比对。**注意：不能靠 `--update` 平摊，只能靠删代码** |
+| G6 | 四平台打包矩阵 | 未做 | 与载体无关的 CI 工作；本地只许构 linux-amd64 |
+| G7 | R7 重签冻结 | 未做 | D1/D2/D3 全红 ⇒ 按计划 §1 不许签；`docs/aimail-m1-freeze.md` 的"载体归零"一节也还没写 |
+
+### 15.3 本轮发现的两个真实缺陷（已记录，未修）
+
+1. **TS `threadRoot` 与内核/ Python 不一致**（`R1-i5-vectors.log` 的 `[I5-ts] GAP ident.json#11/#12`）：
+   TS 只读小写 `in-reply-to` 头、且没有 `Message-ID` 头回落，而 `ident.json` 的两个用例要求
+   "头名大小写无关 + Message-ID 回落"。**不修**的理由：`check-core-boundary` 的 `ts-runtime`
+   行数棘轮只许降，修它要加 20+ 行；R5-L1 会把 `threadRoot` 整体删掉改调内核，那才是正确落点。
+   已用"声明式偏差"钉住：一旦有人修好，ts 向量套件会红并要求删掉这条声明。
+2. **`HostVerdict` 曾经有两份**（`aimail-transport::pull` 与 R2 新增的 `aimail-host` 各一份，变体集不同）。
+   本轮收敛为 `aimail-types::HostVerdict` 五态（`Accepted`/`Unconfirmed`/`Skipped`/`Failed`/`Unsupported`），
+   宿主端口、循环判定、引擎映射三处读同一份；`grep -rn "pub enum HostVerdict" rust/crates` 现在只有 1 处。
+
+### 15.4 纪律执行情况
+
+- 本轮的**产品代码改动只有注释级**：`python/aimail/deerflow_plugin/runtime.py` 与
+  `tssdk/.../openclaw/inbound.ts` 各加 `carrier-allowed:` 行内豁免（说明"这是宿主本地 API，
+  不是契约传输"），用来让 D1 的符号棘轮不把宿主本地调用算成漂移。没有改任何行为。
+- 未改 `tests/L2/`，未改网关仓库，未改 L0 夹具。
