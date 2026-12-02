@@ -96,6 +96,7 @@ dependencies = [
  "aimail-ident",
  "aimail-preprocess",
  "aimail-route",
+ "aimail-transport",
  "aimail-types",
  "pyo3",
  "serde_json",

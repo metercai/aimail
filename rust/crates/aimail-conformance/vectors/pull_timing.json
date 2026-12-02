@@ -1,6 +1,6 @@
 {
-  "why": "The pull loop is the one piece of M1 that all five hosts implemented slightly differently, and the difference never showed up as a failing test \u2014 it showed up as a mailbox that stopped delivering on one host and not the others. These cases replay the loop's judgement (probe, degrade, rotate, re-probe, stop) as event documents, so 'the loop behaves the same everywhere' becomes one command (`cargo xtask vectors`) instead of an L2 run per host. Executor: rust/crates/aimail-transport::pull_machine via `cargo xtask vectors`; the SDK sides replay the same file once S7 replaces their loop with a kernel call.",
-  "about": "Events are what a driver observes (a probe answer, a frame, a drop, a poll result, a raw monotonic tick). `expect.effects` is the ordered list of effect kinds the machine must return for that event; `expect` at the top level is the final state. Effect kinds: probe / open-stream / poll / sleep / ledger / stop.",
+  "why": "The pull loop is the one piece of M1 that all five hosts implemented slightly differently, and the difference never showed up as a failing test — it showed up as a mailbox that stopped delivering on one host and not the others. These cases replay the loop's judgement (probe, degrade, rotate, re-probe, stop) as event documents, so 'the loop behaves the same everywhere' becomes one command (`cargo xtask vectors`) instead of an L2 run per host. Executor: rust/crates/aimail-transport::pull_machine via `cargo xtask vectors`; the SDK sides replay the same file once S7 replaces their loop with a kernel call.",
+  "about": "Events are what a driver observes (a probe answer, a frame, a drop, a poll result, a raw monotonic tick). `expect.effects` is the ordered list of effect kinds the machine must return for that event; `expect` at the top level is the final state. Effect kinds: probe / open-stream / poll / sleep / ledger / stop. The machine emits decisions only, never a ledger line: a line needs the delivery's address and the gateway, which the machine does not own, so the driver writes it.",
   "player": {
     "limit": 20,
     "interval_ms": 30000
@@ -25,7 +25,6 @@
           "at_ms": 0,
           "expect": {
             "effects": [
-              "ledger",
               "open-stream"
             ]
           }
@@ -51,7 +50,6 @@
           "at_ms": 0,
           "expect": {
             "effects": [
-              "ledger",
               "poll"
             ]
           }
@@ -81,7 +79,6 @@
           "at_ms": 1000,
           "expect": {
             "effects": [
-              "ledger",
               "sleep",
               "open-stream"
             ],
@@ -123,7 +120,6 @@
           "at_ms": 3000,
           "expect": {
             "effects": [
-              "ledger",
               "poll"
             ]
           }
@@ -166,7 +162,6 @@
           "at_ms": 4000,
           "expect": {
             "effects": [
-              "ledger",
               "sleep",
               "open-stream"
             ]
@@ -196,7 +191,6 @@
           "at_ms": 30000,
           "expect": {
             "effects": [
-              "ledger",
               "sleep",
               "open-stream"
             ]
@@ -338,7 +332,6 @@
           "at_ms": 1000,
           "expect": {
             "effects": [
-              "ledger",
               "stop"
             ]
           }
@@ -382,7 +375,7 @@
     },
     {
       "name": "the whole sequence: connect, frame, drop, poll, takeover, stop",
-      "clause": "S2/S4/S6 \u5168\u5e8f\u5217",
+      "clause": "S2/S4/S6 全序列",
       "events": [
         {
           "kind": "start",
@@ -399,7 +392,6 @@
           "at_ms": 0,
           "expect": {
             "effects": [
-              "ledger",
               "open-stream"
             ]
           }
@@ -425,7 +417,6 @@
           "at_ms": 2000,
           "expect": {
             "effects": [
-              "ledger",
               "sleep",
               "open-stream"
             ]
@@ -437,7 +428,6 @@
           "at_ms": 3000,
           "expect": {
             "effects": [
-              "ledger",
               "sleep",
               "open-stream"
             ]
@@ -449,7 +439,6 @@
           "at_ms": 4000,
           "expect": {
             "effects": [
-              "ledger",
               "poll"
             ]
           }

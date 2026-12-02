@@ -18,12 +18,17 @@
 //!   must not be reported as an authentication failure (the loop would stop and the mailbox would
 //!   silently stop pulling).
 //!
+//! The machine decides; it does **not** write the ledger. A line like `skip <email>: … (mail stays
+//! pending)` needs the delivery's address and the gateway, which the machine does not have (the same
+//! machine serves the tests, the vectors and the FFI handle, none of which own a mailbox). The driver
+//! that does own them writes the line — `pull_run::Sink::ledger` — so a rendered line never carries
+//! an unfilled `{email}` placeholder into an operator's log.
+//!
 //! The machine never reads a clock and never sleeps: time arrives as `Tick { monotonic_ms }` and
 //! waits leave as `Effect::Sleep`, so a whole day of pacing replays in microseconds.
 
 #![forbid(unsafe_code)]
 
-use aimail_contract::ledger as lines;
 use aimail_contract::ledger::LedgerTemplate;
 
 /// Which transport the loop is trying to use.
@@ -259,19 +264,14 @@ impl PullMachine {
         self.state.mode = Mode::Stream;
         self.state.stream_failures = 0;
         self.state.stream_opened_at = Some(now_ms);
-        vec![
-            Effect::ledger2(lines::PULL_GROUP, ("asid", ""), ("mode", "stream")),
-            Effect::OpenStream,
-        ]
+        vec![Effect::OpenStream]
     }
 
     fn probe_rejected(&mut self, reason: &str, now_ms: u64) -> Vec<Effect> {
         self.state.last_probe_at = Some(now_ms);
+        let _ = reason;
         self.state.mode = Mode::Poll;
-        vec![
-            Effect::ledger1(lines::PULL_SKIP, "reason", reason.to_string()),
-            Effect::Poll { limit: self.limit },
-        ]
+        vec![Effect::Poll { limit: self.limit }]
     }
 
     fn stream_accepted(&mut self, now_ms: u64) -> Vec<Effect> {
@@ -291,12 +291,9 @@ impl PullMachine {
 
     fn stream_lost(&mut self, reason: &str) -> Vec<Effect> {
         self.state.stream_opened_at = None;
+        let _ = reason;
         self.state.stream_failures = self.state.stream_failures.saturating_add(1);
-        let mut effects = vec![Effect::ledger1(
-            lines::PULL_SKIP,
-            "reason",
-            format!("stream dropped: {reason}"),
-        )];
+        let mut effects: Vec<Effect> = Vec::new();
         if self.state.stream_failures >= DEGRADE_AFTER_FAILURES {
             // Rule 1: only now is the preferred path given up.
             self.state.mode = Mode::Poll;
@@ -382,8 +379,8 @@ impl PullMachine {
         let backoff = self
             .interval_ms
             .saturating_mul(1 << self.state.poll_failures.min(8));
+        let _ = reason;
         vec![
-            Effect::ledger1(lines::PULL_SKIP, "reason", reason.to_string()),
             Effect::Sleep {
                 ms: backoff.min(300_000),
                 why: "backoff",
@@ -396,13 +393,7 @@ impl PullMachine {
         self.state.stopped = true;
         self.state.stop_reason = why;
         let mut effects = Vec::new();
-        if fatal {
-            effects.push(Effect::ledger1(
-                lines::PULL_AUTH_FATAL,
-                "reason",
-                why.to_string(),
-            ));
-        }
+        let _ = fatal;
         effects.push(Effect::Stop { fatal, why });
         effects
     }
@@ -736,7 +727,10 @@ mod tests {
     }
 
     #[test]
-    fn effects_carry_contract_templates_not_hand_written_lines() {
+    fn the_machine_decides_and_does_not_write_the_ledger() {
+        // A ledger line needs the delivery's address and the gateway; this machine has neither, so
+        // a line it wrote would carry an unfilled `{email}` into an operator's log. The driver
+        // (`pull_run::Sink`) owns that.
         let mut machine = machine();
         machine.on(Event::Start, 0);
         let effects = machine.on(
@@ -745,13 +739,14 @@ mod tests {
             },
             0,
         );
-        let template = effects
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Ledger { .. })),
+            "no ledger effect from the machine: {effects:?}"
+        );
+        assert!(effects
             .iter()
-            .find_map(|effect| match effect {
-                Effect::Ledger { template, .. } => Some(*template),
-                _ => None,
-            })
-            .expect("a ledger line");
-        assert_eq!(template.text(), aimail_contract::ledger::PULL_SKIP.text());
+            .any(|effect| matches!(effect, Effect::Poll { .. })));
     }
 }

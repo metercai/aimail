@@ -239,6 +239,146 @@ fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
     })
 }
 
+/// The pull loop as a Python-owned handle (S6b).
+///
+/// `step()` takes one event (JSON) and returns the effects the caller must perform (JSON array), so
+/// the *decisions* — degrade after three drops, rotate at the lifetime, re-probe on the cadence,
+/// stop on an auth failure — are the kernel's, while the I/O stays where the host's loop is. No
+/// threads, no callbacks: a host that wants a thread starts one and calls `step` from it.
+#[pyclass]
+struct PullSession {
+    machine: aimail_transport::pull_machine::PullMachine,
+}
+
+#[pymethods]
+impl PullSession {
+    #[new]
+    #[pyo3(signature = (limit=20, interval_ms=30_000))]
+    fn new(limit: u32, interval_ms: u64) -> Self {
+        Self {
+            machine: aimail_transport::pull_machine::PullMachine::new(limit, interval_ms),
+        }
+    }
+
+    /// Feed one event (`{"kind": "...", ...}`) and get the effects to perform, as a JSON array.
+    ///
+    /// `at_ms` is the caller's monotonic clock: the machine never reads a clock, which is what makes
+    /// a whole day of pacing replayable in a test.
+    fn step(&mut self, event_json: &str) -> PyResult<String> {
+        let parsed = parse_json(event_json, "event")?;
+        let at_ms = parsed
+            .get("at_ms")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let kind = parsed
+            .get("kind")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let text = |key: &str| {
+            parsed
+                .get(key)
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let event = match kind {
+            "start" => aimail_transport::pull_machine::Event::Start,
+            "probe_accepted" => aimail_transport::pull_machine::Event::ProbeAccepted {
+                content_type: text("content_type"),
+            },
+            "probe_rejected" => aimail_transport::pull_machine::Event::ProbeRejected {
+                reason: text("reason"),
+            },
+            "stream_accepted" => aimail_transport::pull_machine::Event::StreamAccepted,
+            "stream_frame" => aimail_transport::pull_machine::Event::StreamFrame {
+                mails: parsed
+                    .get("mails")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize,
+            },
+            "stream_dropped" => aimail_transport::pull_machine::Event::StreamDropped {
+                reason: text("reason"),
+            },
+            "ping_timeout" => aimail_transport::pull_machine::Event::PingTimeout,
+            "tick" => aimail_transport::pull_machine::Event::Tick {
+                monotonic_ms: at_ms,
+            },
+            "poll_empty" => aimail_transport::pull_machine::Event::PollEmpty,
+            "poll_delivered" => aimail_transport::pull_machine::Event::PollDelivered {
+                mails: parsed
+                    .get("mails")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize,
+            },
+            "poll_failed" => aimail_transport::pull_machine::Event::PollFailed {
+                reason: text("reason"),
+                auth: parsed
+                    .get("auth")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            },
+            "stop" => aimail_transport::pull_machine::Event::Stop,
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "unknown pull event kind {other:?}"
+                )))
+            }
+        };
+        let effects = self.machine.on(event, at_ms);
+        Ok(effects_json(&effects))
+    }
+
+    /// Ask the loop to stop; the effect to perform comes back as a JSON array.
+    fn stop(&mut self) -> String {
+        let effects = self
+            .machine
+            .on(aimail_transport::pull_machine::Event::Stop, 0);
+        effects_json(&effects)
+    }
+
+    /// The §8.4 status surface for this loop.
+    fn state(&self) -> String {
+        serde_json::json!({
+            "mode": match self.machine.state.mode {
+                aimail_transport::pull_machine::Mode::Auto => "auto",
+                aimail_transport::pull_machine::Mode::Stream => "stream",
+                aimail_transport::pull_machine::Mode::Poll => "poll",
+            },
+            "stopped": self.machine.state.stopped,
+            "stop_reason": self.machine.state.stop_reason,
+            "delivered": self.machine.state.delivered,
+            "stream_failures": self.machine.state.stream_failures,
+            "poll_failures": self.machine.state.poll_failures,
+        })
+        .to_string()
+    }
+}
+
+/// Effects as the JSON the caller acts on: `{"effect": …, "ms": …, "why": …, "line": …}`.
+fn effects_json(effects: &[aimail_transport::pull_machine::Effect]) -> String {
+    use aimail_transport::pull_machine::Effect;
+    let rendered: Vec<serde_json::Value> = effects
+        .iter()
+        .map(|effect| match effect {
+            Effect::Probe => serde_json::json!({"effect": "probe"}),
+            Effect::OpenStream => serde_json::json!({"effect": "open-stream"}),
+            Effect::Poll { limit } => serde_json::json!({"effect": "poll", "limit": limit}),
+            Effect::Sleep { ms, why } => {
+                serde_json::json!({"effect": "sleep", "ms": ms, "why": why})
+            }
+            Effect::Ledger { template, fields } => {
+                let borrowed: Vec<(&str, &str)> =
+                    fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                serde_json::json!({"effect": "ledger", "line": template.render(&borrowed)})
+            }
+            Effect::Stop { fatal, why } => {
+                serde_json::json!({"effect": "stop", "fatal": fatal, "why": why})
+            }
+        })
+        .collect();
+    serde_json::Value::Array(rendered).to_string()
+}
+
 /// The module definition. `module-name = "aimail._core"` in pyproject decides where it lands.
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -255,6 +395,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(preprocess_enrich, m)?)?;
     m.add_function(wrap_pyfunction!(fill_template, m)?)?;
     m.add_function(wrap_pyfunction!(contacts_path, m)?)?;
+    m.add_class::<PullSession>()?;
     m.add(
         "__doc__",
         "AIMail kernel: ABI, capability surface and the contract entry points",
