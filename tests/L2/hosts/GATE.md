@@ -50,6 +50,8 @@ and must be fixed, so a green run is a run where every cell actually executed.
 | `s6` | contract C8/§9 host side: new thread ⇒ new session, reply ⇒ same session (E3/E1+E2), all sessions in the binding's anchor。按 `HOST_CAN_ALLOCATE_SESSION` 分支：`0` 的宿主（会话由 CLI 决定）只判"三封都被 ack + thread root"，分配半条记 `N/A`（§16 C8 证明范围） |
 | `s7` | contract C17/§9.3: after the target session is deleted, a reply is redirected to a new session, acked, and recorded as `session-gone`。按 `HOST_DELIVERY_CONFIRMATION` 分支：`no-session-model`（pi）记 `N/A`；`probe` / `unconfirmed` 都**受判**——缺 `s7_gone.json` 记 GAP，有证据则按 `used`/`reason` 判 RED（`unconfirmed` 不得用 N/A 掩盖实测丢信） |
 | `s8` | contract C16/§9.2 I2（锚点隔离）：把 thread 指针指向**另一个锚点**的会话（该会话仍然存活），回信必须被 ack、**落在当前锚点**、并在 dispatch 行记 `anchor: anchor-moved`（带被弃边与外来锚点）。`HOST_CAN_ALLOCATE_SESSION=0` 的宿主记 `N/A`（没有第二个锚点可跨）；缺 `s8_anchor.json` 记 GAP，`rewritten=0`（场景没搭起来）同样 GAP，绝不记绿 |
+| `s9` | contract C15/§8 单槽：旅程内只判 **C1.1**（第二个 client id 的 SSE 必须 `409`，且持有者继续 ack）。C1.4（回落不放槽）、C1.5（长轮询也占槽）、C1.7（冻结持有者在一个 TTL 内被接管）说的是**持有者自己**的行为，旅程里持有者是宿主、harness 出示不了它的 client id ⇒ 这三条由网关级入口 `lease-conformance.sh` 判（见下） |
+| `[gw]` | `lease-conformance.sh`：自建网关 + 自建地址，自己抢槽，判 C1.1/C1.3/C1.4/C1.5/C1.7。行带 `[gw]` 前缀并入 `matrix.log`，因此进判决表与 triage；`TOTAL (hosts + gateway)` 按表内求和。`--quick` 用 `--skip-ttl`，C1.7 记 `N/A`（写明本轮未验证），verdict 记 `PARTIAL` 而不是 PASS |
 | `neg` | an invalid activation code writes no binding and does not arm |
 
 ## Scope

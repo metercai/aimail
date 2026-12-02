@@ -130,8 +130,6 @@ lease_gate() {
   OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
     bash "$V2/lease-conformance.sh" $args 2>&1 | tee "$OUT/gw-lease.log" \
     | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
-  OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
-    bash "$V2/lease-conformance.sh" $args 2>&1 | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
 }
 lease_gate
 echo "════ verdict table (green here is what R2/R4 read)"
@@ -139,6 +137,10 @@ if [ "$SERIAL" = 0 ]; then
   # Concurrent mode has no per-row logs: the rows live in the aggregate, one line per assertion with
   # a `[host]` prefix. Count them per host so the table reads the same as in serial mode.
   _hosts="$(grep -aoE '^\[[a-z]+\] ' "$OUT/matrix.log" 2>/dev/null | tr -d '[] ' | sort -u | tr '\n' ' ')"
+  # TOTAL is summed from the rows this table just printed, hosts AND [gw]. It used to be the matrix's
+  # own summary line, which only counts host rows — that printed `TOTAL RED=0` directly above four
+  # [gw] RED rows, i.e. exactly the shape of a laundered red.
+  _TP=0; _TR=0; _TG=0; _TN=0; _TK=0
   for h in $_hosts; do
     _p=$(grep -acE "^\[$h\] PASS" "$OUT/matrix.log" 2>/dev/null || true)
     _r=$(grep -acE "^\[$h\] RED" "$OUT/matrix.log" 2>/dev/null || true)
@@ -147,8 +149,11 @@ if [ "$SERIAL" = 0 ]; then
     _k=$(grep -acE "^\[$h\] RISK-ACCEPTED" "$OUT/matrix.log" 2>/dev/null || true)
     printf '%-32s PASS=%-3s RED=%-3s GAP=%-3s N/A=%-3s RISK-ACCEPTED=%s\n' \
       "$h" "${_p:-0}" "${_r:-0}" "${_g:-0}" "${_n:-0}" "${_k:-0}"
+    _TP=$((_TP + ${_p:-0})); _TR=$((_TR + ${_r:-0})); _TG=$((_TG + ${_g:-0}))
+    _TN=$((_TN + ${_n:-0})); _TK=$((_TK + ${_k:-0}))
   done
-  printf '%-32s %s\n' "TOTAL" "$(grep -aoE 'PASS=[0-9]+ RED=[0-9]+ GAP=[0-9]+' "$OUT/matrix.log" | tail -1)"
+  printf '%-32s PASS=%-3s RED=%-3s GAP=%-3s N/A=%-3s RISK-ACCEPTED=%s\n' \
+    "TOTAL (hosts + gateway)" "$_TP" "$_TR" "$_TG" "$_TN" "$_TK"
 else
   for f in "$OUT"/*.log; do
     [ -f "$f" ] || continue

@@ -1,0 +1,87 @@
+{
+  "ttl": 180.0,
+  "epsilon": 30.0,
+  "checks": [
+    {
+      "clause": "C1.1",
+      "result": "PASS",
+      "detail": "stranger SSE while a lease is held: 409",
+      "observed": 409
+    },
+    {
+      "clause": "C1.3",
+      "result": "PASS",
+      "detail": "holder's own long-poll (fallback): 200",
+      "observed": 200
+    },
+    {
+      "clause": "C1.4",
+      "result": "RED",
+      "detail": "stranger SSE after the holder's fallback poll: expected 409, got 200",
+      "observed": 200,
+      "holder_connection_open": true
+    },
+    {
+      "clause": "C1.3",
+      "result": "PASS",
+      "detail": "mail after the fallback reached the holder",
+      "observed": [
+        1
+      ],
+      "check": "delivery"
+    },
+    {
+      "clause": "C1.5",
+      "result": "RED",
+      "detail": "concurrent polls answered [200, 200] — a long-poll must take the slot, so two clients must not both be served"
+    },
+    {
+      "clause": "C1.7",
+      "result": "N/A",
+      "detail": "TTL probe skipped (--skip-ttl, quick mode): a frozen holder's takeover is NOT verified in this run"
+    }
+  ],
+  "steps": [
+    {
+      "step": "A1-holder-takes-slot",
+      "status": 200,
+      "client": "lease-holder-2721356"
+    },
+    {
+      "step": "A1-stranger-sse",
+      "status": 409
+    },
+    {
+      "step": "A2-holder-poll",
+      "status": 200,
+      "body": "{\"batches\":[]}",
+      "ids": []
+    },
+    {
+      "step": "A2b-stranger-sse-after-holder-poll",
+      "status": 200
+    },
+    {
+      "step": "A2c-delivery-after-fallback",
+      "mail": "<lease-a2c-1796182808@example.com>",
+      "before": [],
+      "after": [
+        1
+      ]
+    },
+    {
+      "step": "A3-two-concurrent-polls",
+      "polls": {
+        "lease-p1-2721356": {
+          "status": 200,
+          "ids": []
+        },
+        "lease-p2-2721356": {
+          "status": 200,
+          "ids": []
+        }
+      }
+    }
+  ],
+  "verdict": "RED"
+}
