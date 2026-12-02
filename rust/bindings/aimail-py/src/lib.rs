@@ -146,6 +146,25 @@ fn write_binding_json(
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Write a private file the way the store does: `0700` parent, `0600` at creation, atomic rename.
+///
+/// The SDK writes mail snapshots, thread summaries and pointers through this instead of its own
+/// `os.open(..., 0o600)`: one implementation of "private file" means one place to get the mode-window
+/// rule right, and one place the carrier gate can see.
+#[pyfunction]
+#[pyo3(signature = (path, text, ensure_dir=true))]
+fn write_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<String> {
+    let target = std::path::Path::new(path);
+    let result = if ensure_dir {
+        aimail_store::private::write_text(target, text.as_bytes())
+    } else {
+        aimail_store::private::write_atomic(target, text.as_bytes()).map(|()| target.to_path_buf())
+    };
+    result
+        .map(|written| written.to_string_lossy().to_string())
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -454,6 +473,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;
+    m.add_function(wrap_pyfunction!(write_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;

@@ -596,18 +596,17 @@ def _ensure_private_dir(d: Path, mode: Optional[int]) -> None:
 
 
 def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 0o700) -> None:
-    """Atomic write of private content —— single entry point (audit 2026-09-21: multiple places writing private data with default umask).
+    """Atomic write of private content — the kernel owns the mode window and the rename.
 
-    Convention: parent directory 0700 (except host-owned directories where None can be passed) + tmp created with 0600 (no "write first then
-    "write then chmod") + atomic replace. Credentials/pointers/email bodies/snapshots/thread summaries
-    all go through here, no longer using `tmp.write_text(...)` individually (default umask produces 0644).
+    S7-L2: this used to open a `.tmp` at mode 0600, write, then rename, and tighten the parent to
+    0700. That is `aimail_store::private` now, for every private file the SDK writes (credentials,
+    pointers, mail snapshots, thread summaries) — one implementation of "a private file", so the rule
+    cannot drift per call site.
+
+    `ensure_dir_mode=None` stays: host-owned directories must not be re-moded by us, and that choice is
+    the caller's, not the kernel's.
     """
-    _ensure_private_dir(path.parent, ensure_dir_mode)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    tmp.replace(path)
+    _ffi.write_private_text(str(path), text, bool(ensure_dir_mode))
 
 
 def append_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 0o700) -> None:

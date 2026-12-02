@@ -29,6 +29,30 @@ use std::path::{Path, PathBuf};
 use aimail_types::{KeyPurpose, KeyRef};
 use serde::{Deserialize, Serialize};
 
+/// Private-file helpers, for callers that own a file outside the binding layout (S7-L2).
+///
+/// Everything the SDK writes that contains credentials or mail goes through the same two rules the
+/// store uses: parents `0700`, the file created `0600` **at creation** (a write-then-chmod leaves a
+/// window), and a `tmp` + rename so a crash cannot leave half a file. They are public because the
+/// Python and Node sides call them instead of re-implementing `os.open(..., 0o600)` per file type.
+pub mod private {
+    use std::path::Path;
+
+    pub use crate::create_private_dirs as ensure_dir;
+    pub use crate::write_private as write_atomic;
+
+    /// Write `bytes` to `path` atomically, creating the parent as `0700` first.
+    ///
+    /// Returns the path, so a caller can keep its "return the Path" contract.
+    pub fn write_text(path: &Path, bytes: &[u8]) -> crate::StoreResult<std::path::PathBuf> {
+        if let Some(parent) = path.parent() {
+            ensure_dir(parent)?;
+        }
+        write_atomic(path, bytes)?;
+        Ok(path.to_path_buf())
+    }
+}
+
 /// A store root: either one address directory, or a test fixture's temp dir.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -73,6 +97,9 @@ impl std::fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 type Result<T> = std::result::Result<T, StoreError>;
+
+/// The public alias of the crate's result, for [`private`].
+pub type StoreResult<T> = std::result::Result<T, StoreError>;
 
 impl Store {
     /// A store rooted at `root` (created on first write).
@@ -324,7 +351,7 @@ fn sanitise(id: &str) -> String {
 }
 
 #[cfg(unix)]
-pub(crate) fn create_private_dirs(dir: &Path) -> Result<()> {
+pub fn create_private_dirs(dir: &Path) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt as _;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true).mode(0o700);
@@ -334,12 +361,12 @@ pub(crate) fn create_private_dirs(dir: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn create_private_dirs(dir: &Path) -> Result<()> {
+pub fn create_private_dirs(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|error| StoreError::Io(error, dir.to_path_buf()))
 }
 
 #[cfg(unix)]
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let tmp = path.with_extension("tmp");
     let mut file = std::fs::OpenOptions::new()
@@ -358,7 +385,7 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes).map_err(|error| StoreError::Io(error, tmp.clone()))?;
     std::fs::rename(&tmp, path).map_err(|error| StoreError::Io(error, path.to_path_buf()))

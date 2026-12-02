@@ -67,6 +67,7 @@ sign_v1 = _core.sign_v1
 compute_api_signature = _core.compute_api_signature
 derive_agent_system_id = _core.derive_agent_system_id
 write_binding_json = _core.write_binding_json
+write_private_text = _core.write_private_text
 route_decide = _core.route_decide
 evidence_line = _core.evidence_line
 tool_spec_json = _core.tool_spec_json
