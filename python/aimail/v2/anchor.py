@@ -27,27 +27,23 @@ from __future__ import annotations
 
 ANCHOR_HEADER = "X-Aimail-Anchor"
 
-
-def anchor_id(email: str, anchor: str) -> str:
-    """The anchor identifier the gateway stores and re-checks (empty when either side is empty)."""
-    import hashlib
-    addr = str(email or "").strip().lower()
-    anch = str(anchor or "").strip()
-    if not addr or not anch:
-        return ""
-    return hashlib.sha256((addr + "\u0000" + anch).encode("utf-8")).hexdigest()
+try:  # package context
+    from .. import _ffi as _ffi
+except ImportError:  # checkout context (`python/aimail` on sys.path)
+    import _ffi as _ffi
 
 
-def anchor_header(bindings) -> str:
-    """The ``X-Aimail-Anchor`` value for a set of bindings: ``email;hash`` pairs, comma separated."""
-    parts, seen = [], set()
-    for b in bindings or []:
-        email = str((b or {}).get("email") or "").strip().lower()
-        if not email or email in seen:
-            continue
-        ident = anchor_id(email, str((b or {}).get("workspace_path") or ""))
-        if not ident:
-            continue
-        seen.add(email)
-        parts.append("%s;%s" % (email, ident))
-    return ",".join(parts)
+# S7-L1: the anchor identifier is the kernel's (`aimail-ident::anchor_id`). The name stays so the
+# adapter call sites do not change; the implementation does not live here any more — `hashlib` is gone
+# from this module, which is what the carrier gate's `hmac-sign`/ident rules check.
+#
+# `anchor_header` stays a one-line adapter because the Python callers pass binding *dicts* while the
+# kernel takes `(email, workspace_path)` pairs: that mapping is boundary glue, not contract logic.
+def _anchor_pairs(bindings):
+    for entry in bindings or []:
+        entry = entry or {}
+        yield (str(entry.get("email") or ""), str(entry.get("workspace_path") or ""))
+
+
+anchor_id = _ffi.anchor_id
+anchor_header = lambda bindings: _ffi.anchor_header(list(_anchor_pairs(bindings)))  # noqa: E731

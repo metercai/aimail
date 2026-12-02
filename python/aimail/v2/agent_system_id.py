@@ -16,7 +16,6 @@ stored as an identity file. Only ``binding.agent_system_id`` carries it.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import platform
 import socket
@@ -35,26 +34,16 @@ _MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 _cached: Optional[str] = None
 _agent_home_resolver: Optional[Callable[[], Optional[str]]] = None
 
+try:  # package context
+    from .. import _ffi as _ffi
+except ImportError:  # checkout context (`python/aimail` on sys.path)
+    import _ffi as _ffi
 
-def derive_agent_system_id(agent_home: str, hardware_fingerprint: str) -> str:
-    """Pure derivation (exposed for tests and host-specific fingerprint seams).
 
-    Raises ``ValueError`` on an empty home or fingerprint instead of degrading to a
-    silently shared identity: two hosts deriving the same id would aggregate each
-    other's mail, which is exactly the failure this identity exists to prevent.
-    """
-    home = os.path.realpath(str(agent_home or "").strip() or "/")
-    if not str(agent_home or "").strip():
-        raise ValueError("agent system id: empty agent home")
-    fp = str(hardware_fingerprint or "").strip()
-    if not fp:
-        raise ValueError("agent system id: empty hardware fingerprint")
-    digest = hashlib.sha256()
-    digest.update((SEED + "\0").encode("utf-8"))
-    digest.update(home.encode("utf-8"))
-    digest.update(b"\0")
-    digest.update(fp.encode("utf-8"))
-    return "asid_" + digest.hexdigest()[:32]
+# S7-L1: the derivation is the kernel's (`aimail-ident::derive_agent_system_id`), including the
+# refusal on an empty home or fingerprint — two hosts that derived the same id would aggregate each
+# other's mail, which is what this identity exists to prevent. `hashlib` left this module with it.
+derive_agent_system_id = _ffi.derive_agent_system_id
 
 
 def _read_machine_id() -> str:

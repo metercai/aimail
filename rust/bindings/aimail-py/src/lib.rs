@@ -65,6 +65,17 @@ fn thread_root(payload_json: &str, headers_json: &str) -> PyResult<String> {
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
+/// `asid_<32 hex>` from the agent home and the machine fingerprint.
+///
+/// Raises instead of degrading on an empty input: two hosts that derived the same id would aggregate
+/// each other's mail, which is the exact failure this identity exists to prevent.
+#[pyfunction]
+fn derive_agent_system_id(agent_home: &str, hardware_fingerprint: &str) -> PyResult<String> {
+    aimail_ident::derive_agent_system_id(agent_home, hardware_fingerprint).map_err(|error| {
+        pyo3::exceptions::PyValueError::new_err(format!("agent system id: {error}"))
+    })
+}
+
 /// The deterministic hermes `chat_id` for a thread root.
 #[pyfunction]
 fn chat_id(root: &str, anchor: &str) -> String {
@@ -416,6 +427,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(anchor_header, m)?)?;
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
+    m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;

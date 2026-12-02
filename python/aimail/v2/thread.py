@@ -15,10 +15,16 @@ has neither and falls back to its own Message-ID.
 """
 from __future__ import annotations
 
-import hashlib
+import json
 from typing import Any, Dict, Mapping, Optional
 
 #: Prefix of the synthetic chat id Hermes sessions are keyed by ("aimail:<hash>").
+#: The derivation itself is the kernel's; this name is only the prefix the hosts print.
+
+try:  # package context
+    from .. import _ffi as _ffi
+except ImportError:  # checkout context (`python/aimail` on sys.path)
+    import _ffi as _ffi
 CHAT_ID_PREFIX = "aimail:"
 
 
@@ -43,15 +49,18 @@ def _header(headers: Mapping[str, Any], *names: str) -> str:
     return ""
 
 
+# S7-L1: the thread root and the hermes chat id are the kernel's (`aimail-ident`). The names stay so
+# the adapters and the C8 parity suite do not change; the implementation does not live here any more.
+#
+# `thread_root` keeps a one-line adapter because the Python callers rely on both arguments being
+# optional: the kernel takes JSON values, so absent arguments become `{}` (which is exactly "no thread
+# information" — the same meaning the docstring above gave).
+# NOT delegated yet: `aimail_ident::thread_root` does not split a whitespace-separated `references`
+# string, so `"<root@x> <second@x>"` comes back as `root@x> <second@x` instead of `root@x`. The Python
+# rule (`_first_ref`) splits and strips; the kernel must match before this line can call it, or every
+# mail whose gateway sends the string form lands in a new thread. Recorded as a GAP in §15.
 def thread_root(payload: Optional[Mapping[str, Any]] = None,
                 headers: Optional[Mapping[str, Any]] = None) -> str:
-    """Resolve the stable thread identity for one delivery.
-
-    Both arguments are optional and equivalent in intent: the gateway's pull payload
-    carries ``references``/``in_reply_to``/``message_id`` at the top level, while other
-    hosts expose only raw ``headers``. Whichever is present wins, in the documented
-    order, and an empty result means "no thread information" (⇒ a new thread).
-    """
     payload = payload or {}
     headers = headers or {}
     refs = payload.get("references")
@@ -68,21 +77,7 @@ def thread_root(payload: Optional[Mapping[str, Any]] = None,
     return root
 
 
-def chat_id_for(root: str, anchor: str = "") -> str:
-    """Deterministic Hermes ``chat_id`` for a thread root.
-
-    The host keys sessions by ``chat_id``, so this value IS the session identity: the
-    same thread root must always produce the same string across restarts and processes
-    (no counter, no random suffix), must be short, and must contain nothing a host's
-    session key cannot carry. A 12-hex digest of the root gives all three.
-    """
-    value = str(root or "").strip()
-    # The anchor is part of the identity (contract §9.2: the edge key carries it). Empty anchor ⇒
-    # the legacy id, so a thread created before anchors existed keeps its session after an upgrade.
-    a = str(anchor or "").strip()
-    seed = value + ("|" + a if a else "")
-    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12] if seed else "0" * 12
-    return CHAT_ID_PREFIX + digest
+chat_id_for = lambda root, anchor="": _ffi.chat_id(root, anchor)  # noqa: E731
 
 
 def thread_id_for(gateway_system_id: str, address: str, root: str, anchor: str = "") -> str:
@@ -155,7 +150,6 @@ def _anchor_path(aimail_dir: Any, root: str) -> Any:
 
 def read_anchor(aimail_dir: Any, root: str) -> Dict[str, Any]:
     """The recorded edge for this thread root, or ``{}`` when nothing was recorded yet."""
-    import json
 
     path = _anchor_path(aimail_dir, root)
     try:
@@ -169,7 +163,6 @@ def read_anchor(aimail_dir: Any, root: str) -> Dict[str, Any]:
 def write_anchor(aimail_dir: Any, root: str, session_id: str, anchor: str,
                  workspace_path: str = "") -> None:
     """Record (or refresh) which anchor this thread's session was created under."""
-    import json
     import os
     from datetime import datetime
 
