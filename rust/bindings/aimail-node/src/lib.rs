@@ -108,6 +108,27 @@ pub fn sign_v1_bytes(
         .map(|signed| vec![signed.timestamp, signed.signature])
 }
 
+/// Write one binding file through the kernel (`0700` parent, `0600` file, atomic rename).
+///
+/// Same shape as the Python export: the kernel re-renders the JSON, and the rendering is byte-equal to
+/// what the TypeScript writer produces for the same ordered fields.
+#[napi]
+pub fn write_binding_json(
+    home: String,
+    system_id: String,
+    address: String,
+    json_text: String,
+) -> napi::Result<String> {
+    let doc = aimail_store::binding::BindingDoc::parse(json_text.as_bytes()).map_err(|error| {
+        napi::Error::from_reason(format!("binding is not a JSON object: {error}"))
+    })?;
+    let layout = aimail_store::binding::BindingFile::at(home);
+    layout
+        .write(&system_id, &address, &doc)
+        .map(|path| path.to_string_lossy().to_string())
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
 /// The shared tool spec, byte for byte.
 #[napi]
 pub fn tool_spec_json() -> String {

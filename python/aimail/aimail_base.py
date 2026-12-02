@@ -540,26 +540,20 @@ def load_agent_config(agent_id: str, system_id: str = "") -> Optional[dict]:
 
 
 def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:
-    """Atomic write address key agentmail.json (shared layout, platform-agnostic) — the only one on the Python side
-    shared persistence implementation, aligned with TS mail-core config.ts saveBinding (tmp+rename+0600).
+    """Atomically write the address binding — the kernel owns the bytes, the path and the modes.
 
-    hermes/deer-flow registration chains uniformly persist via this; if agent_id is non-empty, write to cfg
-    (load_agent_config/set_agent_context match by agent_id).
+    S7-L2: this used to build the directory, `os.open` a `0600` tmp file, dump JSON and rename. All four
+    are `aimail-store::binding`, which is byte-equal to what this function has always written
+    (`rust/crates/aimail-store/scripts/compare-binding-bytes.py` compares path, bytes, `0600`/`0700` and a
+    read→write round trip). What stays here is the only part that is Python's: the `agent_id` stamp and
+    turning the dict into text.
     """
     cfg = dict(cfg)
     if agent_id:
         cfg["agent_id"] = agent_id
-    cleaned = _clean_agent_dir_name(cfg.get("email", ""))
-    p = aimail_home() / "systems" / str(system_id) / cleaned / "agentmail.json"
-    # Address directory 0o700: directory containing credentials (api_key), group/others cannot enter
-    p.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    # tmp created with 0600: writing then chmod creates a brief globally readable window (including api_key)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
-    tmp.replace(p)
-    return p
+    address = str(cfg.get("email", "") or "")
+    text = json.dumps(cfg, indent=2, ensure_ascii=False)
+    return Path(_ffi.write_binding_json(str(aimail_home()), str(system_id), address, text))
 
 
 # ── Semantic thin entry points on the CLI side (owner ruling A, 2026-09-28)────────────────────────────

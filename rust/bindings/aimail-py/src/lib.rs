@@ -123,6 +123,29 @@ fn compute_api_signature(
     })
 }
 
+/// Write one binding file through the kernel: `0700` parent, `0600` file, atomic rename.
+///
+/// The JSON text is re-rendered by the kernel, not copied: `aimail-store::binding` is byte-equal to
+/// `json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"` for the same ordered fields (proved by
+/// `compare-binding-bytes.py`), so a caller can hand over the document it built and still get the bytes
+/// the SDK has always written. Returns the path, so the caller keeps its "return the Path" contract.
+#[pyfunction]
+fn write_binding_json(
+    home: &str,
+    system_id: &str,
+    address: &str,
+    json_text: &str,
+) -> PyResult<String> {
+    let doc = aimail_store::binding::BindingDoc::parse(json_text.as_bytes()).map_err(|error| {
+        pyo3::exceptions::PyValueError::new_err(format!("binding is not a JSON object: {error}"))
+    })?;
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let path = layout
+        .write(system_id, address, &doc)
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -430,6 +453,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
+    m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
