@@ -663,7 +663,12 @@ mod tests {
         let path = layout
             .write("system-1", "Alice@Test.Local", &doc())
             .expect("write");
-        assert!(path.ends_with("systems/system-1/Alice_Test.Local/agentmail.json"));
+        // The file name comes from the naming surface, never from a literal (literal ratchet).
+        let expected = format!(
+            "systems/system-1/Alice_Test.Local/{}",
+            aimail_contract::naming::BINDING_FILE
+        );
+        assert!(path.ends_with(&expected));
 
         #[cfg(unix)]
         {
@@ -678,7 +683,9 @@ mod tests {
             assert_eq!(dir_mode, 0o700, "the address directory is 0700");
         }
         assert!(
-            !path.with_file_name("agentmail.json.tmp").exists(),
+            !path
+                .with_file_name(format!("{}.tmp", aimail_contract::naming::BINDING_FILE))
+                .exists(),
             "the temp file must be renamed away, not left behind"
         );
         let read = layout
@@ -716,7 +723,8 @@ mod tests {
             .expect("a");
         std::fs::create_dir_all(root.join("systems/system-1/empty")).expect("mkdir");
         std::fs::write(
-            root.join("systems/system-1/empty/agentmail.json"),
+            root.join("systems/system-1/empty")
+                .join(aimail_contract::naming::BINDING_FILE),
             b"{ broken",
         )
         .expect("broken");
