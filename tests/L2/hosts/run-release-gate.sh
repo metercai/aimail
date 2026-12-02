@@ -53,7 +53,7 @@ _ALL_HOSTS="dsh pi openclaw hermes deerflow"
 if [ "$QUICK" = 1 ]; then
   _STAGE_MAP="dsh:s1 s2 s3 s4 neg;pi:s1 s2 s3 s4 neg;openclaw:s1 s2 s3 s4 neg;hermes:s1 s2 s3 s4 neg;deerflow:s1 s2 s3 s4 neg"
 else
-  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s6 s7 s8;pi:s1 s2 s3 s4 neg s6;openclaw:s1 s2 s3 s4 neg s6 s8;hermes:s1 s2 s3 s4 neg s6 s7 s8;deerflow:s1 s2 s3 s4 neg s6 s7 s8"
+  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s6 s7 s8 s9;pi:s1 s2 s3 s4 neg s6 s9;openclaw:s1 s2 s3 s4 neg s6 s8 s9;hermes:s1 s2 s3 s4 neg s6 s7 s8 s9;deerflow:s1 s2 s3 s4 neg s6 s7 s8 s9"
 fi
 
 _hosts_for_run() {

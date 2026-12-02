@@ -466,6 +466,11 @@ PY8J
   # is $HERMES_HOME/sessions/sessions.json (ONE json file holding every session keyed by chat_id).
   # So "session count" must come from parsing that file — counting file paths (my first attempt)
   # measured nothing at all and produced four meaningless REDs.
+  # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
+  case " ${STAGES:-} " in
+  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  esac
+
   case " ${STAGES:-} " in
   *" s6 "*|*" s7 "*)
     _s6_inject() {  # $1 msg-id  $2 in-reply-to  $3 references

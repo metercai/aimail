@@ -219,6 +219,11 @@ host_journey() {
   esac
   # one turn per mail — measured: the gateway stored all four mails but only the one with a turn around it
   # was ever pulled, so a long-lived rpc session cannot demonstrate C8/C17 on this host.
+  # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
+  case " ${STAGES:-} " in
+  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  esac
+
   case " ${STAGES:-} " in
     *" s6 "*) _pi_threading_seq "$out" "$addr" s6 ;;
   esac

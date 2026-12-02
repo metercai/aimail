@@ -61,11 +61,18 @@ def main() -> int:
         # does. The anchor claim is `email;sha256(anchor)` (contract §7.1) — without it the request is
         # rejected for the wrong reason and the probe would "prove" nothing about the slot.
         headers["X-Agent-System-Id"] = asid
+        # The claim is `email;sha256(addr + "\x00" + anchor)` — the SDK's own anchor_id (v2/anchor.py).
+        # My first version hashed the workspace path alone and the gateway answered 403
+        # `anchor_mismatch`, which is a *different* refusal from C15's 409: the probe would have
+        # "passed" the wrong test had the case accepted any 4xx.
         anchor = str(cfg.get("workspace_path") or "")
         if email and anchor:
             import hashlib
 
-            claim = "%s;%s" % (email.lower(), hashlib.sha256(anchor.encode()).hexdigest())
+            claim = "%s;%s" % (
+                email.lower(),
+                hashlib.sha256((email.lower() + "\u0000" + anchor).encode("utf-8")).hexdigest(),
+            )
             headers["X-Aimail-Anchor"] = claim
     try:
         from aimail_base import compute_api_signature  # the same signer the SDK uses

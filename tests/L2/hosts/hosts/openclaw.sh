@@ -270,6 +270,11 @@ PY
   # The handover MUST obey the same gate as the whitelist above: with LIFECYCLE=1 (second boot) the
   # whitelist is skipped, and releasing s6 anyway sent three mails the gateway rejected with
   # "550 Sender not whitelisted" — which then looked like a C8 gap in the product.
+  # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
+  case " ${STAGES:-} " in
+  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  esac
+
   case " ${STAGES:-} " in
   *" s6 "*)
     if [ -f "$out/whitelist.json" ] && [ "${LIFECYCLE:-0}" != "1" ]; then

@@ -262,6 +262,11 @@ for _ in range(120):
   # deerflow keeps its threads in the app's own store (tables named *thread*), so the judgement
   # reads THOSE rows. Discovery is deliberate: the schema is not part of the contract, so the
   # fixture finds the store instead of hard-coding a path (hermes cost me two runs by guessing).
+  # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
+  case " ${STAGES:-} " in
+  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  esac
+
   case " ${STAGES:-} " in
   *" s6 "*|*" s7 "*|*" s8 "*)
     _s6_inject() {
