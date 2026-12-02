@@ -15,42 +15,24 @@
  *
  * A new host type needs no gateway change: only its own anchor string.
  */
-import { sha256Hex } from './api-signature.js'
+import { kernel } from '../native.js'
 import type { AgentConfig } from './types.js'
 
 /** Header carrying the anchor claims on every aggregate pull (SSE / long-poll / ack). */
 export const ANCHOR_HEADER = 'X-Aimail-Anchor'
 
-// ── the gateway-facing identifier ────────────────────────────────────────────
-//
-// The anchor is an AGENT-side concept (dsh: workspace path, pi: cwd, openclaw: agent workspace), so
-// the gateway never learns it. What travels is an opaque token: sha256(lowercase(email) + NUL +
-// anchor). The client registers it at activation and presents it on every pull; the gateway compares
-// that token with the one it stored (see the gateway's `enforce_anchor_binding`). Re-pointing a
-// mailbox locally therefore produces a different token and the pull is refused — before any mail is
-// handed out. A new host type needs no gateway change: only its own anchor string.
-//
-// The NUL separator is deliberate: without it ("ab" + "c") and ("a" + "bc") would collide.
+// S7-L1: the identifier and the header value are the kernel's (`aimail-ident`). What is left here is
+// the *shape adapter*: TypeScript callers pass `AgentConfig` objects, the kernel takes
+// `[email, workspace_path]` pairs. The long rationale that used to live in this file (why the anchor
+// never reaches the gateway, why the NUL separator) now belongs to the kernel's own documentation —
+// a comment duplicated in two languages is the same drift this milestone removes, one paragraph at a
+// time.
+export const anchorId = (email: string, anchor: string): string =>
+  kernel().anchorId(String(email ?? ''), String(anchor ?? ''))
 
-/** The anchor identifier the gateway stores and re-checks. Empty anchor ⇒ empty id (nothing to claim). */
-export function anchorId(email: string, anchor: string): string {
-  const addr = String(email ?? '').trim().toLowerCase()
-  const anch = String(anchor ?? '').trim()
-  if (!addr || !anch) return ''
-  return sha256Hex(`${addr}\u0000${anch}`)
-}
-
-/** The `X-Aimail-Anchor` value for a set of bindings: `email;hash` pairs, comma separated. */
-export function anchorHeader(bindings: readonly Pick<AgentConfig, 'email' | 'workspace_path'>[]): string {
-  const parts: string[] = []
-  const seen = new Set<string>()
-  for (const b of bindings) {
-    const email = String(b.email ?? '').trim().toLowerCase()
-    if (!email || seen.has(email)) continue
-    const id = anchorId(email, String(b.workspace_path ?? ''))
-    if (!id) continue
-    seen.add(email)
-    parts.push(`${email};${id}`)
-  }
-  return parts.join(',')
-}
+export const anchorHeader = (
+  bindings: readonly Pick<AgentConfig, 'email' | 'workspace_path'>[],
+): string =>
+  kernel().anchorHeader(
+    (bindings ?? []).map((binding) => [String(binding.email ?? ''), String(binding.workspace_path ?? '')]),
+  )

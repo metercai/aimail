@@ -9,13 +9,13 @@
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
   "signing": {
-   "python/aimail/aimail_base.py": 10,
+   "python/aimail/aimail_base.py": 3,
    "python/aimail/aimail_board.py": 3,
    "python/aimail/aimail_tools.py": 1,
    "tssdk/packages/agent-aimail/src/core/address-code.ts": 1,
    "tssdk/packages/agent-aimail/src/core/agent-system-client.ts": 2,
    "tssdk/packages/agent-aimail/src/core/agent-system-id.ts": 1,
-   "tssdk/packages/agent-aimail/src/core/anchor-id.ts": 4,
+   "tssdk/packages/agent-aimail/src/core/anchor-id.ts": 1,
    "tssdk/packages/agent-aimail/src/core/api-signature.ts": 7,
    "tssdk/packages/agent-aimail/src/core/board.ts": 3,
    "tssdk/packages/agent-aimail/src/core/index.ts": 1,
@@ -32,10 +32,10 @@
   }
  },
  "sizes": {
-  "py-core": 7923,
+  "py-core": 7876,
   "py-plugins": 1301,
-  "ts-core": 7748,
-  "ts-runtime": 475,
-  "ts-hosts": 4548
+  "ts-core": 7730,
+  "ts-runtime": 473,
+  "ts-hosts": 4547
  }
 }

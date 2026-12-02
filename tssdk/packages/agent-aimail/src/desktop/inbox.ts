@@ -138,22 +138,21 @@ export function mailMessageId(body: unknown, headers: Record<string, unknown> = 
   return ''
 }
 
-/** The thread root used for session lookup and the session title. */
+/** The thread root for session lookup; brackets are this host's presentation (title / externalId). */
 export function mailThreadRoot(body: unknown, headers: Record<string, unknown> = {}): string {
   if (!body || typeof body !== 'object') return ''
   const payload = body as Record<string, unknown>
-  const merged: Record<string, unknown> = {
-    ...(payload['headers'] && typeof payload['headers'] === 'object'
-      ? (payload['headers'] as Record<string, unknown>)
-      : {}),
-    ...headers,
-  }
+  const own = payload['headers'] && typeof payload['headers'] === 'object'
+    ? (payload['headers'] as Record<string, unknown>)
+    : {}
+  const merged: Record<string, unknown> = { ...own, ...headers }
   const routing: RoutingPayload = {
     ...(payload['references'] !== undefined ? { references: payload['references'] } : {}),
     ...(text(payload['in_reply_to']) ? { in_reply_to: text(payload['in_reply_to']) } : {}),
     message_id: text(payload['message_id']) || text(merged['message-id']),
   }
-  return threadRoot(routing, merged)
+  const root = threadRoot(routing, merged)
+  return root ? `<${root}>` : ''
 }
 
 export type DesktopInboxOutcome =

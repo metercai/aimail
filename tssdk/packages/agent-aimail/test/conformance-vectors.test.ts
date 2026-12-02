@@ -80,14 +80,10 @@ const DECLARED_GAPS: Record<string, string> = {
  * scheduled, and forced to disappear once it is fixed (a stale declaration fails).
  */
 const DECLARED_CASE_GAPS: Record<string, string> = {
-  'ident.json#11':
-    'thread_root with payload.in_reply_to empty and only an "In-Reply-To" HEADER: v2/thread.py and ' +
-    'the kernel read headers case-insensitively; runtime/session-router.ts reads the lower-case key ' +
-    'only. Fixed by deleting threadRoot in R5-L1 (the SDK calls the kernel instead), not by growing ' +
-    'the adapter now — the ts-runtime size ratchet only allows decreases',
-  'ident.json#12':
-    'thread_root with empty References and only a "Message-ID" header: same root cause as #11 — the ' +
-    'TS rule has no Message-ID header fallback. Same owner: R5-L1',
+  // Empty: the two thread_root deviations declared here on 2026-12-02 are gone — `threadRoot` now calls
+  // the kernel, so the header case and the Message-ID fallback are the kernel's behaviour, not a
+  // TS variant. The declarations were deleted by the test itself demanding it (a stale declaration is a
+  // failure), which is the point of writing them down.
 }
 
 /**

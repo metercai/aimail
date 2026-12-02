@@ -3,6 +3,8 @@
  * Keeping this file free of host APIs makes the routing contract testable and
  * prevents workspace/session semantics from drifting per host.
  */
+import { kernel } from '../native.js'
+
 export interface RoutingPayload {
   message_id?: string
   references?: unknown
@@ -10,13 +12,9 @@ export interface RoutingPayload {
   headers?: Record<string, unknown>
 }
 
-/** Thread root rule: references[0] → in_reply_to → message_id. */
-export function threadRoot(payload: RoutingPayload, headers: Record<string, unknown> = {}): string {
-  const refs = payload.references
-  const first = Array.isArray(refs) ? refs[0] : typeof refs === 'string' ? refs.split(/\s+/)[0] : ''
-  const inReplyTo = String(payload.in_reply_to ?? headers['in-reply-to'] ?? '')
-  return String(first || inReplyTo || payload.message_id || '').trim()
-}
+// S7-L1: the rule is the kernel's (`aimail-ident::thread_root`); arguments stay optional as before.
+export const threadRoot = (payload: RoutingPayload, headers: Record<string, unknown> = {}): string =>
+  kernel().threadRoot(JSON.stringify(payload ?? {}), JSON.stringify(headers ?? {}))
 // ── routing lives in ONE place ───────────────────────────────────────────────
 //
 // `routeThread()` used to sit here: a thread-level-only rule with a workspace check. dsh's shipped
