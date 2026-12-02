@@ -19,18 +19,60 @@ HOST_COMPOSED_PROFILE=1
 DSH_IMAGE="${DSH_IMAGE:-aimail-host-dsh:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# slot_kick <out> — C15 needs the host to be HOLDING the single slot, and this host arms its pull
+# inside a live session: outside a turn the slot is free, so the s9 probe walked into an empty
+# mailbox (measured 2026-12-01: probe 200 + heartbeats). One turn in the journey container arms it;
+# slot.sh runs this in the background and waits for a sentinel 409 before it probes.
+slot_kick() {
+  local out="$1" ctr
+  ctr="$(cat "$out/container_name" 2>/dev/null)"
+  [ -n "$ctr" ] || { echo "slot_kick: no container_name recorded"; exit 4; }
+  docker exec "$ctr" bash -lc '
+    set -u
+    export HOME=/root
+    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
+    [ -n "$URL" ] || { echo "slot_kick: no web url in the container"; exit 4; }
+    printf "Check your AIMail mailbox now. If new mail arrives, read it and reply to the sender. Stay available and keep checking until this turn ends.\n" > /tmp/s9_prompt.txt
+    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=240 DSH_KEEPALIVE_TICKS=1 \
+      python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_prompt.txt
+  '
+}
+
+# slot_kick_drain <out> — the second half of C15 on a turn-scoped host: after the mail is injected,
+# one more turn is what pulls and acks it. Same container, same session store, different prompt file.
+slot_kick_drain() {
+  local out="$1" ctr
+  ctr="$(cat "$out/container_name" 2>/dev/null)"
+  [ -n "$ctr" ] || { echo "slot_kick_drain: no container_name recorded"; exit 4; }
+  docker exec "$ctr" bash -lc '
+    set -u
+    export HOME=/root
+    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
+    [ -n "$URL" ] || { echo "slot_kick_drain: no web url in the container"; exit 4; }
+    printf "Check your AIMail mailbox now. A new mail may be waiting: read it and reply to the sender.\n" > /tmp/s9_drain.txt
+    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=150 DSH_KEEPALIVE_TICKS=1 \
+      python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_drain.txt
+  '
+}
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
-  S6FLAG=0; S7FLAG=0; S8FLAG=0
+  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0
+  case " ${STAGES:-} " in *" s9 "*) S9FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s6 "*) S6FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s7 "*) S7FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s8 "*) S8FLAG=1 ;; esac
-  docker run --rm --network host --name "l2dsh-$$" \
+  # Record the container name: `$$` is not stable across the subshell levels this adapter runs in
+  # (measured 2026-12-01: the hooks looked for l2dsh-<pid> and docker answered "No such container"
+  # while the container was demonstrably alive and waiting on the s9 flag).
+  DSH_CTR="l2dsh-$$"
+  printf '%s\n' "$DSH_CTR" > "$out/container_name"
+  docker run --rm --network host --name "$DSH_CTR" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
-    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" \
+    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$DSH_IMAGE" -lc '
@@ -98,6 +140,19 @@ else:
 PY
       else
         date +%s > /out/ready
+      fi
+      # s9 (contract C15) — the host must still be RUNNING when the slot probe arrives. Before this
+      # flag the container had already exited (`docker run --rm`, measured 2026-12-01: the probe walked
+      # into an empty slot and the second half could never be observed), and a `docker exec` kick got
+      # "No such container". Same handshake as s6 below: the container waits, the parent runs the check.
+      if [ "${S9:-0}" = "1" ]; then
+        i=0
+        while [ ! -f /out/s9_go ] && [ $i -lt 240 ]; do i=$((i+1)); sleep 1; done
+        # Do not exit on the flag alone: echo once so a missing flag is visible in the container log.
+        echo "s9_go seen after ${i}s" >> /out/s9_go_seen.log
+        : > /out/s9_waited
+        i=0
+        while [ ! -f /out/s9_done ] && [ $i -lt 300 ]; do i=$((i+1)); sleep 1; done
       fi
       # s6 (contract C8) — placed AFTER the if/else: the branch above differs per configuration and
       # the first attempt sat in the branch that these runs never take (measured: ready existed,
@@ -170,7 +225,13 @@ PY
   # s9 (C15): second client 409 + the holder still delivering. Must run inside the journey — the
   # watcher and the container are gone by the time the stage loop judges.
   case " ${STAGES:-} " in
-  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  *" s9 "*)
+    # Handshake with the container script: it waits on s9_go (bounded), this side releases it on
+    # s9_done when the check is over, so the host is alive for exactly as long as C15 needs it.
+    rm -f "$out/s9_done"; : > "$out/s9_go"
+    slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    : > "$out/s9_done"
+    ;;
   esac
 
   # s6: whitelist is in place now, so let the in-container driver run the three-mail probe.

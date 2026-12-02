@@ -24,6 +24,32 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   fi
   local acked_before acked_after=0
 
+  # ── Kick: a turn-scoped host holds the slot only while a turn is running ──────────────────
+  # Without this, s9 on dsh/pi measures an EMPTY slot: the probe walks in with 200, so neither
+  # "the second client is refused" nor "the first is unaffected" is exercised — a test that reports
+  # something it never tested (audited 2026-12-01). The adapter supplies `slot_kick`; this file only
+  # decides when to call it and how to prove it worked.
+  local kick_pid="" _sentinel=""
+  # SLOT_NO_KICK=1 runs the check WITHOUT the kick: that is how the two explanations for an empty slot
+  # get separated (the host really is turn-scoped vs. the gateway let a poll hold nothing), and it is
+  # how the kick itself gets judged.
+  if [ "${SLOT_NO_KICK:-0}" != "1" ] && declare -F slot_kick >/dev/null 2>&1; then
+    ( slot_kick "$out" >"$out/s9_kick.log" 2>&1 ) &
+    kick_pid=$!
+    # Bounded wait for evidence that SOMEONE holds the slot now: the sentinel is a throwaway client
+    # id, so a 409 proves the holder exists without consuming the verdict probe.
+    local i=0
+    while [ "$i" -lt 60 ]; do
+      i=$((i + 1))
+      python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
+        --binding "$out/binding.json" --client "s9-sentinel-$$-$i" \
+        >"$out/s9_sentinel.json" 2>&1
+      _sentinel="$(grep -o '"status": *[0-9]*' "$out/s9_sentinel.json" 2>/dev/null | head -1)"
+      case "$_sentinel" in *409*) break ;; esac
+      sleep 2
+    done
+  fi
+
   # The host is client #1 (its stream/pull is armed at this point). We are client #2.
   python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
     --binding "$out/binding.json" --client "$client" >"$out/s9_second.json" 2>&1
@@ -61,6 +87,20 @@ except Exception as e:
     open(log, "a").write("s9_send_failed %s\n" % e)
 PY
 
+  # ── Drain: the injected mail needs a puller, and a turn-scoped host pulls at turn START ───
+  # The kick above is already mid-turn when this mail lands, so on these hosts nothing would pick it
+  # up: measured on dsh (2026-12-01) the injection succeeded and the ack never came, which then read
+  # as "the refusal broke the holder". A second turn, started AFTER the injection, is what actually
+  # exercises the second half; it runs in the background so this wait can watch the ledger.
+  local drain_pid=""
+  # Turn-scoped hosts need this whether or not a kick was necessary: the kick (if any) is already
+  # mid-turn when the mail lands, and dsh/pi pull at turn start, so nothing would pick it up.
+  if [ "${SLOT_NO_KICK:-0}" != "1" ] && [ "${HOST_PULL_SCOPE:-continuous}" = "turn" ] \
+     && declare -F slot_kick_drain >/dev/null 2>&1; then
+    ( slot_kick_drain "$out" >"$out/s9_kick2.log" 2>&1 ) &
+    drain_pid=$!
+  fi
+
   # Bounded wait for one more ack (the watcher feeds audit.log while the journey runs).
   local i=0
   while [ "$i" -lt 180 ]; do
@@ -70,6 +110,17 @@ PY
     i=$((i + 1))
     sleep 1
   done
+
+  # The kick is a *witness*, not a client: it must not outlive the check (a lingering turn would keep
+  # the slot held and make the next stage's probe 409 for the wrong reason).
+  if [ -n "$drain_pid" ]; then
+    kill "$drain_pid" 2>/dev/null || true
+    wait "$drain_pid" 2>/dev/null || true
+  fi
+  if [ -n "$kick_pid" ]; then
+    kill "$kick_pid" 2>/dev/null || true
+    wait "$kick_pid" 2>/dev/null || true
+  fi
 
   python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" <<'PY' >/dev/null 2>&1 || true
 import json, os, sys
