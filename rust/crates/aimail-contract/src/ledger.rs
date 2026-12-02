@@ -102,14 +102,33 @@ pub const PULL_NO_BINDING: LedgerTemplate = LedgerTemplate(
     "[aimail-pull] no agent-scope binding — polling not started (push path unchanged; address-code activation enables it)",
 );
 
+/// `[aimail-pull] aggregate agent:<asid> gw=<url>: all members paused — no stream (members: …)`.
+///
+/// A paused group is still *reported* (contract §13.1 removes the address from the aggregate set;
+/// it does not hide the group), which is the difference between "you paused everything" and
+/// "nothing is bound".
+pub const PULL_ALL_PAUSED: LedgerTemplate = LedgerTemplate(
+    "[aimail-pull] aggregate agent:{asid} gw={gateway}: all members paused — no stream (members: {members})",
+);
+
+/// `[aimail-pull] aggregate agent:<asid> gw=<url>: representative has no key — no stream`.
+///
+/// The second way a group produces no stream: a binding without a key cannot authenticate, and
+/// saying so is what stops "mail stopped arriving" from looking like a gateway problem.
+pub const PULL_NO_KEY: LedgerTemplate = LedgerTemplate(
+    "[aimail-pull] aggregate agent:{asid} gw={gateway}: representative has no key — no stream",
+);
+
 /// Every template the ledger may carry, for coverage checks and for `xtask freeze`.
-pub const ALL: [LedgerTemplate; 6] = [
+pub const ALL: [LedgerTemplate; 8] = [
     PULL_RECONCILE,
     PULL_GROUP,
     PULL_SKIP,
     PULL_ACK,
     PULL_AUTH_FATAL,
     PULL_NO_BINDING,
+    PULL_ALL_PAUSED,
+    PULL_NO_KEY,
 ];
 
 #[cfg(test)]

@@ -35,9 +35,12 @@ dependencies = [
 name = "aimail-engine"
 version = "0.0.0"
 dependencies = [
+ "aimail-contract",
  "aimail-route",
+ "aimail-store",
  "aimail-transport",
  "aimail-types",
+ "serde_json",
 ]
 
 [[package]]

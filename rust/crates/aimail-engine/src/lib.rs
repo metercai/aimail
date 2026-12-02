@@ -21,6 +21,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod reconcile;
+
 use aimail_route::RouteDecision;
 use aimail_transport::pull::PullFailure;
 use aimail_types::{DeliverOutcome, HostVerdict, Reason};

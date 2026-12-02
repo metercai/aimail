@@ -12,5 +12,8 @@ workspace = true
 
 [dependencies]
 aimail-route.workspace = true
+aimail-contract.workspace = true
 aimail-transport.workspace = true
 aimail-types.workspace = true
+aimail-store.workspace = true
+serde_json.workspace = true
