@@ -31,6 +31,9 @@ git log --oneline -3
 bash tests/L0/run.sh                          # 期望：PASS — all gates green
 cd rust && cargo test --workspace -q && cargo xtask vectors && cargo xtask gen --check && cargo xtask freeze
 cd .. && python3 tests/L0/contract/check-contract-single-source.py    # 期望 PASS
+# 并行线自检（不是本任务的门，但别在过期的前提上开工）
+grep -E "^GATEWAY_VERSION" tests/env/pins.env                          # 期望 v1.0.23
+python3 -c "import json;d=json.load(open('tests/evidence/l2/c15-slot/published-v1.0.23-lease.json'));print(d['verdict'])"   # 期望 PASS
 ```
 
 若以上有红：**先报告红在哪，不要开始 R1**。历史红线常见于：未跟踪的 staged 资源、棘轮基线、fmt/clippy。
@@ -84,9 +87,16 @@ cd .. && python3 tests/L0/contract/check-contract-single-source.py    # 期望 P
 
 `docs/aimail-m1-remediation.md` §1 的三条 DoD 同时成立，且 R7 完成。在那之前**任何"基本完成"的说法都不许出现**。
 
-## 并行线提醒（不属于本任务，但别踩）
+## 并行线状态（不属于本任务，但会互相影响；2026-12-02 收尾时）
 
-网关修复已提交未发版（`aimail-gateway` 的 `0379aad`）；`tests/env/pins.env` 仍指 v1.0.22。
-网关发版的门是"5 个宿主 C15 一致"，而该线当前还剩 dsh/pi 的"取信 turn"通路待查。**M1 补救不要顺手去改网关或 L2 夹具。**
+- **网关已发版 v1.0.23**（4 资产，tag 的 gate 全绿），`tests/env/pins.env` 已指向它，四个 sha256 为下载产物实测。
+  该版本修的是长轮询租约（不再随响应释放），是 C15 网关级验收的前置。
+- **C15 网关级判定 7 条全 PASS**（用已发布二进制、不带 `GW_BIN`）：
+  证据 `tests/evidence/l2/c15-slot/published-v1.0.23-lease.json`。
+- **5 宿主 s9**：dsh / hermes / pi / deerflow 全 PASS；openclaw 为 GAP 且已归因（网关侧有该信、
+  openclaw 自己的台账在注入前 6 分钟起就没有新行 ⇒ 宿主侧 pull 间歇停顿；它单独跑与两宿主并发跑都 PASS）。
+  证据 `tests/evidence/l2/c15-slot/five-host-c15-v1.0.23-postfix.md`。
+- **纪律**：M1 补救（R1–R7）**不要改** `tests/L2/` 与网关仓库。openclaw 那条 GAP 属于宿主侧 pull，
+  不是契约缺陷，**不许改成 PASS**。
 
 === PROMPT 结束 ===

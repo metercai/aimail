@@ -305,11 +305,30 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 
 ## 12. 并行线：L2 夹具与网关发版（不属于本计划，但会互相影响）
 
-- **网关修复已完成未发版**：`/home/ubuntu/aimail-gateway` 提交 `0379aad`（长轮询租约不再随响应释放），
-  本地构建已验证 C15 七条全 PASS；`tests/env/pins.env` 仍指向 v1.0.22。
-- **5 宿主 C15 现状**：hermes/openclaw/deerflow = PASS（409 + 持有者继续投递）；dsh = C1.1 PASS +
-  后半条 GAP（容器保活已修，取信 turn 的 `docker exec` 通路待查）；pi = GAP（同一形状）。
-- **发版门**：5 宿主一致后才发网关新版本、提 pin。M1 补救（R1–R7）与这条线可并行，但**发版必须让路**。
+**当前状态（2026-12-02 收尾）**：网关已发版、pin 已提、C15 的网关级判定全绿，宿主侧 4/5 全 PASS，
+剩 1 个已归因的 GAP。
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| 网关修复 | **已发布 v1.0.23**（4 资产；tag 跑 gate: fmt/clippy/441 单测 + windows check 全绿） | `aimail-gateway` 的 `860aef1` + tag `v1.0.23` |
+| pin | **`tests/env/pins.env` 已指向 v1.0.23**，四个 sha256 为下载产物实测 | 提交 `89cdc4b0` |
+| C15 网关级判定（C1.1/C1.3/C1.4/C1.5/C1.7） | **7 条全 PASS**，用已发布二进制（不带 `GW_BIN`，走 gw_fetch 下载+校验） | `tests/evidence/l2/c15-slot/published-v1.0.23-lease.json` |
+| 5 宿主 s9（C1.1 + 持有者不受影响） | dsh / hermes / pi / deerflow = **PASS×2**；openclaw = **GAP（已归因）** | `tests/evidence/l2/c15-slot/five-host-c15-v1.0.23-postfix.md` |
+| 矩阵 | PASS=55 RED=0 GAP=1 N/A=4 | 同上 |
+
+**openclaw 的 GAP 归因（不是契约行为，不要当缺陷修）**：网关日志有该信的 `email_received` 与入 pending
+（五个宿主各一封，共 10 条），而 openclaw 自己的台账在注入前 6 分钟起就没有新行 ⇒ 它的 pull 在那段时间
+不投递；同配置下它**单独跑**、**与 dsh 两宿主并发跑**都 PASS。下一步是查宿主侧 pull 的间歇停顿
+（stream 掉线后是否卡在 poll 回落、或派发停顿），仍在 GAP，不许改成 PASS。
+
+**夹具侧本轮修掉的三件事**（都在 `tests/L2/hosts/`，与 M1 载体替换无关，但会直接决定 C15 能否被判）：
+dsh 的容器 s9 等待上限 300→900 s（kick 的 turn 最长 240 s，原上限让容器在 drain 前退出）；
+pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）且 drain 不再停掉唯一在拉取的会话；
+注入 Message-ID 唯一化 + ack 等待 180→300 s + 按"宿主台账里有没有 inbound"区分"信没到"(GAP) 与
+"收到了不 ack"(RED)。
+
+**并行纪律**：M1 补救（R1–R7）**不要改** `tests/L2/` 与网关仓库；那两条线的未决项写在这里，
+由需要改动的一方另开提交并附证据。
 
 ## 13. 文档地图（谁是权威）
 
@@ -327,3 +346,4 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 |---|---|---|
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
+| 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
