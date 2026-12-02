@@ -66,19 +66,22 @@ export function agentConfigPath(systemId: string, email: string): string {
 }
 
 /** Load one agent config by address (missing → undefined). */
-export async function loadAgentConfig(
+export const loadAgentConfig = async (
   systemId: string,
   email: string,
-): Promise<AgentConfig | undefined> {
-  const p = agentConfigPath(systemId, email)
+): Promise<AgentConfig | undefined> => {
+  // S7-L2: the read is the kernel's. "Absent" stays `undefined` and "corrupt" throws — the distinction
+  // the store makes and a caller needs, because minting a key over a broken file loses the old one.
+  let text: string | null
   try {
-    const raw = await fs.readFile(p, 'utf-8')
-    const cfg = JSON.parse(raw) as AgentConfig
-    cfg._config_path = p
-    return cfg
+    text = kernel().readBindingJson(AIMAIL_HOME(), systemId, email)
   } catch {
-    return undefined
+    throw new Error(`binding for ${email} exists but is not readable`)
   }
+  if (text === null) return undefined
+  const cfg = JSON.parse(text) as AgentConfig
+  cfg._config_path = agentConfigPath(systemId, email)
+  return cfg
 }
 
 /**
@@ -142,28 +145,14 @@ export async function loadConfigByEmail(
  * address must have a route (owner iron rule 2026-08-18). Unreadable/broken
  * files are skipped, never fatal.
  */
-export async function listAgentConfigs(systemId: string): Promise<AgentConfig[]> {
-  const dir = systemDir(systemId)
-  const out: AgentConfig[] = []
-  let entries: import('node:fs').Dirent[]
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true })
-  } catch {
-    return out
-  }
-  for (const e of entries) {
-    if (!e.isDirectory()) continue
-    const p = path.join(dir, e.name, 'agentmail.json')
-    try {
-      const cfg = JSON.parse(await fs.readFile(p, 'utf-8')) as AgentConfig
-      if (cfg && cfg.email) {
-        cfg._config_path = p
-        out.push(cfg)
-      }
-    } catch {
-      /* skip unreadable/partial binding */
-    }
-  }
+export const listAgentConfigs = async (systemId: string): Promise<AgentConfig[]> => {
+  // S7-L2: the scan (which directories are bindings, what to skip) is the kernel's; the sort by address is
+  // this caller's, because it is a presentation choice about the list it returns.
+  const home = AIMAIL_HOME()
+  const docs = JSON.parse(kernel().scanBindingsJson(home, systemId)) as AgentConfig[]
+  const out = docs
+    .filter((cfg) => Boolean(cfg?.email))
+    .map((cfg) => ({ ...cfg, _config_path: agentConfigPath(systemId, cfg.email) }))
   return out.sort((a, b) => a.email.localeCompare(b.email))
 }
 

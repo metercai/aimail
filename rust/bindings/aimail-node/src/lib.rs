@@ -141,6 +141,38 @@ pub fn binding_path(home: String, system_id: String, address: String) -> String 
         .to_string()
 }
 
+/// One binding document by address, as JSON (`None` when absent).
+///
+/// Absent and corrupt are different answers and stay different: a missing file is `None`, a broken one
+/// is an error — a caller that conflates them mints a key over an existing binding.
+#[napi]
+pub fn read_binding_json(
+    home: String,
+    system_id: String,
+    address: String,
+) -> napi::Result<Option<String>> {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    match layout.read(&system_id, &address) {
+        Ok(Some(doc)) => Ok(Some(doc.render())),
+        Ok(None) => Ok(None),
+        Err(error) => Err(napi::Error::from_reason(error.to_string())),
+    }
+}
+
+/// Every binding under one system as a JSON array of documents, sorted by path.
+///
+/// Tolerant per file, like the shipped loop: one unreadable binding must not hide the others.
+#[napi]
+pub fn scan_bindings_json(home: String, system_id: String) -> String {
+    let layout = aimail_store::binding::BindingFile::at(home);
+    let docs: Vec<serde_json::Value> = layout
+        .scan(&system_id)
+        .into_iter()
+        .map(|(_path, doc)| serde_json::Value::Object(doc.fields().clone()))
+        .collect();
+    serde_json::Value::Array(docs).to_string()
+}
+
 /// The shared tool spec, byte for byte.
 #[napi]
 pub fn tool_spec_json() -> String {

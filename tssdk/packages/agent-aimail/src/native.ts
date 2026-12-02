@@ -59,6 +59,10 @@ export interface KernelNative {
   bindingPath(home: string, systemId: string, address: string): string
   /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */
   writeBindingJson(home: string, systemId: string, address: string, jsonText: string): string
+  /** One binding document by address as JSON, `null` when absent (corrupt throws). */
+  readBindingJson(home: string, systemId: string, address: string): string | null
+  /** Every binding under one system as a JSON array, sorted by path. */
+  scanBindingsJson(home: string, systemId: string): string
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /** The pull loop handle (`step` / `stop` / `state`). */
