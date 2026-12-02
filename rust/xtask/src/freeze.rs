@@ -584,12 +584,15 @@ fn read_version(path: &Path, prefix: &str) -> Option<String> {
 
 /// The frozen vector set: a file added without an executor is already red in `cargo xtask
 /// vectors`; here the *names* are pinned so a rename cannot quietly drop a family of cases.
-const VECTOR_FILES: [&str; 6] = [
+const VECTOR_FILES: [&str; 7] = [
     "did_constants.json",
     "entry_results.json",
     "hmac_v1.json",
     "ident.json",
     "sealed_refuse.json",
+    // 附 C.1: the slot policy table. Pinned here for the same reason as the others — the numbers in it
+    // (600/120 s) are contract constants, not tuning knobs.
+    "slot_policy.json",
     "tools.json",
 ];
 

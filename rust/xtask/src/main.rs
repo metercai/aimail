@@ -434,7 +434,6 @@ fn run_hmac_v1(json: &serde_json::Value) -> (usize, usize) {
     (ran, bad)
 }
 
-
 /// `slot_policy.json` — 附 C.1 的单槽策略（客户端一半），judged by the kernel implementation in
 /// `aimail-transport::slot`. The point of executing this here is drift: every SDK that re-implements
 /// the combination rule ends up disagreeing about what a fallback means, and the host matrix then
@@ -485,7 +484,10 @@ fn run_slot_policy(json: &serde_json::Value) -> (usize, usize) {
                 .unwrap_or(false),
         };
         let ev = case.get("event");
-        let kind = ev.and_then(|e| e.get("kind")).and_then(|v| v.as_str()).unwrap_or("");
+        let kind = ev
+            .and_then(|e| e.get("kind"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         let event = match kind {
             "stream_accepted" => SlotEvent::StreamAccepted,
             "stream_rotated" => SlotEvent::StreamRotated,
@@ -518,9 +520,15 @@ fn run_slot_policy(json: &serde_json::Value) -> (usize, usize) {
             Decision::StopAuthRejected => ("stop_auth_rejected", None, None),
         };
         let want = case.get("expected");
-        let want_decision = want.and_then(|w| w.get("decision")).and_then(|v| v.as_str());
-        let want_holding = want.and_then(|w| w.get("holding")).and_then(serde_json::Value::as_bool);
-        let want_seconds = want.and_then(|w| w.get("seconds")).and_then(serde_json::Value::as_u64);
+        let want_decision = want
+            .and_then(|w| w.get("decision"))
+            .and_then(|v| v.as_str());
+        let want_holding = want
+            .and_then(|w| w.get("holding"))
+            .and_then(serde_json::Value::as_bool);
+        let want_seconds = want
+            .and_then(|w| w.get("seconds"))
+            .and_then(serde_json::Value::as_u64);
         let want_backoff = want
             .and_then(|w| w.get("backoff_seconds"))
             .and_then(serde_json::Value::as_u64);
@@ -547,8 +555,12 @@ fn run_slot_policy(json: &serde_json::Value) -> (usize, usize) {
         for case in takeovers {
             ran += 1;
             let t = transport(case.get("transport")).unwrap_or(Transport::Stream);
-            let silent = case.get("holder_silent_secs").and_then(serde_json::Value::as_u64);
-            let want = case.get("expected_seconds").and_then(serde_json::Value::as_u64);
+            let silent = case
+                .get("holder_silent_secs")
+                .and_then(serde_json::Value::as_u64);
+            let want = case
+                .get("expected_seconds")
+                .and_then(serde_json::Value::as_u64);
             let got = takeover_wait_secs(t, silent);
             if want != Some(got) {
                 bad += 1;

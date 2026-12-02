@@ -57,9 +57,7 @@ pub enum SlotEvent {
     /// A long-poll round answered `409 occupied`.
     PollOccupied,
     /// A long-poll round failed in transport with `consecutive` failures so far (1-based).
-    PollFailed {
-        consecutive: u32,
-    },
+    PollFailed { consecutive: u32 },
     /// The credential was rejected (401/403). Never a slot question.
     AuthRejected,
 }
@@ -77,13 +75,9 @@ pub enum Decision {
     StayOnPoll,
     /// Someone else holds the slot; wait this long before trying again. The number is the lease of
     /// the transport we were refused on, i.e. the contract's TTL — shorter retries cannot succeed.
-    WaitForLease {
-        seconds: u64,
-    },
+    WaitForLease { seconds: u64 },
     /// Transport-level poll failure: back off, then keep polling.
-    RetryPoll {
-        backoff_seconds: u64,
-    },
+    RetryPoll { backoff_seconds: u64 },
     /// Probe the stream again after this many poll failures (a fallback is not a destination).
     ProbeStreamAgain,
     /// Stop: the key is refused, retrying cannot help.
@@ -91,19 +85,10 @@ pub enum Decision {
 }
 
 /// Client-side slot state. Deliberately tiny: what transport, and whether the slot is ours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SlotState {
     pub transport: Option<Transport>,
     pub holding: bool,
-}
-
-impl Default for SlotState {
-    fn default() -> Self {
-        Self {
-            transport: None,
-            holding: false,
-        }
-    }
 }
 
 impl SlotState {
@@ -235,7 +220,10 @@ mod tests {
     fn rotation_keeps_the_lease_and_the_same_client_id() {
         let (d, s) = decide(st(Transport::Stream, true), SlotEvent::StreamRotated);
         assert_eq!(d, Decision::RotateStream);
-        assert!(s.lease_is_ours(), "rotation must not look like a release (C1.2)");
+        assert!(
+            s.lease_is_ours(),
+            "rotation must not look like a release (C1.2)"
+        );
     }
 
     #[test]
@@ -268,7 +256,10 @@ mod tests {
 
     #[test]
     fn takeover_honours_the_per_transport_ttl() {
-        assert_eq!(takeover_wait_secs(Transport::Stream, None), STREAM_LEASE_SECS);
+        assert_eq!(
+            takeover_wait_secs(Transport::Stream, None),
+            STREAM_LEASE_SECS
+        );
         assert_eq!(takeover_wait_secs(Transport::Poll, None), POLL_LEASE_SECS);
         assert_eq!(
             takeover_wait_secs(Transport::Poll, Some(100)),
@@ -280,9 +271,15 @@ mod tests {
 
     #[test]
     fn a_fallback_is_not_a_destination() {
-        let (d, _) = decide(st(Transport::Poll, true), SlotEvent::PollFailed { consecutive: 3 });
+        let (d, _) = decide(
+            st(Transport::Poll, true),
+            SlotEvent::PollFailed { consecutive: 3 },
+        );
         assert_eq!(d, Decision::ProbeStreamAgain);
-        let (d, _) = decide(st(Transport::Poll, true), SlotEvent::PollFailed { consecutive: 1 });
+        let (d, _) = decide(
+            st(Transport::Poll, true),
+            SlotEvent::PollFailed { consecutive: 1 },
+        );
         assert_eq!(d, Decision::RetryPoll { backoff_seconds: 1 });
     }
 
@@ -292,15 +289,10 @@ mod tests {
         assert_eq!(d, Decision::StopAuthRejected);
     }
 
-    #[test]
-    fn the_stream_lease_covers_the_stream_life() {
-        assert!(
-            STREAM_LEASE_SECS >= MAX_STREAM_LIFE_SECS * 2,
-            "a healthy stream must never be displaced between rotations"
-        );
-        assert!(
-            POLL_LEASE_SECS * 1000 >= POLL_HOLD_MAX_MS * 2,
-            "a healthy poll loop must never look dead between two rounds"
-        );
-    }
+    // The two relationships the contract depends on, checked at compile time: a healthy stream must
+    // never be displaced between rotations, and a healthy poll loop must never look dead between two
+    // rounds. `const { assert!() }` keeps them out of the test runtime where clippy rightly calls a
+    // constant assertion dead weight.
+    const _: () = assert!(STREAM_LEASE_SECS >= MAX_STREAM_LIFE_SECS * 2);
+    const _: () = assert!(POLL_LEASE_SECS * 1000 >= POLL_HOLD_MAX_MS * 2);
 }

@@ -1,4 +1,5 @@
 {
+  "why": "附 C.1 的单槽策略只有一份定义（aimail-transport::slot）：SSE 与长轮询是同一个客户端的组合，回落是接续而不是释放，陌生人的 409 要等一整个租约，接管窗口按传输各自的 TTL 算。三个 SDK 各写一份就会在宿主矩阵里给出不同结论——这张表把'不同'变成一次 L0 失败，而不是几个月后一次丢信。数值 600/120 是契约常数（网关 SLOT_STREAM_LEASE_SECS / SLOT_POLL_LEASE_SECS），不是可调参数。",
   "about": "附 C.1 单槽策略（客户端一半）的判定表。执行者：`cargo xtask vectors`（aimail-transport::slot）。SDK 侧的 C15 测试 SHOULD 用同一份表，因为宿主矩阵里出现两种行为就是这里漂了。",
   "clauses": {
     "C1.2": "同 client id 可重新取槽：轮转不是释放",
