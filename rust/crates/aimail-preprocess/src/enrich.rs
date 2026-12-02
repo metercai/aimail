@@ -287,13 +287,13 @@ mod tests {
         extra.insert("soul".into(), json!("you are helpful"));
         let context = HostContext {
             skills: vec!["mail".into(), "board".into()],
-            toolset: Some("agentmail".into()),
+            toolset: Some("toolset-x".into()),
             extra,
             ..HostContext::default()
         };
         let built = build_ctx(&json!({}), &context);
         assert_eq!(built["SKILLS_LIST"], "mail, board", "the separator is ', '");
-        assert_eq!(built["TOOLSET_LIST"], "agentmail");
+        assert_eq!(built["TOOLSET_LIST"], "toolset-x");
         assert_eq!(built["SOUL_MD_CONTENT"], "you are helpful");
     }
 }
