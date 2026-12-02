@@ -17,6 +17,7 @@ members = [
     "crates/aimail-preprocess",
     "crates/aimail-tools",
     "bindings/aimail-py",
+    "bindings/aimail-node",
     "xtask",
 ]
 

@@ -1,0 +1,24 @@
+[package]
+name = "aimail-node"
+description = "AIMail kernel bindings for Node (napi): the same surface aimail._core exposes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+aimail-contract.workspace = true
+aimail-ident.workspace = true
+aimail-auth.workspace = true
+aimail-route.workspace = true
+aimail-transport.workspace = true
+napi = { version = "2", default-features = false, features = ["napi4"] }
+napi-derive = "2"
+serde_json.workspace = true

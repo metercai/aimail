@@ -1,0 +1,243 @@
+//! `aimail-node` — the Node side of the kernel (S6c).
+//!
+//! Same rule as the Python binding: this crate adds no behaviour, it only *shows* what the kernel
+//! already does. The surface it exposes is the subset the Node SDKs need first (ABI pair, the three
+//! identity derivations, the v1 signature, the tool spec, the pull handle), because a binding added
+//! before its case exists is a frozen surface nobody can change.
+//!
+//! Two things are deliberately different from the Python side, and both are napi realities:
+//!
+//! * **no `ThreadsafeFunction` yet.** One is needed only for a kernel thread that calls *back* into
+//!   JS — the same GIL-shaped hazard the Python side avoids by making the loop host-driven. When a
+//!   host genuinely needs it, the rule is: `ref()` while the loop runs (otherwise Node sees no
+//!   pending handle and exits), `unref()` on the exit path, and a test that proves the process ends.
+//! * **`PullSession` is synchronous.** `step()` returns the effects; the host's loop performs them.
+//!   That keeps the binding honest for openclaw/pi, whose runtime is a single-threaded event loop.
+//!
+//! What is *not* here yet: the platform sub-packages (`@aimail/node-linux-x64-gnu`, …). The naming
+//! decision is §10 D-1 (main package + platform sub-packages, plus a platform-specific tarball for
+//! the offline L2/L3 fixtures), and inventing half of it now would bake the wrong names into CI.
+
+#![deny(clippy::all)]
+
+use napi_derive::napi;
+
+/// The ABI version pair. Node callers compare the major and refuse on a mismatch (rule F5).
+#[napi]
+pub fn abi_version() -> Vec<u16> {
+    let (major, minor) = aimail_contract::abi_version();
+    vec![major, minor]
+}
+
+/// The feature bits this build reports (F24). All `false` for the whole of M1.
+#[napi]
+pub fn capabilities() -> Vec<String> {
+    aimail_contract::CAPABILITY_BITS
+        .iter()
+        .map(|bit| format!("{bit}=false"))
+        .collect()
+}
+
+/// `sha256(lower(email) + NUL + anchor)` — the token the gateway stores and re-checks.
+#[napi]
+pub fn anchor_id(email: String, anchor: String) -> String {
+    aimail_ident::anchor_id(&email, &anchor)
+}
+
+/// The `X-Aimail-Anchor` value for `[[email, workspace_path], …]` pairs.
+#[napi]
+pub fn anchor_header(bindings: Vec<Vec<String>>) -> String {
+    let pairs: Vec<(String, String)> = bindings
+        .into_iter()
+        .map(|pair| {
+            let mut iter = pair.into_iter();
+            (
+                iter.next().unwrap_or_default(),
+                iter.next().unwrap_or_default(),
+            )
+        })
+        .collect();
+    aimail_ident::anchor_header(
+        pairs
+            .iter()
+            .map(|(email, anchor)| (email.as_str(), anchor.as_str())),
+    )
+}
+
+/// The thread root of one delivery (JSON in, so the shape matches the Python side).
+#[napi]
+pub fn thread_root(payload_json: String, headers_json: String) -> napi::Result<String> {
+    let payload = parse(&payload_json, "payload")?;
+    let headers = parse(&headers_json, "headers")?;
+    Ok(aimail_ident::thread_root(&payload, &headers))
+}
+
+/// The deterministic hermes `chat_id` for a thread root.
+#[napi]
+pub fn chat_id(root: String, anchor: String) -> String {
+    aimail_ident::chat_id_for(&root, &anchor)
+}
+
+/// The v1 signature as `[timestamp, signature]`, or `null` when the key is empty.
+#[napi]
+pub fn sign_v1(
+    api_key: String,
+    method: String,
+    path: String,
+    body: String,
+    timestamp_ms: i64,
+) -> Option<Vec<String>> {
+    aimail_auth::sign_v1(&api_key, &method, &path, body.as_bytes(), timestamp_ms)
+        .map(|signed| vec![signed.timestamp, signed.signature])
+}
+
+/// The shared tool spec, byte for byte.
+#[napi]
+pub fn tool_spec_json() -> String {
+    aimail_contract::tool_spec_json().to_string()
+}
+
+fn parse(text: &str, what: &str) -> napi::Result<serde_json::Value> {
+    serde_json::from_str(text)
+        .map_err(|error| napi::Error::from_reason(format!("{what} is not valid JSON: {error}")))
+}
+
+/// The pull loop as a host-driven handle (S6c): `step(eventJson)` → effects JSON, `stop()`, `state()`.
+#[napi]
+pub struct PullSession {
+    machine: aimail_transport::pull_machine::PullMachine,
+}
+
+#[napi]
+impl PullSession {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self {
+            machine: aimail_transport::pull_machine::PullMachine::new(20, 30_000),
+        }
+    }
+
+    /// Feed one event, get the effects to perform as JSON.
+    #[napi]
+    pub fn step(&mut self, event_json: String) -> napi::Result<String> {
+        let parsed = parse(&event_json, "event")?;
+        let event = pull_event(&parsed)?;
+        let at_ms = parsed
+            .get("at_ms")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let effects = self.machine.on(event, at_ms);
+        Ok(effects_json(&effects))
+    }
+
+    /// Ask the loop to stop; the stop effect comes back as JSON.
+    #[napi]
+    pub fn stop(&mut self) -> String {
+        let effects = self
+            .machine
+            .on(aimail_transport::pull_machine::Event::Stop, 0);
+        effects_json(&effects)
+    }
+
+    /// The §8.4 status surface as JSON.
+    #[napi]
+    pub fn state(&self) -> String {
+        use aimail_transport::pull_machine::Mode;
+        serde_json::json!({
+            "mode": match self.machine.state.mode {
+                Mode::Auto => "auto",
+                Mode::Stream => "stream",
+                Mode::Poll => "poll",
+            },
+            "stopped": self.machine.state.stopped,
+            "stop_reason": self.machine.state.stop_reason,
+            "delivered": self.machine.state.delivered,
+        })
+        .to_string()
+    }
+}
+
+impl Default for PullSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One `pull_timing.json`-shaped event.
+fn pull_event(parsed: &serde_json::Value) -> napi::Result<aimail_transport::pull_machine::Event> {
+    use aimail_transport::pull_machine::Event;
+    let text = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let count = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as usize
+    };
+    Ok(match parsed.get("kind").and_then(|value| value.as_str()) {
+        Some("start") => Event::Start,
+        Some("probe_accepted") => Event::ProbeAccepted {
+            content_type: text("content_type"),
+        },
+        Some("probe_rejected") => Event::ProbeRejected {
+            reason: text("reason"),
+        },
+        Some("stream_accepted") => Event::StreamAccepted,
+        Some("stream_frame") => Event::StreamFrame {
+            mails: count("mails"),
+        },
+        Some("stream_dropped") => Event::StreamDropped {
+            reason: text("reason"),
+        },
+        Some("ping_timeout") => Event::PingTimeout,
+        Some("tick") => Event::Tick {
+            monotonic_ms: parsed
+                .get("at_ms")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+        },
+        Some("poll_empty") => Event::PollEmpty,
+        Some("poll_delivered") => Event::PollDelivered {
+            mails: count("mails"),
+        },
+        Some("poll_failed") => Event::PollFailed {
+            reason: text("reason"),
+            auth: parsed
+                .get("auth")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        },
+        Some("stop") => Event::Stop,
+        other => {
+            return Err(napi::Error::from_reason(format!(
+                "unknown pull event kind {other:?}"
+            )))
+        }
+    })
+}
+
+/// Effects as the JSON the caller acts on.
+fn effects_json(effects: &[aimail_transport::pull_machine::Effect]) -> String {
+    use aimail_transport::pull_machine::Effect;
+    let rendered: Vec<serde_json::Value> = effects
+        .iter()
+        .map(|effect| match effect {
+            Effect::Probe => serde_json::json!({"effect": "probe"}),
+            Effect::OpenStream => serde_json::json!({"effect": "open-stream"}),
+            Effect::Poll { limit } => serde_json::json!({"effect": "poll", "limit": limit}),
+            Effect::Sleep { ms, why } => {
+                serde_json::json!({"effect": "sleep", "ms": ms, "why": why})
+            }
+            Effect::Ledger { .. } => serde_json::json!({"effect": "ledger"}),
+            Effect::Stop { fatal, why } => {
+                serde_json::json!({"effect": "stop", "fatal": fatal, "why": why})
+            }
+        })
+        .collect();
+    serde_json::Value::Array(rendered).to_string()
+}

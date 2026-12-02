@@ -88,6 +88,15 @@ if [ -f rust/Cargo.toml ]; then
   # still return the pinned value.
   ( cd rust && cargo build -q -p aimail-py ) || { echo "[L0] FAIL: cargo build -p aimail-py (core smoke cannot run without the extension)"; exit 1; }
   python3 tests/L0/pysdk/core-smoke.py || { echo "[L0] FAIL: core smoke (the native extension is not loadable/consistent — see tests/L0/pysdk/core-smoke.py)"; exit 1; }
+  # Node addon smoke (S6c): the same questions for the napi side. The platform sub-packages are §10 D-1
+  # and land with the packaging matrix (S8); what L0 can answer today is "the addon registers, the ABI
+  # pair matches, the vectors still reproduce, and the pull handle is drivable".
+  if command -v node >/dev/null 2>&1; then
+    ( cd rust && cargo build -q -p aimail-node ) || { echo "[L0] FAIL: cargo build -p aimail-node (node smoke cannot run without the addon)"; exit 1; }
+    node tests/L0/node/core-smoke.mjs || { echo "[L0] FAIL: node smoke (the addon is not loadable/consistent — see tests/L0/node/core-smoke.mjs)"; exit 1; }
+  else
+    echo "[L0] node smoke: SKIPPED (node not installed) — the addon build is CI's job, see §3"
+  fi
 fi
 # Core-boundary ratchet (M1.3): the adapter layer must shrink while the kernel absorbs it.
 # §8.2 forbidden symbols (own HTTP/SSE client, own signing, own routing) and §8.3 size caps are
