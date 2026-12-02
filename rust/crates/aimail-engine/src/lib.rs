@@ -21,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod arm;
 pub mod reconcile;
 
 use aimail_route::RouteDecision;
