@@ -77,9 +77,12 @@ case "$_still_ok" in
       # not whitelisted), so "no ack" says nothing about the host. Judging this RED reports a product
       # defect that does not exist — the same shape as reading a stale snapshot as evidence.
       gap "S9 single slot — the injection was refused by the fixture, so whether the refusal disturbed the holder is NOT judged (see s9_inject.log)"
-    elif [ "$_second_status" = "409" ] && [ "${_in_after:-0}" -le "${_in_before:-0}" ] 2>/dev/null; then
+    elif [ "$_second_status" = "409" ] && [ $(( ${_in_before:-0} + ${_in_after:-0} )) -gt 0 ] \
+         && [ "${_in_after:-0}" -le "${_in_before:-0}" ] 2>/dev/null; then
       # The mail never showed up in the host's own ledger: it was refused or lost before reaching the
       # host (transport, whitelist, arming). That cannot prove "the refusal broke the holder".
+      # Only used when this host actually logs `inbound` events (hermes/deerflow do not: they ack
+      # without one, measured 2026-12-02), otherwise the signal is silence, not evidence.
       gap "S9 single slot — refusal proven, but the injected mail never reached the host (inbound ${_in_before}→${_in_after}): C15 后半条 unattributable"
     elif [ "$_second_status" = "409" ] && [ "${_pull_scope:-continuous}" = "turn" ]; then
       # This host drains the mailbox inside a turn, so an injected mail has nothing to pick it up until
