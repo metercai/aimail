@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod enrich;
+pub mod roles;
 
 use aimail_types::VerdictPolicy;
 
