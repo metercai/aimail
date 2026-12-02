@@ -260,8 +260,8 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 
 ## 9. 任务清单（可直接当 TODO）
 
-> 状态口径：`[x]` = **有可执行判据 + 证据路径且已跑绿**；`[ ]` 未做。R1/R2 已完成（证据在
-> `tests/evidence/m1-remediation/`），R3–R7 未做，逐项 GAP 理由见 §15。
+> 状态口径：`[x]` = **有可执行判据 + 证据路径且已跑绿**；`[ ]` 未做。R1/R2 已完成；R3 已按 §16 的
+> S1/S2 完成两块（binding 字节等价、HTTP 栈），其余逐项 GAP 理由见 §15，执行顺序见 §16。
 
 - [x] R1-a `tools/check-carrier.py`（symbols + legacy + `--layer` + `--update`）
 - [x] R1-b 基线 `tools/carrier-baseline.json`（当前上限：symbols 61 / legacy 1:17 2:42 3:12 4:47 5:11）
@@ -270,10 +270,9 @@ cargo xtask gen --check && bash tests/L0/run.sh      # 全绿
 - [x] R1-e `tests/L0/run.sh` 接线 + 红/绿各一次证据（`R1-carrier-gates.log`、`R1-i5-vectors.log`）
 - [x] R2-a `ClockPort`/`LedgerPort`/`SessionPort`/`ContextPort`（`aimail-host::carrier`）
 - [x] R2-b `FakeHost` + 设计文档端口表（`aimail-host::fake`、设计文档 §5.6）
-- [ ] R3-a transport `http.rs`（错误信封/超时/客户端 id）— **GAP：未做**（§15 G3-a）
-- [ ] R3-b `pull::run` + 8 条时序分支单测 — **GAP：未做**（§15 G3-b）
-- [ ] R3-c `pull_timing.json` 向量 + 执行器 — **GAP：未做**（依赖 R3-b）
-- [ ] R3-d `store/binding.rs`（字节等价）— **GAP：未做**（§15 G3-d）
+- [x] R3-d `store/binding.rs`（字节等价 + 双写逐字节比较脚本）— **S1**（`S1-binding-bytes.md`）
+- [x] R3-a transport `http.rs`（错误信封/超时/客户端 id/SSE 流）— **S2**（`S2-http-client.md`）
+- [ ] R3-b `pull::run` + 8 条时序分支单测 — **下一步 S3**（端口与 Link 均已就位）
 - [ ] R3-e preprocess 13 步 — **GAP：未做**
 - [ ] R3-f engine 编排 — **GAP：未做**（本轮只补了 `HostVerdict` 五态映射）
 - [ ] R4-a pyo3 导出集合 + ABI 1.1 — **GAP：未做**
@@ -350,6 +349,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-02 | v1 | 首版：目标、4 平台矩阵、16 项偏差、R0–R7 |
 | 2026-12-02 | v2 | 补：八面核对表与复现命令、每步改动清单/判据/证据/回退、三条门禁设计、执行纪律、任务清单、风险登记、并行线、文档地图 |
 | 2026-12-02 | v3 | §12 更新为"网关已发版 v1.0.23 + pin 已提 + C15 网关级全 PASS + 宿主侧 4/5 PASS + openclaw 归因 GAP"；补夹具侧三项修复与并行纪律 |
+| 2026-12-02 | v5 | 按新评估重排为 S1–S8（§16）；S1（`store/binding.rs` 字节等价）与 S2（transport `http.rs`）已落地并附证据 |
 | 2026-12-02 | v4 | R1 落地（`tools/check-carrier.py` + 基线 + py/ts 向量执行器 + L0 接线 + 红/绿证据）、R2 落地（四个载体端口 + `FakeHost` + 设计文档 §5.6）、`HostVerdict` 收敛为一份（`aimail-types`）；补 §15 GAP 台账 |
 
 ---
@@ -373,10 +373,10 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | # | 项 | 状态 | 为什么没做 / 下一步第一件事 |
 |---|---|---|---|
-| G3-a | transport `http.rs`（错误信封/超时/进程稳定 client id） | 未做 | 需要给 `aimail-transport` 引 `tokio` + `reqwest`（已确认 registry 可达，`cargo add --dry-run` 能解析）；第一步：加依赖 + `http.rs` 的 `Request/Response` 归一与 `X-Aimail-Client` 头，用本地 `127.0.0.1:0` 测试服务器验证超时与信封 |
-| G3-b | `pull::run(control, sink)` + 8 条时序分支 | 未做 | 依赖 G3-a 才能有真实 Link；第一步：把状态机（auto 探测 / 连续失败才降级 / 健康轮重置 streak / ping 超时 / 单流寿命轮换 / poll 自持间隔 / 重探 / 取消）抽成纯 `PullMachine`（事件进、Effect 出），用 `FakeHost` 跑 8 条 |
+| G3-a | transport `http.rs`（错误信封/超时/进程稳定 client id） | **已完成（S2）** | `aimail-transport::http`：`Reply` 归一（status 权威 / 数组→data / 非 JSON→body / 无答复→status 0）、`X-Aimail-Client` 进程内稳定、poll 与 stream 两套超时、`StreamResponse::next_chunk`。证据 `S2-http-client.md` |
+| G3-b | `pull::run(control, sink)` + 8 条时序分支 | 未做（下一步 S3） | 前置已解除：`http::HttpClient`（S2）与 `FakeHost`（R2）都在。第一步：纯状态机 `PullMachine`（事件进、Effect 出）实现 8 条（auto 探测 / 连续失败才降级 / 健康轮重置 streak / ping 超时 / 300s 轮换 / poll 自持 / 600s 重探 / 取消），再用它驱动 `HttpClient` |
 | G3-c | `pull_timing.json` 向量 + 执行器 | 未做 | 依赖 G3-b：`cargo xtask vectors` 会拒绝"没有执行器的向量文件"，所以必须先有回放器，再落向量 |
-| G3-d | `store/binding.rs`（字节等价） | 未做 | 纯本地代码，不依赖网络，是最该先做的一块；第一步：照 `python/aimail/v2/binding.py` 的顺序/字段序/权限/原子写实现，再写"双写逐字节比较"脚本（计划 §11 风险 4） |
+| G3-d | `store/binding.rs`（字节等价） | **已完成（S1）** | `aimail-store::binding`：有序文档（`serde_json` 的 `preserve_order`）+ 读/写/扫描/去重/分组/代表/armable/fresh_target；`scripts/compare-binding-bytes.py` 双写四项全等。证据 `S1-binding-bytes.md` |
 | G3-e | preprocess 13 步 | 未做 | 体量最大的一块（py 约 408 行 / ts 869 行）；依赖 G3-d 的 store 与 R2 的 `ContextPort`（已就绪） |
 | G3-f | engine 编排（reconcile/分组/hot-add/拒绝记忆/状态面） | 未做 | 本轮只补了 `HostVerdict` 五态到 `DeliveryPlan` 的映射（`Unconfirmed` ⇒ 视同 Delivered；`Unsupported` ⇒ deferred）；下一步：分组与 hot-add 接 R2 端口 |
 | G4 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | 未做 | ABI minor 仍是 0，所以 `cargo xtask freeze` 依旧绿；一旦导出集合落地，必须同时改 `freeze::versions` 的期望值（这是"改冻结面 + 抬 minor"的规范路径） |
@@ -401,3 +401,43 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
   `tssdk/.../openclaw/inbound.ts` 各加 `carrier-allowed:` 行内豁免（说明"这是宿主本地 API，
   不是契约传输"），用来让 D1 的符号棘轮不把宿主本地调用算成漂移。没有改任何行为。
 - 未改 `tests/L2/`，未改网关仓库，未改 L0 夹具。
+
+---
+
+## 16. 执行计划 S1–S8（2026-12-02 按新评估重排，替代 §6 的顺序约束）
+
+§6 的 R1–R7 是**能力划分**，不是执行顺序：R3 里六块互相有依赖，R5 又必须先有 R3/R4。按实测依赖重排为
+S1–S8，每块仍是一块一提交、一块一判据。**顺序约束只有两条**（其余可并行）：
+
+1. `S3` 需要 `S2` 的客户端形状（`Link` = `http::HttpClient` + `StreamResponse`）；
+2. `S7`（逐层替换）必须排在 `S5/S6` 之后——否则适配层会先长胖再删，撞 `check-core-boundary` 的行数棘轮。
+
+| 序 | 块 | 对应 §6 | 状态 | 判据（命令） | 证据 |
+|---|---|---|---|---|---|
+| S1 | `store/binding.rs`（读/写/扫描/去重/分组/代表/armable/fresh_target + 双写字节比较） | R3-d | **✅ 完成** | `python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py`；`cargo test -p aimail-store`（47） | `S1-binding-bytes.md` |
+| S2 | transport `http.rs`（信封归一 / 两套超时 / 进程稳定 client id / SSE 逐块） | R3-a | **✅ 完成** | `cargo test -p aimail-transport`（53 + 5 socket） | `S2-http-client.md` |
+| S3 | `pull::run` + 8 条时序分支（纯 `PullMachine`，I/O 在外层） | R3-b | 下一步 | `cargo test -p aimail-transport pull`（8 条分支各一例，用 `FakeHost`+`ManualClock`） | `S3-pull-machine.md` |
+| S4 | `pull_timing.json` + `xtask vectors` 执行器 + py/ts 复用 | R3-c | 待 S3 | `cargo xtask vectors`（新增 1 文件不回归 210 例）+ 两侧向量套件 | `S4-pull-timing.md` |
+| S5 | 13 步富化 + engine 编排 | R3-e/f | 待 S3 | `cargo test --workspace`；engine 状态面一条断言 | `S5-preprocess-engine.md` |
+| S6 | pyo3 导出集合 + ABI 1.1 + `aimail-node` + L0 core 冒烟 | R4 | 待 S5 | `bash tests/L0/run.sh` 含 core 冒烟；`node -e "require('./native').abiVersion()"`；`cargo xtask freeze` | `S6-ffi.md` |
+| S7 | L1→L5 逐层替换（每层：改调用 → 删旧实现 → 该层归零 → L2 字节比对） | R5 | 待 S6 | `python3 tools/check-carrier.py --layer N --check` == 0；`bash tests/L2/hosts/run-release-gate.sh --quick --only dsh` | 每层一个提交 + `tests/evidence/l2/<ts>-<host>/` |
+| S8 | 四平台 matrix + native-smoke + 重签冻结 | R6/R7 | 待 S7 | D1/D2 归零 + D3 四格 + `cargo xtask freeze` | `S8-artifacts.txt` |
+
+### 16.1 每块的"进门条件 → 出门判据"细节（省下一次重新摸索）
+
+- **S3**：`PullConfig`（interval/limit/mode/limits）、事件枚举（`StreamAccepted` / `StreamDropped` / `PollEmpty` /
+  `PollFailed{streak}` / `PingTimeout` / `Rotated` / `Tick` / `Stop`）、`Effect`（`OpenStream` / `Poll` / `Ack(ids)` /
+  `Sleep(ms)` / `Ledger(template, fields)` / `Stop(reason)`）。8 条分支各自"事件序列 → 期望 Effect 序列"，
+  退避与轮换全部走 `ClockPort::monotonic_ms`，不许出现 `Instant::now()`。
+- **S4**：向量文件同时被 `cargo xtask vectors`、py pytest、ts vitest 读，因此字段必须与
+  `ident.json` 同构（`why` 必填 + `cases[]`）；xtask 里没有 arm 的文件会让 `vectors` 直接红，这是有意的。
+- **S6**：一次定完导出集合，再一次抬 `abi minor`（`xtask/src/freeze.rs::versions` 的期望值要同提交改），
+  否则会出现"ABI 说 1.1 但导出还是 1.0 那三个函数"的半态。
+- **S7** 每层固定四步，顺序不能换：① 改调用（SDK 调内核）② 删旧实现 ③ `--layer N --check` 归零 ④
+  `--update` 锁定基线 → 再跑 L2 字节比对。**禁止**用 `--update` 把命中在层间平摊。
+- **S8**：本地只构 `linux-amd64`；其余三平台证据只能来自 CI 产物 + 每平台一条 import/require 冒烟。
+
+### 16.2 现在就能开工的两件事
+
+S3 与 S5 的前半（13 步富化的纯函数部分）互不依赖，可以并行；S3 是主线（它决定 S4 能否落地）。
+S1/S2 已完成，所以本节的 S3 是唯一没有前置的块。
