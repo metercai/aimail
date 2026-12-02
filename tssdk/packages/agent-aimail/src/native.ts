@@ -63,6 +63,8 @@ export interface KernelNative {
   readBindingJson(home: string, systemId: string, address: string): string | null
   /** Every binding under one system as a JSON array, sorted by path. */
   scanBindingsJson(home: string, systemId: string): string
+  /** Ensure a private directory exists (`0700`). */
+  ensurePrivateDir(path: string): void
   /** Write a private file (`0700` parent, `0600` at creation, atomic rename). */
   writePrivateText(path: string, text: string, ensureDir: boolean): void
   /** The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`). */

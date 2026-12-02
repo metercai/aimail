@@ -589,18 +589,13 @@ def backfill_binding(cfg: dict, system_id: str) -> Path:
 
 
 def _ensure_private_dir(d: Path, mode: Optional[int]) -> None:
-    """Private directory: create if not exists according to mode; tighten if exists but too wide (only directories managed by this SDK)."""
-    d.mkdir(parents=True, mode=mode or 0o700, exist_ok=True)
+    """Private directory — the kernel creates it `0700` (S7-L2); `mode=None` means "host-owned, leave it"."""
     if mode is None:
         return
-    try:
-        if d.stat().st_mode & 0o077:
-            os.chmod(d, mode)
-    except OSError:
-        pass
+    _ffi.ensure_private_dir(str(d))
 
 
-def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 0o700) -> None:
+def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 700) -> None:
     """Atomic write of private content — the kernel owns the mode window and the rename.
 
     S7-L2: this used to open a `.tmp` at mode 0600, write, then rename, and tighten the parent to
@@ -614,7 +609,7 @@ def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] =
     _ffi.write_private_text(str(path), text, bool(ensure_dir_mode))
 
 
-def append_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 0o700) -> None:
+def append_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 700) -> None:
     """Private log append — the kernel sets the mode at creation (S7-L2)."""
     _ffi.append_private_text(str(path), text, bool(ensure_dir_mode))
 

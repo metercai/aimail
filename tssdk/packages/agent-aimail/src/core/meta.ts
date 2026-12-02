@@ -169,7 +169,7 @@ export async function stampSessionMeta(
   if (patch.workspacePath) next.workspace_path = patch.workspacePath
   await fs.mkdir(path.dirname(p), { recursive: true })
   const tmp = `${p}.tmp`
-  await fs.writeFile(tmp, JSON.stringify(next, null, 2) + String.fromCharCode(10), { encoding: 'utf-8', mode: 0o600 })
+  kernel().writePrivateText(tmp, JSON.stringify(next, null, 2) + String.fromCharCode(10), false)
   await fs.rename(tmp, p)
 }
 
@@ -209,7 +209,7 @@ export async function saveOutboundSnapshot(
   if (resolvedPaths.length) {
     const attchDir = path.join(snapshotDir, 'attch', safeMid)
     try {
-      await fs.mkdir(attchDir, { recursive: true, mode: 0o700 })
+      kernel().ensurePrivateDir(attchDir)
       for (const src of resolvedPaths) {
         try {
           const name = path.basename(src)
@@ -243,7 +243,7 @@ export async function saveOutboundSnapshot(
   }
   if (attMd.length) payload.attachments_md = attMd
   try {
-    await fs.mkdir(snapshotDir, { recursive: true, mode: 0o700 })
+    kernel().ensurePrivateDir(snapshotDir)
     const tmp = `${snapshotPath}.tmp`
     kernel().writePrivateText(tmp, JSON.stringify(payload, null, 2), false)
     await fs.chmod(tmp, 0o600)
@@ -289,7 +289,7 @@ export async function saveInboundSnapshot(
   const snapshotDir = path.join(agentMailDir(email), yyyymm)
   const snapshotPath = path.join(snapshotDir, `in-${safeMid}.json`)
   try {
-    await fs.mkdir(snapshotDir, { recursive: true, mode: 0o700 })
+    kernel().ensurePrivateDir(snapshotDir)
     const tmp = `${snapshotPath}.tmp`
     kernel().writePrivateText(tmp, JSON.stringify(payload, null, 2), false)
     await fs.chmod(tmp, 0o600)

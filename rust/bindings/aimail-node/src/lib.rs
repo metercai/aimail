@@ -185,6 +185,16 @@ pub fn write_private_text(path: String, text: String, ensure_dir: bool) -> napi:
     result.map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
+/// Ensure a private directory exists (`0700`), creating parents as needed.
+///
+/// Exported because "this directory holds credentials or mail" is the layout's judgement, and a caller
+/// that passes `{ mode: 0o700 }` to `mkdir` can lose it in a refactor without anything failing.
+#[napi]
+pub fn ensure_private_dir(path: String) -> napi::Result<()> {
+    aimail_store::private::ensure_dir(std::path::Path::new(&path))
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
 /// The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`).
 #[napi]
 pub fn meta_rel_path(message_id: String) -> Option<String> {

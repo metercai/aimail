@@ -71,6 +71,7 @@ write_private_text = _core.write_private_text
 find_binding_by_agent_id = _core.find_binding_by_agent_id
 scan_agent_scope_bindings = _core.scan_agent_scope_bindings
 append_private_text = _core.append_private_text
+ensure_private_dir = _core.ensure_private_dir
 archived_binding_path = _core.archived_binding_path
 write_binding_config_json = _core.write_binding_config_json
 route_decide = _core.route_decide

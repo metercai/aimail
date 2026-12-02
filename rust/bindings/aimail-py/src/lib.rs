@@ -237,6 +237,13 @@ fn append_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<()>
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
 
+/// Ensure a private directory exists (`0700`), creating parents as needed.
+#[pyfunction]
+fn ensure_private_dir(path: &str) -> PyResult<()> {
+    aimail_store::private::ensure_dir(std::path::Path::new(path))
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
 /// Persist a binding document at an explicit path: field policy + atomic `0600` write.
 ///
 /// The policy (drop `_`-prefixed bookkeeping, keep `webhook_secret` beside `api_key`) is the *binding
@@ -576,6 +583,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(append_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(archived_binding_path, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_config_json, m)?)?;
+    m.add_function(wrap_pyfunction!(ensure_private_dir, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;

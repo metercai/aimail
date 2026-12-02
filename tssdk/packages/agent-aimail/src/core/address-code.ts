@@ -1069,7 +1069,7 @@ export async function restoreBinding(cfgPath: string, email: string): Promise<Li
     if (isPlainObject(d) && d.paused === true) {
       delete d.paused
       const tmp = `${cfgPath}.tmp`
-      await fs.writeFile(tmp, JSON.stringify(d, null, 2) + '\n', { mode: 0o600 })
+      kernel().writePrivateText(tmp, JSON.stringify(d, null, 2) + '\n', false)
       await fs.rename(tmp, cfgPath)
       await fs.chmod(cfgPath, 0o600)
     }
@@ -1148,9 +1148,9 @@ async function lifecyclePointerWrite(
   if (!d) return { pointer_written: false, pointer_path: '' }
   try {
     const ptr = path.join(expandHome(d), POINTER_FILE)
-    await fs.mkdir(path.dirname(ptr), { recursive: true, mode: 0o700 })
+    kernel().ensurePrivateDir(path.dirname(ptr))
     const tmp = `${ptr}.tmp`
-    await fs.writeFile(tmp, JSON.stringify({ system_id: systemId, email }, null, 2) + '\n', { mode: 0o600 })
+    kernel().writePrivateText(tmp, JSON.stringify({ system_id: systemId, email }, null, 2) + '\n', false)
     await fs.rename(tmp, ptr)
     return { pointer_written: true, pointer_path: ptr }
   } catch {
