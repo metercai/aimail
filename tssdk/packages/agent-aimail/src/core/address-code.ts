@@ -19,6 +19,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { getAgentSystemId } from './agent-system-id.js'
 import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
+import { kernel } from '../native.js'
 import { BINDING_SOURCE_ACTIVATION } from './binding-provenance.js'
 import { anchorId } from './anchor-id.js'
 import { logAimailEvent } from './log.js'
@@ -334,20 +335,13 @@ export async function activateAddressCodePersist(
   try {
     await fs.access(gwPath)
   } catch {
+    // S7-L2: the mode is set at creation by the kernel (`0600`), not by a `writeFile` option that a later
+    // refactor can drop without anything failing.
     await fs.mkdir(path.dirname(gwPath), { recursive: true })
-    await fs.writeFile(
+    kernel().writePrivateText(
       gwPath,
-      JSON.stringify(
-        {
-          gateway_url: gatewayUrl,
-          system_id: sid,
-          domain,
-          scope: 'agent',
-        },
-        null,
-        2,
-      ) + '\n',
-      { mode: 0o600 },
+      JSON.stringify({ gateway_url: gatewayUrl, system_id: sid, domain, scope: 'agent' }, null, 2) + '\n',
+      false,
     )
   }
 
@@ -360,14 +354,8 @@ export async function activateAddressCodePersist(
   if (opts.platformHome) {
     try {
       const ptrPath = path.join(opts.platformHome, POINTER_FILE)
-      await fs.mkdir(path.dirname(ptrPath), { recursive: true, mode: 0o700 })
-      const tmp = `${ptrPath}.tmp`
-      await fs.writeFile(
-        tmp,
-        JSON.stringify({ system_id: sid, email }, null, 2) + '\n',
-        { mode: 0o600 },
-      )
-      await fs.rename(tmp, ptrPath)
+      // S7-L2: parent `0700` + atomic rename + `0600` at creation are the kernel's.
+      kernel().writePrivateText(ptrPath, JSON.stringify({ system_id: sid, email }, null, 2) + '\n', true)
       pointerWritten = true
       pointerPath = ptrPath
     } catch {
@@ -1002,10 +990,8 @@ export async function setBindingPaused(
   if (paused) d.paused = true
   else delete d.paused
   try {
-    const tmp = `${cfgPath}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(d, null, 2) + '\n', { mode: 0o600 })
-    await fs.rename(tmp, cfgPath)
-    await fs.chmod(cfgPath, 0o600)
+    // S7-L2: atomic write at `0600` — the `chmod` after the rename is gone with it.
+    kernel().writePrivateText(cfgPath, JSON.stringify(d, null, 2) + '\n', false)
   } catch (e) {
     return {
       success: false, reason: 'write-failed', path: cfgPath,

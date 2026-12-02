@@ -412,6 +412,19 @@ impl BindingFile {
         out
     }
 
+    /// The archive name for a binding path: same directory, the shared suffix appended.
+    ///
+    /// A pause/archive is a rename, so the *name* is the rule — it must be the same in every writer, or a
+    /// reader looking for the archived copy of an address will not find it.
+    #[must_use]
+    pub fn archived_path(path: &Path, suffix: &str) -> PathBuf {
+        path.with_file_name(format!(
+            "{}{}",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            suffix
+        ))
+    }
+
     /// Every binding file with the system directory it came from, sorted.
     ///
     /// The system id is not in the document — it is the directory name (`systems/<sid>/…`) — so a caller

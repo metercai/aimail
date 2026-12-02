@@ -2103,10 +2103,10 @@ def ensure_binding_webhook_secret(cfg) -> dict:
 BINDING_ARCHIVED_SUFFIX = ".unbound"
 
 
-def archived_binding_path(path):
-    """The archive name for a binding path (same directory, 0600 on rename)."""
-    p = Path(path)
-    return p.with_name(p.name + BINDING_ARCHIVED_SUFFIX)
+# S7-L2: "same directory, suffix appended" is the layout's rule; the suffix stays this module's constant
+# because the reader looks for the same value.
+archived_binding_path = lambda path: Path(
+    _ffi.archived_binding_path(str(path), BINDING_ARCHIVED_SUFFIX))  # noqa: E731
 
 
 def binding_alive(cfg) -> dict:

@@ -237,6 +237,17 @@ fn append_private_text(path: &str, text: &str, ensure_dir: bool) -> PyResult<()>
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
 
+/// The archive name for a binding path (same directory, the caller's suffix).
+///
+/// The suffix stays the caller's constant: it is the same one the reader looks for, and duplicating it in
+/// the kernel would be a second copy of a value that must not drift.
+#[pyfunction]
+fn archived_binding_path(path: &str, suffix: &str) -> String {
+    aimail_store::binding::BindingFile::archived_path(std::path::Path::new(path), suffix)
+        .to_string_lossy()
+        .to_string()
+}
+
 /// The routing decision for one delivery, as `(decision, marker, reason)`.
 ///
 /// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
@@ -549,6 +560,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_binding_by_agent_id, m)?)?;
     m.add_function(wrap_pyfunction!(scan_agent_scope_bindings, m)?)?;
     m.add_function(wrap_pyfunction!(append_private_text, m)?)?;
+    m.add_function(wrap_pyfunction!(archived_binding_path, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
