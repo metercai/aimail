@@ -1,0 +1,126 @@
+/**
+ * native — the kernel addon, and the only place the addon is loaded (S7-L1, TS half).
+ *
+ * Why a loader instead of `require('...')` at each call site: the addon lives in three different
+ * places during its life (a `target/debug` cdylib while developing, a platform sub-package inside the
+ * published package, and an explicit file chosen by a test), and the *failure* has to be one
+ * diagnosable message rather than an `ERR_MODULE_NOT_FOUND` from a random module. Same rule as the
+ * Python side's `_ffi.py`, deliberately.
+ *
+ * Fail-closed rules, in order:
+ *
+ * 1. `AIMAIL_NATIVE_LIB` set ⇒ that path, and a missing file is an **error** (never a silent fallback
+ *    to a dev build: an operator who pinned a library must not silently get another one);
+ * 2. otherwise the checkout's `rust/target/debug` cdylib, when it exists;
+ * 3. otherwise throw with the install hint.
+ *
+ * Not here on purpose: the platform sub-package names (`@aimail/node-linux-x64-gnu`, …). That is §10
+ * D-1 and belongs to the packaging matrix (S8); guessing them now would bake wrong names into CI.
+ *
+ * `abiVersion()` is checked by callers, not here: this module's job is "is the addon loadable", and a
+ * loader that also judged the ABI would have to decide what to do about a mismatch (throw? warn?), which
+ * is the caller's decision to make with its own context.
+ */
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** The kernel surface the addon exposes today (S6c). Grows with the FFI, never shrinks silently. */
+export interface KernelNative {
+  /** `[major, minor]` — callers compare the major (rule F5). */
+  abiVersion(): [number, number]
+  /** Feature bits as `name=value` strings (F24); all `false` in M1. */
+  capabilities(): string[]
+  /** The anchor identifier: the anchor hash of (lower-cased address, NUL, anchor). */
+  anchorId(email: string, anchor: string): string
+  /** `X-Aimail-Anchor` value for `[[email, workspace_path], …]`. */
+  anchorHeader(bindings: string[][]): string
+  /** Thread root of one delivery (JSON in, JSON args). */
+  threadRoot(payloadJson: string, headersJson: string): string
+  /** Deterministic hermes `chat_id`. */
+  chatId(root: string, anchor: string): string
+  /** v1 signature as `[timestamp, signature]`, or `null` for an empty key. */
+  signV1(
+    apiKey: string,
+    method: string,
+    path: string,
+    body: string,
+    timestampMs: number,
+  ): string[] | null
+  /** The shared tool spec, byte for byte. */
+  toolSpecJson(): string
+  /** The pull loop handle (`step` / `stop` / `state`). */
+  PullSession: new () => {
+    step(eventJson: string): string
+    stop(): string
+    state(): string
+  }
+}
+
+/** The addon file this checkout would load, when it has been built. */
+export function devAddonPath(): string {
+  // Walk up until `rust/target/debug` exists rather than counting directory levels: this module is
+  // loaded from `src/core/` by vitest and from `dist/core/` by an installed package, and a wrong count
+  // silently turns a real check into "skipped" (which it did, once).
+  const names = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll']
+  let dir = fileURLToPath(new URL('.', import.meta.url))
+  for (let depth = 0; depth < 8; depth += 1) {
+    const debug = join(dir, 'rust', 'target', 'debug')
+    if (existsSync(debug)) {
+      for (const name of names) {
+        // `resolve` because `require` needs a normalized absolute path: a `..` segment in a path that
+        // came from walking up is accepted by `existsSync` and rejected by the loader.
+        const candidate = resolve(debug, name)
+        if (existsSync(candidate)) return candidate
+      }
+      return resolve(debug, names[0])
+    }
+    const parent = join(dir, '..')
+    if (parent === dir) break
+    dir = parent
+  }
+  return join(dir, 'rust', 'target', 'debug', names[0])
+}
+
+/** Resolve the addon path, or throw with a message that says what to do about it. */
+export function resolveAddon(): string {
+  const pinned = process.env.AIMAIL_NATIVE_LIB
+  if (pinned) {
+    if (!existsSync(pinned)) {
+      throw new Error(
+        `AIMAIL_NATIVE_LIB points at ${pinned}, which does not exist — refusing to fall back to a ` +
+          'different library: a pinned kernel must be the kernel that runs',
+      )
+    }
+    return pinned
+  }
+  const dev = devAddonPath()
+  if (existsSync(dev)) return dev
+  throw new Error(
+    `the aimail kernel addon is not available (looked for AIMAIL_NATIVE_LIB and ${dev}). ` +
+      'In a checkout run `cargo build -p aimail-node`; in an installed package reinstall it ' +
+      '(npm install --force agent-aimail).',
+  )
+}
+
+let cached: KernelNative | undefined
+
+/** Load (once) and return the kernel addon. */
+export function kernel(): KernelNative {
+  if (cached) return cached
+  const path = resolveAddon()
+  // `process.dlopen` rather than `require(path)`: Node's CJS loader only treats a file as a native addon
+  // when it ends in `.node`, and the dev build is a `libaimail_node.so` (cargo's own name). Requiring that
+  // path hands the ELF to the *JavaScript* parser — "Invalid or unexpected token" — which reads like a
+  // broken build rather than a wrong loader. `dlopen` is exactly what the loader does for `.node`, so the
+  // published sub-package (which is a `.node` file) and the dev cdylib go through the same call.
+  const holder = { exports: {} as unknown } as { exports: unknown }
+  process.dlopen(holder as unknown as NodeModule, path)
+  cached = holder.exports as KernelNative
+  return cached
+}
+
+/** Test seam: forget the loaded addon (so a test can point `AIMAIL_NATIVE_LIB` elsewhere). */
+export function resetKernelForTests(): void {
+  cached = undefined
+}
