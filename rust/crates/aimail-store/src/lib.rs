@@ -20,6 +20,7 @@ pub mod attachments;
 pub mod binding;
 pub mod board;
 pub mod ledger;
+pub mod meta;
 pub mod pointer;
 pub mod search;
 pub mod snapshot;

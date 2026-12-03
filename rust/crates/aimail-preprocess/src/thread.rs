@@ -18,7 +18,8 @@
 
 use std::path::Path;
 
-use aimail_tools::ids::{sanitize_message_id, thread_rel_path};
+use aimail_contract::sanitize_message_id;
+use aimail_store::meta::thread_rel_path;
 use serde_json::Value;
 
 /// The thread id a mail belongs to (parity: the B2 block in `preprocess_mail_payload`).

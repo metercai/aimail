@@ -1077,9 +1077,9 @@ impl<L: Link> PullService<L> {
         let now = iso_now();
 
         // 1) meta — always.
-        if let Some(relative) = aimail_tools::ids::meta_rel_path(message_id) {
+        if let Some(relative) = aimail_store::meta::rel_path(message_id) {
             let references = payload.get("references").cloned().unwrap_or(Value::Null);
-            let document = aimail_tools::ids::local_meta_payload(
+            let document = aimail_store::meta::local_meta_payload(
                 message_id,
                 &references,
                 &self.config.identity,
@@ -2110,8 +2110,8 @@ mod scenarios {
             .join("sys-1")
             .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
         // 1) meta: always, in the sharded place, with the shipped field set.
-        let meta_path = address_dir
-            .join(aimail_tools::ids::meta_rel_path("m-71@test.local").expect("meta path"));
+        let meta_path =
+            address_dir.join(aimail_store::meta::rel_path("m-71@test.local").expect("meta path"));
         let meta: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&meta_path).expect("meta written"))
                 .expect("meta json");
@@ -2172,7 +2172,7 @@ mod scenarios {
             .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
         assert!(
             address_dir
-                .join(aimail_tools::ids::meta_rel_path("m-72@test.local").expect("meta path"))
+                .join(aimail_store::meta::rel_path("m-72@test.local").expect("meta path"))
                 .is_file(),
             "meta is the reply-chain dependency: the switch does not cover it"
         );
