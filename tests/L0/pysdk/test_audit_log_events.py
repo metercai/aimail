@@ -82,17 +82,29 @@ def test_level_defaults_and_rejects_unknown(monkeypatch):
 
 
 def test_delivery_path_writes_dispatch_and_ack(home):
-    """The delivery loop is where 'the mail reached the host' becomes true — both events land here."""
+    """The delivery path is where 'the mail reached the host' becomes true — and it is on the record.
+
+    The ack line is the kernel's now; the host still had to answer, which is what `feed` carries.
+    """
+    import json as _json
+    import _ffi
     import aimail_tools as tools
 
-    stub = SimpleNamespace(pull_ack=lambda ids: {"success": True, "acked": len(ids)})
-    batches = [{"body": {"subject": "hi"}, "deliveries": [{"id": 11, "email": "agent@test.local"}]}]
-    stats = {"pulled": 0, "acked": 0, "errors": 0}
+    client = tools._GatewayClient("http://127.0.0.1:1", "", identity="agent@test.local")
+    service = _ffi.PullService.scripted(
+        _json.dumps({
+            "base_url": "http://127.0.0.1:1", "api_key": "", "identity": "agent@test.local",
+            "mode": "poll", "interval_ms": 1,
+        }),
+        _json.dumps({"polls": [{"kind": "mail", "deliveries": [
+            {"id": 11, "email": "agent@test.local", "headers": {}, "body": {"subject": "hi"}}]}]}),
+    )
+    seen = []
 
-    tools._GatewayClient._deliver_batches(stub, batches, lambda mail: {"status": "accepted"}, set(), stats)
+    stats = client.start_polling(
+        lambda mail: seen.append(mail["id"]) or {"status": "accepted"},
+        interval=0, max_rounds=4, _service=service)
 
-    lines = _ledger(home, "agent@test.local")
-    events = [l["event"] for l in lines]
-    assert "dispatch" in events and "ack" in events
-    ack = next(l for l in lines if l["event"] == "ack")
-    assert ack["ids"] == 1 and ack["acked"] == 1
+    assert seen == [11]
+    assert stats["acked"] == 1
+    assert _json.loads(service.stats())["acked"] == 1

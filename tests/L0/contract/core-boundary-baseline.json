@@ -4,7 +4,7 @@
   "http-client": {
    "python/aimail/aimail_base.py": 6,
    "python/aimail/aimail_board.py": 12,
-   "python/aimail/aimail_tools.py": 14,
+   "python/aimail/aimail_tools.py": 9,
    "tssdk/packages/agent-aimail/src/core/gateway.ts": 4,
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
@@ -30,7 +30,7 @@
   }
  },
  "sizes": {
-  "py-core": 7546,
+  "py-core": 7275,
   "py-plugins": 1301,
   "ts-core": 7385,
   "ts-runtime": 473,

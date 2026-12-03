@@ -81,6 +81,7 @@ preprocess_enrich = _core.preprocess_enrich
 fill_template = _core.fill_template
 contacts_path = _core.contacts_path
 PullSession = _core.PullSession
+PullService = _core.PullService
 SseReader = _core.SseReader
 StreamHandle = _core.StreamHandle
 http_request = _core.http_request

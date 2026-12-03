@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import re
-import socket
 import subprocess
 import threading
 import time
@@ -15,11 +14,7 @@ from datetime import datetime, timezone
 import urllib.request
 import urllib.error
 
-from aimail_base import (
-    _load_profile_config, list_personas,
-    PULL_HOLD_MAX_MS, PULL_STREAM_PING_TIMEOUT_S, PULL_REPROBE_INTERVAL_S,
-    pull_decide_next_mode, pull_poll_backoff_secs, pull_stream_backoff_secs,
-)
+from aimail_base import _load_profile_config, list_personas
 import aimail_contract as _contract   # agent-side contract constants (pointer file name, etc., single source of truth)
 import urllib.parse
 
@@ -106,28 +101,6 @@ def _await_if_needed(fn: Callable, arg: Any) -> Any:
 
 #: `GET` path of the SSE endpoint (also the signature path component).
 PULL_STREAM_PATH = "/api/v1/admin/pending/stream"
-
-
-class _StreamEvents:
-    """Incremental SSE reader for the stream loop.
-
-    The frame rules are the kernel's (`aimail-transport::sse`, exposed as `SseReader`): chunk
-    boundaries are unrelated to frame boundaries, a comment-only frame is a keepalive, a bad frame is
-    dropped rather than fatal. This class only translates the kernel's JSON into the pair the loop wants.
-    """
-
-    def __init__(self) -> None:
-        self._reader = _ffi.SseReader()
-
-    def feed(self, chunk: bytes) -> list:
-        """Consume a chunk; return ``("mail", batches)`` and ``("ping", None)`` in order."""
-        out = []
-        for event in json.loads(self._reader.feed(chunk)):
-            if event.get("kind") == "mail":
-                out.append(("mail", event.get("batches", [])))
-            else:
-                out.append(("ping", None))
-        return out
 
 
 # ── Address-code failure feedback (design 2026-11-03 §1) ────────────────────
@@ -770,357 +743,113 @@ class _GatewayClient:
     # ── Pull (agent scope) ──────────────────────────────────────
 
 
-    def pull_list(self, limit: int = 20) -> dict:
-        """POST /api/v1/admin/pending with an agent-scope key — the gateway's
-        agent-scope interception serves ONLY this key's own address
-        (scope IS the range, open-application plan §2.5). The ``emails``
-        request field is accepted for shape compatibility but ignored by
-        the server for agent keys.
+    # ── Pull (agent scope) ──────────────────────────────────────
+    #
+    # The loop, its transport and its decisions are the kernel's
+    # (`aimail-transport::service`). This method is the host side of that boundary: it starts the
+    # service, hands each delivery to `on_email`, and reports the verdict back. Everything else —
+    # signing, SSE, long-poll, the 409 slot, demotion, back-off, ack, ledger — happens inside.
 
-        Returns ``{"success": True, "batches": [{body, deliveries:
-        [{id, email, headers}]}]}`` (payload-grouped, same shape as the
-        bridge contract).
-        """
-        # timeout_ms long-pull hold: an empty queue is held server-side up to
-        # PULL_HOLD_MAX_MS (old servers ignore the field ⇒ immediate answer).
-        result = self._request("POST", self.pending_path,
-                               body={"limit": max(1, min(limit, 200)),
-                                     "timeout_ms": PULL_HOLD_MAX_MS})
-        if result.get("status") != 200:
-            return {"success": False, "error": f"pull list failed: {result.get('error', result)}",
-                    "status": result.get("status", 0)}
-        return {"success": True, "batches": result.get("batches", [])}
-
-    def pull_ack(self, ids: List[int]) -> dict:
-        """POST /api/v1/admin/pending/ack with an agent-scope key — deletes
-        only rows whose email matches this key's address; cross-address ids
-        affect 0 rows (ownership enforced server-side, §2.5)."""
-        result = self._request("POST", self.ack_path, body={"ids": [int(i) for i in ids]})
-        if result.get("status") != 200:
-            return {"success": False, "error": f"ack failed: {result.get('error', result)}",
-                    "status": result.get("status", 0)}
-        return {"success": True, "acked": result.get("acked", 0)}
-
-    # ── Stream (SSE) path — primary transport ──────────────────────────
-
-    def _probe_stream(self) -> bool:
-        """Signed ``GET /stream`` probe: True = 200 + text/event-stream.
-
-        Only the CONNECT/header phase is bounded (30s) — urlopen returns
-        once the response headers arrive; the body is never consumed here.
-        A streamless/old server (404/405/transport failure) ⇒ False ⇒ the
-        state machine falls to long-pull.
-        """
-        url = f"{self.gateway_url}{self.stream_path}"
-        req = urllib.request.Request(url, headers={
-            "Accept": "text/event-stream",
-            **self._signed_headers("GET", self.stream_path, b"")})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                ctype = (resp.headers.get("Content-Type") or "").lower()
-                return ctype.startswith("text/event-stream")
-        except Exception:
-            return False
-
-    def _stream_round(self, on_email, seen, stats, stop_event,
-                      ping_timeout: float) -> str:
-        """One stream round: open the SSE connection, read until it ends.
-
-        Per-read timeout = ``ping_timeout`` (30s default; the server
-        heartbeats every 15s, so a healthy stream always yields a frame in
-        the window) — the dead-link / buffered-proxy detector.
-
-        Returns ``"stop"`` (stop_event set), ``"stay"`` (server closed at
-        its max life — reconnect), ``"occupied"`` (409 — another client
-        holds this key's single-slot mailbox; the caller stays in the
-        current mode and backoffs against the SAME endpoint, bridge
-        parity), ``"drop"`` (connect failed / stalled — no alternative
-        transport, the caller drops straight to Poll), or ``"error"``
-        (mid-stream transport error — the caller applies the decision
-        function with the fail streak, bridge parity).
-        """
-        url = f"{self.gateway_url}{self.stream_path}"
-        req = urllib.request.Request(url, headers={
-            "Accept": "text/event-stream",
-            "X-Aimail-Client": _CLIENT_ID,
-            **self._signed_headers("GET", self.stream_path, b"")})
-        try:
-            resp = urllib.request.urlopen(req, timeout=ping_timeout)
-        except urllib.error.HTTPError as e:
-            if e.code == 409:
-                return "occupied"  # single-slot lock held by another client
-            return "drop"
-        except Exception:
-            return "drop"
-        ctype = (resp.headers.get("Content-Type") or "").lower()
-        if not ctype.startswith("text/event-stream"):
-            resp.close()
-            return "drop"
-        parser = _StreamEvents()
-        try:
-            while True:
-                if stop_event is not None and stop_event.is_set():
-                    return "stop"
-                try:
-                    # read1 (NOT read): on a chunked response read(amt) keeps
-                    # consuming across chunk boundaries until amt bytes are
-                    # collected, so a frame smaller than amt (every real SSE
-                    # frame) would be held back while the stream stays open —
-                    # and each arriving heartbeat resets the socket timeout,
-                    # so it never fires either. read1 returns as soon as one
-                    # underlying read yields data, keeping the per-read
-                    # timeout meaningful (A1 L2-10 py hang, 2026-10-28).
-                    chunk = resp.read1(4096)
-                except socket.timeout:
-                    return "drop"  # no data (heartbeat or mail) ⇒ stalled
-                except Exception:
-                    return "error"  # mid-stream transport error (reset etc.)
-                if not chunk:
-                    return "stay"  # server closed (max-life rotation)
-                for kind, batches in parser.feed(chunk):
-                    if kind == "mail" and batches:
-                        self._deliver_batches(batches, on_email, seen, stats)
-        except Exception:
-            return "error"
-        finally:
-            resp.close()
-
-    # ── Shared forward+ack path (used by BOTH Stream and Poll) ─────────
-
-    def _deliver_batches(self, batches, on_email, seen, stats) -> None:
-        """Deliver every delivery in ``batches`` to ``on_email``, then ack the accepted ids.
-
-        Three outcomes, mirroring the TS ``deliverBatches`` contract (three-client
-        parity; ``PullDeliveryResult``):
-
-        * ``None``/void or ``{"status": "accepted"}`` ⇒ ack (the host took the mail);
-        * ``{"status": "skip", "reason": "paused"|"unknown"}`` ⇒ **not** acked, **not**
-          an error, and dropped from the dedup set so the next round re-evaluates it
-          (a paused address that gets resumed must be able to take the mail later);
-        * a raise (sync or rejected awaitable) ⇒ not acked, counted as an error,
-          re-pulled next round (the mail stays pending server-side; nothing is lost).
-
-        Without the skip outcome a paused/unknown target would look like a delivery
-        failure and be retried as an error forever — the Python side's version of the
-        defect the TS client fixed when ``skip`` was introduced.
-        """
-        deliveries = []
-        by_addr = {}  # address -> ids it contributed (the ledger is per address)
-        for batch in batches:
-            body_obj = batch.get("body")
-            if isinstance(body_obj, str):
-                try:
-                    body_obj = json.loads(body_obj)
-                except Exception:
-                    pass  # keep the raw string — on_email sees the wire shape
-            for d in batch.get("deliveries", []):
-                did = d.get("id")
-                if did in seen:
-                    continue
-                seen.add(did)
-                try:
-                    res = _await_if_needed(on_email, {
-                        "id": did, "email": d.get("email", ""),
-                        "headers": d.get("headers", {}), "body": body_obj})
-                except Exception as exc:  # noqa: BLE001 — one bad mail never stops the loop
-                    seen.discard(did)
-                    stats["errors"] += 1
-                    # Loud, not silent: an unaccepted delivery is retried next round, so a
-                    # hidden error here looks exactly like "the host never saw the mail"
-                    # (L2 S3: delivery fetched, no run, no ack, nothing in the log).
-                    logger.warning("[aimail-pull] delivery id=%s to=%s not accepted: %s: %s",
-                                   did, d.get("email", ""), type(exc).__name__, exc)
-                    continue
-                if isinstance(res, dict) and str(res.get("status", "")) == "skip":
-                    # Deliberate decline (paused / unknown target): leave the mail
-                    # pending and let the next round decide again.
-                    seen.discard(did)
-                    stats.setdefault("skipped", 0)
-                    stats["skipped"] += 1
-                    _audit(str(d.get("email", "")), "dispatch",
-                           status="skip", reason=str(res.get("reason", "")), id=did)
-                    continue
-                deliveries.append(did)
-                stats["pulled"] += 1
-                addr = str(d.get("email", "")).lower()
-                if addr:
-                    by_addr.setdefault(addr, []).append(did)
-                # The host callback took the mail: this is the pysdk analogue of the TS
-                # `event=dispatch, status=delivered` line (the host does the session mapping).
-                _audit(addr, "dispatch", status="delivered", id=did)
-        if deliveries:
-            ack = self.pull_ack([i for i in deliveries if i is not None])
-            if ack.get("success"):
-                stats["acked"] += ack.get("acked", 0)
-                for addr, ids in by_addr.items():
-                    _audit(addr, "ack", ids=len(ids),
-                           acked=ack.get("acked", 0), transport="poll-or-stream")
+    def _service_config(self, interval: float, limit: int, mode: Optional[str]) -> str:
+        """The one document the kernel needs, from what this client already holds."""
+        headers = getattr(self, "extra_headers", None) or {}
+        anchor = ""
+        for name, value in headers.items():
+            if str(name).lower() == "x-aimail-anchor":
+                anchor = str(value)
+        chosen = mode
+        if chosen is None:
+            try:
+                from aimail_base import PULL_MODE_ENV, parse_pull_mode
+                chosen = parse_pull_mode(os.environ.get(PULL_MODE_ENV))
+            except Exception:
+                chosen = "auto"
+        return json.dumps({
+            "base_url": self.gateway_url,
+            "api_key": self.api_key,
+            "identity": self.identity or "",
+            "anchor": anchor,
+            "system_id": "",
+            "system_name": "",
+            "limit": max(1, min(int(limit or 20), 200)),
+            "interval_ms": int(max(0.0, float(interval or 30.0)) * 1000),
+            "mode": chosen,
+            "timeout_ms": int(float(self.timeout or 30) * 1000),
+        })
 
     def start_polling(self, on_email: Callable[[dict], Any], interval: float = 30.0,
                       limit: int = 20, max_rounds: Optional[int] = None,
                       stop_event: Optional[Any] = None,
-                      mode: Optional[str] = None) -> dict:
-        """Stream (SSE) primary / long-pull fallback — state machine
-        (three-client parity with the bridge ``start_pull_loop`` and TS
-        ``startPolling``).
+                      mode: Optional[str] = None,
+                      _service: Optional[Any] = None) -> dict:
+        """Run the inbound loop: the kernel decides and transports, this hands mail to `on_email`.
 
-        Transport selection:
-        * ``mode`` = "auto" (default, or absent ``AIMAIL_PULL_MODE``): probe
-          ``GET /stream`` once at start — available ⇒ Stream state; not
-          available (404/405/old server/transport failure) ⇒ Poll state.
-          While in Poll the stream is re-probed every
-          ``PULL_REPROBE_INTERVAL_S`` (server-upgrade recovery) — NOT on
-          every round.
-        * ``mode`` = "stream": always Stream; transport drops never
-          downgrade (reconnect with exponential backoff).
-        * ``mode`` = "poll": kill switch — long-pull only, no probing.
-        ``AIMAIL_PULL`` (master switch) still wins: a disabled binding
-        never reaches this loop at all.
+        The contract per delivery is unchanged (`{"id", "email", "headers", "body"}`), except that
+        `body` is now the **preprocessed** payload: preprocessing, attachments and routing all ran
+        inside the kernel before this call. `on_email`'s verdict goes back through `feed`:
+        `None`/void or `{"status": "accepted"}` acks; `{"status": "skip"}` leaves the mail pending;
+        a raise counts as a failure and the mail is offered again.
 
-        Stream state: a ``mail`` event reuses the exact batch delivery +
-        ack path of the Poll state (one shared ``_deliver_batches``).
-        Server closed at its max life ⇒ immediate reconnect (rotation,
-        and it RESETS the drop streak — only a healthy round breaks it);
-        no data for ``PULL_STREAM_PING_TIMEOUT_S`` (dead/buffered link)
-        ⇒ Poll; mid-stream transport drops ⇒ exponential backoff 1→30s
-        (the streak persists across reconnects), 3 consecutive ⇒ Poll;
-        re-probe recovery also resets the streak.
-
-        Poll state: one long-pull round per iteration
-        (``pull_list`` carries the ``timeout_ms`` hold). An EMPTY round
-        already waited server-side for the hold ⇒ a plain
-        ``interval`` sleep paces the next round; a NON-EMPTY round does
-        NOT sleep (continuous mail flow is not throttled by the poll
-        interval); a FAILED round backs off exponentially
-        (``interval*2^failures``, cap 300s — bridge parity).
-
-        Delivery semantics (unchanged from the legacy loop, item-by-item
-        with TS ``startPolling``):
-        * dedup key = delivery id (stable, unique);
-        * ``on_email`` failure ⇒ that delivery is **not acked** and is
-          removed from the dedup set ⇒ re-delivered next round (neither
-          duplicate delivery of successful items, nor lost items);
-        * ``on_email`` may be async: an awaitable is run to completion in
-          a thread-private event loop (``_await_if_needed``) — a reject
-          counts as failure (no ack);
-        * ``stop_event`` aborts any sleep at once and stops the loop
-          before the next round;
-        * ``max_rounds`` bounds Poll rounds only (test convergence;
-          probes are not counted) — Stream state has no round concept.
+        `stop_event` stops within one in-flight request (checked before every kernel call), and
+        `max_rounds` bounds the number of `advance` calls — a *step* bound, not a gateway-round bound:
+        one round of N deliveries costs N+1 steps. It exists for tests.
         """
-        if mode is None:
-            from aimail_base import parse_pull_mode, PULL_MODE_ENV
-            mode = parse_pull_mode(os.environ.get(PULL_MODE_ENV))
-        delay = max(0.0, float(interval))
-        seen: set = set()
-        stats = {"pulled": 0, "acked": 0, "errors": 0}
+        # `_service` is the test seam: the same loop, over a scripted kernel service. Production
+        # callers never pass it.
+        service = _service or _ffi.PullService(self._service_config(interval, limit, mode))
+        stats = {"pulled": 0, "acked": 0, "errors": 0, "skipped": 0, "intercepted": 0}
         rounds = 0
-        # Explicit transport state: true while in the long-poll fallback.
-        # Auto starts optimistic (Stream); Poll is forced.
-        in_poll = (mode == "poll")
-        stream_streak = 0
-        occupied_streak = 0
-        poll_failures = 0
-        # "Due immediately" so the first Poll round re-probes right away.
-        last_reprobe = time.monotonic() - PULL_REPROBE_INTERVAL_S
         while True:
             if stop_event is not None and stop_event.is_set():
+                service.stop()
                 break
-            # ── Poll state: due re-probe of the stream endpoint ───────
-            # Contract cadence (10 min), NOT every round — a streamless
-            # server costs one 404 per reprobe, not per poll. A failed
-            # probe sleeps the round out; a ready probe hands over to the
-            # stream branch below for one round.
-            if in_poll and mode != "poll" \
-                    and (time.monotonic() - last_reprobe) >= PULL_REPROBE_INTERVAL_S:
-                last_reprobe = time.monotonic()
-                if self._probe_stream():
-                    stream_streak = 0  # recovery: fresh stream run starts clean
-                    in_poll = False
-                else:
-                    _poll_sleep(delay, stop_event)
-                    continue
-            # ── Stream state (auto/stream modes, not currently in poll) ─
-            if not in_poll:
-                res = self._stream_round(on_email, seen, stats, stop_event,
-                                         PULL_STREAM_PING_TIMEOUT_S)
-                if res == "stop":
-                    break
-                if res == "stay":
-                    # Server max-life rotation: a HEALTHY round. Only a
-                    # healthy round breaks the streaks (a fresh run starts
-                    # from 1) — bridge parity.
-                    stream_streak = 0
-                    occupied_streak = 0
-                    continue
-                if res == "occupied":
-                    # Single-slot lock held by ANOTHER client: stay in the
-                    # current mode (NO downgrade — the slot frees via the
-                    # holder's lease/grace) and retry the SAME endpoint
-                    # with the stream backoff ramp. Not a transport error ⇒
-                    # the transport streak is untouched (bridge parity).
-                    backoff = pull_stream_backoff_secs(occupied_streak + 1)
-                    occupied_streak += 1
-                    if backoff > 0:
-                        _poll_sleep(float(backoff), stop_event)
-                    continue
-                if res == "error":
-                    # Mid-stream transport drop: shared decision function
-                    # (override "stream" never downgrades; auto gives up
-                    # after 3 consecutive drops).
-                    stream_streak += 1
-                    next_mode, backoff = pull_decide_next_mode(mode, None, stream_streak)
-                    if next_mode == "poll":
-                        stream_streak = 0
-                        in_poll = True
-                        last_reprobe = time.monotonic()
-                    else:
-                        if backoff > 0:
-                            _poll_sleep(float(backoff), stop_event)
-                        continue
-                # res == "drop": connect failed or stalled — no alternative
-                # transport; the Poll-state re-probe recovers later.
-                in_poll = True
-                last_reprobe = time.monotonic()
-            # ── Poll state: one long-pull round ────────────────────────
             if max_rounds is not None and rounds >= max_rounds:
-                break
-            if stop_event is not None and stop_event.is_set():
+                service.stop()
                 break
             rounds += 1
+            step = json.loads(service.advance())
+            kind = step.get("step")
+            if kind == "stop":
+                break
+            if kind == "idle":
+                _poll_sleep(step.get("ms", 0) / 1000.0, stop_event)
+                continue
+            if kind != "deliver":
+                break
+            payload = step.get("payload") or {}
+            delivery = {
+                "id": step.get("delivery_id"),
+                "email": payload.get("my_aimail_addr", ""),
+                "headers": {},
+                "body": payload,
+                "session_id": step.get("session_id", ""),
+                "resolution": step.get("resolution", ""),
+                "attachments": step.get("attachments") or [],
+                "attachments_md": step.get("attachments_md") or [],
+            }
+            verdict: dict
             try:
-                lst = self.pull_list(limit=limit)
-                if not lst.get("success"):
-                    # Failed round: exponential backoff (bridge parity:
-                    # interval*2^failures, cap 300s) — NOT the plain interval.
-                    stats["errors"] += 1
-                    poll_failures += 1
-                    _poll_sleep(
-                        float(pull_poll_backoff_secs(int(delay), poll_failures)),
-                        stop_event)
-                    continue
-                poll_failures = 0
-                batches = lst.get("batches", [])
-                if not batches:
-                    # Empty round: the server held us for `timeout_ms`
-                    # already, so a plain poll-interval sleep paces the
-                    # next round (and any due re-probe at the top).
-                    _poll_sleep(delay, stop_event)
-                    continue
-                # Non-empty round: NO sleep — straight to the next round
-                # so a continuous mail flow is not throttled by the poll
-                # interval (each round is still one long-pull).
-                self._deliver_batches(batches, on_email, seen, stats)
-            except Exception:
+                result = _await_if_needed(on_email, delivery)
+            except Exception as exc:  # noqa: BLE001 — one bad mail never stops the loop
                 stats["errors"] += 1
-                poll_failures += 1
-                _poll_sleep(
-                    float(pull_poll_backoff_secs(int(delay), poll_failures)),
-                    stop_event)
+                logger.warning("[aimail-pull] delivery id=%s not accepted: %s: %s",
+                               delivery["id"], type(exc).__name__, exc)
+                verdict = {"status": "failed", "detail": str(exc)}
+            else:
+                if isinstance(result, dict) and str(result.get("status", "")) == "skip":
+                    stats["skipped"] += 1
+                    verdict = {"status": "skipped", "reason": str(result.get("reason", ""))}
+                else:
+                    stats["pulled"] += 1
+                    verdict = {"status": "accepted"}
+                    if delivery["session_id"]:
+                        verdict["session_id"] = delivery["session_id"]
+            service.feed(json.dumps(verdict))
+        final = json.loads(service.stats())
+        stats["acked"] = final.get("acked", 0)
+        stats["skipped"] = final.get("skipped", 0)
+        stats["intercepted"] = final.get("intercepted", 0)
         return stats
-
-
-
 
 # ═══════════════════════════════════════════════════════════════
 # Agent Tools

@@ -77,11 +77,29 @@ def _batches(*deliveries):
         for d in deliveries]}]
 
 
-def test_delivery_acks_accepted_only_and_leaves_skips_pending():
-    rec = _Recorder()
-    stats = {"pulled": 0, "acked": 0, "errors": 0}
-    seen = set()
+def _service_for(batches):
+    """The same batch fixture, served by the kernel service instead of a fake transport."""
+    polls = []
+    for batch in batches:
+        polls.append({"kind": "mail", "deliveries": [
+            {"id": d["id"], "email": d["email"], "headers": d.get("headers", {}),
+             "body": batch.get("body", {})}
+            for d in batch.get("deliveries", [])]})
+    import _ffi, json as _json
+    return _ffi.PullService.scripted(_json.dumps({
+        "base_url": "http://127.0.0.1:1", "api_key": "", "identity": "a@test.local",
+        "mode": "poll", "interval_ms": 1,
+    }), _json.dumps({"polls": polls}))
 
+
+def _run(batches, on_email, rounds=8):
+    client = tools._GatewayClient("http://127.0.0.1:1", "", identity="a@test.local")
+    service = _service_for(batches)
+    stats = client.start_polling(on_email, interval=0, max_rounds=rounds, _service=service)
+    return stats, service
+
+
+def test_delivery_acks_accepted_only_and_leaves_skips_pending():
     def on_email(mail):
         if mail["id"] == 2:
             return binding_mod.skip_result(binding_mod.SKIP_PAUSED)
@@ -89,20 +107,17 @@ def test_delivery_acks_accepted_only_and_leaves_skips_pending():
             raise RuntimeError("host rejected")
         return None
 
-    tools._GatewayClient._deliver_batches(rec, _batches(1, 2, 3), on_email, seen, stats)
-    assert rec.acked == [[1]]              # only the accepted delivery
-    assert stats["pulled"] == 1 and stats["errors"] == 1 and stats.get("skipped") == 1
-    assert 2 not in seen and 3 not in seen  # both re-evaluated next round
+    stats, service = _run(_batches(1, 2, 3), on_email)
+    # Only the accepted delivery is acked; the skip and the raise stay pending server-side.
+    assert stats["pulled"] == 1 and stats["errors"] == 1 and stats["skipped"] == 1
+    assert service.stats() and json.loads(service.stats())["acked"] == 1
 
 
 def test_delivery_treats_explicit_skip_dict_as_typed_acceptance_of_silence():
-    rec = _Recorder()
-    stats = {"pulled": 0, "acked": 0, "errors": 0}
-    seen = set()
-    tools._GatewayClient._deliver_batches(
-        rec, _batches(7), lambda mail: {"status": "skip", "reason": "unknown"}, seen, stats)
-    assert rec.acked == []
-    assert stats.get("skipped") == 1 and stats["errors"] == 0
+    stats, service = _run(
+        _batches(7), lambda mail: {"status": "skip", "reason": "unknown"})
+    assert stats["skipped"] == 1 and stats["errors"] == 0
+    assert json.loads(service.stats())["acked"] == 0
 
 
 # ── reconcile entry (arm / no-arm / all-paused) ────────────────────────────────

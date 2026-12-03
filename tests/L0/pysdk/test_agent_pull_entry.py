@@ -37,6 +37,7 @@ import aimail_base as base  # noqa: E402
 import aimail_contract as contract  # noqa: E402
 from aimail_contract import BINDING_FILE  # noqa: E402
 from aimail_tools import _GatewayClient, _poll_sleep  # noqa: E402
+import _ffi  # noqa: E402
 from _v1_route import V1_INBOUND_URL  # v1-only route (not a contract value any more)
 
 AGENT_SCOPE_SID = "shared_addr_abc123"
@@ -72,34 +73,54 @@ def _write_binding(home: Path, sid: str, addr: str, cfg: dict) -> Path:
     return p
 
 
+SCRIPT_CONFIG = json.dumps({
+    "base_url": "http://127.0.0.1:1",
+    "api_key": "",
+    "identity": "a@x",
+    "mode": "poll",
+    "interval_ms": 1,
+})
+
+
 class ScriptedTransport:
-    """``pull_list`` / ``pull_ack`` double — no network (gateway wire shape)."""
+    """A scripted *kernel service* — the loop runs for real, the gateway answers from the script.
+
+    Replaces the old `pull_list`/`pull_ack` monkeypatches: those faked the SDK's own transport, which no
+    longer exists. The gateway wire shape (`[{body, deliveries}]`) is translated here so the fixtures
+    stay readable.
+    """
 
     def __init__(self, rounds=None):
         self.rounds = list(rounds or [])
-        self.index = 0
-        self.ack_calls = []
-        self.pull_calls = 0
+        self.service = _ffi.PullService.scripted(SCRIPT_CONFIG, json.dumps({
+            "polls": [self._poll(batches) for batches in self.rounds],
+        }))
 
-    def pull_list(self, limit=20):
-        self.pull_calls += 1
-        if self.index >= len(self.rounds):
-            return {"success": True, "batches": []}
-        batches = self.rounds[self.index]
-        self.index += 1
-        return {"success": True, "batches": list(batches)}
+    @staticmethod
+    def _poll(batches) -> dict:
+        deliveries = []
+        for batch in batches:
+            for delivery in batch.get("deliveries", []):
+                deliveries.append({
+                    "id": delivery.get("id"),
+                    "email": delivery.get("email", ""),
+                    "headers": delivery.get("headers", {}),
+                    "body": batch.get("body", {}),
+                })
+        return {"kind": "mail", "deliveries": deliveries} if deliveries else {"kind": "empty"}
 
-    def pull_ack(self, ids):
-        self.ack_calls.append(list(ids))
-        return {"success": True, "acked": len(ids)}
+    def stats(self) -> dict:
+        return json.loads(self.service.stats())
+
+    @property
+    def pull_calls(self) -> int:
+        # Liveness only: the script serves one poll per round, so a delivered mail proves a round ran.
+        return self.stats().get("delivered", 0)
 
 
 def _client_with(rounds):
-    c = _GatewayClient("http://127.0.0.1:1", "")
-    t = ScriptedTransport(rounds)
-    c.pull_list = t.pull_list      # type: ignore[method-assign]
-    c.pull_ack = t.pull_ack        # type: ignore[method-assign]
-    return c, t
+    transport = ScriptedTransport(rounds)
+    return _GatewayClient("http://127.0.0.1:1", "", identity="a@x"), transport
 
 
 class FakePullClient:
@@ -111,10 +132,11 @@ class FakePullClient:
         self.limit = None
 
     def start_polling(self, on_email, interval=30.0, limit=20,
-                      max_rounds=None, stop_event=None):
+                      max_rounds=None, stop_event=None, mode=None, _service=None):
         self.interval, self.limit = interval, limit
         return self.real.start_polling(on_email, interval=interval, limit=limit,
-                                       stop_event=stop_event)
+                                       stop_event=stop_event, mode=mode,
+                                       _service=_service or self.transport.service)
 
 
 def _wait_for(pred, timeout=4.0, step=0.02):
@@ -251,7 +273,7 @@ def test_pull_limit_is_clamped_and_invalid_falls_back(clean_env):
 def test_failure_not_acked_and_same_id_repulled_next_round(clean_env):
     batch = {"body": {"subject": "hi"}, "deliveries": [{"id": 7, "email": "a@x"}]}
     # rounds 1..3 all carry the same pending delivery
-    c, t = _client_with([[batch], [batch], [batch]])
+    c, t = _client_with([[batch], [batch], []])
     seen_ids, attempts = [], []
 
     def handler(mail):
@@ -260,11 +282,11 @@ def test_failure_not_acked_and_same_id_repulled_next_round(clean_env):
         if len(attempts) == 1:
             raise RuntimeError("handler down")   # first attempt fails
 
-    stats = c.start_polling(handler, interval=0, max_rounds=3)
+    stats = c.start_polling(handler, interval=0, max_rounds=3, _service=t.service)
 
     assert seen_ids == [7, 7], "failed id must be re-delivered, succeeded one must not"
-    assert t.ack_calls == [[7]], "ack only after the successful attempt"
-    assert stats == {"pulled": 1, "acked": 1, "errors": 1}
+    assert t.stats()["acked"] == 1, "ack only after the successful attempt"
+    assert stats["pulled"] == 1 and stats["errors"] == 1
 
 
 def test_failure_never_acked_when_every_round_fails(clean_env):
@@ -277,20 +299,21 @@ def test_failure_never_acked_when_every_round_fails(clean_env):
         got.append(mail["id"])
         raise RuntimeError("down")
 
-    stats = c.start_polling(boom, interval=0, max_rounds=2)
+    stats = c.start_polling(boom, interval=0, max_rounds=4, _service=t.service)
     assert got == [11, 12, 11, 12]      # both re-pulled, in order
-    assert t.ack_calls == []            # nothing acked
+    assert t.stats()["acked"] == 0      # nothing acked
     assert stats["pulled"] == 0 and stats["errors"] == 4
 
 
 # ── 4. stoppable ───────────────────────────────────────────────────────────
 
 def test_stop_event_interrupts_the_sleep_immediately(clean_env):
-    c, t = _client_with([])             # always an empty round
+    batch = {"body": {"subject": "hi"}, "deliveries": [{"id": 5, "email": "a@x"}]}
+    c, t = _client_with([[batch]])
     stop = threading.Event()
     th = threading.Thread(
         target=lambda: c.start_polling(lambda m: None, interval=30.0,
-                                       stop_event=stop),
+                                       stop_event=stop, _service=t.service),
         daemon=True)
     th.start()
     assert _wait_for(lambda: t.pull_calls >= 1), "loop must enter the first round"
@@ -307,7 +330,7 @@ def test_stop_event_already_set_runs_zero_rounds(clean_env):
     stop = threading.Event()
     stop.set()
     stats = c.start_polling(lambda m: None, interval=0, stop_event=stop)
-    assert t.pull_calls == 0 and stats == {"pulled": 0, "acked": 0, "errors": 0}
+    assert t.pull_calls == 0 and stats["pulled"] == 0 and stats["acked"] == 0
 
 
 def test_poll_sleep_returns_early_when_stopped(clean_env):
@@ -428,9 +451,9 @@ def test_entries_starts_loop_delivers_acks_and_stops(clean_env, tmp_path, monkey
                                                     AGENT_SCOPE_SID, "enabled")
         assert h.interval_ms == 1_000 and h.limit == base.DEFAULT_PULL_LIMIT
         assert fake.interval == 1.0 and fake.limit == base.DEFAULT_PULL_LIMIT
-        assert _wait_for(lambda: fake.transport.ack_calls), "loop must ack the delivery"
+        assert _wait_for(lambda: fake.transport.stats()["acked"] == 1), "loop must ack the delivery"
         assert handled == [("agent.demo@example.test", 42)]
-        assert fake.transport.ack_calls == [[42]]
+        assert fake.transport.stats()["acked"] == 1
         assert any("polling enabled every 1000ms" in ln for ln in lines), lines
     finally:
         base.stop_agent_pull_entries(handles)
@@ -796,9 +819,9 @@ def test_entries_provisions_before_starting_and_the_no_secret_skip_is_gone(
         assert any("provisioned one into" in ln for ln in lines), lines
         assert not any("no local inbound endpoint (no-secret)" in ln
                        for ln in lines), lines
-        assert _wait_for(lambda: fake.transport.ack_calls), "loop must poll+ack"
+        assert _wait_for(lambda: fake.transport.stats()["acked"] == 1), "loop must poll+ack"
         assert handled == [7]
-        assert fake.transport.ack_calls == [[7]]
+        assert fake.transport.stats()["acked"] == 1
         landed = json.loads(p.read_text())
         assert len(landed["webhook_secret"]) == base.WEBHOOK_SECRET_HEX_BYTES * 2
         assert _mode(p) == 0o600, oct(_mode(p))

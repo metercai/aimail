@@ -83,6 +83,7 @@ dependencies = [
  "aimail-store",
  "aimail-tools",
  "aimail-transport",
+ "aimail-types",
  "napi",
  "napi-derive",
  "serde_json",
@@ -163,7 +164,12 @@ dependencies = [
 name = "aimail-transport"
 version = "0.0.0"
 dependencies = [
+ "aimail-auth",
  "aimail-contract",
+ "aimail-host",
+ "aimail-ident",
+ "aimail-preprocess",
+ "aimail-store",
  "aimail-types",
  "reqwest",
  "serde",
