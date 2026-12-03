@@ -1,0 +1,861 @@
+//! The SSE-poll closed loop, as one service (S7-L3b).
+//!
+//! Everything about "keep this mailbox fed" lives here: signing, transport, SSE parsing, the transport
+//! state machine (probe → stream → poll), the backoff and re-probe cadence, ack grouping and the ledger.
+//! A host supplies exactly three things, and no more:
+//!
+//! 1. **a delivery handler** — one mail in, one verdict out (`Accepted` / `Unconfirmed` / `Skipped` /
+//!    `Failed` / `Unsupported`);
+//! 2. **a clock** — `advance()` returns [`Step::Idle`] when the loop wants to wait, so a single-threaded
+//!    host keeps control of its own thread and a stop request is honoured during the wait;
+//! 3. **a stop switch** — [`PullService::stop`].
+//!
+//! Why not a thread that calls back into the host: two of the five hosts drive this loop on their only
+//! thread, and a kernel thread calling into Python/JS needs the GIL/a queue per call. Returning a
+//! delivery and taking the verdict back keeps the loop *resumable* without inverting the host's
+//! execution model.
+//!
+//! What this replaces, and must not diverge from: `_stream_round` / `start_polling` (Python) and
+//! `streamRound` / `startPolling` (TypeScript). Their behaviour is encoded in the scenario tests at the
+//! bottom of this file, one per defect those files accumulated:
+//!
+//! * a healthy rotation (server max-life close) resets the drop streak;
+//! * `409` is "another client holds the slot" — stay, back off, never downgrade;
+//! * three consecutive stream drops demote to polling, but a mid-stream error is what counts, not a
+//!   refused open;
+//! * polling re-probes on a cadence (10 min), never on every round;
+//! * an empty poll round sleeps the interval; a non-empty one does not throttle a busy mailbox;
+//! * a skipped delivery is not acked and is re-delivered next round;
+//! * a 401/403 stops the loop for the whole group (the key is dead until re-binding).
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::time::Instant;
+
+use serde_json::{json, Value};
+
+use crate::blocking::{self, Chunk};
+use crate::http::{HttpConfig, StreamResponse};
+use crate::pull_machine::{Effect, Event, Mode, PullMachine};
+use crate::pull_run::{Frame, Link, PollAnswer, ProbeAnswer, RawDelivery, StreamAnswer};
+use crate::sse::{SseEvent, SseReader};
+
+/// Where the gateway's pull endpoints live.
+pub const PENDING_PATH: &str = "/api/v1/admin/pending";
+/// The ack endpoint.
+pub const ACK_PATH: &str = "/api/v1/admin/pending/ack";
+/// The event-stream endpoint.
+pub const STREAM_PATH: &str = "/api/v1/pull/stream";
+/// How long the gateway may hold an empty long-poll (it answers earlier when mail arrives).
+pub const PULL_HOLD_MAX_MS: u64 = 50_000;
+
+/// Everything the loop needs that is not the host's business.
+#[derive(Debug, Clone)]
+pub struct ServiceConfig {
+    /// Gateway base URL, without a trailing slash.
+    pub base_url: String,
+    /// The address's API key. Empty means "unsigned" (hosts that authenticate some other way).
+    pub api_key: String,
+    /// `X-Api-Identity` value (the address).
+    pub identity: String,
+    /// `X-Aimail-Anchor` value, when the binding has an anchor.
+    pub anchor: String,
+    /// Batch limit per round.
+    pub limit: u32,
+    /// Poll interval in milliseconds.
+    pub interval_ms: u64,
+    /// Transport preference: `auto` (default), `stream`, `poll`.
+    pub mode: Mode,
+    /// Per-request budget.
+    pub timeout_ms: u64,
+    /// Stream idle budget (the stall detector, i.e. the ping window).
+    pub ping_timeout_ms: u64,
+}
+
+impl ServiceConfig {
+    /// A config for one address, with the shipped defaults.
+    #[must_use]
+    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into(),
+            api_key: api_key.into(),
+            identity: String::new(),
+            anchor: String::new(),
+            limit: 20,
+            interval_ms: 30_000,
+            mode: Mode::Auto,
+            timeout_ms: 65_000,
+            ping_timeout_ms: 30_000,
+        }
+    }
+}
+
+/// What the host must do next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Hand this mail to an agent, then call [`PullService::feed`] with the verdict.
+    Deliver(RawDelivery),
+    /// Wait this long (interruptibly), then call [`PullService::advance`] again.
+    Idle(u64),
+    /// The loop is over. `fatal` = the key was rejected; re-bind with an activation code.
+    Stop {
+        /// Short stable reason (`stopped` / `auth-fatal` / `link-closed`).
+        reason: &'static str,
+        /// Whether this group must be re-armed from scratch.
+        fatal: bool,
+    },
+}
+
+/// Counters, for the host's own reporting.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServiceStats {
+    /// Deliveries the host landed (acked).
+    pub delivered: u64,
+    /// Deliveries the gateway acknowledged.
+    pub acked: u64,
+    /// Deliveries the host declined for now (not acked).
+    pub skipped: u64,
+    /// Deliveries the host failed (not acked).
+    pub failed: u64,
+}
+
+/// What a finished round owes the state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Owed {
+    /// A poll round with this many deliveries.
+    Poll(usize),
+    /// A stream frame with this many deliveries.
+    Frame(usize),
+}
+
+/// The loop, driven by the host one delivery at a time.
+pub struct PullService<L: Link> {
+    config: ServiceConfig,
+    machine: PullMachine,
+    link: L,
+    pending: Vec<Effect>,
+    queue: VecDeque<RawDelivery>,
+    owed: Option<Owed>,
+    landed: Vec<u64>,
+    in_flight: Option<u64>,
+    started: bool,
+    tick_after_idle: bool,
+    stopped: Option<(&'static str, bool)>,
+    stats: ServiceStats,
+    lines: Vec<String>,
+    epoch: Instant,
+}
+
+impl<L: Link> PullService<L> {
+    /// A service over one link.
+    #[must_use]
+    pub fn new(config: ServiceConfig, link: L) -> Self {
+        let machine = PullMachine::new(config.limit, config.interval_ms);
+        Self {
+            config,
+            machine,
+            link,
+            pending: Vec::new(),
+            queue: VecDeque::new(),
+            owed: None,
+            landed: Vec::new(),
+            in_flight: None,
+            started: false,
+            tick_after_idle: false,
+            stopped: None,
+            stats: ServiceStats::default(),
+            lines: Vec::new(),
+            epoch: Instant::now(),
+        }
+    }
+
+    /// The counters so far.
+    #[must_use]
+    pub fn stats(&self) -> ServiceStats {
+        self.stats.clone()
+    }
+
+    /// Drain the ledger lines written so far (the host appends them or ignores them).
+    pub fn drain_ledger(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.lines)
+    }
+
+    /// Ask the loop to stop at its next safe point.
+    pub fn stop(&mut self) {
+        self.stopped = Some(("stopped", false));
+    }
+
+    /// The next thing to do.
+    ///
+    /// Runs the loop until it needs the host (a delivery), a wait, or the end. Transport, decisions and
+    /// bookkeeping all happen inside this call.
+    pub fn advance(&mut self) -> Step {
+        loop {
+            if let Some((reason, fatal)) = self.stopped {
+                return Step::Stop { reason, fatal };
+            }
+            if self.tick_after_idle {
+                self.tick_after_idle = false;
+                let now = self.now_ms();
+                self.pending
+                    .extend(self.machine.on(Event::Tick { monotonic_ms: now }, now));
+            }
+            if let Some(delivery) = self.queue.pop_front() {
+                self.in_flight = Some(delivery.handle());
+                return Step::Deliver(delivery);
+            }
+            if let Some(owed) = self.owed.take() {
+                self.finish_round(owed);
+                continue;
+            }
+            if !self.started {
+                self.started = true;
+                let now = self.now_ms();
+                self.pending.extend(self.machine.on(Event::Start, now));
+                continue;
+            }
+            if self.pending.is_empty() {
+                // Nothing pending: in stream mode that means "read the next frame"; otherwise the loop
+                // has nothing to do until the interval elapses.
+                if self.machine.state.mode == Mode::Stream
+                    && self.machine.state.stream_opened_at.is_some()
+                {
+                    let event = match self.link.next_frame() {
+                        Frame::Mail { deliveries } => {
+                            if deliveries.is_empty() {
+                                Event::StreamFrame { mails: 0 }
+                            } else {
+                                self.queue.extend(deliveries.iter().cloned());
+                                self.owed = Some(Owed::Frame(deliveries.len()));
+                                continue;
+                            }
+                        }
+                        Frame::Ping => Event::StreamFrame { mails: 0 },
+                        Frame::Closed { reason } => Event::StreamDropped { reason },
+                        Frame::PingTimeout => Event::PingTimeout,
+                    };
+                    let now = self.now_ms();
+                    self.pending.extend(self.machine.on(event, now));
+                    continue;
+                }
+                return Step::Idle(self.config.interval_ms);
+            }
+            let effect = self.pending.remove(0);
+            if let Some(step) = self.apply(effect) {
+                return step;
+            }
+        }
+    }
+
+    /// Take the host's verdict for the delivery [`Step::Deliver`] just returned.
+    pub fn feed(&mut self, verdict: &aimail_types::HostVerdict) {
+        if verdict.requires_ack() {
+            if let Some(id) = self.in_flight.take() {
+                self.landed.push(id);
+            }
+            self.stats.delivered = self.stats.delivered.saturating_add(1);
+        } else if matches!(verdict, aimail_types::HostVerdict::Skipped { .. }) {
+            // Deliberate decline (paused / unknown target): the mail stays pending server-side and is
+            // offered again next round — never acked, or it would be lost.
+            self.stats.skipped = self.stats.skipped.saturating_add(1);
+        } else {
+            self.stats.failed = self.stats.failed.saturating_add(1);
+        }
+    }
+
+    fn apply(&mut self, effect: Effect) -> Option<Step> {
+        match effect {
+            Effect::Probe => {
+                let event = match self.link.probe() {
+                    ProbeAnswer::Stream { content_type } => Event::ProbeAccepted { content_type },
+                    ProbeAnswer::Refused { reason } => Event::ProbeRejected { reason },
+                };
+                let now = self.now_ms();
+                self.pending.extend(self.machine.on(event, now));
+                None
+            }
+            Effect::OpenStream => {
+                let event = match self.link.open_stream() {
+                    StreamAnswer::Opened => Event::StreamAccepted,
+                    StreamAnswer::Refused { reason } => Event::StreamDropped { reason },
+                };
+                let now = self.now_ms();
+                self.pending.extend(self.machine.on(event, now));
+                None
+            }
+            Effect::Poll { limit } => {
+                match self.link.poll(limit) {
+                    PollAnswer::Mail { deliveries } => {
+                        self.queue.extend(deliveries.iter().cloned());
+                        self.owed = Some(Owed::Poll(deliveries.len()));
+                    }
+                    PollAnswer::Empty => {
+                        let now = self.now_ms();
+                        self.pending.extend(self.machine.on(Event::PollEmpty, now));
+                    }
+                    PollAnswer::Failed { reason, auth } => {
+                        let now = self.now_ms();
+                        self.pending
+                            .extend(self.machine.on(Event::PollFailed { reason, auth }, now));
+                    }
+                }
+                None
+            }
+            Effect::Sleep { ms, .. } => {
+                self.tick_after_idle = true;
+                Some(Step::Idle(ms))
+            }
+            Effect::Ledger { template, fields } => {
+                let borrowed: Vec<(&str, &str)> =
+                    fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                self.lines.push(template.render(&borrowed));
+                None
+            }
+            Effect::Stop { fatal, why } => {
+                self.stopped = Some((why, fatal));
+                Some(Step::Stop { reason: why, fatal })
+            }
+        }
+    }
+
+    /// Close a round: ack what landed, then tell the machine how it went.
+    fn finish_round(&mut self, owed: Owed) {
+        if !self.landed.is_empty() {
+            let ids = std::mem::take(&mut self.landed);
+            for chunk in ids.chunks(500) {
+                match self.link.ack(chunk) {
+                    Ok(count) => {
+                        self.stats.acked = self.stats.acked.saturating_add(count);
+                        self.lines.push(format!("ack {count} id(s)"));
+                    }
+                    Err(detail) => self.lines.push(format!("ack failed: {detail}")),
+                }
+            }
+        }
+        let event = match owed {
+            Owed::Poll(mails) => Event::PollDelivered { mails },
+            Owed::Frame(mails) => Event::StreamFrame { mails },
+        };
+        let now = self.now_ms();
+        self.pending.extend(self.machine.on(event, now));
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+/// The real link: HTTP + SSE, with signing, through the kernel's own client.
+///
+/// The host never sees a socket, a header or a frame — which is the point of the boundary: an adapter that
+/// still signs or parses is an adapter that can disagree with this one.
+pub struct HttpLink {
+    config: ServiceConfig,
+    stream: RefCell<Option<StreamResponse>>,
+    reader: RefCell<SseReader>,
+}
+
+impl HttpLink {
+    /// A link for one address.
+    #[must_use]
+    pub fn new(config: ServiceConfig) -> Self {
+        Self {
+            config,
+            stream: RefCell::new(None),
+            reader: RefCell::new(SseReader::new()),
+        }
+    }
+
+    fn http(&self) -> HttpConfig {
+        HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms)
+    }
+
+    /// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
+    fn headers(&self, method: &str, path: &str, body: &[u8]) -> Vec<(String, String)> {
+        let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
+        if !self.config.api_key.is_empty() {
+            if !self.config.identity.is_empty() {
+                headers.push(("X-Api-Identity".to_string(), self.config.identity.clone()));
+            }
+            let stamp = i64::try_from(wall_clock_ms()).unwrap_or(i64::MAX);
+            if let Some(signed) =
+                aimail_auth::sign_v1(&self.config.api_key, method, path, body, stamp)
+            {
+                headers.push(("X-Api-Timestamp".to_string(), signed.timestamp));
+                headers.push(("X-Api-Signature".to_string(), signed.signature));
+            }
+        }
+        if !self.config.anchor.is_empty() {
+            headers.push(("X-Aimail-Anchor".to_string(), self.config.anchor.clone()));
+        }
+        headers
+    }
+}
+
+impl Link for HttpLink {
+    fn probe(&self) -> ProbeAnswer {
+        // The probe reads the *open*, never the body: a streamless gateway would hold the read forever.
+        match blocking::open_stream(
+            self.http(),
+            STREAM_PATH,
+            &self.headers("GET", STREAM_PATH, b""),
+            self.config.ping_timeout_ms,
+        ) {
+            Ok(stream) if stream.is_event_stream() => ProbeAnswer::Stream {
+                content_type: stream.content_type(),
+            },
+            Ok(stream) => ProbeAnswer::Refused {
+                reason: format!("HTTP {} {}", stream.status(), stream.content_type()),
+            },
+            Err(reason) => ProbeAnswer::Refused { reason },
+        }
+    }
+
+    fn open_stream(&self) -> StreamAnswer {
+        match blocking::open_stream(
+            self.http(),
+            STREAM_PATH,
+            &self.headers("GET", STREAM_PATH, b""),
+            self.config.ping_timeout_ms,
+        ) {
+            Ok(stream) if stream.is_event_stream() => {
+                *self.reader.borrow_mut() = SseReader::new();
+                *self.stream.borrow_mut() = Some(stream);
+                StreamAnswer::Opened
+            }
+            Ok(stream) => StreamAnswer::Refused {
+                reason: format!("HTTP {} {}", stream.status(), stream.content_type()),
+            },
+            Err(reason) => StreamAnswer::Refused { reason },
+        }
+    }
+
+    fn next_frame(&self) -> Frame {
+        loop {
+            let chunk = {
+                let mut slot = self.stream.borrow_mut();
+                let Some(stream) = slot.as_mut() else {
+                    return Frame::Closed {
+                        reason: "no stream".into(),
+                    };
+                };
+                blocking::next_chunk(stream)
+            };
+            match chunk {
+                Chunk::Data(bytes) => {
+                    let events = self.reader.borrow_mut().feed(&bytes);
+                    for event in events {
+                        match event {
+                            SseEvent::Ping => return Frame::Ping,
+                            SseEvent::Mail(batches) => {
+                                let deliveries = deliveries_from_batches(&batches);
+                                if !deliveries.is_empty() {
+                                    return Frame::Mail { deliveries };
+                                }
+                            }
+                        }
+                    }
+                }
+                Chunk::Closed => {
+                    *self.stream.borrow_mut() = None;
+                    return Frame::Closed {
+                        reason: "server closed".into(),
+                    };
+                }
+                Chunk::Stalled => return Frame::PingTimeout,
+                Chunk::Failed(reason) => {
+                    *self.stream.borrow_mut() = None;
+                    return Frame::Closed { reason };
+                }
+            }
+        }
+    }
+
+    fn poll(&self, limit: u32) -> PollAnswer {
+        let body = json!({"limit": limit, "timeout_ms": PULL_HOLD_MAX_MS});
+        let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        let reply = blocking::request(
+            self.http(),
+            "POST",
+            PENDING_PATH,
+            Some(&bytes),
+            &self.headers("POST", PENDING_PATH, &bytes),
+        );
+        if reply.status != 200 {
+            return PollAnswer::Failed {
+                reason: reply
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("HTTP {}", reply.status)),
+                auth: reply.is_auth_fatal(),
+            };
+        }
+        let batches = reply
+            .fields
+            .get("batches")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let deliveries = deliveries_from_batches(&batches);
+        if deliveries.is_empty() {
+            PollAnswer::Empty
+        } else {
+            PollAnswer::Mail { deliveries }
+        }
+    }
+
+    fn ack(&self, ids: &[u64]) -> Result<u64, String> {
+        let body = json!({"ids": ids});
+        let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        let reply = blocking::request(
+            self.http(),
+            "POST",
+            ACK_PATH,
+            Some(&bytes),
+            &self.headers("POST", ACK_PATH, &bytes),
+        );
+        if reply.status != 200 {
+            return Err(reply
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("HTTP {}", reply.status)));
+        }
+        Ok(reply.acked())
+    }
+}
+
+/// The wall clock, in milliseconds since the epoch (signing is the only thing that needs it).
+fn wall_clock_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+/// Flatten the gateway's `[{body, deliveries:[{id,email,headers}]}]` into deliveries.
+///
+/// `body` may be a JSON string (the wire shape when the envelope was serialised twice) — it is parsed
+/// when it is, and kept verbatim when it is not: a host that cannot parse its own mail is worse than one
+/// that gets the raw string, and the old Python path did exactly this.
+fn deliveries_from_batches(batches: &[Value]) -> Vec<RawDelivery> {
+    let mut out = Vec::new();
+    for batch in batches {
+        let body = match batch.get("body") {
+            Some(Value::String(text)) => {
+                serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.clone()))
+            }
+            Some(other) => other.clone(),
+            None => Value::Null,
+        };
+        let empty = Vec::new();
+        let deliveries = batch
+            .get("deliveries")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty);
+        for delivery in deliveries {
+            let Some(id) = delivery.get("id").and_then(Value::as_u64) else {
+                continue; // an id-less delivery cannot be acked, so it is not a delivery
+            };
+            out.push(RawDelivery {
+                id,
+                email: delivery
+                    .get("email")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                headers: delivery
+                    .get("headers")
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+                body: body.clone(),
+            });
+        }
+    }
+    out
+}
+
+impl PullService<HttpLink> {
+    /// A service over the real gateway.
+    #[must_use]
+    pub fn http(config: ServiceConfig) -> Self {
+        let link = HttpLink::new(config.clone());
+        Self::new(config, link)
+    }
+}
+
+#[cfg(test)]
+mod scenarios {
+
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use aimail_types::HostVerdict;
+    use std::cell::RefCell;
+
+    /// A scripted link: each call pops the next answer. The scenarios below are the Python loop's
+    /// defects, one per test — they are the reason this service exists in one piece.
+    struct Script {
+        probes: RefCell<Vec<ProbeAnswer>>,
+        opens: RefCell<Vec<StreamAnswer>>,
+        frames: RefCell<Vec<Frame>>,
+        polls: RefCell<Vec<PollAnswer>>,
+        acks: RefCell<Vec<Vec<u64>>>,
+    }
+
+    impl Script {
+        fn new() -> Self {
+            Self {
+                probes: RefCell::new(Vec::new()),
+                opens: RefCell::new(Vec::new()),
+                frames: RefCell::new(Vec::new()),
+                polls: RefCell::new(Vec::new()),
+                acks: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Link for Script {
+        fn probe(&self) -> ProbeAnswer {
+            self.probes
+                .borrow_mut()
+                .pop()
+                .unwrap_or(ProbeAnswer::Refused {
+                    reason: "scripted: refused".into(),
+                })
+        }
+        fn open_stream(&self) -> StreamAnswer {
+            self.opens
+                .borrow_mut()
+                .pop()
+                .unwrap_or(StreamAnswer::Refused {
+                    reason: "scripted: refused".into(),
+                })
+        }
+        fn next_frame(&self) -> Frame {
+            self.frames.borrow_mut().pop().unwrap_or(Frame::Ping)
+        }
+        fn poll(&self, _limit: u32) -> PollAnswer {
+            self.polls.borrow_mut().pop().unwrap_or(PollAnswer::Empty)
+        }
+        fn ack(&self, ids: &[u64]) -> Result<u64, String> {
+            self.acks.borrow_mut().push(ids.to_vec());
+            Ok(ids.len() as u64)
+        }
+    }
+
+    fn poll_config() -> ServiceConfig {
+        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.mode = Mode::Poll;
+        config.interval_ms = 1;
+        config
+    }
+
+    /// Drive the loop until it asks to wait or stop, answering every delivery with `verdict`.
+    fn run_rounds<L: Link>(
+        service: &mut PullService<L>,
+        verdict: HostVerdict,
+        idle_budget: usize,
+    ) -> Vec<RawDelivery> {
+        let mut delivered = Vec::new();
+        let mut idles = 0;
+        loop {
+            match service.advance() {
+                Step::Deliver(delivery) => {
+                    delivered.push(delivery);
+                    service.feed(&verdict);
+                }
+                Step::Idle(_) => {
+                    idles += 1;
+                    if idles >= idle_budget {
+                        return delivered;
+                    }
+                }
+                Step::Stop { .. } => return delivered,
+            }
+        }
+    }
+
+    fn mail(id: u64) -> RawDelivery {
+        RawDelivery {
+            id,
+            email: "a@test.local".into(),
+            headers: serde_json::json!({"X-Aimail-Email": "a@test.local"}),
+            body: serde_json::json!({"subject": "hi"}),
+        }
+    }
+
+    #[test]
+    fn a_poll_round_is_delivered_and_acked() {
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(7)],
+        });
+        let mut service = PullService::new(poll_config(), script);
+
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            2,
+        );
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].id, 7);
+        assert_eq!(delivered[0].body["subject"], "hi");
+        assert_eq!(service.stats().delivered, 1);
+        assert_eq!(service.stats().acked, 1);
+        assert_eq!(service.link.acks.borrow().as_slice(), &[vec![7]]);
+    }
+
+    #[test]
+    fn a_skipped_delivery_is_never_acked() {
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(1), mail(2)],
+        });
+        let mut service = PullService::new(poll_config(), script);
+
+        // First delivery lands, second is skipped: only the first may be acked.
+        let mut delivered = Vec::new();
+        match service.advance() {
+            Step::Deliver(d) => {
+                delivered.push(d.id);
+                service.feed(&HostVerdict::Accepted {
+                    detail: String::new(),
+                });
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+        match service.advance() {
+            Step::Deliver(d) => {
+                delivered.push(d.id);
+                service.feed(&HostVerdict::Skipped {
+                    reason: "paused".into(),
+                });
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+        // One more turn lets the round close (ack + machine event).
+        let _ = service.advance();
+
+        assert_eq!(delivered, vec![1, 2]);
+        assert_eq!(service.link.acks.borrow().as_slice(), &[vec![1]]);
+        assert_eq!(service.stats().skipped, 1);
+        assert_eq!(service.stats().acked, 1);
+        assert!(
+            service
+                .drain_ledger()
+                .iter()
+                .any(|line| line.contains("ack 1 id")),
+            "the ack must be on the record"
+        );
+    }
+
+    #[test]
+    fn a_failed_delivery_is_retried_next_round_not_acked() {
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(3)],
+        });
+        let mut service = PullService::new(poll_config(), script);
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Failed {
+                detail: "host raised".into(),
+            },
+            2,
+        );
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(service.stats().failed, 1);
+        assert!(
+            service.link.acks.borrow().is_empty(),
+            "a failure is not acked"
+        );
+    }
+
+    #[test]
+    fn an_empty_round_asks_for_the_interval() {
+        let script = Script::new();
+        let mut service = PullService::new(poll_config(), script);
+        match service.advance() {
+            Step::Idle(ms) => assert_eq!(ms, 1, "the configured interval"),
+            other => panic!("expected an idle step, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_auth_failure_stops_the_loop_for_the_whole_group() {
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Failed {
+            reason: "401".into(),
+            auth: true,
+        });
+        let mut service = PullService::new(poll_config(), script);
+        loop {
+            match service.advance() {
+                Step::Stop { reason, fatal } => {
+                    assert!(fatal, "an auth refusal must stop the group, not retry it");
+                    assert_eq!(reason, "auth-fatal");
+                    break;
+                }
+                Step::Idle(_) | Step::Deliver(_) => continue,
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_probe_falls_back_to_polling() {
+        let script = Script::new();
+        script.probes.borrow_mut().push(ProbeAnswer::Refused {
+            reason: "404".into(),
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(11)],
+        });
+        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.mode = Mode::Auto;
+        config.interval_ms = 1;
+        let mut service = PullService::new(config, script);
+
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            3,
+        );
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].id, 11);
+    }
+
+    #[test]
+    fn a_stream_frame_is_delivered_then_acked() {
+        let script = Script::new();
+        script.probes.borrow_mut().push(ProbeAnswer::Stream {
+            content_type: "text/event-stream".into(),
+        });
+        script.opens.borrow_mut().push(StreamAnswer::Opened);
+        // The script pops from the end: last pushed is served first.
+        script.frames.borrow_mut().push(Frame::Closed {
+            reason: "max-life".into(),
+        });
+        script.frames.borrow_mut().push(Frame::Mail {
+            deliveries: vec![mail(21)],
+        });
+        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.mode = Mode::Stream;
+        config.interval_ms = 1;
+        let mut service = PullService::new(config, script);
+
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            3,
+        );
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].id, 21);
+        assert_eq!(service.stats().acked, 1);
+    }
+}

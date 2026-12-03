@@ -22,6 +22,7 @@ pub mod http;
 pub mod pull;
 pub mod pull_machine;
 pub mod pull_run;
+pub mod service;
 pub mod slot;
 pub mod sse;
 
