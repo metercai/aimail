@@ -1,0 +1,14 @@
+{
+  "agent_system_id": "asid_f7c9743be21fae11710bad7d4a0bccff",
+  "api_key": "<redacted>",
+  "domain": "test.local",
+  "email": "l2dsh@test.local",
+  "expires_at": "2026-12-02T04:12:37.269Z",
+  "gateway_url": "http://127.0.0.1:18444",
+  "manager_address": "l2-dsh-21277@example.com",
+  "paused": false,
+  "system_id": "system-06bd",
+  "workspace_id": "ffba4e3e-8ea8-4c20-8302-27141c1bd260",
+  "workspace_path": "/root/ws",
+  "workspace_title": "ws"
+}

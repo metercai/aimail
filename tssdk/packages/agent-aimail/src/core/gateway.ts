@@ -7,7 +7,6 @@
  */
 import type { GatewayResponse, AttachmentSpec } from './types.js'
 import { computeApiSignature } from './api-signature.js'
-import { kernel } from '../native.js'
 import { randomUUID } from 'node:crypto'
 
 /**
@@ -23,10 +22,6 @@ import {
   AGENT_SYSTEM_ACK_PATH,
   AGENT_SYSTEM_PENDING_PATH,
   AGENT_SYSTEM_STREAM_PATH,
-  PULL_STREAM_PING_TIMEOUT_MS,
-  PULL_STREAM_READ_TIMEOUT_MS,
-  type PullBatch,
-  type StreamRoundResult,
 } from './pull-contract.js'
 
 /**
@@ -36,22 +31,6 @@ import {
  * chunk boundaries are unrelated to frame boundaries, a comment-only frame is a keepalive, a bad frame
  * is dropped rather than fatal. This class only maps the kernel's JSON to the tuple the loop wants.
  */
-export type SseEvent = ['mail', unknown] | ['ping', null]
-
-export class SseStream {
-  private reader = new (kernel().SseReader)()
-
-  /** Consume a chunk; return all events it completed, in order. */
-  feed(chunk: string): SseEvent[] {
-    const events = JSON.parse(
-      this.reader.feed(Buffer.from(chunk, 'utf-8')) as string,
-    ) as Array<{ kind: string; batches?: unknown[] }>
-    return events.map((event): SseEvent =>
-      event.kind === 'mail' ? ['mail', event.batches ?? []] : ['ping', null],
-    )
-  }
-}
-
 /**
  * The gateway's error CODE from a JSON error body (`{"error":"anchor_mismatch","detail":"…"}`).
  *
@@ -60,30 +39,9 @@ export class SseStream {
  * `anchor_required` / `anchor_unregistered` / `anchor_mismatch` can be told apart (v2.5 makes all
  * three hard refusals).
  */
-function gatewayErrorCode(body: string): string {
-  if (!body) return ''
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown }
-    const code = String(parsed?.error ?? '').trim()
-    return /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : ''
-  } catch {
-    return ''
-  }
-}
 
-/** Per-read SSE timeout fired with no frame in the window (stall detector). */
-class StreamReadTimeout extends Error {}
 
 /** Race a stream read against the per-read (ping) timeout. */
-function withReadTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new StreamReadTimeout()), ms)
-    void p.then(
-      (v) => { clearTimeout(t); resolve(v) },
-      (e) => { clearTimeout(t); reject(e) },
-    )
-  })
-}
 
 export interface GatewayClientOptions {
   /** SSE endpoint override (AgentSystemId aggregation). */
@@ -215,34 +173,11 @@ export class GatewayClient {
   // ── Stream (SSE) — primary transport (Phase 2) ─────
 
   /**
-   * Signed `GET /stream` probe: true = 200 + text/event-stream.
+   * Signed probe of the stream endpoint (the kernel owns the transport now).
    * Only the CONNECT/header phase is bounded (30s) — the body is never
    * consumed here. A streamless/old server (404/405/transport failure)
    * ⇒ false ⇒ the state machine falls to long-pull.
    */
-  async streamProbe(): Promise<boolean> {
-    // An injected transport answers whole responses: there is no body to stream.
-    if (!this.streamCapable) return false
-    const path = this.streamPath
-    try {
-      const resp = await fetch(`${this.baseUrl}${path}`, {
-        method: 'GET',
-        headers: {
-          Accept: 'text/event-stream',
-          [CLIENT_ID_HEADER]: CLIENT_ID,
-          ...this.signedHeaders('GET', path, new Uint8Array(0)),
-          ...this.extraHeaders,
-        },
-        signal: AbortSignal.timeout(30_000),
-      })
-      const ctype = (resp.headers.get('content-type') ?? '').toLowerCase()
-      const ok = resp.status === 200 && ctype.startsWith('text/event-stream')
-      if (resp.body) await resp.body.cancel().catch(() => {})
-      return ok
-    } catch {
-      return false
-    }
-  }
 
   /**
    * One stream round: open the SSE connection, read until it ends.
@@ -260,85 +195,6 @@ export class GatewayClient {
    * {auth} with the REAL status (the caller's auth-fatal path — distinct
    * from a transport drop, which would mask a dead key behind retries).
    */
-  async streamRound(
-    onBatches: (batches: PullBatch[]) => void | Promise<void>,
-    signal?: AbortSignal,
-    pingTimeoutMs?: number,
-  ): Promise<StreamRoundResult> {
-    const path = this.streamPath
-    let resp: Response
-    try {
-      resp = await fetch(`${this.baseUrl}${path}`, {
-        method: 'GET',
-        headers: {
-          Accept: 'text/event-stream',
-          [CLIENT_ID_HEADER]: CLIENT_ID,
-          ...this.signedHeaders('GET', path, new Uint8Array(0)),
-          ...this.extraHeaders,
-        },
-      })
-    } catch {
-      return 'drop' // connect failed
-    }
-    if (resp.status === 409) {
-      // Single-slot lock held by ANOTHER client: the caller stays in the
-      // current mode and backoffs against the SAME endpoint (no downgrade,
-      // no transport streak — bridge/py parity).
-      await resp.body?.cancel().catch(() => {})
-      return 'occupied'
-    }
-    if (resp.status === 401 || resp.status === 403) {
-      // Key or anchor rejected: a config problem, not a transport failure. Surface the exact status
-      // AND the gateway's error code — the gateway writes no log line for 401/403, so
-      // `anchor_required` / `anchor_unregistered` / `anchor_mismatch` can only be told apart here.
-      const detail = await resp
-        .text()
-        .then((body) => gatewayErrorCode(body))
-        .catch(() => '')
-      await resp.body?.cancel().catch(() => {})
-      return detail ? { auth: resp.status, detail } : { auth: resp.status }
-    }
-    const ctype = (resp.headers.get('content-type') ?? '').toLowerCase()
-    if (resp.status !== 200 || !ctype.startsWith('text/event-stream')) {
-      await resp.body?.cancel().catch(() => {})
-      return 'drop'
-    }
-    const body = resp.body
-    if (!body) return 'drop'
-    const reader = body.getReader()
-    const decoder = new TextDecoder()
-    const readTimeoutMs = Math.min(pingTimeoutMs ?? PULL_STREAM_PING_TIMEOUT_MS, PULL_STREAM_READ_TIMEOUT_MS)
-    const parser = new SseStream()
-    type ReadChunk = { done: boolean; value: Uint8Array | undefined }
-    try {
-      for (;;) {
-        if (signal?.aborted) return 'stop'
-        let chunk: ReadChunk
-        try {
-          chunk = await withReadTimeout(reader.read(), readTimeoutMs)
-        } catch (e) {
-          if (e instanceof StreamReadTimeout) return 'drop' // no data (heartbeat or mail) ⇒ stalled
-          return 'error' // mid-stream transport error (reset etc.)
-        }
-        if (chunk.done) return 'stay' // server closed (max-life rotation)
-        const text = decoder.decode(chunk.value ?? new Uint8Array(0), { stream: true })
-        if (text) {
-          for (const [kind, batches] of parser.feed(text)) {
-            if (kind === 'mail' && Array.isArray(batches) && batches.length > 0) {
-              await onBatches(batches as PullBatch[])
-            }
-          }
-        }
-      }
-    } finally {
-      try {
-        reader.releaseLock()
-      } catch {
-        // already released
-      }
-      await body.cancel().catch(() => {})
-    }
-  }
 
   // ── Send API ────────────────────────────────────────────────
 

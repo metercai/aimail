@@ -1,0 +1,14 @@
+t=1796129296 phase=container_start 
+t=1796129318 phase=plugin_installed 
+t=1796129320 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1796129351 phase=turn_effect_seen ms=31000
+t=1796129352 phase=turn_done ms=32000
+t=1796129352 phase=bind_done 
+t=1796129352 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1796129384 phase=turn_effect_seen ms=32000
+t=1796129386 phase=turn_done ms=34000
+t=1796129386 phase=gateway_boot_start 
+t=1796129408 phase=gateway_ready waited_s=18
+t=1796129408 phase=gateway_up_for_inject 
+t=1796129414 phase=inject_done_seen waited_s=6
+t=1796129414 phase=journey_end 

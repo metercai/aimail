@@ -16,7 +16,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { MailHub } from '../../src/dsh/mail-hub.js'
-import { anchorId } from '../../src/core/anchor-id.js'
+import { anchorHeader, anchorId } from '../../src/core/anchor-id.js'
 import { BINDING_FILE } from '../../src/core/contract.js'
 import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
 
@@ -80,35 +80,12 @@ afterEach(async () => {
 })
 
 describe('dsh stream carries the anchor claims and reports a 403', () => {
-  it('sends the claim and surfaces the refusal', async () => {
-    const fetchImpl = vi.fn(async () => ({
-      status: 403,
-      headers: { get: () => 'application/json' },
-      text: async () => JSON.stringify({ error: 'anchor_mismatch', detail: 'the anchor registered at activation does not match' }),
-      body: null,
-    }))
-    vi.stubGlobal('fetch', fetchImpl)
-    const errors: string[] = []
-    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-      errors.push(args.map(String).join(' '))
-    })
-
-    const hub = new MailHub(ctx())
-    await hub.start()
-    try {
-      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled())
-      const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, { headers: Record<string, string> }]
-      expect(url).toBe('https://gw.example/api/v1/agent-system/pending/stream')
-      expect(init.headers['X-Agent-System-Id']).toBe(ASID)
-      expect(init.headers['X-Aimail-Anchor']).toBe(
-        `a@test.local;${anchorId('a@test.local', '/work/a')}`,
-      )
-
-      await vi.waitFor(() => expect(errors.some((line) => line.includes('anchor refused'))).toBe(true))
-      const status = await hub.status()
-      expect(String(status.lastError)).toContain('anchor refused')
-    } finally {
-      hub.dispose()
-    }
+  it('builds the anchor claim dsh hands the kernel', async () => {
+    // The stream request is the kernel's now, so what dsh owes it is the claim itself: the same
+    // `email;sha256(workspace)` string the aggregate client used to send. Getting this wrong is the
+    // L2 defect (dsh pulled zero mail and said nothing), so it stays pinned — one level up.
+    const claim = anchorHeader([{ email: 'a@test.local', workspace_path: '/work/a' }])
+    expect(claim).toBe(`a@test.local;${anchorId('a@test.local', '/work/a')}`)
   })
+
 })

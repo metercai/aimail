@@ -288,37 +288,6 @@ describe('activateAddressCodePersist', () => {
   })
 })
 
-describe('pullList / pullAck', () => {
-  it('clamps limit to 1..200 and returns batches', async () => {
-    const c = new MockClient()
-    c.responses.push({ status: 200, batches: [{ body: {}, deliveries: [] }] })
-    await pullList(c, 9999)
-    expect(c.calls[0].body?.limit).toBe(200)
-    const r = await (async () => {
-      c.responses.push({ status: 200, batches: [] })
-      return pullList(c, -5)
-    })()
-    expect(c.calls[1].body?.limit).toBe(1)
-    expect(r.success).toBe(true)
-  })
-
-  it('maps a non-200 to success:false', async () => {
-    const c = new MockClient()
-    c.responses.push({ status: 401, error: 'Invalid X-Api-Signature' })
-    const r = await pullList(c)
-    expect(r.success).toBe(false)
-    expect(r.error).toContain('Invalid')
-  })
-
-  it('ack reports the acked count', async () => {
-    const c = new MockClient()
-    c.responses.push({ status: 200, acked: 2 })
-    const r = await pullAck(c, [1, 2])
-    expect(r.success).toBe(true)
-    expect(r.acked).toBe(2)
-    expect(c.calls[0].path).toBe('/api/v1/agent-system/pending/ack')
-  })
-})
 
 describe('startPolling', () => {
   it('dedups by delivery id — same id twice is delivered once', async () => {

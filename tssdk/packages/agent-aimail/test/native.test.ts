@@ -65,17 +65,4 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
     expect(() => resolveAddon()).toThrow(/refusing to fall back/)
   })
 
-  it('the pull handle is drivable, and the process still exits (no pending handle)', () => {
-    const facts = probe(`
-      const s = new native.PullSession();
-      const started = JSON.parse(s.step('{"kind": "start", "at_ms": 0}'));
-      const stopped = JSON.parse(s.stop());
-      process.stdout.write(JSON.stringify({
-        started, stopped: stopped[0].effect, state: JSON.parse(s.state()).stopped,
-      }));
-    `) as { started: { effect: string }[]; stopped: string; state: boolean }
-    expect(facts.started).toEqual([{ effect: 'probe' }])
-    expect(facts.stopped).toBe('stop')
-    expect(facts.state).toBe(true)
-  })
 })

@@ -1,0 +1,11 @@
+PASS   S1 activation                binding written          
+PASS   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+RED    C9 ack (S6 precondition)     no delivery observed within the wait window (acked=0) — the probe mails were not acked, so C8/C17 have nothing to judge; a mail stuck unacked is a queue defect, not a mapping verdict 

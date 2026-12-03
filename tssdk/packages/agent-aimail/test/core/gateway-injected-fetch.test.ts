@@ -68,14 +68,5 @@ describe('GatewayClient with an injected transport', () => {
     })
   })
 
-  it('reports "no stream" instead of probing a transport that cannot stream', async () => {
-    const fetchImpl = vi.fn(async () => reply(200, ''))
-    const injected = new GatewayClient('https://gw.example', 'k', 30_000, '', { fetchImpl })
-    expect(injected.streamCapable).toBe(false)
-    expect(await injected.streamProbe()).toBe(false)
-    expect(fetchImpl).not.toHaveBeenCalled()
 
-    // The default client keeps the streaming path (probe is still its own call).
-    expect(new GatewayClient('https://gw.example', 'k').streamCapable).toBe(true)
-  })
 })

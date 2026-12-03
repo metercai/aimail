@@ -7,7 +7,7 @@
 export * from './types.js'
 export * from './typebox-params.js'
 export * from './contract.js'
-export { GatewayClient, SseStream, type SseEvent } from './gateway.js'
+export { GatewayClient } from './gateway.js'
 export type { GatewayClientOptions, GatewayFetchImpl } from './gateway.js'
 export { computeApiSignature, sha256Hex } from './api-signature.js'
 export {
@@ -46,8 +46,6 @@ export {
   restoreBinding,
   clearPointerIfEmailMatch,
   BINDING_ARCHIVED_SUFFIX,
-  pullList,
-  pullAck,
   startPolling,
   PullAuthError,
   AUTH_FATAL_STREAK,

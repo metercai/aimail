@@ -72,25 +72,6 @@ if (!Array.isArray(signed) || signed[1] !== '830931c09eaad5d1417f9c964ccb908fbce
 console.log('  ✓ signV1() matches the hmac_v1 vector')
 
 // The pull handle: decisions only, driven by the host (no pending handle ⇒ the process can exit).
-const session = new native.PullSession()
-const start = JSON.parse(session.step('{"kind": "start", "at_ms": 0}'))
-if (start.length !== 1 || start[0].effect !== 'probe') fail(`step(start) = ${JSON.stringify(start)}`)
-JSON.parse(session.step('{"kind": "probe_accepted", "content_type": "text/event-stream", "at_ms": 0}'))
-let effects = []
-for (const [index, reason] of ['a', 'b', 'c'].entries()) {
-  effects = JSON.parse(
-    session.step(JSON.stringify({ kind: 'stream_dropped', reason, at_ms: (index + 1) * 1000 })),
-  )
-}
-if (effects.length !== 1 || effects[0].effect !== 'poll') {
-  fail(`three consecutive drops must demote to polling, got ${JSON.stringify(effects)}`)
-}
-const stop = JSON.parse(session.stop())
-if (stop[0]?.effect !== 'stop' || JSON.parse(session.state()).stopped !== true) {
-  fail(`stop()/state() disagree: ${JSON.stringify(stop)}`)
-}
-console.log('  ✓ PullSession: probe → stream → three drops demote → stop')
-
 // The inbound service: five calls, no transport in JavaScript. `scripted` is the only test seam.
 const service = native.PullService.scripted(
   JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', mode: 'poll', interval_ms: 1 }),

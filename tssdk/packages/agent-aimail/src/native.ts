@@ -128,12 +128,6 @@ export interface KernelNative {
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /** The pull loop handle (`step` / `stop` / `state`). */
-  /** The pull loop handle (`step` / `stop` / `state`). */
-  PullSession: new () => {
-    step(eventJson: string): string
-    stop(): string
-    state(): string
-  }
   /**
    * The inbound service (S7-L3 final shape): config in, `advance`/`feed`/`stop`/`stats` out.
    *
@@ -142,11 +136,6 @@ export interface KernelNative {
   PullService: {
     new (configJson: string): KernelPullService
     scripted(configJson: string, scriptJson: string): KernelPullService
-  }
-  /** The SSE frame reader (S7-L3): `feed(Buffer)` → events JSON. */
-  SseReader: new () => {
-    feed(chunk: Buffer): string
-    buffered(): number
   }
 }
 

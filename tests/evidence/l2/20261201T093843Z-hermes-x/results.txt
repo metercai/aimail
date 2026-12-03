@@ -1,0 +1,22 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+N/A    S1 activation                composed-profile tool-mail rows: this host has no composed profile (dsh-only concept) 
+PASS   C9 ack (S6 precondition)     all three probe mails were accepted and acked within the wait window 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+N/A    S6 threading                 S6 threading — reply session identity (C8 allocation half): host session is decided by CLI, plugin holds only the current one 
+N/A    S6 threading                 S6 threading — session count on reply: per-run session files make the count meaningless 
+N/A    S6 threading                 S6 threading — new thread ⇒ new session (C8 allocation half): no allocation API on this host 
+N/A    S6 threading                 S6 threading — session count +1 on a new thread: same reason as above 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /opt/l2home 
+PASS   S7 session-gone              S7 session-gone — reply was acked (not left pending) 
+N/A    S7 session-gone              S7 session-gone — 'record the downgrade as session-gone': no redirect exists on this host (session id derives from the root); it recorded 'thread-session' honestly 
+PASS   S7 session-gone              S7 session-gone — the thread root survived the re-attach 
+RISK-ACCEPTED S7 session-gone              S7 session-gone — signed: owner 2026-11-25: hermes 无公开落地 API；接受 ack-未落地风险; the session that took the reply is not observable on this host (measured used='-'); the acked/reason/root assertions above ARE judged 

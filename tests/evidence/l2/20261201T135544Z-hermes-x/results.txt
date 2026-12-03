@@ -1,0 +1,32 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+N/A    S1 activation                composed-profile tool-mail rows: this host has no composed profile (dsh-only concept) 
+PASS   S2 arming                    pull armed (SDK ledger: 22 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts": "2026-12-01T14:08:49.635086", "dir": "inbound", "from": "ext-sender@example.com", "to": "l2hermes@test.local", "subj": "C8 threading probe"}) 
+RED    S3 delivery                  the mail entered the inbound chain but no ack for it followed (no ack line after the inbound line, or acked=0) — last line: {"ts": "2026-12-01T14:08:49.635086", "dir": "inbound", "from": "ext-sender@example.com", "to": "l2hermes@test.local", "subj": "C8 threading  
+PASS   S4 multi-address             second address refused with a typed failure envelope naming the layer — code not consumed (hermes) 
+PASS   NEG invalid code             no binding written for an invalid code 
+PASS   C9 ack (S6 precondition)     all three probe mails were accepted and acked within the wait window 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+N/A    S6 threading                 S6 threading — reply session identity (C8 allocation half): host session is decided by CLI, plugin holds only the current one 
+N/A    S6 threading                 S6 threading — session count on reply: per-run session files make the count meaningless 
+N/A    S6 threading                 S6 threading — new thread ⇒ new session (C8 allocation half): no allocation API on this host 
+N/A    S6 threading                 S6 threading — session count +1 on a new thread: same reason as above 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /opt/l2home 
+PASS   S7 session-gone              S7 session-gone — reply was acked (not left pending) 
+N/A    S7 session-gone              S7 session-gone — 'record the downgrade as session-gone': no redirect exists on this host (session id derives from the root); it recorded 'thread-session' honestly 
+PASS   S7 session-gone              S7 session-gone — the thread root survived the re-attach 
+RISK-ACCEPTED S7 session-gone              S7 session-gone — signed: owner 2026-11-25: hermes 无公开落地 API；接受 ack-未落地风险; the session that took the reply is not observable on this host (measured used='-'); the acked/reason/root assertions above ARE judged 
+PASS   S8 anchor isolation          S8 anchor isolation — one gateway multiplexes both profiles (each delivered mail for its own address) 
+PASS   S8 anchor isolation          S8 anchor isolation — the reply was delivered in the profile the address now lives in 
+PASS   S8 anchor isolation          S8 anchor isolation — the abandonment is recorded as 'anchor-moved' (edge=thread, from=f0818e7301613832) 
+PASS   S8 anchor isolation          S8 anchor isolation — the marker names which edge was abandoned (thread) 
+PASS   S8 anchor isolation          S8 anchor isolation — the marker names the foreign anchor (from=f0818e7301613832) 

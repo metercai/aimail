@@ -1,0 +1,8 @@
+RED    S1 activation                no binding written (see /tmp/aimail-l2-UqzF6f/openclaw/rc) 
+GAP    S2 arming                    no SDK ledger captured for this host — the fixture produced no product log (see /tmp/aimail-l2-UqzF6f/openclaw/ledger-watch.log) 
+GAP    S3 delivery                  no injection evidence after 300s — the journey never reached the mail stage 
+RED    S4 multi-address             only 0 binding(s) after the second activation 
+GAP    S4 multi-address             reconcile line for 2 bindings not in the log tail 
+PASS   NEG invalid code             no binding written for an invalid code 
+GAP    S6 threading                 S6 threading — the host produced no readable session evidence (sessions1=1, key=-); fixture capability, not a C8 verdict 
+GAP    S8 anchor isolation          S8 anchor isolation — no s8_anchor.json: host hook 'host_s8_anchor_isolation' not implemented, C16 unproven 

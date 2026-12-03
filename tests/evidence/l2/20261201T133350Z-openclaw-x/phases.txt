@@ -1,0 +1,16 @@
+t=1796132035 phase=container_start 
+t=1796132057 phase=plugin_installed 
+t=1796132059 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1796132097 phase=turn_done ms=38000
+t=1796132097 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1796132130 phase=turn_done ms=33000
+t=1796132130 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1796132163 phase=turn_done ms=33000
+t=1796132163 phase=bind_done 
+t=1796132163 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1796132197 phase=turn_done ms=34000
+t=1796132197 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1796132230 phase=turn_done ms=33000
+t=1796132230 phase=turn_start You_did_not_dispatch_it._Use_dispatch_ac
+t=1796132262 phase=turn_done ms=32000
+t=1796132262 phase=journey_end 

@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-02 | v45 | L3 收尾：dsh hub 迁到服务；**删除宿主侧传输**（`SseStream`/`streamRound`/`streamProbe`/`pullList`/`pullAck`、`PullSession`/`SseReader`/`StreamHandle` 三个 FFI 类）；`sse-parse` 6→**0**、legacy 层 3 5→**2**、ts-core 7223→7048；ABI **1.9**；vitest 479+15 |
 | 2026-12-02 | v44 | L3-ts：`startPolling` 改 `advance/feed`（ts-core 7385→**7223**、legacy 层 3 6→5）；`startAgentLevel` 默认入链不再重复预处理；12 条旧传输契约用例显式 skip 并注明原因；顺带修掉 `advance` 交付信箱身份而非投递地址的缺陷（`email` 字段）；vitest 484+15 |
 | 2026-12-02 | v43 | L3b-1（内核侧）：`aimail-transport::blocking` 同步门面（单 runtime + 按 base_url 缓存连接池）、`http_request`/`http_request_bytes`/`StreamHandle`、`open_stream_with_timeout` + `read_chunk`（区分关闭/停滞/重置）；适配层切换**暂缓**——测试替身按 urllib 写的，切过去真实连接把流测试拖成 60s 且收不到帧（详见 `L3b-kernel-http.md`）；ABI **1.7**、FFI 34 |
 | 2026-12-02 | v42 | L3a：SSE 解析下沉（内核 `SseReader` 类，py `_StreamEvents` / ts `SseStream` 只做翻译）；`sse-parse` 17→**11**、legacy 层 3 12→11、py-core 7584→7546、ts-core 7419→7385；ABI **1.6** |

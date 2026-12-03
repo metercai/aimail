@@ -1,0 +1,14 @@
+{
+  "activated_at": "2026-12-02T10:08:26.563593Z",
+  "agent_id": "l2deerflow",
+  "agent_system_id": "asid_8cddff22e23ba464fb4749ebac49f869",
+  "api_key": "<redacted>",
+  "binding_source": "activate-address-code",
+  "domain": "test.local",
+  "email": "l2deerflow@test.local",
+  "expires_at": "2026-12-03T10:08:06.635Z",
+  "gateway_url": "http://127.0.0.1:18731",
+  "manager_address": "l2-deerflow-18392@example.com",
+  "system_id": "system-ef09",
+  "workspace_path": "/app"
+}

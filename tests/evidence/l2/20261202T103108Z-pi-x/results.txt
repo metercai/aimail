@@ -1,0 +1,13 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+N/A    S1 activation                composed-profile tool-mail rows: this host has no composed profile (dsh-only concept) 
+PASS   S9 single slot               second client on the same (AgentSystemId, Gateway) was refused with 409 (occupied) — the slot is single 
+GAP    S9 single slot               S9 single slot — refusal proven, but this host pulls only inside a turn: 'the holder kept delivering' is NOT observable from the harness (C15 后半条 unproven on turn-scoped hosts) 

@@ -112,35 +112,6 @@ def main() -> int:
             fail(f"route_decide() = {value!r}, expected a JSON object")
     print(f"  ✓ {len(calls)} further export(s) answered on their happy path")
 
-    # S6b: the loop handle. Driven from Python, no thread and no callback — which is also the answer
-    # to "can the process exit": nothing is left running when this block ends.
-    session = module.PullSession()
-    if json.loads(session.step('{"kind": "start", "at_ms": 0}')) != [{"effect": "probe"}]:
-        fail("PullSession.step(start) did not ask for a probe")
-    effects = json.loads(
-        session.step('{"kind": "probe_accepted", "content_type": "text/event-stream", "at_ms": 0}')
-    )
-    if [e["effect"] for e in effects] != ["open-stream"]:
-        fail(f"a 200 text/event-stream must open a stream, got {effects}")
-    drops = ["a", "b", "c"]
-    for index, reason in enumerate(drops):
-        effects = json.loads(
-            session.step(
-                json.dumps({"kind": "stream_dropped", "reason": reason, "at_ms": (index + 1) * 1000})
-            )
-        )
-    if [e["effect"] for e in effects] != ["poll"]:
-        fail(f"three consecutive drops must demote to polling, got {effects}")
-    state = json.loads(session.state())
-    if state["mode"] != "poll":
-        fail(f"state() mode = {state['mode']!r}, expected 'poll'")
-    stop = json.loads(session.stop())
-    if [e["effect"] for e in stop] != ["stop"]:
-        fail(f"stop() must return the stop effect, got {stop}")
-    if not json.loads(session.state())["stopped"]:
-        fail("state() still says running after stop()")
-    print("  ✓ PullSession: probe → stream → three drops demote → stop, driven from Python")
-
     # The inbound service: one object, five calls, no transport in Python. The scripted link is the
     # only test seam — the same loop runs, over a gateway that answers from JSON.
     service = module.PullService.scripted(

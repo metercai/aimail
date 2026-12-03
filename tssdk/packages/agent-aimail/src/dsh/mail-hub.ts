@@ -13,18 +13,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 import {
-  buildAgentSystemClient,
-  GatewayClient,
   isAckedInboundResult,
   listAgentConfigs,
   listSystemDirs,
   loadAgentConfig,
-  pullAck,
-  pullList,
   type AgentConfig,
   type InboundPayload,
   type InboundResult,
 } from '../core/index.js'
+import { AIMAIL_HOME } from '../core/config.js'
+import { anchorHeader } from '../core/anchor-id.js'
 import { getAgentSystemId, setAgentHomeResolver } from '../core/agent-system-id.js'
 import { logAimailEvent } from '../core/log.js'
 import { isV2AgentScopeBinding } from '../core/poll-entry.js'
@@ -64,15 +62,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-import { kernel } from '../native.js'
+import { kernel, type KernelPullService } from '../native.js'
 
-function str(v: unknown): string {
-  return typeof v === 'string' ? v : ''
-}
 
-function headersOf(v: unknown): Record<string, unknown> {
-  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
-}
 
 /**
  * One visible line for a gateway auth refusal. The gateway deliberately logs nothing for 401/403
@@ -318,54 +310,38 @@ export class MailHub {
     const ctrl = new AbortController()
     const onAbort = (): void => ctrl.abort()
     this.ctrl.signal.addEventListener('abort', onAbort, { once: true })
-    // Aggregate ⇒ the ONE constructor (ASID + anchor claims). Hand-building it here is what made
-    // dsh pull zero mail once its address had a recorded anchor (L2 defect 1, 2026-11-25).
-    // One transport only (per-address pull retired): the client is always the aggregate one.
-    const client = buildAgentSystemClient(
-      opts.gatewayUrl,
-      opts.apiKey,
-      opts.agentSystemId ?? this.agentSystemId,
-      opts.identity,
-      opts.members ?? [],
-    )
+    // The kernel owns transport, pacing, de-duplication and skip semantics; this loop delivers one mail
+    // at a time and reports the verdict. `home` is set so the kernel resolves binding/pause/session.
+    const service = this.serviceFor({
+      email: opts.email,
+      gateway_url: opts.gatewayUrl,
+      api_key: opts.apiKey,
+      agent_system_id: opts.agentSystemId ?? this.agentSystemId,
+    } as AgentConfig, anchorHeader(opts.members ?? []))
     const run = async (): Promise<void> => {
-      let streak = 0
       while (!ctrl.signal.aborted && !this.ctrl.signal.aborted) {
-        try {
-          const result = await client.streamRound(async (batches: unknown[]) => {
-            for (const batch of batches) {
-              await this.handleBatch(client, batch as never)
-            }
-          }, ctrl.signal)
-          if (typeof result === 'object' && 'auth' in result) {
-            // 401/403 from the gateway does NOT get logged gateway-side: without this line a
-            // refused pull is indistinguishable from an idle mailbox. v2.5: 403 has three codes.
-            const { auth: status, detail } = result as { auth: number; detail?: string }
-            this.lastError = authFailureLine(opts.email, status, detail)
-            console.error(this.lastError)
-            streak++
-            await sleep(Math.min(30_000, 1000 * 2 ** Math.min(streak, 5)), ctrl.signal)
-            continue
-          }
-          if (result === 'stop') break
-          if (result === 'stay') {
-            streak = 0
-            continue
-          }
-          if (result === 'occupied') {
-            await sleep(Math.min(30_000, 1000 * 2 ** Math.min(streak, 5)), ctrl.signal)
-            streak++
-            continue
-          }
-          // drop / error
-          streak++
-          await sleep(Math.min(30_000, 1000 * 2 ** Math.min(streak, 5)), ctrl.signal)
-        } catch (e) {
-          if (ctrl.signal.aborted || this.ctrl.signal.aborted) break
-          streak++
-          this.lastError = e instanceof Error ? e.message : String(e)
-          await sleep(Math.min(30_000, 1000 * 2 ** Math.min(streak, 5)), ctrl.signal)
+        const step = JSON.parse(service.advance()) as {
+          step: string
+          ms?: number
+          fatal?: boolean
+          email?: string
+          payload?: unknown
         }
+        if (step.step === 'stop') {
+          if (step.fatal) {
+            const line = authFailureLine(opts.email, 401)
+            this.lastError = line
+            console.error(line)
+          }
+          break
+        }
+        if (step.step === 'idle') {
+          await sleep(step.ms ?? 0, ctrl.signal)
+          continue
+        }
+        const recipient = String(step.email ?? opts.email).toLowerCase()
+        const verdict = await this.handleDelivery(recipient, step.payload, {})
+        service.feed(JSON.stringify(verdict))
       }
       this.ctrl.signal.removeEventListener('abort', onAbort)
     }
@@ -376,44 +352,10 @@ export class MailHub {
       email: opts.email,
       gatewayUrl: opts.gatewayUrl,
       stop: () => {
+        service.stop()
         ctrl.abort()
         this.ctrl.signal.removeEventListener('abort', onAbort)
       },
-    }
-  }
-
-  private async handleBatch(
-    client: GatewayClient,
-    batch: { body?: unknown; deliveries?: Array<{ id: number; email?: string; headers?: unknown }> },
-  ): Promise<void> {
-    const deliveries = Array.isArray(batch.deliveries) ? batch.deliveries : []
-    const ack: number[] = []
-    for (const d of deliveries) {
-      const recipient = str(d.email).toLowerCase()
-      if (!recipient) continue
-      const found = await this.findBinding(recipient, client.baseUrl)
-      if (!found) continue // system stream may carry other agents' mail — do not ack/steal
-      if (found.cfg.paused) continue // leave pending for resume
-      const headers = { ...headersOf(d.headers), 'x-aimail-email': recipient }
-      const result = await this.deliver(found.cfg, batch.body, headers, recipient)
-      if (isAckedInboundResult(result)) ack.push(Number(d.id))
-      else if (result.detail) this.lastError = `${recipient}: ${result.status}: ${result.detail}`
-    }
-    if (ack.length > 0) {
-      try {
-        await pullAck(client, ack)
-        this.lastEventAt = new Date().toISOString()
-        // Audit: same event the poll/stream path writes (address-code.ts), so a dsh host is judged
-        // from the ledger instead of from a DB poll.
-        for (const d of deliveries) {
-          const addr = str(d.email).toLowerCase()
-          if (addr && ack.includes(Number(d.id))) {
-            await logAimailEvent(addr, 'ack', { ids: 1, acked: ack.length, transport: 'dsh-hub' })
-          }
-        }
-      } catch (e) {
-        this.lastError = e instanceof Error ? e.message : String(e)
-      }
     }
   }
 
@@ -486,27 +428,72 @@ export class MailHub {
   private async drain(email: string): Promise<void> {
     const found = await this.findBinding(email)
     if (!found) return
-    // Aggregate only: the per-address pending endpoint is retired. The group's members are
-    // needed because the request must carry their anchor claims (§7.1).
-    const client = buildAgentSystemClient(
-      found.cfg.gateway_url,
-      found.cfg.api_key,
-      found.cfg.agent_system_id ?? this.agentSystemId,
-      found.cfg.email,
-      [found.cfg],
-    )
-    const listed = await pullList(client, 20)
-    if (!listed.success) {
-      if (listed.status === 401 || listed.status === 403) {
-        // Same blindness as the stream: the gateway logs nothing for an auth refusal.
-        this.lastError = authFailureLine(found.cfg.email, listed.status)
-        console.error(this.lastError)
+    // One synchronous round: pull until the kernel asks to wait (its `Idle` is the pacing decision).
+    const service = this.serviceFor(found.cfg)
+    for (let steps = 0; steps < 64; steps += 1) {
+      const step = JSON.parse(service.advance()) as {
+        step: string
+        ms?: number
+        fatal?: boolean
+        email?: string
+        payload?: unknown
       }
-      return
+      if (step.step === 'stop') {
+        if (step.fatal) {
+          this.lastError = authFailureLine(found.cfg.email, 401)
+          console.error(this.lastError)
+        }
+        return
+      }
+      if (step.step === 'idle' || step.ms !== undefined) return
+      const recipient = String(step.email ?? found.cfg.email).toLowerCase()
+      const verdict = await this.handleDelivery(recipient, step.payload, {})
+      service.feed(JSON.stringify(verdict))
     }
-    for (const batch of listed.batches) {
-      await this.handleBatch(client, batch as never)
+  }
+
+  /** A kernel service for one binding (home set ⇒ the kernel resolves binding/pause/session). */
+  private serviceFor(cfg: AgentConfig, anchor = ''): KernelPullService {
+    return new (kernel().PullService)(JSON.stringify({
+      base_url: cfg.gateway_url,
+      api_key: cfg.api_key,
+      identity: cfg.email,
+      anchor,
+      limit: 20,
+      mode: 'poll',
+      home: AIMAIL_HOME(),
+      system_id: cfg.agent_system_id ?? this.agentSystemId,
+    }))
+  }
+
+  /**
+   * Deliver one mail the kernel routed here, and answer for it.
+   *
+   * The kernel already resolved the address, the pause flag and the session, so this only does what a
+   * host can: find the binding (its own store), refuse when there is no workspace, deliver, and report.
+   */
+  private async handleDelivery(
+    recipient: string,
+    body: unknown,
+    headers: Record<string, unknown>,
+  ): Promise<{ status: string; reason?: string; detail?: string }> {
+    if (!recipient) return { status: 'skipped', reason: 'unknown' }
+    const found = await this.findBinding(recipient)
+    if (!found) return { status: 'skipped', reason: 'unknown' } // another agent's mail: leave pending
+    if (found.cfg.paused) return { status: 'skipped', reason: 'paused' }
+    const result = await this.deliver(
+      found.cfg,
+      body,
+      { ...headers, 'x-aimail-email': recipient },
+      recipient,
+    )
+    if (isAckedInboundResult(result)) {
+      this.lastEventAt = new Date().toISOString()
+      await logAimailEvent(recipient, 'ack', { ids: 1, acked: 1, transport: 'dsh-hub' })
+      return { status: 'accepted' }
     }
+    if (result.detail) this.lastError = `${recipient}: ${result.status}: ${result.detail}`
+    return { status: 'failed', detail: result.detail ?? result.status }
   }
 
   private async writeStatus(): Promise<void> {

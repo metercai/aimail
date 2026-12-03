@@ -1,0 +1,16 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+N/A    S1 activation                composed-profile tool-mail rows: this host has no composed profile (dsh-only concept) 
+PASS   S2 arming                    pull armed (SDK ledger: 1 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts": "2026-12-01T04:51:59.403601", "dir": "inbound", "from": "ext-sender@example.com", "to": "l2hermes@test.local", "subj": "L2 delivery probe"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts": "2026-12-01T04:51:59.439560", "event": "ack", "ids": 1, "acked": 1, "transport": "poll-or-stream"}) 
+PASS   S4 multi-address             second address rejected (typed tool result: success=false, single-address) — code not consumed (hermes) 
+PASS   NEG invalid code             no binding written for an invalid code 

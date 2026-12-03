@@ -1,0 +1,18 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   C9 ack (S6 precondition)     all three probe mails were accepted and acked within the wait window 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+PASS   S6 threading                 S6 threading — reply reused the thread's session (0cd901f3-b916-463f-b18e-bc9652721812); no new session was created 
+PASS   S6 threading                 S6 threading — host session count did not grow on the reply (4) 
+PASS   S6 threading                 S6 threading — a new thread started a new host session (1a2a6b0b-99e4-4d3b-aa82-36e972273b2a) 
+PASS   S6 threading                 S6 threading — host session count grew by exactly one for the new thread (4 -> 5) 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /root/ws 

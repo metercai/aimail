@@ -1,0 +1,13 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+GAP    S9 single slot               S9 single slot — the probe was ACCEPTED (200) while the host recorded no delivery: the slot was free, so C15 was never exercised on this host (a turn-scoped puller does not hold it long enough to be refused) 
+GAP    S9 single slot               S9 single slot — the first client did not ack after the attempt, but no refusal was observed either (probe status 200); unattributable 

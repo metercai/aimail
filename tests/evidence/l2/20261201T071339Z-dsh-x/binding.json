@@ -1,0 +1,15 @@
+{
+  "agent_system_id": "asid_f7c9743be21fae11710bad7d4a0bccff",
+  "api_key": "<redacted>",
+  "domain": "test.local",
+  "email": "l2dsh@test.local",
+  "expires_at": "2026-12-02T07:13:40.109Z",
+  "gateway_url": "http://127.0.0.1:18442",
+  "manager_address": "l2-dsh-1233@example.com",
+  "paused": false,
+  "session_id": "832b13dd-a24a-460a-b83a-a7b6b959a3fd",
+  "system_id": "system-0348",
+  "workspace_id": "3fda98c9-a916-4b5f-81b1-a9edf5e05b39",
+  "workspace_path": "/root/ws",
+  "workspace_title": "ws"
+}

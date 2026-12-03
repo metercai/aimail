@@ -23,7 +23,6 @@ import { kernel } from '../native.js'
 import { BINDING_SOURCE_ACTIVATION } from './binding-provenance.js'
 import { anchorId } from './anchor-id.js'
 import {
-  PULL_HOLD_MAX_MS,
   PULL_MODE_ENV,
   parsePullMode,
   type PullBatch,
@@ -71,7 +70,6 @@ export interface RequestClient {
   /** Optional endpoint overrides for AgentSystemId aggregation. */
   pendingPath?: string
   ackPath?: string
-  /** `GET /stream` probe: true = 200 + text/event-stream (30s connect bound). */
   streamProbe?(): Promise<boolean>
   /** One SSE round; result semantics: see pull-contract.ts StreamRoundResult. */
   streamRound?(
@@ -383,35 +381,8 @@ export type { PullBatch, PullDelivery } from './pull-contract.js'
  * address — the `emails` field exists for bridge shape compatibility and is
  * ignored server-side (scope IS the range).
  */
-export async function pullList(
-  client: RequestClient,
-  limit = 20,
-): Promise<{ success: boolean; batches: PullBatch[]; error?: string; status?: number }> {
-  const res = await client.request('POST', client.pendingPath ?? '/api/v1/agent-system/pending', {
-    limit: Math.max(1, Math.min(limit, 200)),
-    // Long-pull hold: an empty queue is held server-side up to PULL_HOLD_MAX_MS
-    // (old servers ignore the field ⇒ immediate answer).
-    timeout_ms: PULL_HOLD_MAX_MS,
-  })
-  if (res.status !== 200) {
-    // Surface the real HTTP status: the auth-fatal path (401/403) needs it to
-    // report exactly and stop the loop, not retry forever.
-    return { success: false, batches: [], error: String(res.error ?? 'pull list failed'), status: res.status }
-  }
-  return { success: true, batches: (res.batches as PullBatch[]) ?? [] }
-}
 
 /** Ack pulled deliveries. Ownership is enforced server-side (cross-address ids affect 0 rows). */
-export async function pullAck(
-  client: RequestClient,
-  ids: number[],
-): Promise<{ success: boolean; acked?: number | undefined; error?: string | undefined }> {
-  const res = await client.request('POST', client.ackPath ?? '/api/v1/agent-system/pending/ack', { ids })
-  if (res.status !== 200) {
-    return { success: false, error: String(res.error ?? 'ack failed') }
-  }
-  return { success: true, acked: res.acked as number | undefined }
-}
 
 export interface PollStats {
   pulled: number

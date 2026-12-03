@@ -5,7 +5,7 @@
    "python/aimail/aimail_base.py": 6,
    "python/aimail/aimail_board.py": 12,
    "python/aimail/aimail_tools.py": 9,
-   "tssdk/packages/agent-aimail/src/core/gateway.ts": 4,
+   "tssdk/packages/agent-aimail/src/core/gateway.ts": 2,
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
   "signing": {
@@ -32,8 +32,8 @@
  "sizes": {
   "py-core": 7275,
   "py-plugins": 1301,
-  "ts-core": 7223,
+  "ts-core": 7048,
   "ts-runtime": 473,
-  "ts-hosts": 4501
+  "ts-hosts": 4488
  }
 }

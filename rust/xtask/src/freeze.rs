@@ -519,7 +519,7 @@ fn versions(root: &Path) -> Finding {
     finding.expect("abi major", "1", &major.to_string());
     // S7: the FFI surface grew (pointer + board documents, five exports), which is additive —
     // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
-    finding.expect("abi minor", "8", &minor.to_string());
+    finding.expect("abi minor", "9", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

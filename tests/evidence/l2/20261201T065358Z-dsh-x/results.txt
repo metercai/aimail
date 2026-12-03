@@ -1,0 +1,22 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                has_key                  
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   C9 ack (S6 precondition)     all three probe mails were accepted and acked within the wait window 
+PASS   S6 threading                 S6 threading — the reply resolves to the same thread root as the mail it answers 
+PASS   S6 threading                 S6 threading — reply reused the thread's session (ee4334ef-235a-4cf9-9df4-0d4b4cb9762f); no new session was created 
+PASS   S6 threading                 S6 threading — host session count did not grow on the reply (3) 
+PASS   S6 threading                 S6 threading — a new thread started a new host session (5b75ec50-32a2-4bcf-863d-c37a6f109863) 
+PASS   S6 threading                 S6 threading — host session count grew by exactly one for the new thread (3 -> 4) 
+PASS   S6 threading                 S6 threading — all three sessions live in the binding's anchor: /root/ws 
+PASS   S7 session-gone              S7 session-gone — reply was acked (not left pending) 
+PASS   S7 session-gone              S7 session-gone — the downgrade is recorded as 'session-gone' 
+PASS   S7 session-gone              S7 session-gone — the thread root survived the re-attach 
+PASS   S7 session-gone              S7 session-gone — delivery used a new session (cd1ecc3f-4bbb-4e1c-a4a6-6ae91bb0a679 -> c76e9449-90d4-408c-b9d1-b17585588ccf) 

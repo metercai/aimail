@@ -1,0 +1,16 @@
+{
+  "activated_at": "2026-12-02T10:00:45.411Z",
+  "agent_id": "l2openclaw",
+  "agent_system_id": "asid_67c946d777e5bec6bb789aedf0dc1e44",
+  "api_key": "<redacted>",
+  "binding_source": "activate-address-code",
+  "domain": "test.local",
+  "email": "l2openclaw@test.local",
+  "expires_at": "2026-12-03T09:59:42.429Z",
+  "gateway_url": "http://127.0.0.1:18731",
+  "manager_address": "l2-openclaw-19088@example.com",
+  "system_id": "system-ef09",
+  "workspace_id": "main",
+  "workspace_path": "/app/.openclaw/workspace",
+  "workspace_title": "main"
+}
