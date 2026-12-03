@@ -847,6 +847,7 @@ class _GatewayClient:
             service.feed(json.dumps(verdict))
         final = json.loads(service.stats())
         stats["acked"] = final.get("acked", 0)
+        stats["errors"] += final.get("round_errors", 0)
         stats["skipped"] = final.get("skipped", 0)
         stats["intercepted"] = final.get("intercepted", 0)
         return stats
