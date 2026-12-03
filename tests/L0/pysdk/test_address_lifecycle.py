@@ -87,7 +87,6 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "domain": "example.test",
         "system_id": SID,
         "api_key": key,
-        "webhook_secret": "0" * 64,
     }
     if paused:
         cfg["paused"] = True

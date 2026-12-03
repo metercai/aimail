@@ -397,22 +397,6 @@ class _GatewayClient:
 
     # ── Domain / API Key management ─────────────────────────────
 
-    def list_system_domains(self, system_id: str) -> list:
-        """GET /api/v1/admin/systems/:sid/domains — list domains for a system."""
-        result = self._request("GET", f"/api/v1/admin/systems/{system_id}/domains")
-        data = result.get("data", result) if isinstance(result, dict) else result
-        return data if isinstance(data, list) else []
-
-    def update_system_domain(self, domain_id: str, webhook_url: str = "",
-                             webhook_secret: str = "") -> dict:
-        """PUT /api/v1/admin/system-domains/:id — update webhook config."""
-        body = {}
-        if webhook_url:
-            body["webhook_url"] = webhook_url
-        if webhook_secret:
-            body["webhook_secret"] = webhook_secret
-        return self._request("PUT", f"/api/v1/admin/system-domains/{domain_id}", body=body)
-
     def activate_address(self, code: str, email_address: str = "", scopes: Optional[list] = None) -> dict:
         """POST /api/v1/activate-address -- Agent activates an address code to get raw_key.
 
@@ -498,21 +482,14 @@ class _GatewayClient:
 
         1. ``~/.aimail/systems/{system_id}/{cleaned_addr}/agentmail.json``
            — fields isomorphic to the register chain (agent_id, email,
-           gateway_url, domain, system_id, api_key, expires_at) **plus
-           ``webhook_secret``**: the local inbound signature secret this
-           address needs in order to replay pulled mail into its own host
-           endpoint. Address-level activation has no system-level install,
-           so nothing else would ever land it — and without it the pull
-           loop cannot start at all (a replay needs url+secret as a pair).
-           It is generated HERE, locally (``aimail_base.new_webhook_secret``
-           — the same ``secrets.token_hex(32)`` mechanism/format the
-           install chain uses), and never requested from the gateway: it
-           only signs the loopback hop, so the cloud neither issues nor
-           needs it. A secret already on disk for the same address is
-           reused, never overwritten. Landing goes through the shared
-           atomic writer ``aimail_base.save_agent_config``
-           (tmp+rename+0600, parity with TS mail-core saveBinding).
-           ``domain`` is derived from the address's @-part.
+           gateway_url, domain, system_id, api_key, expires_at). No
+           ``webhook_url``/``webhook_secret``: the binding carries no local
+           inbound endpoint any more (the gateway does not push, and the
+           kernel's pull service hands mail to the host's own callback).
+           Landing goes through the shared atomic writer
+           ``aimail_base.save_agent_config`` (tmp+rename+0600, parity with
+           TS mail-core saveBinding). ``domain`` is derived from the
+           address's @-part.
         2. ``~/.aimail/systems/{system_id}/aimail_gateway.json`` — the
            gateway connection file (gateway_url + system_id), only if
            absent (never overwrites an existing system's admin_key).
@@ -577,14 +554,6 @@ class _GatewayClient:
         ws = str(workspace_path or "").strip()
         if ws:
             cfg["workspace_path"] = ws
-        if not asid:
-            # Local inbound signing secret — V1 (push/replay) only. A V2 binding has no
-            # local inbound endpoint at all (SSE + host plugin), so generating a secret
-            # here would be a dead field that invites the old replay path back. Legacy
-            # bindings keep their existing secret (reused, never churned).
-            cfg["webhook_secret"] = (
-                _abm.existing_binding_webhook_secret(sid, email)
-                or _abm.new_webhook_secret())
         # Provenance (2026-11-25): this is the ONLY place a binding is minted. A hand-written
         # agentmail.json cannot produce a key the gateway accepts, and python/aimail/v2/binding.py reports
         # any file that lacks this stamp (strict mode refuses it outright).
@@ -599,74 +568,6 @@ class _GatewayClient:
         if str(act.get("manager_address") or "").strip():
             cfg["manager_address"] = str(act["manager_address"]).strip()
         p = _abm.save_agent_config(aid, cfg, sid)
-
-        # 2026-10-01 owner Plan A (activation site): the locally generated secret during activation must align with the gateway ——
-        # `activate-address-code` body only has {code,email_address}(:429), gateway holds another;
-        # the local one is not sent back ⇒ D2B summaries on both sides are never equal (Defect 10, measured 31ad2cfe5140 vs e6b42e73e32b).
-        # Narrow sync = same three-piece set as the register update path (no manager needed ⇒ does not trigger P1 non-empty hard gate);
-        # when webhook_url is empty, do not include that key (gateway_api:105-108 conditional key) ⇒ will not wipe out the cloud URL.
-        # 2026-10-02 F1 (Card A wrap-up): **grade by observable facts**, no longer treating "invisible row" as "two keys".
-        # Measured (j4e7 E2-pull, after Card A 42c0714, 7 consecutive reds): pure address-level activation gateway **does not have** that address's
-        # system_domains row for that address (gw logs only show domain_created + address_code_activated) ⇒ not finding the row is
-        # the norm for this form; even if there is a row, the old implementation used the **agent-scope key** just issued by activation
-        # (activation.rs:97 actual_scopes=["agent"]), while GET /admin/systems/:sid/domains requires
-        # system/platform admin (http.rs:744-747) ⇒ 403 ⇒ list silently returns [] ⇒ old implementation raises ⇒
-        # **address-level activation fails entirely**, pull loop never starts. Grading:
-        #   · Row visible and PUT succeeds ⇒ alignment complete (Card A's target state);
-        #   · Row visible but PUT fails ⇒ raise as before (Card A's original intent: never leave two keys);
-        #   · Row invisible (no row / 401/403 insufficient scope) ⇒ **loud warning then continue** —— this process does not have
-        #     a higher-privilege key, no solution from here; and in pull form the gateway does not deliver, cloud secret does not participate in signing.
-        # key prefers self.api_key (caller may hold system/platform key, if it can align then it truly aligns), falls back to agent key only if empty.
-        try:
-            _sync_key = str(getattr(self, "api_key", "") or "") or str(cfg.get("api_key") or "")
-            # identity = sid resolves both a system-level key (system_id=sid)
-            # and the just-activated agent key (also carries system_id=sid) —
-            # the gateway matches `domain_addr=? OR system_id=?`. Without it
-            # D1 refuses the signed request with 401 identity_required.
-            _sync_cli = _GatewayClient(self.gateway_url, _sync_key, identity=sid)
-            _rows = _sync_cli.list_system_domains(sid) or []
-            _synced = False
-            for _d in _rows:
-                if isinstance(_d, dict) and _d.get("domain") == email:
-                    # Never push empty values back: a V2 binding has no webhook fields at
-                    # all (SSE + host plugin), and blanking the cloud row would destroy a
-                    # legacy/replay configuration that another consumer may still use.
-                    _push_url = str(cfg.get("webhook_url") or "").strip()
-                    _push_secret = str(cfg.get("webhook_secret") or "").strip()
-                    if _push_url or _push_secret:
-                        _sync_cli.update_system_domain(
-                            str(_d.get("id", "")), _push_url, _push_secret)
-                    _synced = True
-                    break
-            if not _synced:
-                _why = ""
-                _probe = getattr(_sync_cli, "_request", None)
-                if callable(_probe):
-                    try:
-                        _r = _probe("GET", "/api/v1/admin/systems/%s/domains" % sid)
-                        _st = int(_r.get("status", 0) or 0) if isinstance(_r, dict) else 0
-                        if _st in (401, 403):
-                            _why = ("insufficient scope (HTTP %d): the key in hand cannot list "
-                                    "system domains, which require system/platform admin "
-                                    "(http.rs:744-747)" % _st)
-                        elif _st >= 400:
-                            _why = "lookup failed with HTTP %d" % _st
-                    except Exception:  # noqa: BLE001 — diagnostic probe, if it fails describe as "no row"
-                        _why = ""
-                if not _why:
-                    _why = ("gateway has no visible row for this address — address-level "
-                            "(pull/self-service) activation issues a key + domain anchor only, "
-                            "and the cloud secret never signs the pull path")
-                logger.warning(
-                    "[aimail] %s: activation secret NOT synced to the gateway: %s "
-                    "(binding kept locally at %s, %s…); continuing — this address has no "
-                    "gateway-side secret to diverge from", email, _why, p,
-                    str(cfg.get("webhook_secret") or "")[:12])
-        except Exception as _se:
-            raise RuntimeError(
-                "activation secret sync to gateway failed for %s: %s "
-                "(binding was persisted at %s; refusing to leave two different secrets)"
-                % (email, _se, p)) from _se
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.
         #    Audit D3: here we once wrote the agent-level raw_key into a field named admin_key —— semantic mismatch

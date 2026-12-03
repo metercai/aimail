@@ -84,9 +84,6 @@ class _FakeGateway(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    # 2026-10-01 Plan A (Activation Station) introduced narrow sync hitting these two routes; the fake gateway must provide:
-    #   GET  /api/v1/admin/systems/:sid/domains  → list of rows (including domain)
-    #   PUT  /api/v1/admin/system-domains/:id    → record update(with webhook_secret)
     def do_GET(self):  # noqa: N802 (http.server API)
         if self.path.endswith("/domains"):
             self._reply({"data": [{"id": "1", "domain": ADDR}]})
@@ -174,14 +171,10 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
     # 2026-10-01 owner Plan A (Activation Station): after activation, one extra **narrow sync** aligns the local secret to the gateway
     # (Defect 10: gateway holds another key ⇒ D2B sides never equal) ⇒ gateway call 1 time → 2 times.
     # First call (activation) asserts no change; second call must be PUT system-domains and **carry the same secret persisted to disk**.
-    assert len(seen) == 2, seen
+    assert len(seen) == 1, seen
     assert seen[0]["path"] == "/api/v1/activate-address-code"
     assert seen[0]["body"] == {"code": "addr-CODE",
                                "email_address": ADDR.lower()}
-    assert seen[1]["path"] == "/api/v1/admin/system-domains/1", seen[1]
-    assert seen[1]["body"].get("webhook_secret") == \
-        json.loads(_binding(hermes_home).read_text()).get("webhook_secret"), \
-        "sync must carry THE binding secret (single source)"
 
     p = _binding(hermes_home)
     assert res["config_path"] == str(p)
@@ -195,10 +188,6 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
         "domain": "example.test",
         "system_id": AGENT_SCOPE_SID,
         "api_key": RAW_KEY,
-        # 1b (defect #7 fix A): activation is the ONLY path that can land this —
-        # a pure address-level agent has no system-level install, and without it
-        # the pull loop never starts (a replay needs url+secret as a pair).
-        "webhook_secret": cfg["webhook_secret"],
         "expires_at": "2026-12-31T00:00:00Z",
         # Provenance stamp (2026-11-25): activation is the only path that mints a binding, and the
         # stamp is what lets python/aimail/v2/binding.py report a hand-written file.
@@ -208,30 +197,14 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
     # a real RFC3339 instant, not a constant
     from datetime import datetime
     datetime.fromisoformat(cfg["activated_at"].replace("Z", "+00:00"))
-    # a real locally-generated secret, in the install chain's format (64 hex)
-    assert len(cfg["webhook_secret"]) == base.WEBHOOK_SECRET_HEX_BYTES * 2
-    assert all(c in "0123456789abcdef" for c in cfg["webhook_secret"])
-    assert list(cfg).index("webhook_secret") == list(cfg).index("api_key") + 1
+    # no local inbound endpoint in the binding: the retired push path owned those fields
+    assert not [k for k in cfg if k.startswith("webhook")], cfg
     # the shared binding format: JSON indent=2, UTF-8 as-is, trailing newline
     assert p.read_text() == json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
-    # it is a LOCAL secret: the gateway was never asked for one
+    # the gateway was never asked to store an inbound endpoint either
     assert all("webhook" not in k for k in seen[0]["body"]), seen[0]["body"]
     # the atomic writer must not leave a partially-written tmp behind
     assert not (p.parent / (p.name + ".tmp")).exists()
-
-
-def test_reactivation_reuses_the_landed_secret_instead_of_overwriting(
-        hermes_home, gateway):
-    """Re-running activation (same address) must not churn the local secret —
-    an overwrite would desync an already-reconciled host inbound route."""
-    url, _ = gateway
-    activate_address_code("c1", ADDR, gateway_url=url)
-    first = json.loads(_binding(hermes_home).read_text())["webhook_secret"]
-
-    activate_address_code("c2", ADDR, gateway_url=url)
-    second = json.loads(_binding(hermes_home).read_text())["webhook_secret"]
-
-    assert first == second and len(first) == base.WEBHOOK_SECRET_HEX_BYTES * 2
 
 
 def test_agent_scope_prefix_is_what_enables_the_pull_entry(hermes_home, gateway):

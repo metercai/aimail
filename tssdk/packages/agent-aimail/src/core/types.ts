@@ -24,10 +24,6 @@ export interface AgentConfig {
   prompt_rules?: unknown[]
   /** agent-scope API key (64 hex) */
   api_key: string
-  /** local inbound endpoint full URL (paired with webhook_secret) */
-  webhook_url?: string
-  /** inbound HMAC verify secret (paired with webhook_url) */
-  webhook_secret?: string
   /** platform agent id (OpenClaw/DeerFlow) */
   agent_id?: string
   /** DeerFlow assistant definition id */

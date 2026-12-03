@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import secrets
 import time
 import hashlib
 import threading
@@ -1914,19 +1913,6 @@ list_agent_scope_bindings = lambda system_id="": json.loads(  # noqa: E731
 
 
 
-# ── Local inbound secret self-provisioning (address-level activation + old bindings)─────────────────────────
- #: bytes used for generation — **same mechanism / same format** as the system-level install chain:
-#: hermes ``aimail_hermes.py`` and deer-flow ``manage.py`` both use
-#: ``secrets.token_hex(32)`` (⇒ 64 hex digits). Here we just converge "generation" into a single entry point,
-#: not creating a new mechanism.
-WEBHOOK_SECRET_HEX_BYTES = 32
-
-
-def new_webhook_secret() -> str:
-    """Generate a local inbound signature secret (reusing existing installation chain mechanism and format)."""
-    return secrets.token_hex(WEBHOOK_SECRET_HEX_BYTES)
-
-
 def binding_config_path(cfg):
     """On-disk path of the binding — the ``_config_path`` injected when ``iter_agentmail_configs`` reads it in."""
     if not isinstance(cfg, dict):
@@ -1935,24 +1921,9 @@ def binding_config_path(cfg):
     return Path(raw) if raw else None
 
 
-def existing_binding_webhook_secret(system_id: str, email: str) -> str:
-    """The local secret in a persisted binding (empty string if not persisted / field missing / unreadable ⇒ "").
-
-    Use it to reuse the existing secret when address-level activation is persisted to disk (**do not overwrite** —— overwriting would cause hosts that have already been reconciled
-    inbound routing key).
-    """
-    try:
-        d = json.loads(_agent_config_path(system_id, email).read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — treat as absent if unreadable (caller will generate a new one)
-        return ""
-    if not isinstance(d, dict):
-        return ""
-    return str(d.get("webhook_secret") or "").strip()
-
-
-# S7-L2: the *field policy* ("which keys may a binding file carry, and where does webhook_secret sit") is
-# the binding format, so it lives next to the format (`BindingDoc::persistable`). What is left here is one
-# call: build the document the caller has, let the kernel drop its bookkeeping and write it `0600`.
+# S7-L2: the *field policy* ("which keys may a binding file carry") is the binding format, so it lives next
+# to the format (`BindingDoc::persistable`). What is left here is one call: build the document the caller
+# has, let the kernel drop its bookkeeping and write it `0600`.
 def _write_binding_config(path, cfg) -> None:
     _ffi.write_binding_config_json(str(path), json.dumps(dict(cfg or {}), ensure_ascii=False))
 
