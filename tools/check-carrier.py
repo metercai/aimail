@@ -185,6 +185,19 @@ def files_for(repo: Path, globs: tuple[str, ...]) -> list[Path]:
             found[path] = None
     return sorted(found)
 
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _brackets(line: str, depth: int = 0) -> int:
+    """Net bracket depth after one line, clamped at zero (strings are not parsed: this only
+    decides glow vs counted, and both directions are reported)."""
+    for opener, closer in (("(", ")"), ("[", "]"), ("{", "}")):
+        depth += line.count(opener) - line.count(closer)
+    return max(depth, 0)
+
+
 def body_is_glue(lines: list[str], index: int) -> bool:
     """Whether the function starting at ``index`` only *delegates* to the kernel.
 
@@ -196,13 +209,31 @@ def body_is_glue(lines: list[str], index: int) -> bool:
     So: a function whose effective body is a handful of statements **and** calls the kernel
     (``_ffi.`` / ``kernel()``) is glue. Everything else counts, which is the fail-closed direction:
     a body that does real work is counted even when it also calls the kernel once.
+
+    The body ends where the *definition* ends, not where a line looks like an ending: an earlier
+    version stopped at the first ``}`` (which in Python is a dict literal's last line, so
+    ``search_mail``'s ``return`` was cut off and the purest delegation in the SDK read as an
+    implementation) and at column-0 lines (which never appear in a class method). Both defects are
+    the same mistake — deciding scope by punctuation instead of indentation.
+    A wrapped signature is not a body: `def manage_contacts(` spans five lines, and counting those
+    argument lines made a two-statement delegation look like seven. Brackets decide it — while the
+    depth opened by the `def` line is positive, the lines belong to the signature.
     """
+    indent = _indent(lines[index])
+    # A trailing `{` opens the body in TypeScript, so it must not count as an open signature.
+    depth = max(_brackets(lines[index]) - (1 if lines[index].rstrip().endswith("{") else 0), 0)
     body: list[str] = []
     in_doc = False
-    for line in lines[index : index + 30]:
+    for line in lines[index + 1 : index + 40]:
         stripped = line.strip()
         if not stripped:
             continue
+        if depth > 0:
+            depth = _brackets(stripped, depth)
+            continue
+        if _indent(line) <= indent and stripped.startswith(("def ", "async def ", "class ",
+                                                          "export ", "function ", "@", "}")):
+            break
         if stripped.startswith(("//", "*", "/*")):
             continue
         if stripped.startswith(('"""', "'''")):
@@ -214,12 +245,6 @@ def body_is_glue(lines: list[str], index: int) -> bool:
         if in_doc:
             continue
         body.append(stripped)
-        # A top-level statement at column 0 that is not the signature ends the function.
-        if len(body) > 1 and not line.startswith((" ", "\t")) and not stripped.startswith("}"):
-            body.pop()
-            break
-        if stripped == "}":
-            break
     text = "\n".join(body)
     if "_ffi." not in text and "kernel()" not in text:
         return False
@@ -231,18 +256,14 @@ def statements(body: list[str]) -> list[str]:
 
     Counting physical lines made the threshold punish argument rendering: a call with five
     keyword arguments written one per line is one statement, but it read as six and a pure
-    delegation body was counted as an implementation (S7: `role_calibrator`). The depth here
-    is a heuristic — it only decides glue vs counted, and a body with real work stays counted
-    whenever it exceeds the threshold either way.
+    delegation body was counted as an implementation (S7: `role_calibrator`).
     """
     out: list[str] = []
     depth = 0
     for line in body:
         if depth == 0:
             out.append(line)
-        for opener, closer in (("(", ")"), ("[", "]"), ("{", "}")):
-            depth += line.count(opener) - line.count(closer)
-        depth = max(depth, 0)
+        depth = _brackets(line, depth)
     return out
 
 

@@ -602,6 +602,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;
     m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
@@ -648,6 +649,63 @@ fn tool_role_calibrator(
     });
     let fields = serde_json::Value::Object(reply.fields.clone());
     aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
+}
+
+/// `manage_contacts`: the whitelist tool, composed from the tool crate's plan.
+///
+/// The crate decides *what* is asked (validation, the approval body, the path and its query) and
+/// *what the answer means*; this function moves the bytes with the transport's one signed request.
+/// The agent may not edit a whitelist itself, so `add` is a mail to the manager, not a write.
+#[pyfunction]
+#[pyo3(signature = (base_url, api_key, identity, manager_address, action, address="", direction="all", description="", configured=true, timeout_ms=30_000))]
+fn tool_manage_contacts(
+    py: Python<'_>,
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    manager_address: &str,
+    action: &str,
+    address: &str,
+    direction: &str,
+    description: &str,
+    configured: bool,
+    timeout_ms: u64,
+) -> String {
+    let intent = match aimail_tools::contacts::manage_contacts(
+        action,
+        address,
+        direction,
+        description,
+        configured,
+        manager_address,
+        identity,
+    ) {
+        Ok(intent) => intent,
+        Err(refusal) => return refusal.to_string(),
+    };
+    let call = aimail_tools::contacts::call_for(&intent, identity);
+    let headers = aimail_transport::service::signed_headers_for(
+        base_url,
+        api_key,
+        identity,
+        "",
+        call.method,
+        &call.path,
+        call.body.as_deref().unwrap_or(&[]),
+    );
+    let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
+    let reply = py.allow_threads(|| {
+        aimail_transport::blocking::request(
+            config,
+            call.method,
+            &call.path,
+            call.body.as_deref(),
+            &headers,
+        )
+    });
+    let fields = serde_json::Value::Object(reply.fields.clone());
+    aimail_tools::contacts::finish(&intent, i64::from(reply.status), &fields, manager_address)
+        .to_string()
 }
 
 /// `email_summary`: the stored summary for the thread a message belongs to.

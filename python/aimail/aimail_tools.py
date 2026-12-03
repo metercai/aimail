@@ -302,44 +302,6 @@ class _GatewayClient:
         return payload
 
 
-
-    def check_whitelist_value(self, domain_addr: str, value: str, direction: str = "to") -> dict:
-        """GET /api/v1/whitelists/check — check if a value is whitelisted.
-
-        Returns {"in_contacts": True/False, "direction": "..."} — no info leakage
-        beyond the single queried address.
-        """
-        result = self._request(
-            "GET",
-            f"/api/v1/whitelists/check?domain_addr={domain_addr}&value={value}&direction={direction}",
-        )
-        whitelisted = result.get("status") == 200 and result.get("whitelisted", False)
-        entry_direction = result.get("direction", direction) if whitelisted else direction
-        return {"in_contacts": whitelisted, "direction": entry_direction}
-
-    def update_whitelist_by_value(self, domain_addr: str, value: str, direction: str) -> dict:
-        """PUT /api/v1/whitelists?domain_addr=&value= — update direction by composite key.
-
-        Unlike update_whitelist_entry which requires a DB entry_id, this uses
-        the same composite-key lookup as delete_whitelist_by_value — no
-        information leakage from listing all entries.
-        """
-        return self._request("PUT",
-            f"/api/v1/whitelists?domain_addr={domain_addr}&value={value}",
-            body={"direction": direction})
-
-    def delete_whitelist_by_value(self, domain_addr: str, value: str) -> dict:
-        """DELETE /api/v1/whitelists?domain_addr=&value= — delete by composite key.
-
-        Note (Audit 2026-09-21): Gateway's admin branch treats this query parameter as **domain**
-        (`factory.list_whitelist_entries(domain)` → resolve system by domain then list all rows for that system,
-        then take first match by value). Therefore passing full address will result in empty list → 404 "not found";
-        passing domain may hit rows for **other addresses with same manager** (accidental deletion). Please use
-        `list_whitelists_by_domain` + exact match + `delete_whitelist_entry_by_id` instead.
-        """
-        return self._request("DELETE",
-            f"/api/v1/whitelists?domain_addr={domain_addr}&value={value}")
-
     def list_whitelists_by_domain(self, domain: str) -> list:
         """GET /api/v1/whitelists?domain= — List all whitelist rows for the system this domain belongs to.
 
@@ -1364,84 +1326,19 @@ def manage_contacts(
         address: email address to add/remove (required for add/remove)
         direction: "from" (default, inbound receive) or "to" (outbound send) or "all"
     """
-    config = _load_profile_config()
-    if not config:
-        return {"success": False, "error": "aimail not configured for this profile"}
-
-    client = _GatewayClient(config["gateway_url"], config["api_key"],
-                            identity=config.get("email", ""))
-    # Agent whitelist is per-profile, not per-domain.
-    # domain_addr = aimail address (agent-1@mail.project.com)
-    email_addr = config.get("email", "")
-
-    if action == "check":
-        if not address:
-            return {"success": False, "error": "address is required for check"}
-        result = client.check_whitelist_value(email_addr, address, direction)
-        return {
-            "success": True,
-            "in_contacts": result.get("in_contacts", False),
-            "direction": result.get("direction", direction),
-            "address": address,
-        }
-
-    elif action == "add":
-        if not address:
-            return {"success": False, "error": "address is required for add"}
-        # Agent cannot directly add to whitelist.
-        # Instead, send a request email to the manager for approval.
-        # The manager replies with subject `[CMD] add contact` and the payload
-        # line `add X to my contacts` in the body, processed by
-        # webhook.rs handle_manager_commands (subject-trigger).
-        manager_addr = config.get("manager_address", "")
-        if not manager_addr:
-            return {"success": False, "error": "No manager_address configured — cannot send approval request"}
-        client_mgr = _GatewayClient(config["gateway_url"], config["api_key"],
-                                    identity=config.get("email", ""))
-        description = kwargs.get("description", "") if kwargs else ""
-        desc_line = f"\ndescription: {description}" if description else ""
-        result = client_mgr.send_mail(
-            to=manager_addr,
-            subject=f"[AIMail] Contact request: {address}",
-            body=f"Please add {address} to {email_addr}'s contacts with direction={direction}.{desc_line}\n\n"
-                 f"To approve, reply to this email with the subject set exactly to:\n"
-                 f"[CMD] add contact\n"
-                 f"and the body:\nadd {address} to my contacts with direction={direction}",
-        )
-        status = result.get("status", 0)
-        if 200 <= status < 300:
-            return {"success": True, "note": f"Approval request sent to manager ({manager_addr})"}
-        error = result.get("error", f"HTTP {status}")
-        return {"success": False, "error": f"Failed to send approval request: {error}"}
-
-    elif action == "remove":
-        if not address:
-            return {"success": False, "error": "address is required for remove"}
-        result = client.delete_whitelist_by_value(email_addr, address)
-        status = result.pop("status", 0)
-        if status == 204:
-            return {"success": True}
-        if status == 404:
-            return {"success": False, "error": f"{address} not found in whitelist"}
-        error = result.get("error", result.get("detail", f"HTTP {status}"))
-        return {"success": False, "error": f"Failed to remove {address}: {error}"}
-
-    elif action == "update":
-        if not address:
-            return {"success": False, "error": "address is required for update"}
-        new_direction = kwargs.get("direction", direction)
-        if not new_direction:
-            return {"success": False, "error": "direction is required for update"}
-        result = client.update_whitelist_by_value(email_addr, address, new_direction)
-        status = result.pop("status", 0)
-        if 200 <= status < 300:
-            return {"success": True, "note": f"direction updated to {new_direction}"}
-        error = result.get("error", result.get("detail", f"HTTP {status}"))
-        return {"success": False, "error": f"Failed to update {address}: {error}"}
-
-
-    else:
-        return {"success": False, "error": f"Unknown action: {action}"}
+    config = _load_profile_config() or {}
+    return json.loads(_ffi.tool_manage_contacts(
+        str(config.get("gateway_url") or ""),
+        str(config.get("api_key") or ""),
+        str(config.get("email") or ""),
+        str(config.get("manager_address") or ""),
+        action,
+        address or "",
+        direction or "all",
+        str((kwargs or {}).get("description") or ""),
+        bool(config),
+        int(float(getattr(config, "timeout", 30) or 30) * 1000),
+    ))
 
 
 

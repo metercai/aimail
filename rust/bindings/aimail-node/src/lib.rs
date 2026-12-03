@@ -509,6 +509,60 @@ pub fn tool_role_calibrator(
     aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
 }
 
+/// `manage_contacts`: the whitelist tool (see the Python binding's twin).
+///
+/// Same plan, same envelopes — `contacts::{manage_contacts, call_for, finish}` — so the two SDKs
+/// cannot send different queries to the same gateway.
+#[napi]
+#[allow(clippy::too_many_arguments)]
+pub fn tool_manage_contacts(
+    base_url: String,
+    api_key: String,
+    identity: String,
+    manager_address: String,
+    action: String,
+    address: String,
+    direction: String,
+    description: String,
+    configured: bool,
+    timeout_ms: u32,
+) -> String {
+    let intent = match aimail_tools::contacts::manage_contacts(
+        &action,
+        &address,
+        &direction,
+        &description,
+        configured,
+        &manager_address,
+        &identity,
+    ) {
+        Ok(intent) => intent,
+        Err(refusal) => return refusal.to_string(),
+    };
+    let call = aimail_tools::contacts::call_for(&intent, &identity);
+    let headers = aimail_transport::service::signed_headers_for(
+        &base_url,
+        &api_key,
+        &identity,
+        "",
+        call.method,
+        &call.path,
+        call.body.as_deref().unwrap_or(&[]),
+    );
+    let config =
+        aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(u64::from(timeout_ms));
+    let reply = aimail_transport::blocking::request(
+        config,
+        call.method,
+        &call.path,
+        call.body.as_deref(),
+        &headers,
+    );
+    let fields = serde_json::Value::Object(reply.fields.clone());
+    aimail_tools::contacts::finish(&intent, i64::from(reply.status), &fields, &manager_address)
+        .to_string()
+}
+
 /// `email_summary`: the stored summary for the thread a message belongs to.
 #[napi]
 pub fn tool_email_summary(address_dir: String, message_id: String) -> String {
