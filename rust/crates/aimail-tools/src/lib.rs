@@ -28,6 +28,7 @@ pub mod calibrator;
 pub mod conformance;
 pub mod contacts;
 pub mod ids;
+pub mod lifecycle;
 pub mod search;
 pub mod send;
 pub mod spec;

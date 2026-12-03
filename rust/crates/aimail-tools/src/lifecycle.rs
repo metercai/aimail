@@ -1,0 +1,1247 @@
+//! Executing `aimail_address`: the four lifecycle actions against the local files, plus the one
+//! cloud call a bind may need.
+//!
+//! This module exists because both SDKs had grown the same 240 lines twice — and they had already
+//! disagreed. The Python tool restores an archive even when the caller supplied a new code; the
+//! TypeScript one refuses to (a supplied code must win, contract §13.4). Python's single-address
+//! refusal names `existing_emails` and a `hint`; TypeScript names `existing_email`. TypeScript has a
+//! `move` action Python never had. Those are one contract with two answers, so the deciding and the
+//! file work live here now.
+//!
+//! What stays in the host, deliberately, is what only it can know or do:
+//!
+//! * **which profile directory owns the pointer** — the adapter resolves it (`~`, relative paths
+//!   and the host's own home are the host's business);
+//! * **the host's address model** (`single`) and its binding context (`agent_system_id`,
+//!   `workspace_path`) — declarations a plugin makes;
+//! * **the hot-add / hot-remove callbacks** — this module says *when* a binding appeared or went
+//!   away, the host runs its own runtime hook;
+//! * **the transport** — `Activation` is a port, so this crate still owns no socket.
+
+use serde_json::{json, Value};
+
+/// The suffix an archived binding carries, appended to the binding file name.
+pub const ARCHIVED_SUFFIX: &str = ".unbound";
+
+/// The five actions. `move` is the one the TypeScript SDK had and Python did not; it is a refusal
+/// by design (re-anchoring needs a new code), so it costs nothing to accept on both sides.
+pub const ACTIONS: [&str; 5] = ["bind", "pause", "resume", "unbind", "move"];
+
+/// What the host knows and the kernel cannot.
+#[derive(Debug, Clone, Default)]
+pub struct Host {
+    /// `AIMAIL_HOME`: the `systems/` tree lives under it.
+    pub home: std::path::PathBuf,
+    /// The executing profile's directory — the pointer's owner. Empty means "no pointer side effect",
+    /// which is the shipped degradation, not an error.
+    pub profile_dir: String,
+    /// The host's address model: `single` refuses a second address before a code is spent.
+    pub address_model: String,
+    /// Host binding context, written into a new binding.
+    pub agent_system_id: String,
+    /// The workspace this binding anchors to, written into a new binding.
+    pub workspace_path: String,
+    /// `AIMAIL_GW_URL`, used only when the call passed no gateway.
+    pub env_gateway_url: String,
+    /// The host's clock, ISO-8601 UTC (the binding records `activated_at`).
+    pub now: String,
+}
+
+/// The one network call a bind may make.
+///
+/// `activate` answers the gateway's activation reply as JSON: `success`, `raw_key`, `system_id`,
+/// `email_address`, `expires_at`, `manager_address`, or a failure carrying `error`/`status`.
+pub trait Activation {
+    /// Redeem one activation code.
+    fn activate(
+        &self,
+        code: &str,
+        email: &str,
+        gateway_url: &str,
+        agent_system_id: &str,
+        workspace_path: &str,
+    ) -> Value;
+}
+
+/// The tool's answer plus the two host hooks the adapter may fire.
+#[derive(Debug, Clone, Default)]
+pub struct Outcome {
+    /// The tool result, exactly as the model sees it.
+    pub value: Value,
+    /// The binding document that just appeared (bind): the host may hot-add it.
+    pub added: Option<Value>,
+    /// The binding document that just went away (unbind): the host may hot-stop it.
+    pub removed: Option<Value>,
+}
+
+/// The arguments, already strings.
+#[derive(Debug, Clone, Default)]
+pub struct Request {
+    /// One of [`ACTIONS`].
+    pub action: String,
+    /// The address this acts on.
+    pub email: String,
+    /// One-time activation code (bind only).
+    pub code: String,
+    /// Gateway URL from the call.
+    pub gateway_url: String,
+}
+
+/// Everything the address has on disk: its active binding and its archive.
+#[derive(Debug, Clone, Default)]
+pub struct Traces {
+    /// The active document and its path.
+    pub active: Option<(Value, std::path::PathBuf)>,
+    /// The archived copy's path, when it exists.
+    pub archived: Option<std::path::PathBuf>,
+}
+
+/// Where an address's files are: `<home>/systems/*/<dir_name(address)>/agentmail.json`.
+///
+/// The scan is the rule both SDKs wrote: every system, the cleaned directory name, and a
+/// case-insensitive comparison against the file's own `email` field (a directory name alone proves
+/// nothing).
+#[must_use]
+pub fn traces(home: &std::path::Path, email: &str) -> Traces {
+    let want = email.trim().to_lowercase();
+    let dir = aimail_store::binding::BindingFile::dir_name(&want);
+    let mut out = Traces::default();
+    let Ok(entries) = std::fs::read_dir(home.join("systems")) else {
+        return out;
+    };
+    let mut systems: Vec<std::path::PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    systems.sort();
+    for system in systems {
+        let binding = system
+            .join(&dir)
+            .join(aimail_contract::naming::BINDING_FILE);
+        if out.active.is_none() {
+            if let Ok(bytes) = std::fs::read(&binding) {
+                if let Ok(document) = serde_json::from_slice::<Value>(&bytes) {
+                    let file_email = document
+                        .get("email")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_lowercase();
+                    if file_email == want {
+                        out.active = Some((document, binding.clone()));
+                    }
+                }
+            }
+        }
+        if out.archived.is_none() {
+            let archived =
+                aimail_store::binding::BindingFile::archived_path(&binding, ARCHIVED_SUFFIX);
+            if archived.is_file() {
+                out.archived = Some(archived);
+            }
+        }
+    }
+    out
+}
+
+/// Every *other* address with an active, unpaused binding — the fact a single-address host needs.
+#[must_use]
+pub fn other_active_addresses(home: &std::path::Path, email: &str) -> Vec<String> {
+    let want = email.trim().to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let Ok(entries) = std::fs::read_dir(home.join("systems")) else {
+        return out;
+    };
+    let mut systems: Vec<std::path::PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    systems.sort();
+    for system in systems {
+        let Ok(dirs) = std::fs::read_dir(&system) else {
+            continue;
+        };
+        let mut addresses: Vec<std::path::PathBuf> = dirs
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        addresses.sort();
+        for address in addresses {
+            let binding = address.join(aimail_contract::naming::BINDING_FILE);
+            let Ok(bytes) = std::fs::read(&binding) else {
+                continue;
+            };
+            let Ok(document) = serde_json::from_slice::<Value>(&bytes) else {
+                continue;
+            };
+            let found = document
+                .get("email")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_lowercase();
+            let paused = document.get("paused").and_then(Value::as_bool) == Some(true);
+            if !found.is_empty() && found != want && !paused && !out.contains(&found) {
+                out.push(found);
+            }
+        }
+    }
+    out
+}
+
+/// Write `{profile}/.agentmail = {system_id, email}` — the discovery pointer.
+///
+/// Best-effort on purpose: a failed pointer degrades discovery, it does not invalidate a binding.
+fn pointer_write(host: &Host, system_id: &str, email: &str, out: &mut Value) {
+    let dir = host.profile_dir.trim();
+    let (written, path) = if dir.is_empty() {
+        (false, String::new())
+    } else {
+        let expanded = expand_home(dir);
+        let pointer = expanded.join(aimail_contract::naming::POINTER_FILE);
+        let document = json!({ "system_id": system_id, "email": email });
+        match aimail_store::private::write_text(
+            &pointer,
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&document).unwrap_or_default()
+            )
+            .as_bytes(),
+        ) {
+            Ok(_) => (true, pointer.to_string_lossy().to_string()),
+            Err(_) => (false, String::new()),
+        }
+    };
+    out["pointer_written"] = json!(written);
+    out["pointer_path"] = json!(path);
+}
+
+/// Remove `{profile}/.agentmail` **only** when it names the unbound address.
+fn pointer_clear(host: &Host, email: &str) -> (bool, String, String) {
+    let dir = host.profile_dir.trim();
+    if dir.is_empty() {
+        return (false, String::new(), "no-profile".to_string());
+    }
+    let pointer = expand_home(dir).join(aimail_contract::naming::POINTER_FILE);
+    if !pointer.is_file() {
+        return (false, String::new(), "absent".to_string());
+    }
+    let Ok(bytes) = std::fs::read(&pointer) else {
+        return (false, String::new(), "unreadable".to_string());
+    };
+    let Ok(document) = serde_json::from_slice::<Value>(&bytes) else {
+        return (false, String::new(), "unreadable".to_string());
+    };
+    let found = document
+        .get("email")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if found != email {
+        return (
+            false,
+            pointer.to_string_lossy().to_string(),
+            "email-mismatch".to_string(),
+        );
+    }
+    match std::fs::remove_file(&pointer) {
+        Ok(()) => (
+            true,
+            pointer.to_string_lossy().to_string(),
+            "cleared".to_string(),
+        ),
+        Err(_) => (
+            false,
+            pointer.to_string_lossy().to_string(),
+            "unlink-failed".to_string(),
+        ),
+    }
+}
+
+fn expand_home(dir: &str) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(dir);
+    if let Ok(rest) = path.strip_prefix("~") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return std::path::PathBuf::from(home).join(rest);
+        }
+    }
+    path
+}
+
+/// The exact-address gate every rename passes: case and all (discovery is lenient, acting is not).
+fn file_email(path: &std::path::Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let document: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(
+        document
+            .get("email")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+/// Archive the active binding (a rename; the key bytes survive) and report the store's reason.
+fn archive(
+    active: &std::path::Path,
+    email: &str,
+) -> (bool, String, std::path::PathBuf, Option<String>) {
+    let archived = aimail_store::binding::BindingFile::archived_path(active, ARCHIVED_SUFFIX);
+    let active_exists = active.is_file();
+    let archived_exists = archived.is_file();
+    if archived_exists && !active_exists {
+        return (true, "already-archived".to_string(), archived, None);
+    }
+    if !active_exists {
+        return (false, "not-bound".to_string(), archived, None);
+    }
+    if file_email(active).as_deref() != Some(email) {
+        return (false, "email-mismatch".to_string(), archived, None);
+    }
+    match std::fs::rename(active, &archived) {
+        Ok(()) => (true, "archived".to_string(), archived, None),
+        Err(error) => (
+            false,
+            "rename-failed".to_string(),
+            archived,
+            Some(error.kind().to_string()),
+        ),
+    }
+}
+
+/// Restore the archived binding and clear the `paused` flag (pause never survives a re-bind).
+fn restore(active: &std::path::Path, email: &str) -> (bool, String, Option<String>) {
+    let archived = aimail_store::binding::BindingFile::archived_path(active, ARCHIVED_SUFFIX);
+    let active_exists = active.is_file();
+    let archived_exists = archived.is_file();
+    if active_exists && !archived_exists {
+        return (true, "already-active".to_string(), None);
+    }
+    if !archived_exists {
+        return (false, "not-archived".to_string(), None);
+    }
+    if file_email(&archived).as_deref() != Some(email) {
+        return (false, "email-mismatch".to_string(), None);
+    }
+    if let Err(error) = std::fs::rename(&archived, active) {
+        return (
+            false,
+            "rename-failed".to_string(),
+            Some(error.kind().to_string()),
+        );
+    }
+    clear_paused(active);
+    (true, "restored".to_string(), None)
+}
+
+fn clear_paused(active: &std::path::Path) {
+    let Ok(bytes) = std::fs::read(active) else {
+        return;
+    };
+    let Ok(mut document) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    if document.get("paused").and_then(Value::as_bool) != Some(true) {
+        return;
+    }
+    if let Some(object) = document.as_object_mut() {
+        object.remove("paused");
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&document) {
+        let _ = aimail_store::private::write_text(active, format!("{text}\n").as_bytes());
+    }
+}
+
+/// Flip the local `paused` flag. Reads the file fresh so a concurrent writer is not clobbered.
+fn set_paused(
+    active: &std::path::Path,
+    paused: bool,
+    email: &str,
+) -> (bool, String, Option<String>) {
+    let Ok(bytes) = std::fs::read(active) else {
+        return (false, "not-bound".to_string(), None);
+    };
+    let Ok(mut document) = serde_json::from_slice::<Value>(&bytes) else {
+        return (false, "unreadable".to_string(), None);
+    };
+    let found = document
+        .get("email")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !email.is_empty() && found != email {
+        return (false, "email-mismatch".to_string(), None);
+    }
+    if (document.get("paused").and_then(Value::as_bool) == Some(true)) == paused {
+        return (
+            true,
+            if paused {
+                "already-paused"
+            } else {
+                "already-active"
+            }
+            .to_string(),
+            None,
+        );
+    }
+    if let Some(object) = document.as_object_mut() {
+        if paused {
+            object.insert("paused".to_string(), Value::Bool(true));
+        } else {
+            object.remove("paused");
+        }
+    }
+    let Ok(text) = serde_json::to_string_pretty(&document) else {
+        return (false, "write-failed".to_string(), None);
+    };
+    match aimail_store::private::write_text(active, format!("{text}\n").as_bytes()) {
+        Ok(_) => (
+            true,
+            if paused { "paused" } else { "resumed" }.to_string(),
+            None,
+        ),
+        Err(_) => (false, "write-failed".to_string(), None),
+    }
+}
+
+/// Run one lifecycle call.
+#[must_use]
+pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) -> Outcome {
+    let action = request.action.trim().to_lowercase();
+    let email = request.email.trim().to_lowercase();
+    if !ACTIONS.contains(&action.as_str()) {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": action,
+                "reason": "bad-action",
+                "error": "action must be one of bind|pause|resume|unbind|move",
+            }),
+            ..Outcome::default()
+        };
+    }
+    if email.is_empty() {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": action,
+                "reason": "missing-email",
+                "error": "email is required — the mailbox this acts on",
+            }),
+            ..Outcome::default()
+        };
+    }
+    let traces = traces(&host.home, &email);
+
+    if action == "bind" {
+        // A single-address host refuses a second mailbox *before* a code is spent: a consumed code
+        // cannot be re-issued, so the order is the only thing that protects the user.
+        if host.address_model == "single" {
+            let others = other_active_addresses(&host.home, &email);
+            if let Some(other) = others.first() {
+                return Outcome {
+                    value: json!({
+                        "success": false,
+                        "action": "bind",
+                        "reason": "second-address",
+                        "error_code": "SINGLE_ADDRESS_HOST",
+                        "failed": "wake",
+                        "error": format!(
+                            "this host holds a single active address ({other}); unbind it before \
+                             binding {email} — no activation code was consumed"
+                        ),
+                        "hint": "unbind the current mailbox first, or run on a multi-address host; \
+                                 the activation code was NOT consumed",
+                        "retryable": false,
+                        "email": email,
+                        "existing_email": other,
+                        "existing_emails": others,
+                    }),
+                    ..Outcome::default()
+                };
+            }
+        }
+        // Mode ①: a local key exists. Nothing is called, nothing is rotated.
+        if let Some((document, path)) = traces.active.as_ref() {
+            let key = document
+                .get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if !key.is_empty() {
+                let system_id = document
+                    .get("system_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let mut value = crate::address::already_bound(
+                    &email,
+                    &system_id,
+                    &path.to_string_lossy(),
+                    false,
+                    "",
+                );
+                pointer_write(host, &system_id, &email, &mut value);
+                return Outcome {
+                    value,
+                    ..Outcome::default()
+                };
+            }
+        }
+        // Mode ②: an archive is restored by rename — but only the code-less path. A supplied code
+        // always wins (contract §13.4): re-activation must redeem it, not silently reuse the old key.
+        if request.code.trim().is_empty() {
+            if let Some(archived) = traces.archived.as_ref() {
+                let active = aimail_store::binding::BindingFile::archived_path(archived, "");
+                // `archived_path(path, "")` returns the archive name; the active name strips the
+                // suffix, which is what this inverse needs.
+                let active = active.with_file_name(
+                    archived
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or_default()
+                        .trim_end_matches(ARCHIVED_SUFFIX),
+                );
+                let (success, reason, detail) = restore(&active, &email);
+                if !success {
+                    let mut value =
+                        crate::address::restore_failed(&email, &reason, &active.to_string_lossy());
+                    if let Some(detail) = detail {
+                        value["detail"] = json!(detail);
+                    }
+                    return Outcome {
+                        value,
+                        ..Outcome::default()
+                    };
+                }
+                let document: Value = std::fs::read(&active)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .unwrap_or(Value::Null);
+                let found = document
+                    .get("email")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_lowercase();
+                if found != email {
+                    return Outcome {
+                        value: crate::address::restore_email_mismatch(
+                            &email,
+                            &active.to_string_lossy(),
+                        ),
+                        ..Outcome::default()
+                    };
+                }
+                let system_id = document
+                    .get("system_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let mut value = crate::address::restored(
+                    &email,
+                    &system_id,
+                    &active.to_string_lossy(),
+                    false,
+                    "",
+                );
+                pointer_write(host, &system_id, &email, &mut value);
+                return Outcome {
+                    value,
+                    added: Some(document),
+                    ..Outcome::default()
+                };
+            }
+        }
+        // Mode ③: cloud activation.
+        if request.code.trim().is_empty() {
+            return Outcome {
+                value: json!({
+                    "success": false,
+                    "action": "bind",
+                    "reason": "not-bound",
+                    "error_code": "NO_ACTIVATION_CONTEXT",
+                    "error": "no local binding (active or archived) for this address and no \
+                              activation code given",
+                    "hint": "binding happens during install; nothing to do in this conversation",
+                    "retryable": false,
+                    "email": email,
+                }),
+                ..Outcome::default()
+            };
+        }
+        let gateway = if request.gateway_url.trim().is_empty() {
+            host.env_gateway_url.trim().to_string()
+        } else {
+            request.gateway_url.trim().to_string()
+        };
+        if gateway.is_empty() {
+            return Outcome {
+                value: json!({
+                    "success": false,
+                    "action": "bind",
+                    "reason": "gateway-url-required",
+                    "error": "gateway_url is required for cloud activation (or set AIMAIL_GW_URL)",
+                    "email": email,
+                }),
+                ..Outcome::default()
+            };
+        }
+        let reply = activation.activate(
+            request.code.trim(),
+            &email,
+            &gateway,
+            host.agent_system_id.trim(),
+            host.workspace_path.trim(),
+        );
+        return activate(&email, &gateway, host, &reply);
+    }
+
+    // pause / resume / unbind (and move) all need an ACTIVE local binding.
+    let Some((document, active)) = traces.active.as_ref() else {
+        let extra = if traces.archived.is_some() {
+            " (an archived binding exists — use bind to restore it)"
+        } else {
+            ""
+        };
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": action,
+                "reason": "not-bound",
+                "error": format!("no active local binding for {email}{extra}"),
+                "email": email,
+            }),
+            ..Outcome::default()
+        };
+    };
+
+    if action == "move" {
+        // Re-anchoring is not a local edit: the gateway holds the anchor it received at activation
+        // and refuses pulls presenting another one (contract §13.3). Editing the file here would
+        // leave the address permanently unpullable, so this action says what actually moves it.
+        let registered = document
+            .get("workspace_path")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": "move",
+                "reason": "re-activation-required",
+                "email": email,
+                "error": format!(
+                    "this address is bound to {} and the gateway keeps that anchor; moving it \
+                     requires re-activation (a new address code) — editing the binding locally only \
+                     makes the pull fail with anchor_mismatch",
+                    if registered.is_empty() { "(no anchor)" } else { &registered }
+                ),
+                "system_id": document.get("system_id").cloned().unwrap_or(Value::Null),
+                "workspace_path": registered,
+            }),
+            ..Outcome::default()
+        };
+    }
+
+    if action == "pause" {
+        let (success, reason, detail) = set_paused(active, true, &email);
+        return Outcome {
+            value: crate::address::paused(
+                &email,
+                success,
+                &reason,
+                &active.to_string_lossy(),
+                detail.as_deref(),
+            ),
+            ..Outcome::default()
+        };
+    }
+    if action == "resume" {
+        let (success, reason, detail) = set_paused(active, false, &email);
+        let value = crate::address::resumed(
+            &email,
+            success,
+            &reason,
+            &active.to_string_lossy(),
+            detail.as_deref(),
+        );
+        return Outcome {
+            value,
+            added: if success && reason == "resumed" {
+                Some(document.clone())
+            } else {
+                None
+            },
+            ..Outcome::default()
+        };
+    }
+
+    // unbind
+    let (success, reason, archived, detail) = archive(active, &email);
+    let mut value = {
+        let (cleared, path, _why) = if success && reason == "archived" {
+            pointer_clear(host, &email)
+        } else {
+            (false, String::new(), String::new())
+        };
+        crate::address::unbound(
+            &email,
+            &crate::address::UnbindFacts {
+                success,
+                reason: &reason,
+                path: &active.to_string_lossy(),
+                archived: &archived.to_string_lossy(),
+                detail: detail.as_deref(),
+                pointer_cleared: cleared,
+                pointer_path: &path,
+            },
+        )
+    };
+    value["archived"] = json!(archived.to_string_lossy());
+    Outcome {
+        value,
+        removed: if success && reason == "archived" {
+            Some(document.clone())
+        } else {
+            None
+        },
+        ..Outcome::default()
+    }
+}
+
+/// Persist a successful activation: the binding, the system connection file and the pointer.
+fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
+    if reply.get("success").and_then(Value::as_bool) != Some(true) {
+        let status = reply.get("status").and_then(Value::as_i64).unwrap_or(0);
+        let error = reply
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        return Outcome {
+            value: crate::address::activation_failure(status, error),
+            ..Outcome::default()
+        };
+    }
+    let raw_key = reply
+        .get("raw_key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let system_id = reply
+        .get("system_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let address = reply
+        .get("email_address")
+        .and_then(Value::as_str)
+        .unwrap_or(email)
+        .to_string();
+    let domain = address
+        .split_once('@')
+        .map(|(_, domain)| domain.to_string())
+        .unwrap_or_default();
+    let agent_id = address
+        .split_once('@')
+        .map(|(local, _)| local.to_string())
+        .unwrap_or_else(|| address.clone());
+
+    let mut document = serde_json::Map::new();
+    document.insert("agent_id".to_string(), json!(agent_id));
+    document.insert("email".to_string(), json!(address));
+    document.insert("gateway_url".to_string(), json!(gateway));
+    document.insert("domain".to_string(), json!(domain));
+    document.insert("system_id".to_string(), json!(system_id));
+    document.insert("api_key".to_string(), json!(raw_key));
+    if !host.agent_system_id.trim().is_empty() {
+        document.insert(
+            "agent_system_id".to_string(),
+            json!(host.agent_system_id.trim()),
+        );
+    }
+    if !host.workspace_path.trim().is_empty() {
+        document.insert(
+            "workspace_path".to_string(),
+            json!(host.workspace_path.trim()),
+        );
+    }
+    // The only place a binding is minted: a hand-written file cannot produce a key the gateway
+    // accepts, so the stamp says where this one came from (`v2.binding` reports files without it).
+    document.insert("binding_source".to_string(), json!("activate-address-code"));
+    document.insert("activated_at".to_string(), json!(host.now));
+    if let Some(expires) = reply.get("expires_at").filter(|value| !value.is_null()) {
+        document.insert("expires_at".to_string(), expires.clone());
+    }
+    if let Some(manager) = reply
+        .get("manager_address")
+        .and_then(Value::as_str)
+        .filter(|manager| !manager.trim().is_empty())
+    {
+        document.insert("manager_address".to_string(), json!(manager.trim()));
+    }
+    let binding = Value::Object(document.clone());
+    let layout = aimail_store::binding::BindingFile::at(&host.home);
+    let path = layout.path_for(&system_id, &address);
+    let Ok(text) = serde_json::to_string_pretty(&binding) else {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": "bind",
+                "reason": "persist-failed",
+                "error": "the activation succeeded but the binding could not be encoded",
+                "email": address,
+            }),
+            ..Outcome::default()
+        };
+    };
+    if aimail_store::private::write_text(&path, format!("{text}\n").as_bytes()).is_err() {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": "bind",
+                "reason": "persist-failed",
+                "error": "the activation succeeded but the binding could not be written",
+                "email": address,
+            }),
+            ..Outcome::default()
+        };
+    }
+
+    // The system's connection file is create-if-absent: an existing system keeps its own admin key.
+    let connection = host
+        .home
+        .join("systems")
+        .join(&system_id)
+        .join("aimail_gateway.json");
+    if !connection.is_file() {
+        let document = json!({
+            "gateway_url": gateway,
+            "system_id": system_id,
+            "domain": domain,
+            "scope": "agent",
+        });
+        if let Ok(text) = serde_json::to_string_pretty(&document) {
+            let _ = aimail_store::private::write_text(&connection, format!("{text}\n").as_bytes());
+        }
+    }
+
+    let mut value = json!({
+        "success": true,
+        "action": "bind",
+        "reason": "activated",
+        "email": address,
+        "system_id": system_id,
+        "raw_key": raw_key,
+        "expires_at": reply.get("expires_at").cloned().unwrap_or(json!("")),
+        "manager_address": binding
+            .get("manager_address")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        "config_path": path.to_string_lossy(),
+        "gateway_calls": 1,
+    });
+    pointer_write(host, &system_id, &address, &mut value);
+    Outcome {
+        value,
+        added: Some(binding),
+        ..Outcome::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use std::cell::RefCell;
+
+    struct Script {
+        reply: Value,
+        calls: RefCell<Vec<(String, String, String)>>,
+    }
+
+    impl Script {
+        fn new(reply: Value) -> Self {
+            Self {
+                reply,
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Activation for Script {
+        fn activate(
+            &self,
+            code: &str,
+            email: &str,
+            gateway_url: &str,
+            agent_system_id: &str,
+            workspace_path: &str,
+        ) -> Value {
+            self.calls.borrow_mut().push((
+                code.to_string(),
+                email.to_string(),
+                format!("{gateway_url}|{agent_system_id}|{workspace_path}"),
+            ));
+            self.reply.clone()
+        }
+    }
+
+    struct Env {
+        home: std::path::PathBuf,
+        profile: std::path::PathBuf,
+    }
+
+    fn env(tag: &str) -> Env {
+        let root = std::env::temp_dir().join(format!(
+            "aimail-lifecycle-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("aimail");
+        let profile = root.join("profile");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(&profile).expect("profile");
+        Env { home, profile }
+    }
+
+    fn host(space: &Env) -> Host {
+        Host {
+            home: space.home.clone(),
+            profile_dir: space.profile.to_string_lossy().to_string(),
+            address_model: String::new(),
+            agent_system_id: "asid_1".to_string(),
+            workspace_path: "/work/ws".to_string(),
+            env_gateway_url: String::new(),
+            now: "2026-12-03T10:00:00Z".to_string(),
+        }
+    }
+
+    const ADDR: &str = "agent@test.local";
+
+    fn write_binding(space: &Env, address: &str, key: &str, extra: Value) -> std::path::PathBuf {
+        let layout = aimail_store::binding::BindingFile::at(&space.home);
+        let path = layout.path_for("system-1", address);
+        std::fs::create_dir_all(path.parent().expect("dir")).expect("dirs");
+        let mut document = json!({
+            "agent_id": "agent",
+            "email": address,
+            "gateway_url": "http://127.0.0.1:9",
+            "domain": "test.local",
+            "system_id": "system-1",
+            "api_key": key,
+        });
+        if let (Some(base), Some(extra)) = (document.as_object_mut(), extra.as_object()) {
+            for (key, value) in extra {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+        std::fs::write(
+            &path,
+            format!("{}\n", serde_json::to_string_pretty(&document).unwrap()),
+        )
+        .expect("write");
+        path
+    }
+
+    fn cleanup(space: &Env) {
+        let _ = std::fs::remove_dir_all(space.home.parent().unwrap());
+    }
+
+    fn ask(action: &str, code: &str) -> Request {
+        Request {
+            action: action.to_string(),
+            email: ADDR.to_string(),
+            code: code.to_string(),
+            gateway_url: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_bad_action_and_a_missing_email_are_named() {
+        let space = env("args");
+        let script = Script::new(json!({}));
+        let bad = lifecycle(&ask("explode", ""), &host(&space), &script);
+        assert_eq!(bad.value["reason"], json!("bad-action"));
+        let mut missing = ask("pause", "");
+        missing.email = String::new();
+        let empty = lifecycle(&missing, &host(&space), &script);
+        assert_eq!(empty.value["reason"], json!("missing-email"));
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_existing_key_is_bound_without_a_call_and_the_pointer_is_healed() {
+        let space = env("idempotent");
+        write_binding(&space, ADDR, "k-1", json!({}));
+        let script = Script::new(json!({}));
+        let out = lifecycle(&ask("bind", "addr-NEW"), &host(&space), &script);
+        assert_eq!(out.value["success"], json!(true));
+        assert_eq!(out.value["reason"], json!("already_bound"));
+        assert_eq!(out.value["gateway_calls"], json!(0));
+        assert_eq!(out.value["pointer_written"], json!(true));
+        assert!(
+            script.calls.borrow().is_empty(),
+            "a supplied code is not consumed"
+        );
+        let pointer = space.profile.join(aimail_contract::naming::POINTER_FILE);
+        let document: Value =
+            serde_json::from_slice(&std::fs::read(&pointer).expect("pointer")).expect("json");
+        assert_eq!(document["email"], json!(ADDR));
+        assert_eq!(document["system_id"], json!("system-1"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_archive_is_restored_without_a_code_and_pause_does_not_survive() {
+        let space = env("restore");
+        let active = write_binding(&space, ADDR, "k-1", json!({ "paused": true }));
+        let archived = aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX);
+        std::fs::rename(&active, &archived).expect("archive");
+        let script = Script::new(json!({}));
+        let out = lifecycle(&ask("bind", ""), &host(&space), &script);
+        assert_eq!(out.value["reason"], json!("restored"));
+        assert_eq!(out.value["gateway_calls"], json!(0));
+        assert_eq!(out.value["pointer_written"], json!(true));
+        assert!(active.is_file());
+        let document: Value =
+            serde_json::from_slice(&std::fs::read(&active).expect("binding")).expect("json");
+        assert_eq!(
+            document.get("paused"),
+            None,
+            "restore clears the receive flag"
+        );
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_supplied_code_beats_the_archive() {
+        let space = env("codewins");
+        let active = write_binding(&space, ADDR, "k-old", json!({}));
+        std::fs::rename(
+            &active,
+            aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
+        )
+        .expect("archive");
+        let script = Script::new(json!({
+            "success": true, "raw_key": "k-new", "system_id": "system-2",
+            "email_address": ADDR, "expires_at": "",
+        }));
+        let mut request = ask("bind", "addr-1");
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host(&space), &script);
+        assert_eq!(out.value["reason"], json!("activated"));
+        assert_eq!(
+            script.calls.borrow().len(),
+            1,
+            "the code is redeemed, not the archive"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_second_address_on_a_single_address_host_is_refused_before_any_call() {
+        let space = env("single");
+        write_binding(&space, "other@test.local", "k-1", json!({}));
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.address_model = "single".to_string();
+        let out = lifecycle(&ask("bind", "addr-1"), &host, &script);
+        assert_eq!(out.value["reason"], json!("second-address"));
+        assert_eq!(out.value["error_code"], json!("SINGLE_ADDRESS_HOST"));
+        assert_eq!(out.value["failed"], json!("wake"));
+        assert_eq!(out.value["existing_email"], json!("other@test.local"));
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_paused_mailbox_does_not_count_as_another_active_address() {
+        let space = env("pausedothee");
+        write_binding(&space, "other@test.local", "k-1", json!({ "paused": true }));
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.address_model = "single".to_string();
+        let mut request = ask("bind", "");
+        request.email = "new@test.local".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_ne!(out.value["reason"], json!("second-address"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_activation_persists_the_binding_the_connection_file_and_the_pointer() {
+        let space = env("activate");
+        let script = Script::new(json!({
+            "success": true, "raw_key": "k-new", "system_id": "system-9",
+            "email_address": ADDR, "expires_at": "2027-01-01T00:00:00Z",
+            "manager_address": " boss@corp.test ",
+        }));
+        let mut request = ask("bind", "addr-9");
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host(&space), &script);
+        assert_eq!(out.value["success"], json!(true));
+        assert_eq!(out.value["reason"], json!("activated"));
+        assert_eq!(out.value["gateway_calls"], json!(1));
+        assert_eq!(script.calls.borrow()[0].0, "addr-9");
+        assert!(script.calls.borrow()[0]
+            .2
+            .starts_with("http://gw.test|asid_1|/work/ws"));
+
+        let layout = aimail_store::binding::BindingFile::at(&space.home);
+        let binding = layout.path_for("system-9", ADDR);
+        let document: Value =
+            serde_json::from_slice(&std::fs::read(&binding).expect("binding")).expect("json");
+        assert_eq!(document["api_key"], json!("k-new"));
+        assert_eq!(document["binding_source"], json!("activate-address-code"));
+        assert_eq!(document["manager_address"], json!("boss@corp.test"));
+        assert_eq!(document["workspace_path"], json!("/work/ws"));
+        assert_eq!(document["activated_at"], json!("2026-12-03T10:00:00Z"));
+        let connection = space.home.join("systems/system-9/aimail_gateway.json");
+        assert!(connection.is_file());
+        let pointer = space.profile.join(aimail_contract::naming::POINTER_FILE);
+        assert!(pointer.is_file());
+        assert!(out.added.is_some(), "the host is told to hot-add it");
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_rejected_code_becomes_the_documented_failure_class() {
+        let space = env("rejected");
+        let script = Script::new(json!({ "success": false, "status": 403, "error": "nope" }));
+        let mut request = ask("bind", "addr-1");
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host(&space), &script);
+        assert_eq!(out.value["success"], json!(false));
+        assert_eq!(out.value["error_code"], json!("CODE_ADDRESS_MISMATCH"));
+        assert_eq!(out.value["retryable"], json!(false));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn pause_and_resume_flip_the_flag_and_report_the_idempotent_case() {
+        let space = env("pause");
+        write_binding(&space, ADDR, "k-1", json!({}));
+        let script = Script::new(json!({}));
+        let first = lifecycle(&ask("pause", ""), &host(&space), &script);
+        assert_eq!(first.value["reason"], json!("paused"));
+        assert!(first.value["note"]
+            .as_str()
+            .unwrap()
+            .contains("cloud key is untouched"));
+        let again = lifecycle(&ask("pause", ""), &host(&space), &script);
+        assert_eq!(again.value["reason"], json!("already-paused"));
+        let resumed = lifecycle(&ask("resume", ""), &host(&space), &script);
+        assert_eq!(resumed.value["reason"], json!("resumed"));
+        assert!(resumed.added.is_some(), "resume asks the host to hot-add");
+        let active = aimail_store::binding::BindingFile::at(&space.home).path_for("system-1", ADDR);
+        let document: Value =
+            serde_json::from_slice(&std::fs::read(&active).expect("binding")).expect("json");
+        assert_eq!(document.get("paused"), None);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn pausing_without_a_binding_is_refused_and_mentions_the_archive() {
+        let space = env("nobind");
+        let active = write_binding(&space, ADDR, "k-1", json!({}));
+        std::fs::rename(
+            &active,
+            aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
+        )
+        .expect("archive");
+        let script = Script::new(json!({}));
+        let out = lifecycle(&ask("pause", ""), &host(&space), &script);
+        assert_eq!(out.value["reason"], json!("not-bound"));
+        assert!(out
+            .value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("an archived binding exists"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn unbind_archives_and_clears_only_this_profiles_pointer() {
+        let space = env("unbind");
+        let active = write_binding(&space, ADDR, "k-1", json!({}));
+        // a pointer for ANOTHER address must survive
+        let pointer = space.profile.join(aimail_contract::naming::POINTER_FILE);
+        std::fs::write(
+            &pointer,
+            "{\"system_id\":\"s\",\"email\":\"other@test.local\"}",
+        )
+        .expect("pointer");
+        let script = Script::new(json!({}));
+        let out = lifecycle(&ask("unbind", ""), &host(&space), &script);
+        assert_eq!(out.value["reason"], json!("archived"));
+        assert_eq!(out.value["pointer_cleared"], json!(false));
+        assert!(!active.is_file());
+        assert!(
+            pointer.is_file(),
+            "another mailbox's pointer is never touched"
+        );
+        assert!(out.removed.is_some(), "the host is told to stop the loop");
+
+        // now the same profile's own pointer, on a fresh binding
+        std::fs::rename(
+            aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
+            &active,
+        )
+        .expect("restore");
+        std::fs::write(
+            &pointer,
+            format!("{{\"system_id\":\"s\",\"email\":\"{ADDR}\"}}"),
+        )
+        .expect("pointer");
+        let again = lifecycle(&ask("unbind", ""), &host(&space), &script);
+        assert_eq!(again.value["reason"], json!("archived"));
+        assert_eq!(
+            again.value["pointer_cleared"],
+            json!(true),
+            "its own pointer goes"
+        );
+        assert!(!pointer.is_file());
+
+        // a second unbind has no active binding: not-bound, and it says where the key is
+        let third = lifecycle(&ask("unbind", ""), &host(&space), &script);
+        assert_eq!(third.value["reason"], json!("not-bound"));
+        assert!(third
+            .value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("an archived binding exists"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn move_explains_that_re_activation_is_what_actually_moves_an_address() {
+        let space = env("move");
+        write_binding(&space, ADDR, "k-1", json!({ "workspace_path": "/old/ws" }));
+        let script = Script::new(json!({}));
+        let out = lifecycle(&ask("move", ""), &host(&space), &script);
+        assert_eq!(out.value["reason"], json!("re-activation-required"));
+        assert!(out.value["error"].as_str().unwrap().contains("/old/ws"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn no_profile_directory_means_no_pointer_side_effect() {
+        let space = env("noprofile");
+        write_binding(&space, ADDR, "k-1", json!({}));
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.profile_dir = String::new();
+        let out = lifecycle(&ask("bind", ""), &host, &script);
+        assert_eq!(out.value["reason"], json!("already_bound"));
+        assert_eq!(out.value["pointer_written"], json!(false));
+        assert_eq!(out.value["pointer_path"], json!(""));
+        cleanup(&space);
+    }
+}
