@@ -832,6 +832,151 @@ impl Task for SendMail {
     }
 }
 
+/// The one signed activation POST the lifecycle needs (see the Python binding's twin).
+struct ActivateCode {
+    base_url: String,
+    timeout_ms: u64,
+}
+
+impl aimail_tools::lifecycle::Activation for ActivateCode {
+    fn activate(
+        &self,
+        code: &str,
+        email: &str,
+        gateway_url: &str,
+        agent_system_id: &str,
+        workspace_path: &str,
+    ) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "code": code,
+            "email_address": email.trim().to_lowercase(),
+        });
+        if !workspace_path.trim().is_empty() {
+            body["anchor_id"] = serde_json::json!(aimail_ident::anchor_id(email, workspace_path));
+        }
+        let path = "/api/v1/activate-address-code";
+        let bytes = serde_json::to_vec(&body).unwrap_or_default();
+        let mut headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            "",
+            "",
+            "",
+            "POST",
+            path,
+            &bytes,
+        );
+        if !agent_system_id.trim().is_empty() {
+            headers.push((
+                "X-Agent-System-Id".to_string(),
+                agent_system_id.trim().to_string(),
+            ));
+        }
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            "POST",
+            path,
+            Some(&bytes),
+            &headers,
+        );
+        let mut out = serde_json::Value::Object(reply.fields.clone());
+        out["status"] = serde_json::json!(reply.status);
+        let _ = gateway_url;
+        out
+    }
+}
+
+/// `aimail_address`: the lifecycle actions, one call (see the Python binding's twin).
+#[napi(ts_return_type = "Promise<string>")]
+#[allow(clippy::too_many_arguments)]
+pub fn tool_aimail_address(
+    action: String,
+    email: String,
+    code: String,
+    gateway_url: String,
+    home: String,
+    profile_dir: String,
+    address_model: String,
+    agent_system_id: String,
+    workspace_path: String,
+    env_gateway_url: String,
+    now: String,
+    timeout_ms: u32,
+) -> AsyncTask<AddressLifecycle> {
+    AsyncTask::new(AddressLifecycle {
+        action,
+        email,
+        code,
+        gateway_url,
+        home,
+        profile_dir,
+        address_model,
+        agent_system_id,
+        workspace_path,
+        env_gateway_url,
+        now,
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The work `tool_aimail_address` hands to libuv's thread pool.
+pub struct AddressLifecycle {
+    action: String,
+    email: String,
+    code: String,
+    gateway_url: String,
+    home: String,
+    profile_dir: String,
+    address_model: String,
+    agent_system_id: String,
+    workspace_path: String,
+    env_gateway_url: String,
+    now: String,
+    timeout_ms: u64,
+}
+
+impl Task for AddressLifecycle {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        let host = aimail_tools::lifecycle::Host {
+            home: std::path::PathBuf::from(&self.home),
+            profile_dir: self.profile_dir.clone(),
+            address_model: self.address_model.clone(),
+            agent_system_id: self.agent_system_id.clone(),
+            workspace_path: self.workspace_path.clone(),
+            env_gateway_url: self.env_gateway_url.clone(),
+            now: self.now.clone(),
+        };
+        let request = aimail_tools::lifecycle::Request {
+            action: self.action.clone(),
+            email: self.email.clone(),
+            code: self.code.clone(),
+            gateway_url: self.gateway_url.clone(),
+        };
+        let base_url = if self.gateway_url.trim().is_empty() {
+            self.env_gateway_url.trim().to_string()
+        } else {
+            self.gateway_url.trim().to_string()
+        };
+        let visitor = ActivateCode {
+            base_url,
+            timeout_ms: self.timeout_ms,
+        };
+        let outcome = aimail_tools::lifecycle::lifecycle(&request, &host, &visitor);
+        Ok(serde_json::json!({
+            "value": outcome.value,
+            "added": outcome.added,
+            "removed": outcome.removed,
+        })
+        .to_string())
+    }
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
+}
+
 /// `email_summary`: the stored summary for the thread a message belongs to.
 #[napi]
 pub fn tool_email_summary(address_dir: String, message_id: String) -> String {

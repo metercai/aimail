@@ -38,8 +38,7 @@ import {
   saveAgentConfig,
 } from './config.js'
 import { BINDING_FILE, POINTER_FILE } from './contract.js'
-import { getAddressModel, otherActiveAddress } from './host-capabilities.js'
-import { GatewayClient } from './gateway.js'
+import { getAddressModel } from './host-capabilities.js'
 import { parseStep, type KernelDelivery } from '../native.js'
 import type { GatewayResponse } from './types.js'
 
@@ -931,27 +930,6 @@ function lifecycleProfileDir(profileHome?: string): string {
   }
 }
 
-/** Write `{profile}/{POINTER_FILE}` = {system_id, email} (bind's pointer
- *  half, best-effort — discovery degrades, the binding is intact). */
-async function lifecyclePointerWrite(
-  profileDir: string,
-  systemId: string,
-  email: string,
-): Promise<{ pointer_written: boolean; pointer_path: string }> {
-  const d = String(profileDir ?? '').trim()
-  if (!d) return { pointer_written: false, pointer_path: '' }
-  try {
-    const ptr = path.join(expandHome(d), POINTER_FILE)
-    kernel().ensurePrivateDir(path.dirname(ptr))
-    const tmp = `${ptr}.tmp`
-    kernel().writePrivateText(tmp, JSON.stringify({ system_id: systemId, email }, null, 2) + '\n', false)
-    await fs.rename(tmp, ptr)
-    return { pointer_written: true, pointer_path: ptr }
-  } catch {
-    return { pointer_written: false, pointer_path: '' }
-  }
-}
-
 // ── the single agent-facing entry ─────────────────────────────────────────
 
 export interface AimailAddressArgs {
@@ -1008,209 +986,49 @@ export interface AimailAddressResult {
  * nothing is silently skipped.
  */
 export async function aimailAddress(args: AimailAddressArgs): Promise<AimailAddressResult> {
+  // The whole lifecycle is `aimail-tools::lifecycle`'s: locating the binding and its archive, the
+  // three bind modes (a supplied code always wins — contract §13.4), the pointer's write and its
+  // clear-only-if-mine, pause/archive/restore, the activation persist and every refusal. The two SDKs
+  // used to implement this twice and had already disagreed about the code-vs-archive rule and the
+  // single-address fields.
+  //
+  // What stays here is what only this host knows: the profile directory that owns the pointer, the
+  // address model and the AgentSystemId it declares, and the runtime hooks below.
   const act = String(args.action ?? '').trim().toLowerCase()
-  let addr = String(args.email ?? '').trim()
-  if (!['bind', 'pause', 'resume', 'unbind', 'move'].includes(act)) {
-    return {
-      success: false, action: act, reason: 'bad-action',
-      error: 'action must be one of bind|pause|resume|unbind|move',
-    }
-  }
-  if (!addr) {
-    return {
-      success: false, action: act, reason: 'missing-email',
-      error: 'email is required — the mailbox this acts on',
-    }
-  }
-  addr = addr.toLowerCase()
-
-  const found = await findBindingByEmail(addr)
-  const active = found.active
-
-  // ── Single-address hosts: refuse a SECOND address before any gateway call ─────
-  // (contract §11.3 / C1). Without this the second activation silently shadows the
-  // first — and burns a one-time code for a mailbox the host can never serve.
-  if (act === 'bind' && getAddressModel() === 'single') {
-    const other = await otherActiveAddress(addr)
-    if (other) {
-      return {
-        success: false, action: 'bind', reason: 'second-address',
-        error_code: 'SINGLE_ADDRESS_HOST',
-        // Contract C18: the refusal names the first unmet layer of §11.2. A single-address
-        // declaration means "cannot wake a *different* session reliably", not "no anchors".
-        failed: 'wake',
-        error: `this host holds a single active address (${other}); unbind it before binding ` +
-               `${addr} — no activation code was consumed`,
-        existing_email: other,
-      }
-    }
-  }
-  if (act === 'bind') {
-    // ── Mode (1): idempotent — a local key already exists ───────────
-    if (active && String(active.api_key ?? '').trim()) {
-      const sid = String(active.system_id ?? '')
-      const ptr = await lifecyclePointerWrite(lifecycleProfileDir(args.profileHome), sid, addr)
-      return {
-        success: true, action: 'bind', reason: 'already_bound', email: addr,
-        system_id: sid, path: found.activePath, gateway_calls: 0, ...ptr,
-        note: 'binding already carries a key — nothing was called, no code was ' +
-              'consumed, the key is untouched',
-      }
-    }
-    // ── Mode (2): local restore from the archive (NO code only) ──────
-    // A supplied code always wins: restore is the code-less convenience
-    // path; re-activation/migration after unbind must redeem the new code
-    // instead of silently reusing the archived key (contract §13.4).
-    if (!String(args.code ?? '').trim() && found.archivedPath) {
-      // restoreBinding resolves via the ACTIVE filename; the archive is that
-      // name + suffix, so derive it.
-      const activePath = path.join(
-        path.dirname(found.archivedPath),
-        path.basename(found.archivedPath).slice(0, -BINDING_ARCHIVED_SUFFIX.length),
-      )
-      const r = await restoreBinding(activePath, addr)
-      if (!r.success) {
-        return {
-          success: false, action: 'bind', reason: r.reason,
-          email: addr, path: r.path ?? '',
-        }
-      }
-      // Re-read the restored file so the return shape carries the real
-      // system_id for the pointer.
-      let cfg: Record<string, unknown> = {}
-      try {
-        cfg = JSON.parse(await fs.readFile(String(r.path), 'utf8')) as Record<string, unknown>
-      } catch {
-        cfg = {}
-      }
-      if (String(cfg.email ?? '').toLowerCase() !== addr) {
-        return {
-          success: false, action: 'bind', reason: 'email-mismatch',
-          email: addr, path: r.path ?? '',
-        }
-      }
-      const sid = String(cfg.system_id ?? '')
-      const ptr = await lifecyclePointerWrite(lifecycleProfileDir(args.profileHome), sid, addr)
-      return {
-        success: true, action: 'bind', reason: 'restored', email: addr,
-        system_id: sid, path: r.path ?? '', gateway_calls: 0, ...ptr,
-      }
-    }
-    // ── Mode (3): cloud activation with the one-time code ───────────
-    if (!String(args.code ?? '').trim()) {
-      return {
-        success: false, action: 'bind', reason: 'not-bound',
-        error_code: 'NO_ACTIVATION_CONTEXT',
-        error: 'no local binding (active or archived) for this address and no ' +
-               'activation code given',
-        hint: 'binding happens during install; nothing to do in this conversation',
-        retryable: false,
-        email: addr,
-      }
-    }
-    const gw = String(args.gatewayUrl ?? process.env.AIMAIL_GW_URL ?? '').trim()
-    if (!gw) {
-      return {
-        success: false, action: 'bind', reason: 'gateway-url-required',
-        error: 'gateway_url is required for cloud activation (or set AIMAIL_GW_URL)',
-        email: addr,
-      }
-    }
-    const client = new GatewayClient(gw, '', 30_000)
-    const profileDir = lifecycleProfileDir(args.profileHome)
-    const res = await activateAddressCodePersist(client, String(args.code).trim(), addr, {
-      gatewayUrl: gw,
-      ...(profileDir ? { platformHome: profileDir } : {}),
-      ...(args.workspacePath ? { workspacePath: String(args.workspacePath) } : {}),
-    })
-    return res as unknown as AimailAddressResult
-  }
-
-  // pause / resume / unbind all need an ACTIVE local binding.
-  if (!active) {
-    const extra = found.archivedPath
-      ? ' (an archived binding exists — use bind to restore it)'
-      : ''
-    return {
-      success: false, action: act, reason: 'not-bound',
-      error: `no active local binding for ${addr}${extra}`,
-      email: addr,
-    }
-  }
-
-  if (act === 'move') {
-    const target = String(args.workspacePath ?? '').trim()
-    if (!target) {
-      return { success: false, action: 'move', reason: 'bad-args', error: 'workspace_path is required for move', email: addr }
-    }
+  const addr = String(args.email ?? '').trim()
+  const profileDir = lifecycleProfileDir(args.profileHome)
+  const gateway = String(args.gatewayUrl ?? '').trim()
+  const response = JSON.parse(
+    await kernel().toolAimailAddress(
+      act,
+      addr.toLowerCase(),
+      String(args.code ?? '').trim(),
+      gateway,
+      AIMAIL_HOME(),
+      profileDir,
+      getAddressModel(),
+      await getAgentSystemId(),
+      String(args.workspacePath ?? '').trim(),
+      String(process.env.AIMAIL_GW_URL ?? '').trim(),
+      new Date().toISOString(),
+      30_000,
+    ),
+  ) as { value: AimailAddressResult; added?: AgentConfig; removed?: AgentConfig }
+  const result = response.value
+  // The kernel says *when* a binding appeared or went away; running the runtime hooks is ours.
+  if (response.added) {
     try {
-      if (!(await fs.stat(target)).isDirectory()) {
-        return { success: false, action: 'move', reason: 'workspace-invalid', error: `workspace is not a directory: ${target}`, email: addr }
-      }
+      await fireBindingCreated(response.added)
     } catch {
-      return { success: false, action: 'move', reason: 'workspace-invalid', error: `workspace does not exist: ${target}`, email: addr }
-    }
-    // Re-anchoring is NOT a local edit any more: the gateway holds the anchor identifier it received
-    // at activation and refuses pulls that present a different one (contract §13.3). Writing the new
-    // workspace here would leave the address permanently unpullable, so this action tells the caller
-    // what actually moves an address: a new activation code.
-    const registered = String(active.workspace_path ?? '').trim()
-    return {
-      success: false, action: 'move', reason: 're-activation-required', email: addr,
-      error:
-        `this address is bound to ${registered || '(no anchor)'} and the gateway keeps that anchor; ` +
-        'moving it requires re-activation (a new address code) — editing the binding locally only ' +
-        'makes the pull fail with anchor_mismatch',
-      system_id: active.system_id,
-      workspace_id: active.workspace_id, workspace_path: registered,
+      /* the file state is already correct */
     }
   }
-
-  if (act === 'pause') {
-    const r = await setBindingPaused(found.activePath, true, addr)
-    r.action = 'pause'
-    r.email = addr
-    if (r.success && r.reason === 'paused') {
-      r.note = 'receiving stopped locally; the cloud key is untouched — resume to continue'
+  if (response.removed) {
+    try {
+      await fireBindingRemoved(response.removed)
+    } catch {
+      /* ditto */
     }
-    return r
   }
-
-  if (act === 'resume') {
-    const r = await setBindingPaused(found.activePath, false, addr)
-    r.action = 'resume'
-    r.email = addr
-    if (r.success && r.reason === 'resumed') {
-      // Hot-add: a host running in THIS process starts the loop for the
-      // restored flag without a restart (same hook the bind persist chain
-      // fires). A host with no runtime registered simply picks the binding
-      // up at its next start.
-      try {
-        await fireBindingCreated(active)
-      } catch {
-        /* the file state is already correct */
-      }
-      r.note = 'receiving resumed locally (0 gateway calls)'
-    }
-    return r
-  }
-
-  // unbind — archive + this profile's pointer
-  const r = await archiveBinding(found.activePath, addr)
-  r.action = 'unbind'
-  r.email = addr
-  if (r.success && r.reason === 'archived') {
-    const pd = lifecycleProfileDir(args.profileHome)
-    const pc = pd
-      ? await clearPointerIfEmailMatch(pd, addr)
-      : { cleared: false, reason: 'no-profile' }
-    r.pointer_cleared = Boolean(pc.cleared)
-    r.pointer_path = pc.path ?? ''
-    // §13.2: removal must be visible to the running runtime so it stops the
-    // stream (or re-arms the remaining addresses) without a restart.
-    await fireBindingRemoved(active)
-    r.note = 'binding archived locally (key bytes kept for a code-less re-bind); ' +
-             'the cloud key is untouched — bind restores receiving'
-  }
-  return r
+  return result
 }

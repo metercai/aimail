@@ -96,7 +96,7 @@ pub struct Traces {
     pub archived: Option<std::path::PathBuf>,
 }
 
-/// Where an address's files are: `<home>/systems/*/<dir_name(address)>/agentmail.json`.
+/// Where an address's files are: `<home>/systems/*/<dir_name(address)>/<BINDING_FILE>`.
 ///
 /// The scan is the rule both SDKs wrote: every system, the cleaned directory name, and a
 /// case-insensitive comparison against the file's own `email` field (a directory name alone proves
@@ -190,7 +190,7 @@ pub fn other_active_addresses(home: &std::path::Path, email: &str) -> Vec<String
     out
 }
 
-/// Write `{profile}/.agentmail = {system_id, email}` — the discovery pointer.
+/// Write `{profile}/<POINTER_FILE>` = {system_id, email} — the discovery pointer.
 ///
 /// Best-effort on purpose: a failed pointer degrades discovery, it does not invalidate a binding.
 fn pointer_write(host: &Host, system_id: &str, email: &str, out: &mut Value) {
@@ -217,7 +217,7 @@ fn pointer_write(host: &Host, system_id: &str, email: &str, out: &mut Value) {
     out["pointer_path"] = json!(path);
 }
 
-/// Remove `{profile}/.agentmail` **only** when it names the unbound address.
+/// Remove `{profile}/<POINTER_FILE>` **only** when it names the unbound address.
 fn pointer_clear(host: &Host, email: &str) -> (bool, String, String) {
     let dir = host.profile_dir.trim();
     if dir.is_empty() {
@@ -258,14 +258,27 @@ fn pointer_clear(host: &Host, email: &str) -> (bool, String, String) {
     }
 }
 
+/// Expand a leading `~` and make the path absolute.
+///
+/// A relative profile directory must never land against whatever working directory the agent's
+/// process happens to have — the pointer is discovered by another process later.
 fn expand_home(dir: &str) -> std::path::PathBuf {
     let path = std::path::PathBuf::from(dir);
-    if let Ok(rest) = path.strip_prefix("~") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return std::path::PathBuf::from(home).join(rest);
+    let expanded = if let Ok(rest) = path.strip_prefix("~") {
+        match std::env::var_os("HOME") {
+            Some(home) => std::path::PathBuf::from(home).join(rest),
+            None => path,
         }
+    } else {
+        path
+    };
+    if expanded.is_absolute() {
+        expanded
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(&expanded))
+            .unwrap_or(expanded)
     }
-    path
 }
 
 /// The exact-address gate every rename passes: case and all (discovery is lenient, acting is not).
@@ -712,7 +725,15 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
 
 /// Persist a successful activation: the binding, the system connection file and the pointer.
 fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
-    if reply.get("success").and_then(Value::as_bool) != Some(true) {
+    // Success is "the gateway gave us a key", not a status code: the activation endpoint answers
+    // 200 with a body, and a 200 that carries no key is a failure (the shipped rule).
+    let raw_key = reply
+        .get("raw_key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if raw_key.is_empty() {
         let status = reply.get("status").and_then(Value::as_i64).unwrap_or(0);
         let error = reply
             .get("error")
@@ -723,11 +744,6 @@ fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
             ..Outcome::default()
         };
     }
-    let raw_key = reply
-        .get("raw_key")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
     let system_id = reply
         .get("system_id")
         .and_then(Value::as_str)
@@ -830,6 +846,9 @@ fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
         "success": true,
         "action": "bind",
         "reason": "activated",
+        // `email_address` is the field `activate_address_code_persist` has always returned; `email`
+        // is the field every other answer carries. Both, so neither caller has to guess.
+        "email_address": address,
         "email": address,
         "system_id": system_id,
         "raw_key": raw_key,

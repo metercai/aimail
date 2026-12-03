@@ -138,6 +138,25 @@ export interface KernelNative {
    * the JSON-encoded value so the crate — not a coerced string — decides what a bad type means. */
   toolSetEmailSummary(addressDir: string, messageId: string, summaryJson: string, at: string): string
   /**
+   * `aimail_address`: the mailbox lifecycle (bind / pause / resume / unbind / move), answered as
+   * `{value, added?, removed?}` — the two document slots are what the host's hot-add and hot-stop
+   * hooks are for.
+   */
+  toolAimailAddress(
+    action: string,
+    email: string,
+    code: string,
+    gatewayUrl: string,
+    home: string,
+    profileDir: string,
+    addressModel: string,
+    agentSystemId: string,
+    workspacePath: string,
+    envGatewayUrl: string,
+    now: string,
+    timeoutMs: number,
+  ): Promise<string>
+  /**
    * `send_mail`: the whole tool — resolve and upload the attachments, compose, retry, record.
    *
    * A Promise because the addon does the work on a worker thread (uploads read files, the retry

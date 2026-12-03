@@ -729,21 +729,6 @@ def _lifecycle_profile_dir(profile_home: Optional[str]) -> str:
     return str(d or "")
 
 
-def _lifecycle_pointer_write(profile_dir: str, system_id: str, email: str) -> dict:
-    """Write ``{profile}/{POINTER_FILE}`` (bind's pointer half, best-effort)."""
-    import aimail_base as _abm
-    d = str(profile_dir or "").strip()
-    if not d:
-        return {"pointer_written": False, "pointer_path": ""}
-    try:
-        p = Path(os.path.expanduser(d))
-        if not p.is_absolute():
-            p = Path(os.path.abspath(d))
-        ptr = p / _contract.POINTER_FILE
-        _abm._write_pointer(ptr, system_id, email)
-        return {"pointer_written": True, "pointer_path": str(ptr)}
-    except Exception:  # noqa: BLE001 — same best-effort class as the persist chain
-        return {"pointer_written": False, "pointer_path": ""}
 
 
 def aimail_address(
@@ -755,216 +740,61 @@ def aimail_address(
 ) -> dict:
     """Address-level mailbox lifecycle — the single agent-facing entry.
 
-    ``action`` ∈ ``bind`` | ``pause`` | ``resume`` | ``unbind``:
+    ``action`` ∈ ``bind`` | ``pause`` | ``resume`` | ``unbind`` | ``move``:
 
-    - ``bind`` (D3 three modes, idempotent):
-      ① an active local binding already carries an api_key ⇒ ``already_bound`` —
-      no gateway call, a supplied code is NOT consumed, the key is never
-      rotated, the binding file is untouched;
-      ② no active binding but an archived one exists (the archived binding
-      copy, see ``BINDING_ARCHIVED_SUFFIX``) ⇒ restore by rename (0
-      gateway calls, cloud key untouched) + pointer;
-      ③ nothing local ⇒ cloud activation with the one-time code
-      (``POST /api/v1/activate-address-code`` + register-isomorphic persist).
-      A code together with an existing local binding is refused as
-      ``already_bound`` (the code stays unconsumed).
-    - ``pause`` / ``resume``: flip the local ``paused`` flag on the binding —
-      purely local, no gateway request, no cloud state change. resume also
-      re-fires the in-process hot-add so a running host starts the loop
-      without a restart. No local binding ⇒ ``not_bound`` (never guessed).
-    - ``unbind``: archive the binding (same-directory rename to the
-      archived copy, ``BINDING_ARCHIVED_SUFFIX`` — the key bytes survive,
-      that is what makes the code-less re-bind possible) + clear THIS
-      profile's pointer (only when the pointer's own email matches). No
-      gateway request.
+    - ``bind`` (three modes, idempotent): ① an active local binding already carries a key ⇒
+      ``already_bound`` (no call, the code is not consumed, the key is never rotated); ② an archived
+      binding exists and no code was given ⇒ restore by rename (0 gateway calls); ③ nothing local ⇒
+      cloud activation with the one-time code. **A supplied code always wins** (contract §13.4): a
+      re-activation must redeem it rather than silently reuse the archived key.
+    - ``pause`` / ``resume``: flip the local ``paused`` flag — purely local, no gateway request.
+    - ``unbind``: archive the binding (the key bytes survive, which is what makes a code-less
+      re-bind possible) + clear THIS profile's pointer (only when the pointer's own email matches).
+    - ``move``: refused — re-anchoring is a gateway-side fact, so it needs a new activation code.
 
-    The agent-visible schema carries NO profile parameter: the pointer is
-    owned by the executing agent's profile (auto-resolved via the adapter's
-    ``_PROFILE_DIR_RESOLVER``). ``profile_home`` is an internal compatibility
-    parameter (legacy callers), not part of the tool schema.
-
-    Returns ``{"success", "action", "reason", ...}``; ``success=False`` with
-    ``reason`` ∈ {bad-action, missing-email, not-bound, not-archived,
-    email-mismatch, already-bound, gateway-url-required, ...} — every
-    failure is explicit, nothing is silently skipped.
+    Everything that decides or touches the files is `aimail-tools::lifecycle`'s now; the two SDKs
+    had grown this twice and had already disagreed about the code-vs-archive rule and the refusal
+    fields. What stays here is what only this host knows: which profile directory owns the discovery
+    pointer, the address model and binding context the host plugin declares, and the hot-add hook a
+    running runtime needs.
     """
     import aimail_base as _abm
 
+    # The two argument refusals (`bad-action`, `missing-email`) are the kernel's too: the tool's
+    # wording is not a host decision.
     act = str(action or "").strip().lower()
     addr = str(email or "").strip()
-    if act not in ("bind", "pause", "resume", "unbind"):
-        return {"success": False, "action": act, "reason": "bad-action",
-                "error": "action must be one of bind|pause|resume|unbind"}
-    if not addr:
-        return {"success": False, "action": act, "reason": "missing-email",
-                "error": "email is required — the mailbox this acts on"}
-    addr = addr.lower()
 
-    found = _abm.find_binding_by_email(addr)
-    active = found.get("active")
-
-    if act == "bind":
-        # ── Mode ①: idempotent — a local key already exists ───────────
-        if active is not None and str(active.get("api_key") or "").strip():
-            # The pointer is still written: a bind guarantees the
-            # executing profile's pointer (self-heals a deleted pointer;
-            # same value, idempotent). No gateway call, code unconsumed,
-            # key untouched.
-            sid = str(active.get("system_id") or "")
-            ptr = _lifecycle_pointer_write(
-                _lifecycle_profile_dir(profile_home), sid, addr)
-            return {"success": True, "action": "bind",
-                    "reason": "already_bound", "email": addr,
-                    "system_id": sid,
-                    "path": found.get("active_path", ""),
-                    "gateway_calls": 0, **ptr,
-                    "note": "binding already carries a key — nothing was "
-                            "called, no code was consumed, the key is "
-                            "untouched"}
-        # ── Mode ②: local restore from the archive (code optional,
-        # unused) — 0 gateway calls ──────────────────────────────────────
-        if found.get("archived_path"):
-            # restore_binding resolves via ``_config_path`` (the ACTIVE
-            # filename); the archive is that name + suffix, so derive it.
-            _a = Path(found["archived_path"])
-            _active_path = _a.with_name(
-                _a.name[: -len(_abm.BINDING_ARCHIVED_SUFFIX)])
-            r = _abm.restore_binding({"_config_path": str(_active_path)}, addr)
-            if not r.get("success"):
-                return {"success": False, "action": "bind",
-                        "reason": r.get("reason", "restore-failed"),
-                        "email": addr, "path": r.get("path", "")}
-            # Re-read the restored file so the return shape carries the
-            # real system_id for the pointer.
-            try:
-                cfg = json.loads(Path(r["path"]).read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
-                cfg = {}
-            if str(cfg.get("email") or "").lower() != addr:
-                return {"success": False, "action": "bind",
-                        "reason": "email-mismatch", "email": addr,
-                        "path": r.get("path", "")}
-            sid = str(cfg.get("system_id") or "")
-            ptr = _lifecycle_pointer_write(
-                _lifecycle_profile_dir(profile_home), sid, addr)
-            try:
-                _abm.set_agent_context(addr.split("@")[0], sid)
-            except Exception:  # noqa: BLE001 — context injection is a convenience path
-                pass
-            return {"success": True, "action": "bind",
-                    "reason": "restored", "email": addr,
-                    "system_id": sid, "path": r.get("path", ""),
-                    "gateway_calls": 0, **ptr}
-        # ── Mode ③: cloud activation with the one-time code ───────────
-        # ── Contract C1: a single-address host must refuse the SECOND address ───────
-        # The host capability comes from the bound provider (host plugin); when it says
-        # "single", an active binding for a DIFFERENT address means this bind would
-        # violate §11.2. Refuse locally with a stable reason BEFORE spending the code —
-        # a consumed code cannot be re-issued, so refusing early is the only safe order.
-        _ctx_caps = _abm.get_binding_context()
-        if str(_ctx_caps.get("address_model") or "") == "single":
-            try:
-                _others = [c for c in _abm.iter_agentmail_configs("")
-                           if _abm.is_agent_scope_binding(c)
-                           and str(c.get("email") or "").lower() != addr
-                           and c.get("paused") is not True]
-            except Exception:  # noqa: BLE001 — enumeration failure must not block a bind
-                _others = []
-            if _others:
-                return {"success": False, "action": "bind",
-                        "reason": "second-address",
-                        "error_code": "SINGLE_ADDRESS_HOST",
-                        # Contract C18: name the first unmet layer of §11.2.
-                        "failed": "wake",
-                        "error": "this is a single-address host and it already carries "
-                                 "another mailbox (%s)" % str(_others[0].get("email") or ""),
-                        "hint": "unbind the current mailbox first, or run on a multi-address "
-                                "host; the activation code was NOT consumed",
-                        "retryable": False, "email": addr,
-                        "existing_emails": [str(c.get("email") or "") for c in _others]}
-        if not str(code or "").strip():
-            return {"success": False, "action": "bind",
-                    "reason": "not-bound",
-                    "error_code": "NO_ACTIVATION_CONTEXT",
-                    "error": "no local binding (active or archived) for this "
-                             "address and no activation code given",
-                    "hint": "binding happens during install; nothing to do "
-                            "in this conversation",
-                    "retryable": False,
-                    "email": addr}
-        gw = str(gateway_url or os.environ.get("AIMAIL_GW_URL", "")).strip()
-        if not gw:
-            return {"success": False, "action": "bind",
-                    "reason": "gateway-url-required",
-                    "error": "gateway_url is required for cloud activation "
-                             "(or set AIMAIL_GW_URL)", "email": addr}
-        client = _GatewayClient(gw, "")
-        # Contract §7.1: a V2 binding carries the local AgentSystemId (what the aggregate
-        # stream authorizes) and the routing space. The host plugin supplies them; core
-        # never imports the host layer (provider injection, see aimail_base).
-        _ctx_vals = _abm.get_binding_context()
-        res = client.activate_address_code_persist(
-            str(code).strip(), addr,
-            profile_dir=_lifecycle_profile_dir(profile_home),
-            agent_system_id=str(_ctx_vals.get("agent_system_id") or ""),
-            workspace_path=str(_ctx_vals.get("workspace_path") or ""))
-        if res.get("success"):
-            try:
-                _abm.set_agent_context(addr.split("@")[0],
-                                       str(res.get("system_id") or ""))
-            except Exception:  # noqa: BLE001 — context injection is a convenience path
-                pass
-        return res
-
-    # pause / resume / unbind all need an ACTIVE local binding.
-    if active is None:
-        extra = (" (an archived binding exists — use bind to restore it)"
-                 if found.get("archived_path") else "")
-        return {"success": False, "action": act, "reason": "not-bound",
-                "error": "no active local binding for %s%s" % (addr, extra),
-                "email": addr}
-
-    if act == "pause":
-        r = _abm.set_binding_paused(active, True, addr)
-        r["action"] = "pause"
-        r["email"] = addr
-        if r.get("success") and r.get("reason") == "paused":
-            r["note"] = "receiving stopped locally; the cloud key is " \
-                        "untouched — resume to continue"
-        return r
-
-    if act == "resume":
-        r = _abm.set_binding_paused(active, False, addr)
-        r["action"] = "resume"
-        r["email"] = addr
-        if r.get("success") and r.get("reason") == "resumed":
-            # Hot-add: a host running in THIS process starts the loop for
-            # the restored flag without a restart (same hook the bind
-            # persist chain fires). A host that has no runtime registered
-            # simply picks the binding up at its next start.
-            try:
-                _abm._fire_binding_created(dict(active))
-            except Exception:  # noqa: BLE001 — the file state is already correct
-                pass
-            r["note"] = "receiving resumed locally (0 gateway calls)"
-        return r
-
-    # unbind — D2 archive + this profile's pointer
-    r = _abm.archive_binding(active, addr)
-    r["action"] = "unbind"
-    r["email"] = addr
-    if r.get("success") and r.get("reason") == "archived":
-        pd = _lifecycle_profile_dir(profile_home)
-        pc = _abm.clear_pointer_if_email_match(pd, addr) if pd else {
-            "cleared": False, "reason": "no-profile"}
-        r["pointer_cleared"] = bool(pc.get("cleared"))
-        r["pointer_path"] = pc.get("path", "")
-        r["note"] = "binding archived locally (key bytes kept for a code-less " \
-                    "re-bind); the cloud key is untouched — bind restores " \
-                    "receiving"
-    return r
-
-
+    ctx = _abm.get_binding_context() or {}
+    out = json.loads(_ffi.tool_aimail_address(
+        act,
+        addr.lower(),
+        str(code or "").strip(),
+        str(gateway_url or ""),
+        str(_abm.aimail_home()),
+        _lifecycle_profile_dir(profile_home),
+        str(ctx.get("address_model") or ""),
+        str(ctx.get("agent_system_id") or ""),
+        str(ctx.get("workspace_path") or ""),
+        os.environ.get("AIMAIL_GW_URL", ""),
+        datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+    ))
+    added = out.pop("added", None)
+    out.pop("removed", None)
+    result = out.get("value") or {}
+    # Hot-add: a binding that just appeared must start receiving in THIS process without a restart.
+    # The kernel says when; firing the hook is the host's business.
+    if added:
+        try:
+            _abm._fire_binding_created(dict(added))
+        except Exception:  # noqa: BLE001 — the file state is already correct
+            pass
+        try:
+            _abm.set_agent_context(addr.split("@")[0],
+                                   str(added.get("system_id") or ""))
+        except Exception:  # noqa: BLE001 — context injection is a convenience path
+            pass
+    return result
 def activate_address_code(
     code: str,
     address: str,

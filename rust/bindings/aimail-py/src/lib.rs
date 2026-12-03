@@ -604,6 +604,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;
     m.add_function(wrap_pyfunction!(tool_send_mail, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_aimail_address, m)?)?;
     m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
@@ -832,6 +833,126 @@ fn tool_send_mail(
         )
     });
     result.to_string()
+}
+
+/// The one signed activation POST the lifecycle needs.
+///
+/// The body and the header are the shipped ones (`{code, email_address, anchor_id?}` plus
+/// `X-Agent-System-Id`); the signature and the request are the transport's. `anchor_id` is claimed
+/// only when the host gave a workspace: `sha256(email + NUL + anchor)` from `aimail-ident`, so the
+/// gateway never sees the anchor itself.
+struct ActivateCode {
+    base_url: String,
+    identity: String,
+    timeout_ms: u64,
+}
+
+impl aimail_tools::lifecycle::Activation for ActivateCode {
+    fn activate(
+        &self,
+        code: &str,
+        email: &str,
+        gateway_url: &str,
+        agent_system_id: &str,
+        workspace_path: &str,
+    ) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "code": code,
+            "email_address": email.trim().to_lowercase(),
+        });
+        if !workspace_path.trim().is_empty() {
+            body["anchor_id"] = serde_json::json!(aimail_ident::anchor_id(email, workspace_path));
+        }
+        let path = "/api/v1/activate-address-code";
+        let bytes = serde_json::to_vec(&body).unwrap_or_default();
+        let mut headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            "",
+            &self.identity,
+            "",
+            "POST",
+            path,
+            &bytes,
+        );
+        if !agent_system_id.trim().is_empty() {
+            headers.push((
+                "X-Agent-System-Id".to_string(),
+                agent_system_id.trim().to_string(),
+            ));
+        }
+        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
+            .with_timeout_ms(self.timeout_ms);
+        let reply =
+            aimail_transport::blocking::request(config, "POST", path, Some(&bytes), &headers);
+        let mut out = serde_json::Value::Object(reply.fields.clone());
+        out["status"] = serde_json::json!(reply.status);
+        let _ = gateway_url;
+        out
+    }
+}
+
+/// `aimail_address`: the four lifecycle actions (plus `move`), one call.
+///
+/// Everything that decides or touches the files is `aimail_tools::lifecycle`'s. What comes from the
+/// host is exactly what only the host knows: the home root, the profile directory that owns the
+/// discovery pointer, the address model and binding context it declares, and the environment
+/// gateway URL. The answer carries `added`/`removed` so the adapter can run its own hot-add or
+/// hot-stop hook.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (action, email, code="", gateway_url="", home="", profile_dir="", address_model="", agent_system_id="", workspace_path="", env_gateway_url="", now="", timeout_ms=30_000))]
+fn tool_aimail_address(
+    py: Python<'_>,
+    action: &str,
+    email: &str,
+    code: &str,
+    gateway_url: &str,
+    home: &str,
+    profile_dir: &str,
+    address_model: &str,
+    agent_system_id: &str,
+    workspace_path: &str,
+    env_gateway_url: &str,
+    now: &str,
+    timeout_ms: u64,
+) -> String {
+    let host = aimail_tools::lifecycle::Host {
+        home: std::path::PathBuf::from(home),
+        profile_dir: profile_dir.to_string(),
+        address_model: address_model.to_string(),
+        agent_system_id: agent_system_id.to_string(),
+        workspace_path: workspace_path.to_string(),
+        env_gateway_url: env_gateway_url.to_string(),
+        now: now.to_string(),
+    };
+    let request = aimail_tools::lifecycle::Request {
+        action: action.to_string(),
+        email: email.to_string(),
+        code: code.to_string(),
+        gateway_url: gateway_url.to_string(),
+    };
+    // The port is only consulted for a cloud activation, and its base URL is the one the request
+    // resolved — so the visitor is built from the same string the decision used.
+    let base_url = if gateway_url.trim().is_empty() {
+        env_gateway_url.trim().to_string()
+    } else {
+        gateway_url.trim().to_string()
+    };
+    let visitor = ActivateCode {
+        base_url,
+        // The shipped activation call carries no api key and no identity: the code is the only
+        // credential it has, and the `X-Agent-System-Id` header rides along when the host declares one.
+        identity: String::new(),
+        timeout_ms,
+    };
+    let outcome =
+        py.allow_threads(|| aimail_tools::lifecycle::lifecycle(&request, &host, &visitor));
+    serde_json::json!({
+        "value": outcome.value,
+        "added": outcome.added,
+        "removed": outcome.removed,
+    })
+    .to_string()
 }
 
 /// `email_summary`: the stored summary for the thread a message belongs to.
