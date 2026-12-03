@@ -6,6 +6,18 @@
 
 use serde_json::{json, Value};
 
+/// The welcome endpoint (the gateway's agent branch derives the recipient from the key).
+pub const WELCOME_PATH: &str = "/api/v1/system/welcome";
+
+/// The request body: a schema-shaped envelope whose `to` the gateway ignores.
+///
+/// In the contract's crate so both bindings send the same bytes — the shape is asserted by a test
+/// here rather than re-typed in each composition root.
+#[must_use]
+pub fn welcome_body() -> Vec<u8> {
+    serde_json::to_vec(&json!({ "to": [] })).unwrap_or_else(|_| b"{}".to_vec())
+}
+
 /// The refusal when the profile has no usable config.
 #[must_use]
 pub fn not_activated() -> Value {
@@ -48,6 +60,12 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
+
+    #[test]
+    fn the_welcome_request_is_the_contract_shaped_one() {
+        assert_eq!(WELCOME_PATH, "/api/v1/system/welcome");
+        assert_eq!(welcome_body(), br#"{"to":[]}"#.to_vec());
+    }
 
     #[test]
     fn an_unconfigured_profile_never_calls_the_gateway() {

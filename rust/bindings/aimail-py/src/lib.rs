@@ -601,6 +601,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
@@ -616,6 +617,37 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "AIMail kernel: ABI, capability surface and the contract entry points",
     )?;
     Ok(())
+}
+
+/// `role_calibrator`: the identity-calibration welcome mail.
+///
+/// Composition, not behaviour: the signing headers are `aimail-transport`'s one rule, the request is
+/// its client, and the envelope is `aimail-tools::calibrator`. A profile with no key answers
+/// "not activated" without touching the network — that order is the tool's contract.
+#[pyfunction]
+#[pyo3(signature = (base_url, api_key, identity, anchor="", timeout_ms=30_000))]
+fn tool_role_calibrator(
+    py: Python<'_>,
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    anchor: &str,
+    timeout_ms: u64,
+) -> String {
+    if api_key.is_empty() {
+        return aimail_tools::calibrator::not_activated().to_string();
+    }
+    let path = aimail_tools::calibrator::WELCOME_PATH;
+    let body = aimail_tools::calibrator::welcome_body();
+    let headers = aimail_transport::service::signed_headers_for(
+        base_url, api_key, identity, anchor, "POST", path, &body,
+    );
+    let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
+    let reply = py.allow_threads(|| {
+        aimail_transport::blocking::request(config, "POST", path, Some(&body), &headers)
+    });
+    let fields = serde_json::Value::Object(reply.fields.clone());
+    aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
 }
 
 /// `email_summary`: the stored summary for the thread a message belongs to.

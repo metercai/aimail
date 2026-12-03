@@ -485,6 +485,30 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
     }
     serde_json::Value::Object(out).to_string()
 }
+/// `role_calibrator`: the identity-calibration welcome mail (see the Python binding's twin).
+#[napi]
+pub fn tool_role_calibrator(
+    base_url: String,
+    api_key: String,
+    identity: String,
+    anchor: String,
+    timeout_ms: u32,
+) -> String {
+    if api_key.is_empty() {
+        return aimail_tools::calibrator::not_activated().to_string();
+    }
+    let path = aimail_tools::calibrator::WELCOME_PATH;
+    let body = aimail_tools::calibrator::welcome_body();
+    let headers = aimail_transport::service::signed_headers_for(
+        &base_url, &api_key, &identity, &anchor, "POST", path, &body,
+    );
+    let config =
+        aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(u64::from(timeout_ms));
+    let reply = aimail_transport::blocking::request(config, "POST", path, Some(&body), &headers);
+    let fields = serde_json::Value::Object(reply.fields.clone());
+    aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
+}
+
 /// `email_summary`: the stored summary for the thread a message belongs to.
 #[napi]
 pub fn tool_email_summary(address_dir: String, message_id: String) -> String {

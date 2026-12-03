@@ -153,25 +153,19 @@ def test_signed_headers_carry_identity_for_system_key():
 
 
 def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
+    """The identity rides on the welcome request (the L3 S1-11 fix)."""
     cfg = _agent_cfg(tmp_path)
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setattr(T, "_load_profile_config", lambda: cfg)
-    calls = []
-
-    class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append(("init", url, key, kw))
-
-        def _request(self, method, path, body=None, **kw):
-            calls.append((method, path, body))
-            return {"status": 200, "email_id": "e-1",
-                    "message_id": "<m1@a1.local>", "cc": []}
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
+    seen = {}
+    monkeypatch.setattr(
+        T._ffi, "tool_role_calibrator",
+        lambda base_url, api_key, identity, anchor, timeout_ms: (
+            seen.update(identity=identity)
+            or '{"success": true, "email_id": "e-1", "message_id": "<m1@a1.local>", "cc": []}'))
     res = T.role_calibrator()
     assert res["success"] is True
-    init = calls[0]
-    assert init[3].get("identity") == cfg["email"]  # the L3 S1-11 fix
+    assert seen["identity"] == cfg["email"]
 
 
 def test_send_mail_passes_identity_email(monkeypatch, tmp_path):

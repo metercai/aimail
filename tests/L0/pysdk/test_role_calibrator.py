@@ -29,43 +29,40 @@ def test_role_calibrator_requires_activation(monkeypatch, tmp_path):
     assert "not activated" in res["error"]
 
 
-def test_role_calibrator_posts_system_welcome_with_own_key(monkeypatch, tmp_path):
+def test_role_calibrator_hands_the_profile_to_the_kernel(monkeypatch, tmp_path):
+    """The adapter's half: which config fields reach the kernel, and the envelope it returns.
+
+    The welcome request itself (path, body, signing) is the kernel's now — `aimail-tools::calibrator`
+    pins the path and body, `aimail-transport::signed_headers_for` pins the signature. Patching the
+    FFI here keeps this test on the one thing the adapter still decides.
+    """
     cfg = {
         "email": "agent1@token.tm",
         "system_id": "sys1",
         "gateway_url": "http://127.0.0.1:9",
         "api_key": "deadbeef",
+        "workspace_path": "/work/ws",
     }
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setattr(ab, "_CONFIG_LOADER", lambda: cfg)
-    calls = []
+    seen = []
 
-    class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append(("init", url, key))
+    def fake(base_url, api_key, identity, anchor, timeout_ms):
+        seen.append((base_url, api_key, identity, anchor, timeout_ms))
+        return '{"success": true, "email_id": "e-1", "message_id": "<m1@token.tm>", "cc": ["mgr@corp.com"]}'
 
-        def _request(self, method, path, body=None, **kw):
-            calls.append((method, path, body))
-            return {
-                "status": 200,
-                "email_id": "e-1",
-                "message_id": "<m1@token.tm>",
-                "cc": ["mgr@corp.com"],
-            }
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
+    monkeypatch.setattr(T._ffi, "tool_role_calibrator", fake)
     res = T.role_calibrator()
-    assert res["success"] is True
-    assert res["email_id"] == "e-1"
-    # unified endpoint, agent branch: the client sends a schema-shaped body
-    # whose `to` is ignored gateway-side; the key signs the request.
-    assert calls[0] == ("init", "http://127.0.0.1:9", "deadbeef")
-    method, path, body = calls[1]
-    assert (method, path) == ("POST", "/api/v1/system/welcome")
-    assert body == {"to": []}
+    assert res["success"] is True and res["email_id"] == "e-1"
+    assert res["cc"] == ["mgr@corp.com"]
+    base_url, api_key, identity, anchor, timeout_ms = seen[0]
+    assert (base_url, api_key, identity) == ("http://127.0.0.1:9", "deadbeef", "agent1@token.tm")
+    assert anchor == "/work/ws", "the anchor rides on the request that signs it"
+    assert timeout_ms == 30_000
 
 
 def test_role_calibrator_gateway_error_is_reported(monkeypatch, tmp_path):
+    """A 4xx from the gateway reaches the caller as the tool's failure envelope."""
     cfg = {
         "email": "agent1@token.tm",
         "system_id": "sys1",
@@ -74,15 +71,9 @@ def test_role_calibrator_gateway_error_is_reported(monkeypatch, tmp_path):
     }
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setattr(ab, "_CONFIG_LOADER", lambda: cfg)
-
-    class _FakeClient:
-        def __init__(self, *a, **kw):
-            pass
-
-        def _request(self, method, path, body=None, **kw):
-            return {"status": 403, "error": "Agent key has no bound address"}
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
+    monkeypatch.setattr(
+        T._ffi, "tool_role_calibrator",
+        lambda *a, **k: '{"success": false, "error": "Agent key has no bound address"}')
     res = T.role_calibrator()
     assert res["success"] is False
     assert "Agent key has no bound address" in res["error"]

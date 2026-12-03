@@ -1446,6 +1446,30 @@ impl HttpLink {
     }
 }
 
+/// The v1 signature plus the identity and anchor headers, for a caller outside this module.
+///
+/// The rule is one rule: a leg that assembles its own headers would drift from this one, and a
+/// signature that disagrees with the gateway's is a 401 nobody can debug. Exposed so the bindings
+/// can compose a tool call (the welcome mail, a send) without re-deriving it.
+#[must_use]
+pub fn signed_headers_for(
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    anchor: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Vec<(String, String)> {
+    let config = ServiceConfig::new(base_url.to_string(), api_key.to_string());
+    let config = ServiceConfig {
+        identity: identity.to_string(),
+        anchor: anchor.to_string(),
+        ..config
+    };
+    signed_headers(&config, method, path, body)
+}
+
 /// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
 fn signed_headers(
     config: &ServiceConfig,

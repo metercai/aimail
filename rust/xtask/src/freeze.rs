@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 37] = [
+const FFI_EXPORTS: [&str; 38] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -320,6 +320,7 @@ const FFI_EXPORTS: [&str; 37] = [
     "sign_v1",
     "thread_root",
     "tool_email_summary",
+    "tool_role_calibrator",
     "tool_set_email_summary",
     "tool_spec_json",
     "write_binding_config_json",
@@ -532,7 +533,9 @@ fn versions(root: &Path) -> Finding {
     // instead of spelling it out (and drifting).
     // 14: the first two tool entries (`email_summary` read/write) — the tool semantics are the
     // kernel's now, and each tool lands as one export.
-    finding.expect("abi minor", "14", &minor.to_string());
+    // 15: `role_calibrator` — one signed welcome call composed in the binding from the transport's
+    // one signing rule and the tool crate's envelope; the host keeps only its config.
+    finding.expect("abi minor", "15", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

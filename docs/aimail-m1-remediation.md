@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-03 | v59 | **L5 第二刀**：`role_calibrator` 下沉——`aimail-tools::calibrator`（`WELCOME_PATH`/`welcome_body`/`not_activated`/`envelope`）、transport 的 `signed_headers_for` 成为公开的唯一签名规则、两绑定各一导出（py `allow_threads`、napi `AsyncTask`）、py 适配层只剩读 config。ABI **1.15**、FFI 37→**38**。**门禁再校准**：`body_is_glue` 改按括号深度折续行（原本数物理行，把 4 条语句的委托读成 8 条）；L5 10→**9**、胶水 4→**5**、py-core 6494→**6451**；L0 PASS |
 | 2026-12-03 | v58 | **门禁按实现校准**：L4 只计第二份实现/措辞（`session-gone` 等契约词汇不再算）→ **0**；L5 增加「胶水」判定（≤6 语句且调内核）并单列计数；L2 因此 6→3。**L5 第一刀**：`email_summary`/`set_email_summary` 的线程解析与读写进 `aimail-tools::summary`，FFI 加两导出、ABI **1.14**；L5 11→**10**、tools 单测 52→**55**；L0 PASS |
 | 2026-12-03 | v57 | 审计行归内核：新增 FFI `ledger_line(name, fields)`（py+napi）、契约补 `PULL_DISABLED`（9 条模板）、5 个 py 常量与 4 处 ts 模板删除；宿主只决定「这行写哪里」。L4 35→**14**（余下全是证据词与契约取值，无决策代码）、FFI 34→**35**、ABI **1.13**、py-core 6489→**6476**；L0 PASS |
 | 2026-12-03 | v56 | 第 3 步 py 收尾：删 `process_inbound_mail`/`preprocess_mail_payload`（306 行）/`handle_ping_pong`/`send_pong`/`_log_ping_event`/`v2/thread.py::resolve_session`，两个插件与 `aimail_agent` 改吃内核 payload 与 `session_id`/`resolution`；补 `moved_from` 字段（两绑定 + parseStep + 投递字典）供宿主证据行 → ABI **1.12**。py-core 6961→**6489**、L4 41→**35**、pytest 335；freeze 7 面 hold、L0 PASS |

@@ -84,6 +84,7 @@ PullService = _core.PullService
 http_request = _core.http_request
 http_request_bytes = _core.http_request_bytes
 ledger_line = _core.ledger_line
+tool_role_calibrator = _core.tool_role_calibrator
 tool_email_summary = _core.tool_email_summary
 tool_set_email_summary = _core.tool_set_email_summary
 pointer_read = _core.pointer_read

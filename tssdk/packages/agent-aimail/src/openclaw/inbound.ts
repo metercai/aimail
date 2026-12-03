@@ -76,11 +76,11 @@ export interface HookSessionPolicy {
  * NOTE (owner 2026-11-27): routing is NOT decided here any more. This adapter used to keep
  * `selectSessionKey()` — a local E1/E2 heuristic that never compared anchors, so a reply
  * whose parent session lived in another anchor was dispatched into it (§9.2 I2 violation)
- * and an abandoned anchor could never be recorded. The decision now comes from the shared
- * `runtime/routing.ts decideInboundDelivery()`; this module only MAPPES the resulting
- * route onto the host handle (`session_key`). Do not reintroduce a local ranking.
- * The old behaviour (recorded handle wins over a thread guess) is covered by
- * test/core/runtime-routing.test.ts, which owns the edge ranking for every host.
+ * and an abandoned anchor could never be recorded. The decision is the kernel's now (S7): this
+ * module only maps `delivery.resolution`/`delivery.sessionId` onto the host handle
+ * (`session_key`). Do not reintroduce a local ranking.
+ * The old behaviour (recorded handle wins over a thread guess) is covered by the kernel's route
+ * E1 cases in rust/crates/aimail-route, which own the edge ranking for every host.
  */
 
 /**

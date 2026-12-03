@@ -223,8 +223,27 @@ def body_is_glue(lines: list[str], index: int) -> bool:
     text = "\n".join(body)
     if "_ffi." not in text and "kernel()" not in text:
         return False
-    statements = [line for line in body if not line.startswith((")", "]", "}", ",", "."))]
-    return len(statements) <= GLUE_LINES
+    return len(statements(body)) <= GLUE_LINES
+
+
+def statements(body: list[str]) -> list[str]:
+    """The body's statements, folding each multi-line bracket continuation into its opener.
+
+    Counting physical lines made the threshold punish argument rendering: a call with five
+    keyword arguments written one per line is one statement, but it read as six and a pure
+    delegation body was counted as an implementation (S7: `role_calibrator`). The depth here
+    is a heuristic — it only decides glue vs counted, and a body with real work stays counted
+    whenever it exceeds the threshold either way.
+    """
+    out: list[str] = []
+    depth = 0
+    for line in body:
+        if depth == 0:
+            out.append(line)
+        for opener, closer in (("(", ")"), ("[", "]"), ("{", "}")):
+            depth += line.count(opener) - line.count(closer)
+        depth = max(depth, 0)
+    return out
 
 
 def count(pattern: re.Pattern[str], paths: list[Path], repo: Path) -> tuple[dict[str, int], list[str]]:
