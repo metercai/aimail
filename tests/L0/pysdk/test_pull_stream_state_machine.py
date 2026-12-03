@@ -1,7 +1,7 @@
 """SSE-primary / long-pull fallback state machine (Phase 2, contract §8.2).
 
 Pins:
-1. _SseParser — incremental frame parsing (multi-chunk, multi-line data,
+1. _StreamEvents — incremental frame parsing (kernel-backed) (multi-chunk, multi-line data,
    comment ping, unknown events, bad data, CRLF);
 2. decision functions — pure, three-client parity with bridge/ts
    (decide_next / stream backoff 1,2,4,8,16,30 / poll backoff cap 300 /
@@ -25,7 +25,7 @@ import pytest
 sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
 import aimail_base as base  # noqa: E402
-from aimail_tools import _GatewayClient, _SseParser  # noqa: E402
+from aimail_tools import _GatewayClient, _StreamEvents  # noqa: E402
 
 
 # ── helpers ────────────────────────────────────────────────────────────────
@@ -126,12 +126,12 @@ def _make_server(state: _State):
 # ── 1. SSE frame parser ───────────────────────────────────────────────────
 
 def test_sse_ping_comment_is_a_ping():
-    p = _SseParser()
+    p = _StreamEvents()
     assert p.feed(b": ping\n\n") == [("ping", None)]
 
 
 def test_sse_mail_frame_single_chunk():
-    p = _SseParser()
+    p = _StreamEvents()
     evs = p.feed(_mail_frame())
     assert len(evs) == 1 and evs[0][0] == "mail"
     assert evs[0][1][0]["deliveries"][0]["id"] == 1
@@ -139,7 +139,7 @@ def test_sse_mail_frame_single_chunk():
 
 def test_sse_frame_split_across_chunks():
     raw = _mail_frame(delivery_id=9)
-    p = _SseParser()
+    p = _StreamEvents()
     half = len(raw) // 2
     assert p.feed(raw[:half]) == []          # partial frame stays buffered
     evs = p.feed(raw[half:])
@@ -148,7 +148,7 @@ def test_sse_frame_split_across_chunks():
 
 
 def test_sse_multiple_events_one_chunk():
-    p = _SseParser()
+    p = _StreamEvents()
     evs = p.feed(b": ping\n\nevent: mail\ndata: %s\n\n"
                  % json.dumps({"batches": []}).encode())
     assert [e[0] for e in evs] == ["ping", "mail"]
@@ -156,7 +156,7 @@ def test_sse_multiple_events_one_chunk():
 
 
 def test_sse_multiline_data_joins_with_newline():
-    p = _SseParser()
+    p = _StreamEvents()
     frame = ("event: mail\ndata: {\"batches\": [\"x\ndata: 1\"]}\n\n")
     # the joined data is invalid JSON ⇒ skipped, but must not kill the stream
     assert p.feed(frame.encode()) == []
@@ -165,7 +165,7 @@ def test_sse_multiline_data_joins_with_newline():
 
 
 def test_sse_unknown_event_and_bad_data_are_skipped():
-    p = _SseParser()
+    p = _StreamEvents()
     assert p.feed(b"event: other\ndata: {\"batches\":[]}\n\n") == []
     assert p.feed(b"event: mail\ndata: not-json\n\n") == []
     evs = p.feed(_mail_frame(delivery_id=3))
@@ -175,7 +175,7 @@ def test_sse_unknown_event_and_bad_data_are_skipped():
 def test_sse_trailing_cr_on_lines_is_stripped():
     """Contract: frames are \n\n-delimited (gateway sends LF); a stray
     trailing CR on a line is tolerated (SSE line-ending leniency)."""
-    p = _SseParser()
+    p = _StreamEvents()
     payload = json.dumps({"batches": [{"body": {}, "deliveries": [
         {"id": 4, "email": "a@x", "headers": {}}]}]}, separators=(",", ":"))
     frame = ("event: mail\r\ndata: %s\n\n" % payload).encode("utf-8")

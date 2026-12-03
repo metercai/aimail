@@ -726,11 +726,55 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fill_template, m)?)?;
     m.add_function(wrap_pyfunction!(contacts_path, m)?)?;
     m.add_class::<PullSession>()?;
+    m.add_class::<SseReader>()?;
     m.add(
         "__doc__",
         "AIMail kernel: ABI, capability surface and the contract entry points",
     )?;
     Ok(())
+}
+
+/// An incremental SSE frame reader, as a Python-owned handle (S7-L3).
+///
+/// The parsing rules live in `aimail-transport::sse` — chunk boundaries are unrelated to frame
+/// boundaries, a comment-only frame is a keepalive, a bad frame is dropped rather than fatal. This class
+/// exists so a host loop can feed bytes without those rules being reimplemented in Python (and in
+/// TypeScript, and again in the bridge). `feed` answers with JSON:
+/// `[{"kind":"mail","batches":[…]}, {"kind":"ping"}]`.
+#[pyclass]
+struct SseReader {
+    reader: aimail_transport::sse::SseReader,
+}
+
+#[pymethods]
+impl SseReader {
+    #[new]
+    fn new() -> Self {
+        Self {
+            reader: aimail_transport::sse::SseReader::new(),
+        }
+    }
+
+    /// Feed one chunk; the completed events, in order, as JSON.
+    fn feed(&mut self, chunk: &[u8]) -> String {
+        let events: Vec<serde_json::Value> = self
+            .reader
+            .feed(chunk)
+            .into_iter()
+            .map(|event| match event {
+                aimail_transport::sse::SseEvent::Ping => serde_json::json!({"kind": "ping"}),
+                aimail_transport::sse::SseEvent::Mail(batches) => {
+                    serde_json::json!({"kind": "mail", "batches": batches})
+                }
+            })
+            .collect();
+        serde_json::Value::Array(events).to_string()
+    }
+
+    /// Bytes buffered as an incomplete frame (diagnostics and tests).
+    fn buffered(&self) -> usize {
+        self.reader.buffered()
+    }
 }
 
 #[cfg(test)]

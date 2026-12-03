@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-02 | v42 | L3a：SSE 解析下沉（内核 `SseReader` 类，py `_StreamEvents` / ts `SseStream` 只做翻译）；`sse-parse` 17→**11**、legacy 层 3 12→11、py-core 7584→7546、ts-core 7419→7385；ABI **1.6** |
 | 2026-12-02 | v41 | 附件落盘下沉：`aimail-store::attachments`（布局 + `0700/0600` + 原子 + 字节写），`sanitize_message_id` 上移 `aimail-contract`（三处文件命名同一条规则）；四处调用点三种不一致（两处 0644、一处先写后 chmod）收敛为一处；ABI 1.4→**1.5**、FFI 32；py-core 7593→7584、ts-core 7426→7419 |
 | 2026-12-02 | v40 | FTS 整条下沉（判据：公共 + 可一致）：schema 统一为 `direction` + `att_text` + `thread_id` + trigram（回退 unicode61）+ `PRAGMA user_version` 不符即重建；py/ts 三份实现 → 内核一份，`fts-index` 10→**0**（D1 首个归零组）；ABI 1.3→**1.4**、FFI 30；py-core 7819→7593、ts-core 7659→7426；顺带修掉 ts 扫盘回退的 `count:0` 与 MATCH 空结果不回退两处偏差 |
 | 2026-12-02 | v39 | 判据落为"两问"（公共逻辑 + 要求可一致）：指针文档（3 份→1）与 board 凭据（路径+文档+token 4 处→1）下沉 `aimail-store`；ABI 1.2→**1.3**、FFI 23→28；py-core 7854→7819、ts-core 7674→7659、ts-hosts 4522→4501，契约字面量 119→105；并把 abi 次版本从三处测试字面量里拿掉（面是否兼容由 freeze 具名清单判） |

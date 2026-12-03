@@ -4,7 +4,7 @@
  * `pull.rs`).
  *
  * Pins:
- * 1. SseParser — incremental frame parsing (same vectors as py/bridge);
+ * 1. SseStream — incremental frame parsing (kernel-backed) (same vectors as py/bridge);
  * 2. contract constants — ratchet against the gateway single source;
  * 3. decision functions — the SAME input vectors as py/bridge;
  * 4. startPolling state machine — scripted stream rounds (auto downgrade
@@ -20,7 +20,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { SseParser } from '../../src/core/gateway.js'
+import { SseStream } from '../../src/core/gateway.js'
 import { startPolling } from '../../src/core/address-code.js'
 import type { RequestClient } from '../../src/core/address-code.js'
 import {
@@ -54,14 +54,14 @@ const MAIL = (id: number): PullBatch[] => [
   { body: { subject: 'hi' }, deliveries: [{ id, email: 'a@x', headers: {} }] },
 ]
 
-describe('SseParser', () => {
+describe('SseStream', () => {
   it('a comment frame is a ping', () => {
-    expect(new SseParser().feed(': ping\n\n')).toEqual([['ping', null]])
+    expect(new SseStream().feed(': ping\n\n')).toEqual([['ping', null]])
   })
 
   it('a single mail frame parses in one chunk', () => {
     const frame = 'event: mail\ndata: ' + JSON.stringify({ batches: MAIL(1) }) + '\n\n'
-    const evs = new SseParser().feed(frame)
+    const evs = new SseStream().feed(frame)
     expect(evs).toHaveLength(1)
     expect(evs[0][0]).toBe('mail')
     expect((evs[0][1] as PullBatch[])[0].deliveries[0].id).toBe(1)
@@ -69,7 +69,7 @@ describe('SseParser', () => {
 
   it('a frame split across chunks is buffered to completion', () => {
     const raw = 'event: mail\ndata: ' + JSON.stringify({ batches: MAIL(9) }) + '\n\n'
-    const p = new SseParser()
+    const p = new SseStream()
     const half = Math.floor(raw.length / 2)
     expect(p.feed(raw.slice(0, half))).toEqual([])
     const evs = p.feed(raw.slice(half))
@@ -81,12 +81,12 @@ describe('SseParser', () => {
     const chunk = ': ping\n\n' +
       'event: mail\ndata: {"batches":[]}\n\n' +
       'event: mail\ndata: ' + JSON.stringify({ batches: MAIL(2) }) + '\n\n'
-    const evs = new SseParser().feed(chunk)
+    const evs = new SseStream().feed(chunk)
     expect(evs.map((e) => e[0])).toEqual(['ping', 'mail', 'mail'])
   })
 
   it('multi-line data joins with a newline (bad JSON ⇒ skipped, stream alive)', () => {
-    const p = new SseParser()
+    const p = new SseStream()
     const bad = 'event: mail\ndata: {"batches": ["x\ndata: 1"]}\n\n'
     expect(p.feed(bad)).toEqual([])
     const ok = 'event: mail\ndata: ' + JSON.stringify({ batches: MAIL(3) }) + '\n\n'
@@ -94,7 +94,7 @@ describe('SseParser', () => {
   })
 
   it('unknown events and bad data are skipped without killing the stream', () => {
-    const p = new SseParser()
+    const p = new SseStream()
     expect(p.feed('event: other\ndata: {"batches":[]}\n\n')).toEqual([])
     expect(p.feed('event: mail\ndata: not-json\n\n')).toEqual([])
     const ok = 'event: mail\ndata: ' + JSON.stringify({ batches: MAIL(4) }) + '\n\n'
@@ -102,7 +102,7 @@ describe('SseParser', () => {
   })
 
   it('bytes are buffered until the \\n\\n boundary', () => {
-    const p = new SseParser()
+    const p = new SseStream()
     expect(p.feed(': ping\n')).toEqual([])
     expect(p.feed('\n')).toEqual([['ping', null]])
   })

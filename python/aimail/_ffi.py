@@ -81,6 +81,7 @@ preprocess_enrich = _core.preprocess_enrich
 fill_template = _core.fill_template
 contacts_path = _core.contacts_path
 PullSession = _core.PullSession
+SseReader = _core.SseReader
 pointer_read = _core.pointer_read
 pointer_write_json = _core.pointer_write_json
 board_creds_path = _core.board_creds_path

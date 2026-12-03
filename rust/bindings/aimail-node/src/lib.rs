@@ -336,6 +336,54 @@ fn parse(text: &str, what: &str) -> napi::Result<serde_json::Value> {
         .map_err(|error| napi::Error::from_reason(format!("{what} is not valid JSON: {error}")))
 }
 
+/// An incremental SSE frame reader as a host-held handle (S7-L3).
+///
+/// The parsing rules live in `aimail-transport::sse`; this class lets a host loop feed bytes without
+/// reimplementing them. `feed` answers with JSON: `[{"kind":"mail","batches":[…]},{"kind":"ping"}]`.
+#[napi]
+pub struct SseReader {
+    reader: aimail_transport::sse::SseReader,
+}
+
+impl Default for SseReader {
+    fn default() -> Self {
+        Self {
+            reader: aimail_transport::sse::SseReader::new(),
+        }
+    }
+}
+
+#[napi]
+impl SseReader {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feed one chunk; the completed events, in order, as JSON.
+    #[napi]
+    pub fn feed(&mut self, chunk: napi::bindgen_prelude::Buffer) -> String {
+        let events: Vec<serde_json::Value> = self
+            .reader
+            .feed(&chunk)
+            .into_iter()
+            .map(|event| match event {
+                aimail_transport::sse::SseEvent::Ping => serde_json::json!({"kind": "ping"}),
+                aimail_transport::sse::SseEvent::Mail(batches) => {
+                    serde_json::json!({"kind": "mail", "batches": batches})
+                }
+            })
+            .collect();
+        serde_json::Value::Array(events).to_string()
+    }
+
+    /// Bytes buffered as an incomplete frame (diagnostics and tests).
+    #[napi]
+    pub fn buffered(&self) -> u32 {
+        u32::try_from(self.reader.buffered()).unwrap_or(u32::MAX)
+    }
+}
+
 /// The pull loop as a host-driven handle (S6c): `step(eventJson)` → effects JSON, `stop()`, `state()`.
 #[napi]
 pub struct PullSession {

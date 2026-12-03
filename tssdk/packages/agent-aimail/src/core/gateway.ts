@@ -7,6 +7,7 @@
  */
 import type { GatewayResponse, AttachmentSpec } from './types.js'
 import { computeApiSignature } from './api-signature.js'
+import { kernel } from '../native.js'
 import { randomUUID } from 'node:crypto'
 
 /**
@@ -29,60 +30,25 @@ import {
 } from './pull-contract.js'
 
 /**
- * Incremental SSE frame parser (byte-parity with the bridge `SseParser`
- * and py `_SseParser`). Feed arbitrary text chunks (TCP framing does not
- * respect SSE frames); complete frames are returned as they cross a
- * `\n\n` boundary, partial frames stay buffered. Frames with unparseable
- * data are skipped (a bad frame must not kill the stream — the next mail
- * frame must still arrive).
+ * Incremental SSE reader for the stream loop.
+ *
+ * The frame rules are the kernel's (`aimail-transport::sse`, exposed as the `SseReader` addon class):
+ * chunk boundaries are unrelated to frame boundaries, a comment-only frame is a keepalive, a bad frame
+ * is dropped rather than fatal. This class only maps the kernel's JSON to the tuple the loop wants.
  */
 export type SseEvent = ['mail', unknown] | ['ping', null]
 
-export class SseParser {
-  private buf = ''
+export class SseStream {
+  private reader = new (kernel().SseReader)()
 
-  /** Consume a chunk; return all complete events it completed. */
+  /** Consume a chunk; return all events it completed, in order. */
   feed(chunk: string): SseEvent[] {
-    this.buf += chunk
-    const out: SseEvent[] = []
-    for (;;) {
-      const end = this.buf.indexOf('\n\n')
-      if (end < 0) return out
-      const frame = this.buf.slice(0, end)
-      this.buf = this.buf.slice(end + 2)
-      const ev = this.parseFrame(frame)
-      if (ev) out.push(ev)
-    }
-  }
-
-  private parseFrame(frame: string): SseEvent | null {
-    let eventName: string | null = null
-    const dataLines: string[] = []
-    let isComment = false
-    for (const rawLine of frame.split('\n')) {
-      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-      if (line.startsWith(':')) {
-        isComment = true
-        continue
-      }
-      if (line.startsWith('event:')) eventName = line.slice('event:'.length).trim()
-      else if (line.startsWith('data:')) {
-        // SSE spec: multiple data lines join with '\n'.
-        dataLines.push(line.slice('data:'.length).replace(/^\s+/, ''))
-      }
-      // id:/retry: and unknown fields are ignored.
-    }
-    if (dataLines.length === 0) return isComment ? ['ping', null] : null
-    const data = dataLines.join('\n')
-    if (eventName !== 'mail') return null // unknown event name — ignore defensively
-    let env: unknown
-    try {
-      env = JSON.parse(data)
-    } catch {
-      return null // bad data — skip, keep the stream alive
-    }
-    if (typeof env !== 'object' || env === null || !Array.isArray((env as { batches?: unknown }).batches)) return null
-    return ['mail', (env as { batches: unknown[] }).batches]
+    const events = JSON.parse(
+      this.reader.feed(Buffer.from(chunk, 'utf-8')) as string,
+    ) as Array<{ kind: string; batches?: unknown[] }>
+    return events.map((event): SseEvent =>
+      event.kind === 'mail' ? ['mail', event.batches ?? []] : ['ping', null],
+    )
   }
 }
 
@@ -342,7 +308,7 @@ export class GatewayClient {
     const reader = body.getReader()
     const decoder = new TextDecoder()
     const readTimeoutMs = Math.min(pingTimeoutMs ?? PULL_STREAM_PING_TIMEOUT_MS, PULL_STREAM_READ_TIMEOUT_MS)
-    const parser = new SseParser()
+    const parser = new SseStream()
     type ReadChunk = { done: boolean; value: Uint8Array | undefined }
     try {
       for (;;) {

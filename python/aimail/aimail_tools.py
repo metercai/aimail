@@ -108,64 +108,26 @@ def _await_if_needed(fn: Callable, arg: Any) -> Any:
 PULL_STREAM_PATH = "/api/v1/admin/pending/stream"
 
 
-class _SseParser:
-    """Incremental SSE frame parser (byte-parity with the bridge `SseParser`).
+class _StreamEvents:
+    """Incremental SSE reader for the stream loop.
 
-    Feed arbitrary byte chunks (TCP framing does not respect SSE frames);
-    complete frames are returned as they cross a ``\\n\\n`` boundary,
-    partial frames stay buffered. Frames with unparseable ``data`` are
-    skipped (a bad frame must not kill the stream — the next mail frame
-    must still arrive).
+    The frame rules are the kernel's (`aimail-transport::sse`, exposed as `SseReader`): chunk
+    boundaries are unrelated to frame boundaries, a comment-only frame is a keepalive, a bad frame is
+    dropped rather than fatal. This class only translates the kernel's JSON into the pair the loop wants.
     """
 
     def __init__(self) -> None:
-        self._buf = b""
+        self._reader = _ffi.SseReader()
 
     def feed(self, chunk: bytes) -> list:
-        """Consume a chunk; return all complete events it completed.
-
-        Each event is ``("mail", batches)`` or ``("ping", None)``.
-        """
-        self._buf += chunk
+        """Consume a chunk; return ``("mail", batches)`` and ``("ping", None)`` in order."""
         out = []
-        while True:
-            end = self._buf.find(b"\n\n")
-            if end < 0:
-                return out
-            frame = self._buf[:end].decode("utf-8", "replace")
-            self._buf = self._buf[end + 2:]
-            ev = self._parse_frame(frame)
-            if ev is not None:
-                out.append(ev)
-
-    @staticmethod
-    def _parse_frame(frame: str):
-        event_name = None
-        data_lines = []
-        is_comment = False
-        for line in frame.split("\n"):
-            line = line.rstrip("\r")
-            if line.startswith(":"):
-                is_comment = True
-                continue
-            if line.startswith("event:"):
-                event_name = line[len("event:"):].strip()
-            elif line.startswith("data:"):
-                # SSE spec: multiple data lines join with '\n'.
-                data_lines.append(line[len("data:"):].lstrip())
-            # id:/retry: and unknown fields are ignored.
-        if not data_lines:
-            return ("ping", None) if is_comment else None
-        data = "\n".join(data_lines)
-        if event_name != "mail":
-            return None  # unknown event name — ignore defensively
-        try:
-            env = json.loads(data)
-        except Exception:
-            return None  # bad data — skip, keep the stream alive
-        if not isinstance(env, dict) or not isinstance(env.get("batches"), list):
-            return None
-        return ("mail", env["batches"])
+        for event in json.loads(self._reader.feed(chunk)):
+            if event.get("kind") == "mail":
+                out.append(("mail", event.get("batches", [])))
+            else:
+                out.append(("ping", None))
+        return out
 
 
 # ── Address-code failure feedback (design 2026-11-03 §1) ────────────────────
@@ -894,7 +856,7 @@ class _GatewayClient:
         if not ctype.startswith("text/event-stream"):
             resp.close()
             return "drop"
-        parser = _SseParser()
+        parser = _StreamEvents()
         try:
             while True:
                 if stop_event is not None and stop_event.is_set():
