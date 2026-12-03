@@ -600,6 +600,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(attachment_save_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
+    m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
     m.add_function(wrap_pyfunction!(preprocess_enrich, m)?)?;
@@ -640,6 +641,43 @@ fn http_request(
         aimail_transport::blocking::request(config, method, path, body, &headers)
     });
     Ok(reply_json(&reply))
+}
+
+/// One ledger line, rendered from the contract's template.
+///
+/// `name` is the stable identifier (`pull.reconcile`, `pull.group`, `pull.skip`, `pull.ack`,
+/// `pull.auth_fatal`, `pull.no_binding`, `pull.all_paused`, `pull.no_key`); `fields_json` is an
+/// object of strings. A host chooses *where* the line goes, never *what* it says — the templates are
+/// the ledger's byte-level contract and are asserted by fixtures on both sides.
+#[pyfunction]
+fn ledger_line(name: &str, fields_json: &str) -> PyResult<String> {
+    let fields = parse_json(fields_json, "fields")?;
+    let pairs: Vec<(&str, &str)> = fields
+        .as_object()
+        .map(|object| {
+            object
+                .iter()
+                .filter_map(|(key, value)| value.as_str().map(|text| (key.as_str(), text)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let template = match name {
+        "pull.reconcile" => aimail_contract::ledger::PULL_RECONCILE,
+        "pull.group" => aimail_contract::ledger::PULL_GROUP,
+        "pull.skip" => aimail_contract::ledger::PULL_SKIP,
+        "pull.ack" => aimail_contract::ledger::PULL_ACK,
+        "pull.auth_fatal" => aimail_contract::ledger::PULL_AUTH_FATAL,
+        "pull.no_binding" => aimail_contract::ledger::PULL_NO_BINDING,
+        "pull.all_paused" => aimail_contract::ledger::PULL_ALL_PAUSED,
+        "pull.no_key" => aimail_contract::ledger::PULL_NO_KEY,
+        "pull.disabled" => aimail_contract::ledger::PULL_DISABLED,
+        other => {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown ledger template {other:?}"
+            )))
+        }
+    };
+    Ok(template.render(&pairs))
 }
 
 /// The reply as the flat dict every Python call site already reads: `status` first, then the body's

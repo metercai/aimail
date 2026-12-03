@@ -128,6 +128,13 @@ export interface KernelNative {
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /**
+   * One ledger line, rendered from the contract's template (`pull.reconcile`, `pull.skip`, …).
+   *
+   * A host chooses *where* a line goes, never *what* it says: the templates are the ledger's
+   * byte-level contract and the fixtures on both sides assert them.
+   */
+  ledgerLine(name: string, fieldsJson: string): string
+  /**
    * One gateway request, answered as the reply JSON `aimail._core.http_request` returns
    * (`{status, …fields}`, plus `error` / `body`). A Promise, because the addon makes the call on a
    * worker thread: a double answering from a server in this process keeps the event loop free.

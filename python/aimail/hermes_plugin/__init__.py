@@ -70,7 +70,8 @@ def is_connected(config: Any = None, ctx: Any = None) -> bool:
     on an existing binding would deadlock the sequence "activate → welcome arrives".
 
     Stream arming is a separate concern: the runtime reconciles to zero streams before
-    activation (logging ``SSE reconcile: 0 …``) and arms on binding-created.
+    activation (via the kernel's ``pull.reconcile`` ledger template) and arms on
+    binding-created.
     """
     return check_requirements()
 

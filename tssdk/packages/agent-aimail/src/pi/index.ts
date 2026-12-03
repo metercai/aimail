@@ -22,7 +22,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
-import type { KernelDelivery } from '../native.js'
+import { kernel, type KernelDelivery } from '../native.js'
 import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPullEntries, startSystemPull, startAgentSystemGroups, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
 import { countActiveAgentSystemBindings } from '../core/index.js'
 import { setAgentHomeResolver } from '../core/index.js'
@@ -257,7 +257,7 @@ async function startInboundPullInner(
 /**
  * Public pull entry: start the loops, then emit the standardized reconcile
  * line L2 S2/S4 read:
- *   `SSE reconcile: <streams> gateway stream(s) from <bindings> binding(s)`
+ *   the kernel's `pull.reconcile` ledger line
  * `bindings` counts this AgentSystemId's active V2 bindings (paused/keyless
  * excluded), so a two-address host reports `from 2 binding(s)` while still
  * running one aggregate stream.
@@ -277,7 +277,10 @@ export async function startInboundPull(
     const asid = await getAgentSystemId()
     const bindings = await countActiveAgentSystemBindings(asid)
     opts.log?.info(
-      `[aimail-pull] SSE reconcile: ${handles.length} gateway stream(s) from ${bindings} binding(s)`,
+      kernel().ledgerLine('pull.reconcile', JSON.stringify({
+        streams: handles.length,
+        bindings,
+      })),
     )
     for (const h of handles) {
       const addr = String(h.email ?? '').toLowerCase()

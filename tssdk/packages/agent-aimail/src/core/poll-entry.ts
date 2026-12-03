@@ -90,7 +90,7 @@ export { buildAgentSystemClient, isV2AgentScopeBinding }
 /**
  * Count the ACTIVE V2 bindings this AgentSystemId owns (optionally on one
  * gateway). Hosts use this for the standardized reconcile log line
- * `SSE reconcile: <streams> gateway stream(s) from <bindings> binding(s)`
+ * the kernel's `pull.reconcile` ledger line
  * (L2 S2/S4 read this line; REQ-6 diagnostics). Paused addresses and
  * bindings without a key are not active; copied binding files are deduped by
  * address.

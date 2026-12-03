@@ -202,7 +202,10 @@ export class MailHub {
       else v2ByGateway.set(gw, [b])
     }
     const streams = v2ByGateway.size + legacy.length
-    console.error(`[agent-aimail] SSE reconcile: ${streams} gateway stream(s) from ${activeBindings} binding(s)`)
+    console.error(kernel().ledgerLine('pull.reconcile', JSON.stringify({
+      streams,
+      bindings: activeBindings,
+    })))
     // Audit (same event the fixtures judge): one ledger line per gathered binding, so "was the
     // stream armed for THIS address" no longer needs a stderr grep.
     for (const members of v2ByGateway.values()) {

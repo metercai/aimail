@@ -54,9 +54,9 @@ def log_dispatch(
 ) -> None:
     """Record one dispatch outcome — the pysdk twin of the TS ``logAimailDispatch``.
 
-    Why this exists: C17 says a downgrade must be *recorded* (``session-gone``) and C16 says an
-    abandoned anchor must be *recorded* (``anchor-moved``). The TS SDK writes those on its dispatch
-    line; the Python SDK wrote nothing, so on hermes/deerflow the two obligations were unobservable
+    Why this exists: C17 says a downgrade must be *recorded*, and C16 says an abandoned anchor must
+    be *recorded*. The TS SDK writes both on its dispatch line; the Python SDK wrote nothing, so on
+    hermes/deerflow the two obligations were unobservable
     — not because the hosts lacked the capability, but because the SDK never wrote the record
     (measured 2026-12-01: `meta/` absent, no `event: dispatch` line anywhere).
 

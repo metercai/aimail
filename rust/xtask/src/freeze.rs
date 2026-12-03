@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 34] = [
+const FFI_EXPORTS: [&str; 35] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -309,6 +309,7 @@ const FFI_EXPORTS: [&str; 34] = [
     "find_binding_by_agent_id",
     "http_request",
     "http_request_bytes",
+    "ledger_line",
     "pointer_read",
     "pointer_write_json",
     "preprocess_enrich",
@@ -525,7 +526,9 @@ fn versions(root: &Path) -> Finding {
     // variant and added inputs, which every consumer already tolerates.
     // 12: the delivery JSON gained `moved_from`, so a host can name the abandoned anchor in its own
     // evidence line instead of inventing one.
-    finding.expect("abi minor", "12", &minor.to_string());
+    // 13: `ledger_line` — the ledger templates were already the contract's; now a host can render one
+    // instead of spelling it out (and drifting).
+    finding.expect("abi minor", "13", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

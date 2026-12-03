@@ -102,8 +102,8 @@ def route(meta: Optional[Mapping[str, Any]], workspace_path: str = "") -> Dict[s
 
 
 # ── per-thread anchor (contract §9.2 I2 / §16 C16) ──────────────────────────────────────────────
-# tssdk records the anchor of every thread in the host meta (`workspace_path`) and abandons the edge
-# (`anchor-moved`) when the binding's anchor changed. pysdk had no such record: the thread identity is
+# The kernel records the anchor of every thread and abandons the edge when the binding's anchor
+# changed. pysdk had no such record of its own: the thread identity is
 # a deterministic hash of (system, address, root) and the anchor lived only on the binding, so after a
 # `move` — or, on hermes, an unbind from profile A followed by a bind to profile B — the SDK could
 # neither refuse the old session nor say that it had. This is the same mechanism, one implementation.

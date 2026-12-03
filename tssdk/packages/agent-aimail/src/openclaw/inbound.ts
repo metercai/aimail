@@ -76,7 +76,7 @@ export interface HookSessionPolicy {
  * NOTE (owner 2026-11-27): routing is NOT decided here any more. This adapter used to keep
  * `selectSessionKey()` — a local E1/E2 heuristic that never compared anchors, so a reply
  * whose parent session lived in another anchor was dispatched into it (§9.2 I2 violation)
- * and `anchor-moved` could never be recorded. The decision now comes from the shared
+ * and an abandoned anchor could never be recorded. The decision now comes from the shared
  * `runtime/routing.ts decideInboundDelivery()`; this module only MAPPES the resulting
  * route onto the host handle (`session_key`). Do not reintroduce a local ranking.
  * The old behaviour (recorded handle wins over a thread guess) is covered by
@@ -578,7 +578,10 @@ export async function startInboundPull(
     const asid = await getAgentSystemId()
     const bindings = await countActiveAgentSystemBindings(asid)
     opts.log?.(
-      `[aimail-pull] SSE reconcile: ${handles.length} gateway stream(s) from ${bindings} binding(s)`,
+      kernel().ledgerLine('pull.reconcile', JSON.stringify({
+        streams: handles.length,
+        bindings,
+      })),
     )
     // Audit: the structured event the L2 arming stage judges (the human line above is unchanged).
     // One ledger line per streamed address, so "armed for THIS address" is answerable from the log.

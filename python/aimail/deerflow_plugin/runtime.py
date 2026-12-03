@@ -114,8 +114,8 @@ def _detail(body: Any) -> str:
     """The host's own words for a refusal (lowercased), for telling "not found" cases apart.
 
     A 404 is ambiguous: deerflow answers ``{"detail": "Thread not found"}`` for a deleted thread and
-    ``{"detail": "Not Found"}`` for a route the deployment does not have. Only the first is a
-    session-gone signal; treating the second as one would invent redirects that never happened.
+    ``{"detail": "Not Found"}`` for a route the deployment does not have. Only the first means the
+    session is gone; treating the second as one would invent redirects that never happened.
     """
     if isinstance(body, dict):
         for key in ("detail", "error", "message"):
@@ -128,7 +128,7 @@ def _detail(body: Any) -> str:
 def _thread_presence(api_base: str, thread_id: str) -> str:
     """Has the host got this thread at all: ``present`` | ``gone`` | ``unknown``.
 
-    C17 (§9.3) wants the session-gone redirect to be *observable*, not inferred: every delivery used
+    C17 (§9.3) wants the redirect to be *observable*, not inferred: every delivery used
     to POST the thread unconditionally (the host's create is idempotent), so the plugin never knew a
     thread had been deleted and could not say so. This probe is what turns "re-attached" into a fact
     with a reason attached. An auth refusal, or a host without the route, is ``unknown`` — never

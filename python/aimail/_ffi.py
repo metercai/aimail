@@ -83,6 +83,7 @@ contacts_path = _core.contacts_path
 PullService = _core.PullService
 http_request = _core.http_request
 http_request_bytes = _core.http_request_bytes
+ledger_line = _core.ledger_line
 pointer_read = _core.pointer_read
 pointer_write_json = _core.pointer_write_json
 board_creds_path = _core.board_creds_path

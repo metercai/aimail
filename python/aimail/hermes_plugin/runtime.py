@@ -165,7 +165,7 @@ class HermesRuntime:
                 address,
                 status="delivered",
                 # hermes derives the session id from the thread root, so nothing is redirected and
-                # `thread-session` is the honest reason (it is never claimed to be `session-gone`).
+                # `thread-session` is the honest reason: nothing here redirects the mail.
                 reason="thread-session",
                 thread_root=root,
                 session_id=str(chat_id),

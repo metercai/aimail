@@ -119,8 +119,15 @@ pub const PULL_NO_KEY: LedgerTemplate = LedgerTemplate(
     "[aimail-pull] aggregate agent:{asid} gw={gateway}: representative has no key — no stream",
 );
 
+/// `[aimail-pull] aggregate agent:<asid> gw=<url>: pull disabled (<reason>) — no stream`.
+///
+/// The third way a group produces no stream: the host switched polling off for this binding.
+pub const PULL_DISABLED: LedgerTemplate = LedgerTemplate(
+    "[aimail-pull] aggregate agent:{asid} gw={gateway}: pull disabled ({reason}) — no stream",
+);
+
 /// Every template the ledger may carry, for coverage checks and for `xtask freeze`.
-pub const ALL: [LedgerTemplate; 8] = [
+pub const ALL: [LedgerTemplate; 9] = [
     PULL_RECONCILE,
     PULL_GROUP,
     PULL_SKIP,
@@ -129,6 +136,7 @@ pub const ALL: [LedgerTemplate; 8] = [
     PULL_NO_BINDING,
     PULL_ALL_PAUSED,
     PULL_NO_KEY,
+    PULL_DISABLED,
 ];
 
 #[cfg(test)]

@@ -485,6 +485,38 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
     }
     serde_json::Value::Object(out).to_string()
 }
+/// One ledger line, rendered from the contract's template — the same names the Python binding takes.
+#[napi]
+pub fn ledger_line(name: String, fields_json: String) -> napi::Result<String> {
+    let fields = parse(&fields_json, "fields")?;
+    let pairs: Vec<(&str, &str)> = fields
+        .as_object()
+        .map(|object| {
+            object
+                .iter()
+                .filter_map(|(key, value)| value.as_str().map(|text| (key.as_str(), text)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let template = match name.as_str() {
+        "pull.reconcile" => aimail_contract::ledger::PULL_RECONCILE,
+        "pull.group" => aimail_contract::ledger::PULL_GROUP,
+        "pull.skip" => aimail_contract::ledger::PULL_SKIP,
+        "pull.ack" => aimail_contract::ledger::PULL_ACK,
+        "pull.auth_fatal" => aimail_contract::ledger::PULL_AUTH_FATAL,
+        "pull.no_binding" => aimail_contract::ledger::PULL_NO_BINDING,
+        "pull.all_paused" => aimail_contract::ledger::PULL_ALL_PAUSED,
+        "pull.no_key" => aimail_contract::ledger::PULL_NO_KEY,
+        "pull.disabled" => aimail_contract::ledger::PULL_DISABLED,
+        other => {
+            return Err(napi::Error::from_reason(format!(
+                "unknown ledger template {other:?}"
+            )))
+        }
+    };
+    Ok(template.render(&pairs))
+}
+
 fn parse(text: &str, what: &str) -> napi::Result<serde_json::Value> {
     serde_json::from_str(text)
         .map_err(|error| napi::Error::from_reason(format!("{what} is not valid JSON: {error}")))

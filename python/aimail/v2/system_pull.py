@@ -14,25 +14,28 @@ creation, thread routing, and deciding whether a delivery was accepted.
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 from typing import Any, Callable, Dict, Optional
 
 import aimail_base as _base
+try:  # the kernel entry points (F5: one module imports the extension)
+    from .. import _ffi
+except ImportError:  # checkout context: python/aimail is on sys.path
+    import _ffi
+
 from . import binding as _binding
 from . import pull_client as _pull_client
 
 #: Consecutive 401/403 before the loop stops (parity: tssdk ``AUTH_FATAL_STREAK``).
 AUTH_FATAL_STREAK = 3
 
-#: Audit lines asserted by the L2 gate (S2/S4) — keep them byte-stable.
-RECONCILE_LINE = "[aimail-pull] SSE reconcile: %d gateway stream(s) from %d binding(s)"
-GROUP_LINE = ("[aimail-pull] aggregate agent:%s gw=%s members=[%s] (rep %s, %d/%d active)")
-SKIP_LINE = "[aimail-pull] skip %s: %s (mail stays pending)"
-ACK_LINE = "[aimail-pull] ack %d id(s) gw=%s"
-AUTH_FATAL_LINE = "[aimail-v2] auth fatal on gw=%s (status=%s, streak=%d) — stream stopped"
-NO_BINDING_LINE = ("[aimail-pull] no agent-scope binding — polling not started "
-                   "(push path unchanged; address-code activation enables it)")
+#: Audit lines are the kernel's templates (`aimail-contract::ledger`), rendered here — a host
+#: chooses where a line goes, never what it says.
+def _ledger(name: str, **fields) -> str:
+    """One audit line, rendered from the contract's template."""
+    return _ffi.ledger_line(name, json.dumps({k: str(v) for k, v in fields.items()}))
 
 
 class SystemPullHandle:
@@ -107,8 +110,8 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
     handle = SystemPullHandle(asid, gw, resolved)
     if not resolved.get("enabled"):
         handle.started = False
-        log("[aimail-pull] aggregate agent:%s gw=%s: pull disabled (%s) — no stream"
-            % (asid, gw, resolved.get("reason", "")))
+        log(_ledger("pull.disabled", asid=asid, gateway=gw,
+                    reason=resolved.get("reason", "")))
         return handle
 
 
@@ -153,7 +156,7 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
                                                           mail.get("email", ""), gw))
         cfg, skip = _binding.fresh_target(mail.get("email", ""), gw)
         if skip:
-            log(SKIP_LINE % (mail.get("email", ""), skip))
+            log(_ledger("pull.skip", email=mail.get("email", ""), reason=skip))
             return _binding.skip_result(skip)
         return on_email(cfg, mail)
 
@@ -181,11 +184,12 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
                 % (asid, gw, stats.get("pulled"), stats.get("acked"),
                    stats.get("errors"), stats.get("skipped")))
             if stats.get("acked"):
-                log(ACK_LINE % (stats["acked"], gw))
+                log(_ledger("pull.ack", count=stats["acked"], gateway=gw))
         except Exception as e:  # noqa: BLE001 — one group never takes the host down
             handle._fatal = str(e)
             if "auth" in str(e).lower():
-                log(AUTH_FATAL_LINE % (gw, getattr(e, "status", "n/a"), AUTH_FATAL_STREAK))
+                log(_ledger("pull.auth_fatal", gateway=gw,
+                            status=getattr(e, "status", "n/a"), streak=AUTH_FATAL_STREAK))
                 # The gateway is the authority on a binding's claims: it rejected this key, so the
                 # members stop being armable in this process (parity: tssdk poll-entry).
                 try:
@@ -203,9 +207,12 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
     handle._thread = threading.Thread(
         target=_run, name=thread_name or ("aimail-pull:agent:%s:%s" % (asid, gw)), daemon=True)
     handle._thread.start()
-    log(GROUP_LINE % (asid, gw, ",".join(str(m.get("email", "")) for m in members or []), rep,
-                      sum(1 for m in (members or []) if m.get("paused") is not True),
-                      len(members or [])))
+    log(_ledger("pull.group",
+                asid=asid, gateway=gw,
+                members=",".join(str(m.get("email", "")) for m in members or []),
+                rep=rep,
+                active=sum(1 for m in (members or []) if m.get("paused") is not True),
+                total=len(members or [])))
     return handle
 
 
@@ -231,21 +238,20 @@ def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], An
                  if asid else [])
     groups = _binding.group_by_gateway(groupable)
     armed = [g for g in groups.values() if _binding.representative(g)]
-    log(RECONCILE_LINE % (len(armed), len(active)))
+    log(_ledger("pull.reconcile", streams=len(armed), bindings=len(active)))
     if not groups:
-        log(NO_BINDING_LINE)
+        log(_ledger("pull.no_binding"))
         return []
     handles = []
     for (group_asid, gw), members in groups.items():
         rep = _binding.representative(members)
         if rep is None:
-            log("[aimail-pull] aggregate agent:%s gw=%s: all members paused — no stream (members: %s)"
-                % (group_asid, gw, ", ".join(str(m.get("email", "")) for m in members)))
+            log(_ledger("pull.all_paused", asid=group_asid, gateway=gw,
+                        members=", ".join(str(m.get("email", "")) for m in members)))
             continue
         key = str((api_key_for(rep) if api_key_for else rep.get("api_key")) or "")
         if not key:
-            log("[aimail-pull] aggregate agent:%s gw=%s: representative has no key — no stream"
-                % (group_asid, gw))
+            log(_ledger("pull.no_key", asid=group_asid, gateway=gw))
             continue
         handle = start_system_pull(
             agent_system_id=group_asid,
