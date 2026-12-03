@@ -28,7 +28,7 @@ import { listAgentConfigs } from './config.js'
 import { findBindingByEmail } from './address-code.js'
 import { listSystemDirs } from './system-config.js'
 import type { PollStats, PullDeliveryResult, RequestClient } from './address-code.js'
-import { startSystemPull } from './system-pull.js'
+import { startSystemPull, type SystemPullOptions } from './system-pull.js'
 import {
   bindingProvenance,
   isRefusedByGateway,
@@ -135,20 +135,9 @@ export async function countActiveAgentSystemBindings(
  * effect on the very next delivery — paused ⇒ skip('paused'), unknown
  * target ⇒ skip('unknown') (no throw, no error, mail left pending).
  */
-export interface StartAgentSystemGroupsOptions {
-  onEmail: (cfg: AgentConfig, mail: PulledMail) => void | Promise<void | PullDeliveryResult>
-  env?: NodeJS.ProcessEnv
-  overrides?: AgentPullOverrides
-  log?: (line: string) => void
-  /** Test seam: build the aggregate client for a group (rep). */
-  clientFor?: (rep: AgentConfig) => RequestClient
-  /** Test seam: the kernel service for one binding (the loop's transport is the kernel's now). */
-  serviceFor?: (rep: AgentConfig) => import('../native.js').KernelPullService | undefined
-}
-
 export async function startAgentSystemGroups(
   pool: readonly AgentConfig[],
-  opts: StartAgentSystemGroupsOptions,
+  opts: StartAgentPullEntriesOptions,
 ): Promise<AgentPullHandle[]> {
   const log = opts.log ?? ((line: string) => console.log(line))
   const env = opts.env ?? process.env
@@ -401,41 +390,52 @@ export interface StartAgentPullEntriesOptions {
   log?: (line: string) => void
   /** Test seam: build the request client for a binding. */
   clientFor?: (cfg: AgentConfig) => RequestClient
+  /**
+   * An explicit pool (a host that already enumerated this profile's members). Present ⇒ these are
+   * the bindings to arm and `systemId`/`onlyEmail` are NOT re-enumerated: enumeration and an
+   * explicit pool are two answers to the same question, never cumulative.
+   */
+  pool?: readonly AgentConfig[]
 }
 
 /** Options for one binding (same knobs as the batch starter, minus enumeration). */
-export type StartAgentPullEntryOptions = Omit<StartAgentPullEntriesOptions, 'systemId' | 'onlyEmail'>
+export type StartAgentPullEntryOptions = Omit<
+  StartAgentPullEntriesOptions,
+  'systemId' | 'onlyEmail' | 'pool'
+>
+/**
+ * The ONE entry a host calls to receive mail: arm this resolved group (`SystemPullOptions` shape) or
+ * what this profile owns (`pool`, else enumerated from `systemId`/`onlyEmail`). Both answer
+ * `AgentPullHandle[]`, so a host never has to know which layer ran — three entries is how pi ended up
+ * outside a change made one layer up. Every loop knob is an option field, `logEmail`/`serviceFor`
+ * included: a bare extra parameter is how a host ends up unable to pass the one that matters.
+ */
+export type StartAgentPullOptions = StartAgentPullEntriesOptions | SystemPullOptions
 
+/** Arm one resolved group (`gatewayUrl` present) or what this profile owns — one entry, one shape. */
+export async function startAgentPull(opts: StartAgentPullOptions): Promise<AgentPullHandle[]> {
+  if (!('gatewayUrl' in opts)) return await startAgentPullEntries(opts)
+  const handle = await startSystemPull(opts)
+  return [
+    {
+      email: `agent:${opts.systemId}`,
+      started: true,
+      reason: 'enabled',
+      intervalMs: opts.intervalMs ?? DEFAULT_PULL_INTERVAL_MS,
+      limit: opts.limit ?? DEFAULT_PULL_LIMIT,
+      stop: handle.stop,
+      done: handle.done as Promise<PollStats>,
+      stats: () => handle.stats(),
+    },
+  ]
+}
 
 /**
- * Start pull loops for the agent-scope bindings, delivering into the
- * caller's inbound chain. Returns the handles (empty ⇒ nothing enabled,
- * which is the push/systems case) — never throws for the disabled case.
- *
- * BRANCH GUARD (V2, plan §6.5): V2 bindings (agent_system_id) ALWAYS pull
- * through the AgentSystemId aggregate — `startAgentSystemGroups`, one stream
- * per (AgentSystemId, Gateway), never per binding. V1 bindings keep the
- * legacy per-binding loop. This closes the pre-V2 back doors: the scoped
- * fan-out branch and the unscoped single-binding branch could each start a
- * per-binding loop for a V2 binding (a second stream for the same group).
- *
- * `onlyEmail` (the host declares itself single-agent): empty/undefined ⇒ no
- * filter (a scoped call is a declared fan-out); non-empty ⇒ exactly ONE loop
- * for the matching address (case-insensitive, deduped over copied files);
- * zero matches ⇒ loud log + NO loop (never a silent fallback to the full
- * scan).
- *
- * An UNSCOPED call (`systemId` empty ⇒ the profile's pointer is missing)
- * forbids a silent full-scan fan-out (task-3 O1) for V1: without `onlyEmail`
- * exactly ONE V1 agent-scope binding on disk is unambiguous and starts; two
- * or more ⇒ loud log + NO loop. V2 is unaffected by the refusal (grouping is
- * self-scoped by AgentSystemId) but is still scoped to THIS profile's
- * AgentSystemId — other profiles' V2 bindings are never replayed into this
- * profile's inbound.
- *
- * Every started loop emits one audit line (py/TS verbatim):
- * `[aimail-pull] pull scope: system=<sid> email=<email> fanout=<true|false>`;
- * a group stream emits the A' audit line (members + rep, plan §6.6).
+ * Arm what this profile owns. BRANCH GUARD (plan §6.5): a V2 binding (`agent_system_id`) always
+ * pulls through the (AgentSystemId, Gateway) aggregate — one stream per group, never per binding;
+ * V1 bindings have no aggregate and are told to re-activate. `onlyEmail` pins the fan-out to one
+ * address (zero matches ⇒ loud log + no loop, never a silent full scan). Every started loop emits
+ * the audit line `[aimail-pull] pull scope: … fanout=<bool>`.
  */
 export async function startAgentPullEntries(
   opts: StartAgentPullEntriesOptions,
@@ -523,7 +523,11 @@ export async function startAgentPullEntries(
     }
   }
 
-  if (opts.systemId) {
+  if (opts.pool) {
+    // An explicit pool: the host already enumerated this profile's members, so arm their groups and
+    // stop — enumeration is the alternative answer, never an additional one.
+    await startGroups([...opts.pool])
+  } else if (opts.systemId) {
     if (only) {
       // Host declared single-agent: pin to the one matching address.
       const pool = (await listAgentConfigs(opts.systemId)).filter(isAgentScopeBinding)

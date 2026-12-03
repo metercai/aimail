@@ -19,13 +19,11 @@ import type { KernelDelivery } from '../native.js'
 import {
   routeAddressFromHeaders,
   logAimailDispatch,
-  startAgentPullEntries,
+  startAgentPull,
   loadAgentConfig,
   listAgentConfigs,
   listSystemDirs,
-  startSystemPull,
   resolveAgentPullSettings,
-  startAgentSystemGroups,
   freshDeliveryTarget,
   countActiveAgentSystemBindings,
   AGENT_SCOPE_SYSTEM_PREFIX,
@@ -388,7 +386,7 @@ export async function deliverInbound(
  * very same chain pushed mail takes.
  *
  * Not started for system/bridge bindings (those are push-served) — the
- * decision is mail-core's (`startAgentPullEntries`), never re-implemented
+ * decision is mail-core's (`startAgentPull`), never re-implemented
  * here. Returns the handles; the host stops them on its own shutdown (the
  * timers are unref'd, so the process can always exit).
  */
@@ -435,7 +433,7 @@ async function deliverPulled(
  *     sibling pool (0 stream if empty, else the group aggregate, pointer
  *     excluded); active ⇒ the existing tier-2 stream with settings + the
  *     delivery-level fresh lookup;
- *   - else ⇒ no-pointer fallback: startAgentPullEntries (branch guard: V2
+ *   - else ⇒ no-pointer fallback: startAgentPull (branch guard: V2
  *     aggregate groups / V1 per-binding, plan §6.5).
  */
 async function startInboundPullInner(
@@ -505,24 +503,20 @@ async function startInboundPullInner(
         )
         return []
       }
-      const handles = await startAgentSystemGroups(pool, {
+      return await startAgentPull({
+        pool,
+        // The entry's own group audit line names the members and the representative (plan §6.6).
         onEmail: (_cfg, mail) => deliverPulled(api, mail),
         ...(opts.log ? { log: opts.log } : {}),
         ...(opts.env ? { env: opts.env } : {}),
         ...(opts.overrides ? { overrides: opts.overrides } : {}),
         ...(opts.clientFor ? { clientFor: opts.clientFor } : {}),
       })
-      opts.log?.(
-        `[aimail-pull] pointer agent:${ptrCfg.email} paused — aggregate via ` +
-          `agent:${asid} gw=${ptrCfg.gateway_url} ` +
-          `members=[${pool.map((m) => m.email).join(', ')}] (pointer excluded)`,
-      )
-      return handles
     }
     // Normal branch: the pointer address is active — the existing tier-2
     // aggregate stream (rep = pointer), now wired with the resolved settings
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
-    const h = await startSystemPull({
+    return await startAgentPull({
       systemId: ptrCfg.email,
       agentSystemId: ptrCfg.agent_system_id ?? (await getAgentSystemId()),
       gatewayUrl: ptrCfg.gateway_url,
@@ -532,7 +526,7 @@ async function startInboundPullInner(
       intervalMs: settings.intervalMs,
       limit: settings.limit,
       mode: settings.mode,
-      onEmail: async (mail) => {
+      onEmail: async (mail: KernelDelivery) => {
         // Delivery-level fresh lookup (P0-6): a runtime pause/archive takes
         // effect on the very next delivery — paused ⇒ skip('paused'),
         // unknown ⇒ skip('unknown') (typed result, not a throw).
@@ -541,14 +535,8 @@ async function startInboundPullInner(
         await deliverPulled(api, mail)
       },
     })
-    return [{
-      email: `agent:${ptrCfg.email}`, started: true, reason: 'enabled',
-      intervalMs: settings.intervalMs, limit: settings.limit,
-      stop: h.stop, done: h.done as Promise<import('../core/index.js').PollStats>,
-      stats: () => h.stats(),
-    }]
   }
-  return await startAgentPullEntries({
+  return await startAgentPull({
     systemId: opts.systemId ?? ptr.system_id ?? '',
     ...(opts.log ? { log: opts.log } : {}),
     ...(opts.env ? { env: opts.env } : {}),

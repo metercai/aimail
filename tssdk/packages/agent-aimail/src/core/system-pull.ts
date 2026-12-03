@@ -39,6 +39,8 @@ export interface SystemPullOptions {
   apiKey: string
   onEmail: (mail: SystemPullMail) => void | Promise<void | PullDeliveryResult>
   log?: (line: string) => void
+  /** Ledger owner for the transport events this loop writes; defaults to `systemId`. */
+  logEmail?: string
   client?: RequestClient
   /** Test seam: the kernel service (production omits it; the loop builds one). */
   serviceFor?: (gatewayUrl: string, apiKey: string) => import('../native.js').KernelPullService | undefined
@@ -92,9 +94,10 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     else signal.addEventListener('abort', onAbort, { once: true })
   }
   const stats: PollStats = { pulled: 0, acked: 0, errors: 0 }
-  // Transport events (stream_end / poll_round / poll_error) go to the account's ledger: `systemId`
-  // is the address for the agent-scope hosts, so the audit line lands next to the mail it concerns.
-  const logEmail = opts.systemId
+  // Transport events (stream_end / poll_round / poll_error) go to the account's ledger: for the
+  // agent-scope hosts `systemId` IS the address, so the audit line lands next to the mail it
+  // concerns; a hub whose representative differs from the address it logs names it with `logEmail`.
+  const logEmail = opts.logEmail ?? opts.systemId
   const seam = opts.serviceFor?.(opts.gatewayUrl ?? '', opts.apiKey ?? '')
   const done = startPolling(
     client,

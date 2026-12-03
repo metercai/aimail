@@ -24,14 +24,13 @@ import {
 } from './preprocess.js'
 import { onBindingCreated } from './binding-hooks.js'
 import {
-  startAgentPullEntries,
+  startAgentPull,
   stopAgentPullEntries,
   isV2AgentScopeBinding,
   type AgentPullHandle,
   type StartAgentPullEntryOptions,
   type AgentPullOverrides,
   type PulledMail,
-  type StartAgentPullEntriesOptions,
 } from './poll-entry.js'
 import { AGENT_TOOL_DEFS, type MailToolDef } from './tool-registry.js'
 import type { AgentConfig, EnrichedPayload } from './types.js'
@@ -134,8 +133,7 @@ export interface AgentLevelOptions {
   env?: NodeJS.ProcessEnv | undefined
   overrides?: AgentPullOverrides | undefined
   log?: ((line: string) => void) | undefined
-  /** Test seam: build the request client for a binding. */
-  clientFor?: StartAgentPullEntriesOptions['clientFor'] | undefined
+  clientFor?: StartAgentPullEntryOptions['clientFor'] | undefined
 }
 
 export interface AgentLevelRuntime {
@@ -174,21 +172,21 @@ export async function startAgentLevel(
   if (opts.clientFor !== undefined) entryOpts.clientFor = opts.clientFor
   if (opts.serviceFor !== undefined) entryOpts.serviceFor = opts.serviceFor
 
-  const handles = await startAgentPullEntries(entryOpts)
+  const handles = await startAgentPull(entryOpts)
 
   // Hot-add: the normal agent-level order is "host boots (0 bindings) →
   // activation later". Start a loop for the binding the moment it is persisted.
   //
   // V2 (P1-1, plan §6.5): a V2 binding must pull through the (AgentSystemId,
   // Gateway) aggregate, so a V2 hot-add RE-ARMS the pool (stop every handle +
-  // startAgentPullEntries re-scans ⇒ the new asid group joins, or the existing
+  // startAgentPull re-scans ⇒ the new asid group joins, or the existing
   // group expands) — there is no per-binding entry any more (the per-address pull endpoints were
   // retired on 2026-11-26). Same mechanism the hosts use in their onBindingCreated.
   const off = onBindingCreated(async (cfg: AgentConfig) => {
     if (isV2AgentScopeBinding(cfg)) {
       stopAgentPullEntries(handles)
       handles.length = 0
-      for (const h of await startAgentPullEntries(entryOpts as StartAgentPullEntriesOptions)) {
+      for (const h of await startAgentPull(entryOpts)) {
         handles.push(h)
       }
       return

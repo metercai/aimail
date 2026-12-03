@@ -20,10 +20,6 @@ import {
   saveAgentConfig,
   findBindingByEmail,
   setBindingPaused,
-  startAgentSystemGroups,
-  startAgentPullEntries,
-  startAgentLevel,
-  startSystemPull,
   fireBindingCreated,
   resetAgentSystemIdForTests,
   PullAuthError,
@@ -31,6 +27,13 @@ import {
   type GatewayResponse,
   type RequestClient,
 } from '../../src/core/index.js'
+
+// Internal pull layers (one host-visible entry: `startAgentPull`) — this suite measures them directly.
+import {
+  startAgentSystemGroups,
+  startAgentPullEntries,
+} from '../../src/core/poll-entry.js'
+import { startSystemPull } from '../../src/core/system-pull.js'
 
 const V1_SID = `${AGENT_SCOPE_SYSTEM_PREFIX}e2e`
 const ASID = 'asid_test_0001'

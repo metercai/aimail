@@ -26,7 +26,6 @@ import {
   DEFAULT_PULL_LIMIT,
   isAgentScopeBinding,
   resolveAgentPullSettings,
-  startAgentPullEntries,
   stopAgentPullEntries,
   resetAgentSystemIdForTests,
   saveAgentConfig,
@@ -34,6 +33,10 @@ import {
   type GatewayResponse,
   type RequestClient,
 } from '../../src/core/index.js'
+
+// The pull loops are internal now (one host-visible entry: `startAgentPull`); this suite drives the
+// layer it measures directly.
+import { startAgentPullEntries } from '../../src/core/poll-entry.js'
 import { scripted } from '../helpers/scripted.js'
 
 /** An address-code binding (the only kind that polls). */

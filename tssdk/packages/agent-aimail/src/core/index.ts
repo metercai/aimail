@@ -48,7 +48,6 @@ export {
   restoreBinding,
   clearPointerIfEmailMatch,
   BINDING_ARCHIVED_SUFFIX,
-  startPolling,
   PullAuthError,
   AUTH_FATAL_STREAK,
 } from './address-code.js'
@@ -95,9 +94,7 @@ export {
   isV1AgentScopeBinding,
   isV2AgentScopeBinding,
   resolveAgentPullSettings,
-  startAgentPullEntries,
-  stopAgentPullEntries,
-  startAgentSystemGroups,
+  startAgentPull,
   buildAgentSystemClient,
   freshDeliveryTarget,
   deliverySkipCheck,
@@ -111,7 +108,6 @@ export type {
   PulledMail,
   PullInboundDelivery,
   StartAgentPullEntriesOptions,
-  StartAgentSystemGroupsOptions,
 } from './poll-entry.js'
 export type {
   RequestClient,
@@ -199,7 +195,5 @@ export { logAimailDispatch } from './log.js'
 export { onBindingCreated, fireBindingCreated, onBindingRemoved, fireBindingRemoved, type BindingCreatedHook, type BindingRemovedHook } from './binding-hooks.js'
 
 export { packageResourcesRoot } from './resources-root.js'
-export { startSystemPull } from './system-pull.js'
-export type { SystemPullMail, SystemPullOptions, SystemPullHandle } from './system-pull.js'
 
 export { getAgentSystemId, deriveAgentSystemId, setAgentHomeResolver, resetAgentSystemIdForTests } from './agent-system-id.js'

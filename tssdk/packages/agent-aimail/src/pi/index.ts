@@ -23,7 +23,7 @@ import * as path from 'node:path'
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { kernel, type KernelDelivery } from '../native.js'
-import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPullEntries, startSystemPull, startAgentSystemGroups, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
+import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPull, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
 import { countActiveAgentSystemBindings } from '../core/index.js'
 import { setAgentHomeResolver } from '../core/index.js'
 import { resolveByRecipient } from '../mail/index.js'
@@ -130,7 +130,7 @@ export async function deliverPiInbound(
  * path (the gateway stores webhook_url=NULL for it), so this long-lived session
  * fetches its own mail on a timer. Pulled mail enters `deliverPiInbound`: the
  * very same chain pushed mail takes. Never started for system/bridge bindings —
- * the decision lives in mail-core (`startAgentPullEntries`).
+ * the decision lives in mail-core (`startAgentPull`).
  */
 async function startInboundPullInner(
   pi: ExtensionAPI,
@@ -200,24 +200,21 @@ async function startInboundPullInner(
         )
         return []
       }
-      const handles = await startAgentSystemGroups(pool, {
+      return await startAgentPull({
+        pool,
+        // The entry's own group audit line names the members and the representative (plan §6.6), so
+        // pi does not restate it here: one log line per decision, written by the layer that decided.
         onEmail: (_cfg, mail) => deliverPiPulled(pi, mail),
         ...(opts.log ? { log: opts.log.info } : {}),
         ...(opts.env ? { env: opts.env } : {}),
         ...(opts.overrides ? { overrides: opts.overrides } : {}),
         ...(opts.clientFor ? { clientFor: opts.clientFor } : {}),
       })
-      opts.log?.info(
-        `[aimail-pull] pointer agent:${ptrCfg.email} paused — aggregate via ` +
-          `agent:${asid} gw=${ptrCfg.gateway_url} ` +
-          `members=[${pool.map((m) => m.email).join(', ')}] (pointer excluded)`,
-      )
-      return handles
     }
     // Normal branch: the pointer address is active — the existing tier-2
     // aggregate stream (rep = pointer), now wired with the resolved settings
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
-    const h = await startSystemPull({
+    return await startAgentPull({
       systemId: ptrCfg.email,
       agentSystemId: ptrCfg.agent_system_id ?? (await getAgentSystemId()),
       gatewayUrl: ptrCfg.gateway_url,
@@ -227,7 +224,7 @@ async function startInboundPullInner(
       intervalMs: settings.intervalMs,
       limit: settings.limit,
       mode: settings.mode,
-      onEmail: async (mail) => {
+      onEmail: async (mail: KernelDelivery) => {
         // Delivery-level fresh lookup (P0-6): a runtime pause/archive takes
         // effect on the very next delivery — paused ⇒ skip('paused'),
         // unknown ⇒ skip('unknown') (typed result, not a throw).
@@ -236,13 +233,8 @@ async function startInboundPullInner(
         await deliverPiPulled(pi, mail)
       },
     })
-    return [{
-      email: `agent:${ptrCfg.email}`, started: true, reason: 'enabled',
-      intervalMs: settings.intervalMs, limit: settings.limit,
-      stop: h.stop, done: h.done as Promise<import('../core/index.js').PollStats>, stats: () => h.stats(),
-    }]
   }
-  return await startAgentPullEntries({
+  return await startAgentPull({
     systemId: opts.systemId ?? ptr.system_id ?? '',
     // Pi is a single-agent host: pin the pull to the pointer's own address
     // (never fan out over other addresses in the shared system).
