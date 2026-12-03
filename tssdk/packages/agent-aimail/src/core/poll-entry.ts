@@ -185,6 +185,7 @@ export async function startAgentSystemGroups(
       ...(opts.log ? { log: opts.log } : {}),
       ...(opts.clientFor ? { client: client } : {}),
       ...(opts.serviceFor ? { serviceFor: () => opts.serviceFor?.(rep) } : {}),
+      ...(opts.home ? { home: opts.home } : {}),
       intervalMs: settings.intervalMs,
       limit: settings.limit,
       mode: settings.mode,
@@ -388,6 +389,8 @@ export interface StartAgentPullEntriesOptions {
   clientFor?: (cfg: AgentConfig) => RequestClient
   /** Explicit pool (a host that already enumerated its members): arm these, do not re-enumerate. */
   pool?: readonly AgentConfig[]
+  /** Where this profile's bindings live (default `~/.aimail`); see `StartPollingOptions.home`. */
+  home?: string
 }
 
 /** Options for one binding (same knobs as the batch starter, minus enumeration). */
@@ -396,12 +399,11 @@ export type StartAgentPullEntryOptions = Omit<
   'systemId' | 'onlyEmail' | 'pool'
 >
 /**
- * The ONE entry a host calls: arm this resolved group (`SystemPullOptions`) or what this profile owns
- * (`pool`, else enumerated from `systemId`/`onlyEmail`); both answer `AgentPullHandle[]`.
+ * The ONE entry a host calls: arm a resolved group (`SystemPullOptions`) or what this profile owns
+ * (`pool`/`systemId`/`onlyEmail`); both answer `AgentPullHandle[]`.
  */
 export type StartAgentPullOptions = StartAgentPullEntriesOptions | SystemPullOptions
 
-/** Arm one resolved group (`gatewayUrl` present) or what this profile owns — one entry, one shape. */
 export async function startAgentPull(opts: StartAgentPullOptions): Promise<AgentPullHandle[]> {
   if (!('gatewayUrl' in opts)) return await startAgentPullEntries(opts)
   const handle = await startSystemPull(opts)
@@ -421,11 +423,8 @@ export async function startAgentPull(opts: StartAgentPullOptions): Promise<Agent
 }
 
 /**
- * Arm what this profile owns. BRANCH GUARD (plan §6.5): a V2 binding (`agent_system_id`) always
- * pulls through the (AgentSystemId, Gateway) aggregate — one stream per group, never per binding;
- * V1 bindings have no aggregate and are told to re-activate. `onlyEmail` pins the fan-out to one
- * address (zero matches ⇒ loud log + no loop, never a silent full scan). Every started loop emits
- * the audit line `[aimail-pull] pull scope: … fanout=<bool>`.
+ * Arm what this profile owns. A V2 binding always pulls through the (AgentSystemId, Gateway)
+ * aggregate — one stream per group, never per binding; V1 has no aggregate and is told to re-activate.
  */
 export async function startAgentPullEntries(
   opts: StartAgentPullEntriesOptions,
@@ -464,8 +463,7 @@ export async function startAgentPullEntries(
     const out: AgentConfig[] = []
     for (const c of pool) {
       if (c.agent_system_id !== asid) {
-        // Another profile's address: not armed here, and said out loud — a silent skip looked exactly
-        // like "pull disabled".
+        // Another profile's address: not armed here, said out loud (a silent skip looked like "disabled").
         log(`[aimail-pull] ${c.email}: agent_system_id ${c.agent_system_id ?? ''} != ${asid} — not armed here`)
         continue
       }

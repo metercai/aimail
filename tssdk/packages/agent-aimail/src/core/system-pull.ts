@@ -59,6 +59,8 @@ export interface SystemPullOptions {
    * not only when the loop goes fatal at AUTH_FATAL_STREAK.
    */
   onAuthFailure?: (status: number, streak: number) => void
+  /** Where this profile's bindings live (default `~/.aimail`); see `StartPollingOptions.home`. */
+  home?: string
 }
 
 export interface SystemPullHandle {
@@ -106,6 +108,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     {
       stats,
       ...(seam ? { service: seam } : {}),
+      ...(opts.home ? { home: opts.home } : {}),
       signal: controller.signal,
       ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
       ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
