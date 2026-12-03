@@ -40,21 +40,15 @@ use crate::pull_machine::{Effect, Event, Mode, PullMachine};
 use crate::pull_run::{Frame, Link, PollAnswer, ProbeAnswer, RawDelivery, StreamAnswer};
 use crate::sse::{SseEvent, SseReader};
 
-/// Where the gateway's pull endpoints live.
-pub const PENDING_PATH: &str = "/api/v1/admin/pending";
-/// The ack endpoint.
-pub const ACK_PATH: &str = "/api/v1/admin/pending/ack";
 /// Where a pong goes: the ordinary send endpoint (the gateway's interception routes a
 /// `__aimail_pong__:` subject back to the ping instead of out to a recipient).
 pub const SEND_PATH: &str = "/api/v1/send";
-/// The event-stream endpoint.
-pub const STREAM_PATH: &str = "/api/v1/pull/stream";
 /// The V2 aggregate endpoints: one stream per AgentSystemId, one batch per address.
 ///
-/// The gateway retired the per-address/per-system pull endpoints (they answer 410
-/// `pull_scope_retired`), so an address whose binding carries an `AgentSystemId` must pull here, with
-/// that id and its anchor claim on every leg. The `admin` paths above stay for gateways that predate
-/// the retirement — the loop picks by what the binding has, not by a version string.
+/// These are the ONLY pull paths. The per-address / system-scope surface was retired on the gateway
+/// (410 `pull_scope_retired`, owner ruling 2026-11-26) and is gone from here too: a binding without an
+/// `AgentSystemId` has no pull surface, so the SDKs refuse it and tell the operator to re-activate
+/// instead of arming a stream that would 410.
 pub const AGENT_SYSTEM_PENDING_PATH: &str = "/api/v1/agent-system/pending";
 /// The aggregate ack endpoint.
 pub const AGENT_SYSTEM_ACK_PATH: &str = "/api/v1/agent-system/pending/ack";
@@ -1590,34 +1584,22 @@ fn signed_headers(
 }
 
 impl ServiceConfig {
-    /// The pull surface this binding uses: the aggregate one when it carries an `AgentSystemId`.
+    /// The pull surface. There is exactly one: the AgentSystemId aggregate.
     #[must_use]
     pub fn pending_path(&self) -> &'static str {
-        if self.agent_system_id.is_empty() {
-            PENDING_PATH
-        } else {
-            AGENT_SYSTEM_PENDING_PATH
-        }
+        AGENT_SYSTEM_PENDING_PATH
     }
 
     /// The ack counterpart of [`Self::pending_path`].
     #[must_use]
     pub fn ack_path(&self) -> &'static str {
-        if self.agent_system_id.is_empty() {
-            ACK_PATH
-        } else {
-            AGENT_SYSTEM_ACK_PATH
-        }
+        AGENT_SYSTEM_ACK_PATH
     }
 
     /// The stream counterpart of [`Self::pending_path`].
     #[must_use]
     pub fn stream_path(&self) -> &'static str {
-        if self.agent_system_id.is_empty() {
-            STREAM_PATH
-        } else {
-            AGENT_SYSTEM_STREAM_PATH
-        }
+        AGENT_SYSTEM_STREAM_PATH
     }
 }
 
@@ -3396,14 +3378,17 @@ mod scenarios {
     }
 
     #[test]
-    fn a_pre_v2_binding_keeps_the_admin_surface() {
+    fn the_retired_admin_pull_surface_is_gone() {
+        // Per-address / system-scope pull was retired on the gateway (410) and is now absent here as
+        // well: there is no fallback path, so a binding without an AgentSystemId cannot be aimed at a
+        // surface that no longer exists — the SDKs refuse such a binding and say "re-activate".
         let config = config_from_json(
             &serde_json::json!({ "base_url": "http://gw.test", "api_key": "k" }).to_string(),
         )
         .expect("config");
-        assert_eq!(config.pending_path(), PENDING_PATH);
-        assert_eq!(config.ack_path(), ACK_PATH);
-        assert_eq!(config.stream_path(), STREAM_PATH);
+        assert_eq!(config.pending_path(), AGENT_SYSTEM_PENDING_PATH);
+        assert_eq!(config.ack_path(), AGENT_SYSTEM_ACK_PATH);
+        assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
         assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
     }

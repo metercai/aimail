@@ -37,10 +37,8 @@ def _cfg(**over):
 def test_aggregate_client_carries_paths_and_header():
     client = pull_client_mod.build_agent_system_client("http://gw", "sk-x", ASID, identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is True
-    assert client.stream_path == "/api/v1/agent-system/pending/stream"
-    assert client.pending_path == "/api/v1/agent-system/pending"
-    assert client.ack_path == "/api/v1/agent-system/pending/ack"
-    headers = client.signed_headers("GET", client.stream_path, b"")
+    # The paths are the kernel's (one surface); the id is what this layer must carry.
+    headers = client.signed_headers("GET", "/api/v1/agent-system/pending/stream", b"")
     assert headers.get("X-Agent-System-Id") == ASID
     assert headers.get("X-Api-Identity") == "a@test.local"
 
@@ -49,7 +47,6 @@ def test_legacy_client_is_unchanged():
     """A plain client keeps the V1 paths — the override must be opt-in, not a default."""
     client = tools._GatewayClient("http://gw", "sk-x", identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is False
-    assert client.stream_path == tools.PULL_STREAM_PATH
     assert "X-Agent-System-Id" not in client.signed_headers("GET", "/x", b"")
 
 

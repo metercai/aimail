@@ -89,9 +89,6 @@ def _await_if_needed(fn: Callable, arg: Any) -> Any:
             loop.close()
 
 
-#: `GET` path of the SSE endpoint (also the signature path component).
-PULL_STREAM_PATH = "/api/v1/admin/pending/stream"
-
 
 # ── Address-code failure feedback (design 2026-11-03 §1) ────────────────────
 # The gateway's raw HTTP status → a stable error_code + a behaviour hint, so
@@ -143,23 +140,16 @@ def _activate_failure_envelope(result: dict) -> dict:
 
 class _GatewayClient:
     def __init__(self, gateway_url: str, api_key: str, timeout: int = 30,
-                 identity: str = "", *, stream_path: str = "",
-                 pending_path: str = "", ack_path: str = "",
-                 extra_headers: Optional[Dict[str, str]] = None):
+                 identity: str = "", *, extra_headers: Optional[Dict[str, str]] = None):
         self.gateway_url = gateway_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
-        # v1 signature identity: the key's email (address-scoped) or its
-        # system_id (system-level). Sent as X-Api-Identity; the raw key stays
-        # offline and only the derived signature crosses the wire.
+        # v1 signature identity: the key's email (address-scoped) or its system_id (system-level).
+        # Sent as X-Api-Identity; the raw key stays offline and only the derived signature crosses
+        # the wire. The retired per-address pull paths are gone: the kernel owns the only pull
+        # surface, and `X-Agent-System-Id` in `extra_headers` is what selects it.
         self.identity = identity
-        # V2 aggregation (parity: TS GatewayClient opts): the aggregate pull lives under
-        # different paths and needs an extra header. Overriding them here — and ONLY
-        # here — is what keeps a second hand-built client from silently hitting the
-        # per-address endpoint (that was QA defect B2 on the TS side).
-        self.stream_path = stream_path or PULL_STREAM_PATH
-        self.pending_path = pending_path or "/api/v1/admin/pending"
-        self.ack_path = ack_path or "/api/v1/admin/pending/ack"
+        self.extra_headers: Dict[str, str] = dict(extra_headers or {})
         self.extra_headers: Dict[str, str] = dict(extra_headers or {})
 
 
@@ -613,6 +603,14 @@ class _GatewayClient:
                 if isinstance(result, dict) and str(result.get("status", "")) == "skip":
                     stats["skipped"] += 1
                     verdict = {"status": "skipped", "reason": str(result.get("reason", ""))}
+                elif isinstance(result, dict) and str(result.get("status", "")) in (
+                    "rejected", "deferred", "intercepted",
+                ):
+                    # Only `accepted` — or silence — may ack; a host that could not deliver leaves the
+                    # mail pending (§7.2), otherwise "not delivered" becomes mail loss.
+                    stats["errors"] += 1
+                    verdict = {"status": "failed",
+                               "detail": str(result.get("detail") or result.get("status") or "")}
                 else:
                     stats["pulled"] += 1
                     verdict = {"status": "accepted"}

@@ -1879,9 +1879,11 @@ def start_agent_pull_entry(cfg: dict, on_email, env=None, overrides=None,
             client = client_for(cfg)
         else:
             from aimail_tools import _GatewayClient
-            client = _GatewayClient(str(cfg.get("gateway_url") or ""),
-                                    str(cfg.get("api_key") or ""),
-                                    timeout=timeout, identity=email)
+            # Only pull surface left (per-address retired): the kernel picks it from agent_system_id.
+            asid = str(cfg.get("agent_system_id") or "").strip()
+            hdrs = {"X-Agent-System-Id": asid} if asid else None
+            client = _GatewayClient(str(cfg.get("gateway_url") or ""), str(cfg.get("api_key") or ""),
+                                    timeout=timeout, identity=email, extra_headers=hdrs)
     except Exception as e:  # noqa: BLE001 — single binding failure does not drag down the rest
         log("[aimail-pull] %s: client build failed (%s) — binding skipped"
             % (email, e))

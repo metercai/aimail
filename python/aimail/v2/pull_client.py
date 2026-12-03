@@ -47,9 +47,6 @@ def build_agent_system_client(gateway_url: str, api_key: str, agent_system_id: s
         api_key,
         timeout=int(timeout if timeout is not None else PULL_HTTP_TIMEOUT_S),
         identity=identity,
-        stream_path=AGENT_SYSTEM_STREAM_PATH,
-        pending_path=AGENT_SYSTEM_PENDING_PATH,
-        ack_path=AGENT_SYSTEM_ACK_PATH,
         extra_headers={
             AGENT_SYSTEM_HEADER: asid,
             # The anchor identifier the gateway recorded at activation (`email;sha256`, comma
@@ -72,10 +69,7 @@ def _anchor_headers(members) -> dict:
 
 def is_aggregate_client(client) -> bool:
     """True when a client is wired for aggregation (used by tests and host asserts)."""
-    paths = (getattr(client, "stream_path", ""), getattr(client, "pending_path", ""),
-             getattr(client, "ack_path", ""))
+    # The path is the kernel's choice now (one surface: the aggregate); what marks a client as
+    # aggregate is the id it carries, because that is what the gateway authorizes per leg.
     headers = getattr(client, "extra_headers", {}) or {}
-    return (paths[0] == AGENT_SYSTEM_STREAM_PATH
-            and paths[1] == AGENT_SYSTEM_PENDING_PATH
-            and paths[2] == AGENT_SYSTEM_ACK_PATH
-            and bool(headers.get(AGENT_SYSTEM_HEADER)))
+    return bool(headers.get(AGENT_SYSTEM_HEADER))
