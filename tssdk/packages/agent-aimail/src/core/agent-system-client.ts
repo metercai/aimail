@@ -1,30 +1,18 @@
 /**
  * agent-system-client.ts — the ONE constructor for the AgentSystemId aggregate client.
  *
- * Every aggregate pull (SSE stream, long-poll, ack) must carry BOTH headers:
- *   `X-Agent-System-Id` — which group is being pulled;
- *   `X-Aimail-Anchor`   — `email;sha256(anchor)` for every address of that group (contract §7.1).
+ * Every leg (SSE stream, long-poll, ack) carries BOTH headers: `X-Agent-System-Id` (which group) and
+ * `X-Aimail-Anchor` (`email;sha256(anchor)` for every address of it, contract §7.1). Hand-built
+ * second clients are how dsh reached zero delivery while its anchor was recorded (403 mismatch,
+ * silent backoff), so this constructor also resolves the group's members itself.
  *
- * Why this file exists (2026-11-25, L2 defect 1): the anchor header was written into this
- * constructor only, and two other places built their own client by hand —
- *   * `dsh/mail-hub.ts` (its own SSE loop + drain)  ⇒ dsh went to ZERO delivery the moment its
- *     address had a recorded anchor: the gateway answers 403 `anchor_mismatch`, the stream backs
- *     off silently and nothing is ever pulled;
- *   * `core/system-pull.ts` (pi and openclaw's live branches) ⇒ latent, masked only because those
- *     hosts had no anchor row yet (they were not registering one — separate defect).
- * Both now go through here, and the constructor resolves the group's members itself
- * (`resolveAgentSystemMembers`) instead of trusting the caller to pass them: a caller that
- * forgets a parameter is exactly how this class of defect happens.
- *
- * The anchor is not a secret (it is the agent's own stable directory — dsh: the workspace,
- * pi: `~/.pi/agent`, hermes: the profile home), and the gateway never interprets it: it only
- * compares the hash with the one registered at activation.
+ * The anchor is not a secret (the agent's own stable directory) and the gateway never interprets it.
  */
 import type { AgentConfig } from './types.js'
 import { GatewayClient, type GatewayFetchImpl } from './gateway.js'
 import { listAgentConfigs } from './config.js'
 import { listSystemDirs } from './system-config.js'
-import { anchorHeader, anchorId } from './anchor-id.js'
+import { anchorHeader } from './anchor-id.js'
 import { logAimailEvent } from './log.js'
 import { PULL_HTTP_TIMEOUT_MS } from './pull-contract.js'
 
@@ -53,15 +41,21 @@ export function buildAgentSystemClient(
   opts: { fetchImpl?: GatewayFetchImpl } = {},
 ): GatewayClient {
   const anchors = anchorHeader(members)
-  // Audit trail for the anchor claim: which token went out for which address (a mismatch the
-  // gateway refuses is otherwise only visible in the 4xx body, which the host may swallow).
-  // Fire-and-forget: the ledger write is non-fatal by contract.
+  // Audit the claim we ACTUALLY send, parsed back out of the header. Recomputing the id per member
+  // instead hid a real divergence: the ledger said `sent=01f31e08dc91` while the gateway answered
+  // `mismatched=l2dsh@test.local<-<none>`, i.e. the address was not in the header at all.
+  const claimed = new Map<string, string>()
+  for (const pair of anchors.split(',')) {
+    const cut = pair.lastIndexOf(';')
+    if (cut > 0) claimed.set(pair.slice(0, cut).trim().toLowerCase(), pair.slice(cut + 1).trim())
+  }
   for (const m of members) {
     const addr = String(m.email ?? '').toLowerCase()
-    const id = addr ? anchorId(addr, String(m.workspace_path ?? '')) : ''
-    if (addr && id) {
-      void logAimailEvent(addr, 'anchor', { sent: id.slice(0, 12), workspace: String(m.workspace_path ?? '') })
-    }
+    if (!addr) continue
+    const token = claimed.get(addr)
+    void logAimailEvent(addr, 'anchor', token
+      ? { sent: token.slice(0, 12), workspace: String(m.workspace_path ?? '') }
+      : { sent: '<none>', missing: true, workspace: String(m.workspace_path ?? '') })
   }
   return new GatewayClient(gatewayUrl, apiKey, PULL_HTTP_TIMEOUT_MS, identity, {
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
