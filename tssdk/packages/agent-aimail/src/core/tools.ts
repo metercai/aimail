@@ -5,13 +5,12 @@
  * names/descriptions/params identical). No MCP service is involved on the
  * TS side — tools are embedded natively.
  */
-import { promises as fsp } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, loadAgentConfig } from './config.js'
-import { agentMailDir, saveOutboundSnapshot, stampSessionMeta } from './meta.js'
+import { agentMailDir, stampSessionMeta } from './meta.js'
 import { kernel } from '../native.js'
 import { logAimailOutbound } from './log.js'
 import type { AgentConfig } from './types.js'
@@ -261,79 +260,6 @@ export function normalizeMessageId(mid: string): string {
 // ── message meta (LOCAL meta/{xx}/{mid}.json, always written) ─────
 // Replaces the former gateway agent_state msg:{mid} key (removed gateway-side
 // in the 2026-08-24 localization refactor). Zero HTTP round-trips.
-
-// ── attachment resolution (mirror _resolve_attachments) ────────
-
-const ATTACH_MAX_SIZE_MB = 10
-const ATTACH_SKIP_DIRS = new Set([
-  '.git', '__pycache__', 'node_modules', 'venv', '.venv', '.hermes', 'target',
-  '.pytest_cache', '.mypy_cache', '.tox', '.eggs', 'dist', 'build', '__pypackages__',
-])
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    return (await fsp.stat(p)).isFile()
-  } catch {
-    return false
-  }
-}
-
-async function resolveAttachments(rawPaths: string[]): Promise<{ resolved: string[]; errors: string[] }> {
-  const resolved: string[] = []
-  const errors: string[] = []
-  const cwd = process.cwd()
-  const workspaceRoots = [cwd, AIMAIL_HOME()]
-
-  for (const raw of rawPaths) {
-    const r = (raw ?? '').trim()
-    if (!r) continue
-    const abs = path.isAbsolute(r) ? r : path.resolve(cwd, r)
-    if (await fileExists(abs)) {
-      resolved.push(abs)
-      continue
-    }
-    // bare filename — walk workspace roots for a unique match (depth-limited)
-    let matches: string[] = []
-    for (const root of workspaceRoots) {
-      try {
-        matches = await findUnique(root, path.basename(r), 0)
-      } catch {
-        /* skip */
-      }
-      if (matches.length === 1) break
-    }
-    if (matches.length === 1) {
-      const m0 = matches[0]
-      if (m0) resolved.push(m0)
-    } else if (matches.length > 1) errors.push(`Ambiguous attachment '${r}' (${matches.length} matches)`)
-    else errors.push(`Attachment not found: ${r}`)
-  }
-  return { resolved, errors }
-}
-
-async function findUnique(root: string, name: string, depth: number): Promise<string[]> {
-  if (depth > 5) return []
-  const out: string[] = []
-  let entries: import('node:fs').Dirent[]
-  try {
-    entries = await fsp.readdir(root, { withFileTypes: true })
-  } catch {
-    return out
-  }
-  for (const ent of entries) {
-    if (ATTACH_SKIP_DIRS.has(ent.name)) continue
-    const p = path.join(root, ent.name)
-    if (ent.isFile() && ent.name === name) {
-      out.push(p)
-      if (out.length >= 50) return out
-    } else if (ent.isDirectory()) {
-      out.push(...(await findUnique(p, name, depth + 1)))
-      if (out.length >= 50) return out
-    }
-  }
-  return out
-}
-
 // ── send_mail ──────────────────────────────────────────────────
 
 export interface SendMailArgs {
@@ -346,56 +272,29 @@ export interface SendMailArgs {
 }
 
 export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolResult> {
-  const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
-  // 2026-11-02 L3 defect E: some model routes HTML-escape the copied id; normalize once so
-  // threading matches the stored raw id. Never write back into `args` (dsh freezes it).
+  // No `requireConfig` here on purpose: the three profile refusals are the crate's wording, and a
+  // thrown error from the adapter is a different contract. An absent profile is passed as such.
+  const cfg = ctx.email ? await loadAgentConfig(ctx.systemId, ctx.email) : undefined
+  // 2026-11-02 L3 defect E: some models HTML-escape the copied id; normalize once. Never write back
+  // into `args` — the dsh host freezes it.
   const messageId = args.message_id !== undefined ? normalizeMessageId(args.message_id) : undefined
 
-  // Attachments stay host-side: which file a bare filename means is a question about this
-  // workspace, not about the mail. Resolution, the size guard and the upload are the same call
-  // the upload endpoint has always been given.
-  const uploadErrors: string[] = []
-  const attachmentIds: string[] = []
-  let resolvedPaths: string[] = []
-  if (args.attachments?.length) {
-    const r = await resolveAttachments(args.attachments)
-    resolvedPaths = r.resolved
-    uploadErrors.push(...r.errors)
-    for (const p of resolvedPaths) {
-      try {
-        const st = await fsp.stat(p)
-        if (st.size > ATTACH_MAX_SIZE_MB * 1024 * 1024) {
-          uploadErrors.push(`${path.basename(p)} exceeds ${ATTACH_MAX_SIZE_MB}MB`)
-          continue
-        }
-        const resp = await client.uploadAttachment(p)
-        if (resp.status === 201) {
-          const id = (resp.attachment_id as string) || (resp.id as string) || ''
-          if (id) attachmentIds.push(id)
-        } else {
-          uploadErrors.push(`Upload failed for ${path.basename(p)}: ${resp.error ?? `HTTP ${resp.status}`}`)
-        }
-      } catch (e) {
-        uploadErrors.push(`Upload failed for ${path.basename(p)}: ${e instanceof Error ? e.message : String(e)}`)
-      }
-    }
-  }
-  if (uploadErrors.length && attachmentIds.length === 0) {
-    return { success: false, error: 'All attachments failed', details: uploadErrors }
-  }
-
-  // Everything after the upload is `aimail-tools::send`'s: the sender, the threading headers, the
-  // minted Message-ID, the local meta written before the request, the retry ladder and the terminal
-  // wording. The dsh host has no persona, so the current persona is empty and no address is derived.
+  // The whole tool is `aimail-tools::send`'s: resolving and uploading the attachments (an absolute
+  // path, one relative to this working directory, or a bare filename searched under the workspace
+  // roots), the size guard, the minted Message-ID, the local meta written before the request, the
+  // retry ladder, the outbound alias, the thread summary and the snapshot. The dsh host has no
+  // persona, so none is offered; the roots and the clock are its own.
   const out = JSON.parse(
     await kernel().toolSendMail(
-      cfg.gateway_url,
-      cfg.api_key,
-      cfg.email,
-      agentMailDir(cfg.email),
-      cfg.email,
-      cfg.domain ?? '',
+      cfg?.gateway_url ?? '',
+      cfg?.api_key ?? '',
+      cfg?.email ?? '',
+      agentMailDir(cfg?.email ?? ''),
+      bindingDir(cfg),
+      !!cfg,
+      !!cfg?.api_key,
+      cfg?.email ?? '',
+      cfg?.domain ?? '',
       '',
       false,
       agentIdentity(),
@@ -404,44 +303,50 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
       JSON.stringify(args.cc ?? null),
       args.subject ?? '',
       args.body ?? '',
-      JSON.stringify(attachmentIds),
+      JSON.stringify(args.attachments ?? []),
+      JSON.stringify(workspaceRoots(cfg)),
+      process.cwd(),
+      cfg?.save_raw_snapshots !== false,
       new Date().toISOString(),
       30_000,
     ),
   ) as ToolResult
 
-  if (out.success !== true) return out
-
-  const mid = String(out.message_id ?? '')
+  const line = String(out.log_line ?? '')
+  delete out.log_line
+  const errors = Array.isArray(out.attachment_errors) ? (out.attachment_errors as string[]) : []
+  delete out.attachment_errors
   // Session provenance rides on the same meta document the kernel wrote, so a reply to this mail
   // returns to the thread that sent it.
-  if (ctx.sessionId || ctx.sessionKey || ctx.workspacePath) {
-    await stampSessionMeta(cfg.email, mid, {
-      ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
-      ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
-      ...(ctx.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
-    })
-  }
-  if (cfg.save_raw_snapshots !== false && out.duplicate !== true && mid) {
-    await saveOutboundSnapshot(
-      cfg.email, mid, String(out.sender ?? cfg.email),
-      Array.isArray(args.to) ? args.to.join(',') : String(args.to),
-      args.subject, args.body,
-      Array.isArray(out.cc) ? (out.cc as string[]) : [],
-      resolvedPaths, attachmentIds.map(id => ({ id })),
-      String(out.in_reply_to ?? ''), String(out.references ?? ''),
-    )
-  }
-  if (out.duplicate !== true) {
-    // Outbound line to the per-agent agentmail.log (Python parity: the welcome CLI polls it).
-    await logAimailOutbound(cfg.email, String(out.sender ?? cfg.email),
+  const mid = String(out.message_id ?? '')
+  if (out.success === true && out.duplicate !== true && mid) {
+    if (ctx.sessionId || ctx.sessionKey || ctx.workspacePath) {
+      await stampSessionMeta(cfg?.email ?? '', mid, {
+        ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+        ...(ctx.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
+      })
+    }
+    if (line) await logAimailOutbound(cfg?.email ?? '', String(out.sender ?? cfg?.email ?? ''),
       Array.isArray(args.to) ? args.to.join(',') : String(args.to), args.subject, mid)
-    if (!messageId) out.thread_bootstrapped = true
   }
-  if (uploadErrors.length) {
-    out.note = `Sent, but ${uploadErrors.length} attachment(s) had issues: ${uploadErrors.slice(0, 3).join('; ')}`
+  if (out.success === true && errors.length) {
+    out.note = `Sent, but ${errors.length} attachment(s) had issues: ${errors.slice(0, 3).join('; ')}`
   }
   return out
+}
+
+/** Where a bare attachment filename is searched for, in order (the kernel walks these). */
+function workspaceRoots(cfg: AgentConfig | undefined): string[] {
+  const roots: string[] = [process.cwd(), AIMAIL_HOME()]
+  if (cfg?.workspace_path) roots.unshift(String(cfg.workspace_path))
+  return [...new Set(roots)]
+}
+
+/** The directory that owns this binding: the outbound alias lives next to it, not under `mail/`. */
+function bindingDir(cfg: AgentConfig | undefined): string {
+  const configured = cfg?._config_path
+  return configured ? path.dirname(configured) : path.dirname(agentMailDir(cfg?.email ?? ''))
 }
 
 // ── manage_contacts ────────────────────────────────────────────
@@ -571,15 +476,17 @@ export interface SearchMailArgs {
 
 /** Search YOUR OWN locally stored mail (offline). Mirrors Python search_mail. */
 export async function searchMail(ctx: ToolCtx, args: SearchMailArgs): Promise<ToolResult> {
+  // The query, the filters and the answer shape are the kernel's (`aimail-store::search`), so the
+  // result is returned as it comes back — including the refusals, which carry their own error codes.
   if (!ctx.email) {
     return { success: false, error_code: 'EMAIL_REQUIRED', error: 'agent email is required for local search' }
   }
-  const { searchLocalMail } = await import('./search.js')
-  const r = await searchLocalMail(ctx.email, args)
-  if (!r.success) {
-    return { success: false, error_code: r.error_code ?? 'SEARCH_FAILED', error: r.error ?? 'search failed' }
-  }
-  const out: ToolResult = { success: true, count: r.count ?? 0, results: r.results ?? [] }
-  if (r.note) out.note = r.note
-  return out
+  return JSON.parse(kernel().searchMailJson(agentMailDir(ctx.email), JSON.stringify({
+    query: String(args.query ?? ''),
+    scope: args.scope ?? 'all',
+    since: String(args.since ?? ''),
+    until: String(args.until ?? ''),
+    from: String(args.from ?? ''),
+    limit: args.limit ?? 20,
+  }))) as ToolResult
 }

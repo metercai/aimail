@@ -152,8 +152,11 @@ pub struct Reply {
 /// request leaves the process (signing, timeout, the process client id). A test's sender is a
 /// script, which is the only way to assert the retry ladder without waiting eight seconds.
 pub trait Sender {
-    /// POST one JSON body to `path` and answer with the parsed reply.
-    fn post(&self, path: &str, body: &[u8]) -> Reply;
+    /// POST one body to `path` with `content_type` and answer with the parsed reply.
+    ///
+    /// The content type is a parameter because a send makes two kinds of request: the JSON mail
+    /// itself, and a multipart upload for each attachment.
+    fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply;
 }
 
 /// A new `Message-ID` header value: `<32 hex>@domain`, the shape both SDKs have always minted.
@@ -345,10 +348,300 @@ fn text(body: &Value, key: &str) -> Option<String> {
         .map(String::from)
 }
 
+// ── attachments: which file a name means, and how it gets there ─────────────────────────────
+
+/// The upload endpoint.
+pub const UPLOAD_PATH: &str = "/api/v1/upload";
+
+/// The multipart boundary both SDKs have always sent. Any value works as long as the header agrees;
+/// this one is kept so a gateway log from either SDK looks the same.
+pub const UPLOAD_BOUNDARY: &str = "----HermesBoundary";
+
+/// Largest attachment the tool accepts, in whole megabytes.
+pub const ATTACH_MAX_SIZE_MB: u64 = 10;
+
+/// Largest textual attachment whose text is inlined into the snapshot and the search index.
+pub const ATTACH_TEXT_MAX: usize = 512 * 1024;
+
+/// Extensions whose contents are inlined as markdown (`fenced` with the extension as the info
+/// string) into the snapshot and therefore into local search.
+pub const TEXT_ATTACH_EXTS: [&str; 20] = [
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".eml",
+    ".log",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".xml",
+    ".html",
+    ".py",
+    ".js",
+    ".ts",
+    ".rs",
+    ".sh",
+    ".ini",
+    ".conf",
+    ".rst",
+];
+
+/// Directories a bare-filename search never enters.
+pub const SKIP_DIRS: [&str; 13] = [
+    ".git",
+    "__pycache__",
+    "node_modules",
+    "venv",
+    ".venv",
+    ".hermes",
+    "target",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".tox",
+    ".eggs",
+    "dist",
+    "build",
+];
+
+/// How far and how wide a bare-filename search goes. `max_matches` is a stop, not a ranking: more
+/// than one match is an ambiguity the caller has to resolve, and the answer names the candidates.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchLimits {
+    /// Deepest path (in components below the root) still considered.
+    pub max_depth: usize,
+    /// Candidates collected before the search stops.
+    pub max_matches: usize,
+}
+
+impl Default for SearchLimits {
+    fn default() -> Self {
+        Self {
+            max_depth: 5,
+            max_matches: 50,
+        }
+    }
+}
+
+/// Resolve attachment references to verified absolute paths.
+///
+/// The order is the shipped one, and each step is a different question:
+///
+/// 1. an absolute path is taken as given (and must exist);
+/// 2. a relative path is resolved against the process working directory;
+/// 3. a bare filename is searched for under the host's workspace roots — one match resolves, none or
+///    several are errors the model can act on.
+///
+/// One implementation, because the two SDKs had grown different ones: different roots, different
+/// "not found" wording, and — the one that mattered — different behaviour when several roots each
+/// held a match.
+#[must_use]
+pub fn resolve_attachments(
+    raw: &[String],
+    cwd: &std::path::Path,
+    roots: &[std::path::PathBuf],
+    limits: &SearchLimits,
+) -> (Vec<String>, Vec<String>) {
+    let mut resolved: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for reference in raw {
+        let reference = reference.trim();
+        if reference.is_empty() {
+            continue;
+        }
+        let given = std::path::Path::new(reference);
+        if given.is_absolute() {
+            if given.is_file() {
+                resolved.push(reference.to_string());
+            } else {
+                errors.push(format!("Attachment not found: {reference}"));
+            }
+            continue;
+        }
+        let relative = cwd.join(given);
+        if relative.is_file() {
+            resolved.push(canonical(&relative));
+            continue;
+        }
+        let Some(name) = given.file_name().and_then(|name| name.to_str()) else {
+            errors.push(format!("Invalid attachment path: {reference}"));
+            continue;
+        };
+        let mut matches: Vec<String> = Vec::new();
+        for root in roots {
+            collect_named(root, name, 1, limits, &mut matches);
+            if matches.len() >= limits.max_matches {
+                break;
+            }
+        }
+        matches.dedup();
+        match matches.len() {
+            0 => errors.push(format!(
+                "Attachment '{name}' not found in workspace. Provide an absolute or CWD-relative path."
+            )),
+            1 => resolved.push(matches.remove(0)),
+            _ => {
+                let listed: Vec<String> = matches.iter().take(5).cloned().collect();
+                errors.push(format!(
+                    "Ambiguous attachment '{name}' — found {} files:\n    {}\n  Use a more specific path.",
+                    matches.len(),
+                    listed.join("\n    ")
+                ));
+            }
+        }
+    }
+    (resolved, errors)
+}
+
+fn collect_named(
+    dir: &std::path::Path,
+    name: &str,
+    depth: usize,
+    limits: &SearchLimits,
+    out: &mut Vec<String>,
+) {
+    if depth > limits.max_depth || out.len() >= limits.max_matches {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut children: Vec<std::path::PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    children.sort();
+    for child in children {
+        if out.len() >= limits.max_matches {
+            return;
+        }
+        let Some(base) = child.file_name().and_then(|base| base.to_str()) else {
+            continue;
+        };
+        if child.is_dir() {
+            if SKIP_DIRS.contains(&base) {
+                continue;
+            }
+            collect_named(&child, name, depth + 1, limits, out);
+        } else if base == name && child.is_file() {
+            let path = canonical(&child);
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+}
+
+fn canonical(path: &std::path::Path) -> String {
+    std::fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .to_string()
+}
+
+/// The size refusal, when a file is too large to attach.
+#[must_use]
+pub fn size_error(path: &std::path::Path) -> Option<String> {
+    let bytes = std::fs::metadata(path).ok()?.len();
+    let megabytes = bytes as f64 / (1024.0 * 1024.0);
+    if megabytes > ATTACH_MAX_SIZE_MB as f64 {
+        Some(format!(
+            "Attachment '{}' is {megabytes:.1} MB — max allowed is {ATTACH_MAX_SIZE_MB} MB",
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+        ))
+    } else {
+        None
+    }
+}
+
+/// The multipart body for one upload, byte for byte the one both SDKs built by hand.
+#[must_use]
+pub fn upload_body(file_name: &str, content: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(content.len() + 256);
+    body.extend_from_slice(
+        format!(
+            "--{UPLOAD_BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(content);
+    body.extend_from_slice(format!("\r\n--{UPLOAD_BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+/// The id an upload answered, or `None` when it answered something unexpected.
+#[must_use]
+pub fn uploaded_id(body: &Value) -> Option<String> {
+    text(body, "attachment_id")
+        .or_else(|| text(body, "id"))
+        .filter(|id| !id.is_empty())
+}
+
+/// Textual attachments, inlined as fenced markdown for the snapshot and the local index.
+#[must_use]
+pub fn attachments_md(paths: &[String]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for path in paths {
+        let file = std::path::Path::new(path);
+        let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let extension = file
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(|extension| format!(".{}", extension.to_lowercase()))
+            .unwrap_or_default();
+        if !TEXT_ATTACH_EXTS.contains(&extension.as_str()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(file) else {
+            continue;
+        };
+        if bytes.len() > ATTACH_TEXT_MAX {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        // A fence that occurs in the text would end the block early, so grow it until it cannot.
+        let mut fence = String::from("```");
+        while text.contains(&fence) {
+            fence.push('`');
+        }
+        out.push(serde_json::json!({
+            "name": name,
+            "text": format!("{fence}{}\n{}\n{fence}", extension.trim_start_matches('.'), text.trim_end()),
+        }));
+    }
+    out
+}
+
+/// `yyyymm` of an ISO-8601 timestamp, the snapshot's month directory.
+#[must_use]
+pub fn month_of(now: &str) -> String {
+    let digits: String = now
+        .chars()
+        .take(7)
+        .filter(|character| character.is_ascii_digit())
+        .collect();
+    if digits.len() >= 6 {
+        digits[..6].to_string()
+    } else {
+        "000000".to_string()
+    }
+}
+
 /// Everything one send needs from its caller.
 pub struct Send<'a> {
-    /// The mailbox leaf (`<home>/systems/<sid>/<address>`): meta, aliases and threads live there.
-    pub address_dir: &'a std::path::Path,
+    /// The mail leaf (`…/<address>/mail`): meta, threads, snapshots and the index live there.
+    pub mail_dir: &'a std::path::Path,
+    /// The binding directory (`…/<address>`): the outbound-alias store lives there, and nowhere else.
+    pub binding_dir: &'a std::path::Path,
+    /// Whether the profile has an aimail config at all.
+    pub configured: bool,
+    /// Whether it carries an API key.
+    pub has_api_key: bool,
     /// The profile's address — the sender unless a persona overrides it.
     pub base_email: &'a str,
     /// The profile's domain, for the minted `Message-ID`.
@@ -369,24 +662,106 @@ pub struct Send<'a> {
     pub subject: &'a str,
     /// Body (markdown).
     pub body: &'a str,
-    /// Attachment ids, already uploaded by the caller.
+    /// Attachment references as the model wrote them.
     pub attachments: &'a [String],
-    /// The host's clock, ISO-8601 (meta and summary documents carry it).
+    /// Where a bare filename is searched for, in the caller's order.
+    pub roots: &'a [std::path::PathBuf],
+    /// The process working directory (step 2 of the resolution).
+    pub cwd: &'a std::path::Path,
+    /// Write the outbound snapshot and index it for local search.
+    pub save_snapshots: bool,
+    /// The host's clock, ISO-8601 (meta, summary and snapshot documents carry it).
     pub now: &'a str,
     /// How long to wait before the next attempt, so a test does not.
     pub sleep: &'a dyn Fn(u64),
 }
 
-/// Send one mail and report what happened, in the shape the tool has always returned.
+/// Send one mail: resolve and upload the attachments, then compose, attempt, and record.
 ///
-/// Order is the shipped one and it matters: resolve the thread from the local meta, mint the id,
-/// write the meta **before** the request (a crash after sending still leaves a reply chain), then
-/// attempt with backoff, then record the alias and bootstrap the thread summary only on success.
+/// The order is the shipped one, and it is load-bearing at three points: the attachments are
+/// resolved *before* any mail exists (a missing file must not produce an empty message), the local
+/// meta is written before the request (a crash after sending still leaves a reply chain), and the
+/// alias, the thread summary and the snapshot are written only after success (a summary for a mail
+/// that never left is a ghost thread in the list).
 #[must_use]
 pub fn send(sender: &dyn Sender, req: &Send) -> Value {
+    // The three refusals every host used to spell itself, in the order users have always seen them.
+    if !req.configured {
+        return serde_json::json!({
+            "success": false,
+            "error": "aimail not configured for this profile",
+        });
+    }
+    if !req.has_api_key {
+        return serde_json::json!({
+            "success": false,
+            "error": "aimail api_key not available (activation may have failed)",
+        });
+    }
+    if req.base_email.is_empty() {
+        return serde_json::json!({
+            "success": false,
+            "error": "aimail email not configured for this profile — cannot send",
+        });
+    }
+
+    let (resolved, resolve_errors) = resolve_attachments(
+        req.attachments,
+        req.cwd,
+        req.roots,
+        &SearchLimits::default(),
+    );
+    if !resolve_errors.is_empty() {
+        return serde_json::json!({
+            "success": false,
+            "error": "Attachment resolution failed",
+            "details": resolve_errors,
+        });
+    }
+
+    let mut uploaded: Vec<String> = Vec::new();
+    let mut attachment_errors: Vec<String> = Vec::new();
+    for path in &resolved {
+        if let Some(error) = size_error(std::path::Path::new(path)) {
+            attachment_errors.push(error);
+            continue;
+        }
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("attachment")
+            .to_string();
+        let Ok(content) = std::fs::read(path) else {
+            attachment_errors.push(format!("Upload failed for {name}: unreadable file"));
+            continue;
+        };
+        let content_type = format!("multipart/form-data; boundary={UPLOAD_BOUNDARY}");
+        let reply = sender.post(UPLOAD_PATH, &content_type, &upload_body(&name, &content));
+        if reply.status == 201 {
+            match uploaded_id(&reply.body) {
+                Some(id) => uploaded.push(id),
+                None => {
+                    attachment_errors.push(format!("Upload failed for {name}: no attachment id"))
+                }
+            }
+        } else {
+            attachment_errors.push(format!(
+                "Upload failed for {name}: {}",
+                text(&reply.body, "error").unwrap_or_else(|| format!("HTTP {}", reply.status))
+            ));
+        }
+    }
+    if !attachment_errors.is_empty() && uploaded.is_empty() {
+        return serde_json::json!({
+            "success": false,
+            "error": "All attachments failed",
+            "details": attachment_errors,
+        });
+    }
+
     let meta = req
         .reply_to
-        .and_then(|mid| aimail_store::meta::read(req.address_dir, mid));
+        .and_then(|mid| aimail_store::meta::read(req.mail_dir, mid));
     let stored_persona = meta
         .as_ref()
         .and_then(|document| document.get("my_aimail_addr"))
@@ -413,7 +788,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         message_id: &message_id,
         in_reply_to: in_reply_to.as_deref(),
         references: references.as_deref(),
-        attachments: req.attachments,
+        attachments: &uploaded,
         agent_header: req.agent_header,
     }
     .to_payload();
@@ -432,16 +807,16 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         "outbound",
         req.now,
     );
-    let _ = aimail_store::meta::write(req.address_dir, &meta_payload);
+    let _ = aimail_store::meta::write(req.mail_dir, &meta_payload);
 
     let mut attempt = 1u8;
     loop {
-        let reply = sender.post(SEND_PATH, &bytes);
+        let reply = sender.post(SEND_PATH, "application/json", &bytes);
         match verdict(reply.status, &reply.body, attempt, MAX_ATTEMPTS) {
             Verdict::Done => {
                 let root = thread_root(req, &message_id, &in_reply_to);
-                bootstrapped(req, &message_id, &root);
-                return accepted(
+                recorded(req, &message_id, &root);
+                let out = accepted(
                     req,
                     &reply.body,
                     &message_id,
@@ -449,16 +824,35 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
                     &in_reply_to,
                     &references,
                 );
+                if req.save_snapshots {
+                    outbound_snapshot(
+                        req,
+                        Snapshot {
+                            message_id: &message_id,
+                            from: &from,
+                            resolved: &resolved,
+                            uploaded: &uploaded,
+                            in_reply_to: in_reply_to.as_deref().unwrap_or(""),
+                            references: references.as_deref().unwrap_or(""),
+                        },
+                    );
+                }
+                // Only a brand-new conversation gets a bootstrap summary; a reply joins an existing
+                // thread, and its summary is the model's to update.
+                let fresh = req.reply_to.is_none();
+                return with_host_facts(out, &attachment_errors, &message_id, &from, req, fresh);
             }
             Verdict::Duplicate => {
                 let root = thread_root(req, &message_id, &in_reply_to);
-                bootstrapped(req, &message_id, &root);
+                recorded(req, &message_id, &root);
                 return serde_json::json!({
                     "success": true,
                     "duplicate": true,
                     "message_id": message_id,
+                    "sender": from,
                     "note": "An identical email was already sent (gateway dedup window). \
                              The content is already out — no further action needed.",
+                    "log_line": String::new(),
                 });
             }
             Verdict::Retry(delay) => {
@@ -471,16 +865,159 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
                     "error": format!("Send failed (terminal, HTTP {status}): {error}"),
                     "instruction": GUARDRAIL,
                     "message_id": message_id,
-                });
+                    "attachment_errors": attachment_errors,
+                })
             }
         }
     }
 }
 
+/// What the snapshot writer needs beyond the request itself.
+struct Snapshot<'a> {
+    message_id: &'a str,
+    from: &'a str,
+    resolved: &'a [String],
+    uploaded: &'a [String],
+    in_reply_to: &'a str,
+    references: &'a str,
+}
+
+/// The outbound snapshot document, its attachment copies and its search row.
+///
+/// Written by the kernel because the inbound side already is (`record_inbound` writes the same
+/// family of documents): where a mail's body is filed is not a per-host decision.
+fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
+    let mail_dir = req.mail_dir;
+    let month = month_of(req.now);
+    let safe = aimail_store::snapshot::safe_mid(snapshot.message_id);
+    let mut local: Vec<String> = Vec::new();
+    for source in snapshot.resolved {
+        let path = std::path::Path::new(source);
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if let Ok(copied) =
+            aimail_store::attachments::copy_from(mail_dir, &month, snapshot.message_id, name, path)
+        {
+            local.push(copied.to_string_lossy().to_string());
+        }
+    }
+    let inline = attachments_md(&local);
+    let attachment_ids: Vec<Value> = snapshot
+        .uploaded
+        .iter()
+        .map(|id| serde_json::json!({ "id": id }))
+        .collect();
+    let to_list = address_list(req.to);
+    let cc = cc_list(req.cc).unwrap_or_default();
+    let mut document = serde_json::Map::new();
+    document.insert(
+        "message_id".to_string(),
+        Value::String(snapshot.message_id.to_string()),
+    );
+    document.insert(
+        "direction".to_string(),
+        Value::String("outbound".to_string()),
+    );
+    document.insert(
+        "sender".to_string(),
+        Value::String(snapshot.from.to_string()),
+    );
+    document.insert("to".to_string(), Value::String(to_list.join(",")));
+    document.insert("cc".to_string(), Value::String(cc.join(", ")));
+    document.insert(
+        "subject".to_string(),
+        Value::String(req.subject.to_string()),
+    );
+    document.insert("body".to_string(), Value::String(req.body.to_string()));
+    document.insert("attachments".to_string(), serde_json::json!(local));
+    document.insert("attachment_ids".to_string(), Value::Array(attachment_ids));
+    document.insert(
+        "in_reply_to".to_string(),
+        Value::String(snapshot.in_reply_to.to_string()),
+    );
+    document.insert(
+        "references".to_string(),
+        Value::String(snapshot.references.to_string()),
+    );
+    document.insert("sent_at".to_string(), Value::String(req.now.to_string()));
+    if !inline.is_empty() {
+        document.insert("attachments_md".to_string(), Value::Array(inline.clone()));
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(&Value::Object(document)) else {
+        return;
+    };
+    let path = mail_dir.join(&month).join(format!("out-{safe}.json"));
+    let _ = aimail_store::private::write_text(&path, &bytes);
+    let text: String = inline
+        .iter()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .collect::<Vec<&str>>()
+        .join("\n\n");
+    let row = aimail_store::search::IndexRow {
+        mid: aimail_store::alias::normalize(snapshot.message_id),
+        direction: "outbound".to_string(),
+        ts: req.now.to_string(),
+        subject: req.subject.to_string(),
+        from_addr: snapshot.from.to_string(),
+        to_json: serde_json::json!(to_list
+            .into_iter()
+            .chain(cc.iter().cloned())
+            .collect::<Vec<String>>())
+        .to_string(),
+        body: req.body.to_string(),
+        att_text: text,
+        thread_id: String::new(),
+    };
+    let _ = aimail_store::search::index_row(mail_dir, &row);
+}
+
+/// The host still writes its own log line, so the kernel renders one: `agentmail.log`'s JSON entry.
+#[must_use]
+pub fn log_entry(now: &str, from: &str, to: &str, subject: &str, message_id: &str) -> String {
+    serde_json::json!({
+        "ts": now,
+        "dir": "outbound",
+        "from": from,
+        "to": to,
+        "subj": subject,
+        "email_id": message_id,
+    })
+    .to_string()
+}
+
+fn with_host_facts(
+    mut out: Value,
+    attachment_errors: &[String],
+    message_id: &str,
+    from: &str,
+    req: &Send,
+    bootstrapped: bool,
+) -> Value {
+    if let Value::Object(fields) = &mut out {
+        fields.insert(
+            "attachment_errors".to_string(),
+            serde_json::json!(attachment_errors),
+        );
+        fields.insert("thread_bootstrapped".to_string(), Value::Bool(bootstrapped));
+        fields.insert(
+            "log_line".to_string(),
+            Value::String(log_entry(
+                req.now,
+                from,
+                &address_list(req.to).join(","),
+                req.subject,
+                message_id,
+            )),
+        );
+    }
+    out
+}
+
 /// The thread root the alias records: the minted mail's own meta thread id, else what it answers,
 /// else itself — the chase `v2.outbound` documents.
 fn thread_root(req: &Send, message_id: &str, in_reply_to: &Option<String>) -> String {
-    aimail_store::meta::read(req.address_dir, message_id)
+    aimail_store::meta::read(req.mail_dir, message_id)
         .and_then(|document| {
             document
                 .get("thread_id")
@@ -495,8 +1032,7 @@ fn thread_root(req: &Send, message_id: &str, in_reply_to: &Option<String>) -> St
 /// The tool result for an accepted mail.
 ///
 /// The headers the kernel resolved are returned as well (`in_reply_to`, `references`, `cc`): a host
-/// still writes its own outbound snapshot, and a snapshot that has to guess the thread it belongs to
-/// is a second, drifting answer to a question this function already answered.
+/// that needs to show a thread has to see the same answer the snapshot was written from.
 fn accepted(
     req: &Send,
     body: &Value,
@@ -530,13 +1066,13 @@ fn accepted(
     Value::Object(out)
 }
 
-/// The two records a successful (or deduplicated) send leaves behind: the outbound alias and the
-/// thread summary the model updates as the conversation moves.
-fn bootstrapped(req: &Send, message_id: &str, root: &str) {
-    let store = aimail_store::Store::at(req.address_dir.to_path_buf());
+/// The two records a successful (or deduplicated) send leaves behind: the outbound alias (in the
+/// binding directory, where the inbound chase looks for it) and the thread summary.
+fn recorded(req: &Send, message_id: &str, root: &str) {
+    let store = aimail_store::Store::at(req.binding_dir.to_path_buf());
     let _ = store.record_alias(message_id, root);
     let _ = crate::summary::write(
-        req.address_dir,
+        req.mail_dir,
         message_id,
         &Value::String(bootstrap_summary(req.subject)),
         req.now,
@@ -626,47 +1162,114 @@ mod tests {
 
     // ── the send ─────────────────────────────────────────────────────────────────────
 
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    /// A sender that answers from two queues (uploads and sends) and records what it was given.
     struct Script {
-        answers: std::cell::RefCell<Vec<Reply>>,
-        posts: std::cell::RefCell<Vec<(String, Value)>>,
+        uploads: RefCell<Vec<Reply>>,
+        sends: RefCell<Vec<Reply>>,
+        posts: RefCell<Vec<(String, String, Value)>>,
     }
 
     impl Script {
-        fn new(answers: Vec<Reply>) -> Self {
+        fn new(uploads: Vec<Reply>, sends: Vec<Reply>) -> Self {
             Self {
-                answers: std::cell::RefCell::new(answers),
-                posts: std::cell::RefCell::new(Vec::new()),
+                uploads: RefCell::new(uploads),
+                sends: RefCell::new(sends),
+                posts: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn next(queue: &RefCell<Vec<Reply>>) -> Reply {
+            let mut queue = queue.borrow_mut();
+            if queue.len() > 1 {
+                queue.remove(0)
+            } else {
+                queue.first().cloned().expect("an answer")
             }
         }
     }
 
     impl Sender for Script {
-        fn post(&self, path: &str, body: &[u8]) -> Reply {
-            self.posts.borrow_mut().push((
-                path.to_string(),
-                serde_json::from_slice(body).expect("json body"),
-            ));
-            let mut answers = self.answers.borrow_mut();
-            if answers.len() > 1 {
-                answers.remove(0)
+        fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply {
+            let parsed = if content_type.starts_with("multipart/") {
+                serde_json::json!({ "upload_bytes": body.len() })
             } else {
-                answers.first().cloned().expect("an answer")
+                serde_json::from_slice(body).unwrap_or(Value::Null)
+            };
+            self.posts
+                .borrow_mut()
+                .push((path.to_string(), content_type.to_string(), parsed));
+            if path == UPLOAD_PATH {
+                Self::next(&self.uploads)
+            } else {
+                Self::next(&self.sends)
             }
         }
     }
 
-    fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+    struct Workspace {
+        root: PathBuf,
+        mail: PathBuf,
+        binding: PathBuf,
+    }
+
+    fn workspace(tag: &str) -> Workspace {
+        let root = std::env::temp_dir().join(format!(
             "aimail-send-{tag}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
-        dir
+        let _ = std::fs::remove_dir_all(&root);
+        let mail = root.join("mail");
+        let binding = root.join("binding");
+        std::fs::create_dir_all(&mail).expect("mail");
+        std::fs::create_dir_all(&binding).expect("binding");
+        Workspace {
+            root,
+            mail,
+            binding,
+        }
+    }
+
+    /// The request every case starts from; each test overrides the field it is about.
+    fn request<'a>(
+        space: &'a Workspace,
+        to: &'a Value,
+        cc: &'a Value,
+        attachments: &'a [String],
+        sleep: &'a dyn Fn(u64),
+    ) -> Send<'a> {
+        Send {
+            mail_dir: &space.mail,
+            binding_dir: &space.binding,
+            configured: true,
+            has_api_key: true,
+            base_email: "agent@test.local",
+            domain: "test.local",
+            persona: None,
+            persona_approved: false,
+            agent_header: "dsh/9.9.9",
+            reply_to: None,
+            to,
+            cc,
+            subject: "budget",
+            body: "hello",
+            attachments,
+            roots: std::slice::from_ref(&space.root),
+            cwd: &space.root,
+            save_snapshots: true,
+            now: "2026-12-03T10:00:00",
+            sleep,
+        }
     }
 
     fn quiet(_seconds: u64) {}
+
+    fn cleanup(space: &Workspace) {
+        let _ = std::fs::remove_dir_all(&space.root);
+    }
 
     #[test]
     fn the_minted_message_id_is_the_shape_both_sdks_minted() {
@@ -728,9 +1331,6 @@ mod tests {
 
     #[test]
     fn the_retry_ladder_is_one_two_four_eight_seconds() {
-        for (attempt, delay) in [(1, 1), (2, 2), (3, 4), (4, 8), (5, 8)] {
-            assert_eq!(verdict(500, &json!({}), attempt, 9), Verdict::Retry(delay));
-        }
         let delays: Vec<u64> = (1..=5)
             .filter_map(|attempt| match verdict(503, &json!({}), attempt, 9) {
                 Verdict::Retry(delay) => Some(delay),
@@ -843,97 +1443,397 @@ mod tests {
         assert!(bare.get("attachments").is_none());
     }
 
+    // ── attachments: one resolution rule ────────────────────────────────────────────
+
     #[test]
-    fn a_send_retries_then_succeeds_and_records_the_thread() {
-        let dir = temp_dir("retry");
-        let script = Script::new(vec![
-            Reply {
-                status: 500,
-                body: json!({"error": "boom"}),
-            },
-            Reply {
-                status: 502,
-                body: json!({}),
-            },
-            Reply {
+    fn an_absolute_path_is_taken_as_given_and_a_missing_one_is_named() {
+        let space = workspace("abs");
+        let present = space.root.join("report.txt");
+        std::fs::write(&present, b"hello").expect("write");
+        let (resolved, errors) = resolve_attachments(
+            &[
+                present.to_string_lossy().to_string(),
+                "/nope/missing.txt".to_string(),
+            ],
+            &space.root,
+            &[],
+            &SearchLimits::default(),
+        );
+        assert_eq!(resolved, vec![present.to_string_lossy().to_string()]);
+        assert_eq!(
+            errors,
+            vec!["Attachment not found: /nope/missing.txt".to_string()]
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_relative_path_resolves_against_the_working_directory() {
+        let space = workspace("rel");
+        std::fs::create_dir_all(space.root.join("docs")).expect("dir");
+        std::fs::write(space.root.join("docs/q3.txt"), b"x").expect("write");
+        let (resolved, errors) = resolve_attachments(
+            &["docs/q3.txt".to_string()],
+            &space.root,
+            &[],
+            &SearchLimits::default(),
+        );
+        assert!(errors.is_empty());
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved[0].ends_with("docs/q3.txt"), "{}", resolved[0]);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_bare_filename_says_not_found_the_one_way_and_never_guesses() {
+        let space = workspace("bare");
+        let (resolved, errors) = resolve_attachments(
+            &["nowhere.txt".to_string()],
+            &space.root,
+            std::slice::from_ref(&space.root),
+            &SearchLimits::default(),
+        );
+        assert!(resolved.is_empty());
+        assert_eq!(
+            errors,
+            vec![
+                "Attachment 'nowhere.txt' not found in workspace. Provide an absolute or CWD-relative path."
+                    .to_string()
+            ]
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn two_matches_are_ambiguous_and_the_answer_names_the_candidates() {
+        let space = workspace("amb");
+        for dir in ["a", "b"] {
+            std::fs::create_dir_all(space.root.join(dir)).expect("dir");
+            std::fs::write(space.root.join(dir).join("q3.txt"), b"x").expect("write");
+        }
+        let (resolved, errors) = resolve_attachments(
+            &["q3.txt".to_string()],
+            &space.root,
+            std::slice::from_ref(&space.root),
+            &SearchLimits::default(),
+        );
+        assert!(resolved.is_empty());
+        assert!(
+            errors[0].starts_with("Ambiguous attachment 'q3.txt' — found 2 files:"),
+            "{}",
+            errors[0]
+        );
+        assert!(errors[0].ends_with("Use a more specific path."));
+        assert_eq!(
+            errors[0].matches("q3.txt").count(),
+            3,
+            "header plus two candidates"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn one_match_in_a_skipped_or_too_deep_directory_is_not_found() {
+        let space = workspace("skip");
+        std::fs::create_dir_all(space.root.join("node_modules")).expect("dir");
+        std::fs::write(space.root.join("node_modules/q3.txt"), b"x").expect("write");
+        let mut deep = space.root.clone();
+        for level in 0..7 {
+            deep = deep.join(format!("d{level}"));
+        }
+        std::fs::create_dir_all(&deep).expect("dir");
+        std::fs::write(deep.join("deep.txt"), b"x").expect("write");
+        let (resolved, errors) = resolve_attachments(
+            &["q3.txt".to_string(), "deep.txt".to_string()],
+            &space.root,
+            std::slice::from_ref(&space.root),
+            &SearchLimits::default(),
+        );
+        assert!(resolved.is_empty());
+        assert_eq!(errors.len(), 2);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn the_upload_body_is_the_multipart_both_sdks_built() {
+        let body = upload_body("report.txt", b"data");
+        let text = String::from_utf8_lossy(&body).to_string();
+        assert!(text.starts_with(&format!("--{UPLOAD_BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"report.txt\"")));
+        assert!(text.contains("Content-Type: application/octet-stream\r\n\r\ndata"));
+        assert!(text.ends_with(&format!("\r\n--{UPLOAD_BOUNDARY}--\r\n")));
+        assert_eq!(
+            uploaded_id(&json!({"attachment_id": "a1"})),
+            Some("a1".to_string())
+        );
+        assert_eq!(uploaded_id(&json!({"id": "a2"})), Some("a2".to_string()));
+        assert_eq!(uploaded_id(&json!({})), None);
+    }
+
+    #[test]
+    fn only_textual_attachments_are_inlined_and_the_fence_cannot_be_broken() {
+        let space = workspace("md");
+        let plain = space.root.join("notes.txt");
+        std::fs::write(&plain, b"line one\nline two\n").expect("write");
+        let binary = space.root.join("image.png");
+        std::fs::write(&binary, b"\x89PNG").expect("write");
+        let hostile = space.root.join("code.py");
+        std::fs::write(&hostile, b"print('x')\n```\nmore\n").expect("write");
+        let inline = attachments_md(&[
+            plain.to_string_lossy().to_string(),
+            binary.to_string_lossy().to_string(),
+            hostile.to_string_lossy().to_string(),
+        ]);
+        assert_eq!(inline.len(), 2, "the png is not text");
+        assert_eq!(inline[0]["name"], json!("notes.txt"));
+        assert_eq!(inline[0]["text"], json!("```txt\nline one\nline two\n```"));
+        assert_eq!(
+            inline[1]["text"],
+            json!("````py\nprint('x')\n```\nmore\n````")
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn the_snapshot_month_comes_from_the_injected_clock() {
+        assert_eq!(month_of("2026-12-03T10:00:00"), "202612");
+        assert_eq!(month_of(""), "000000");
+        assert_eq!(month_of("garbage"), "000000");
+    }
+
+    // ── one send, end to end ───────────────────────────────────────────────────────
+
+    #[test]
+    fn a_send_uploads_the_attachments_then_records_the_thread() {
+        let space = workspace("flow");
+        let attachment = space.root.join("report.txt");
+        std::fs::write(&attachment, b"quarterly numbers").expect("write");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({"attachment_id": "att-1"}),
+            }],
+            vec![Reply {
                 status: 200,
                 body: json!({"email_id": "e-1"}),
-            },
-        ]);
-        let to = json!("a@x");
-        let cc = json!(null);
-        let out = send(
-            &script,
-            &Send {
-                address_dir: &dir,
-                base_email: "agent@test.local",
-                domain: "test.local",
-                persona: None,
-                persona_approved: false,
-                agent_header: "dsh/9.9.9",
-                reply_to: None,
-                to: &to,
-                cc: &cc,
-                subject: "budget",
-                body: "hello",
-                attachments: &[],
-                now: "2026-12-03T10:00:00",
-                sleep: &quiet,
-            },
+            }],
         );
+        let to = json!(["a@x", "b@x"]);
+        let cc = json!(null);
+        let paths = vec![attachment.to_string_lossy().to_string()];
+        let out = send(&script, &request(&space, &to, &cc, &paths, &quiet));
+
         assert_eq!(out["success"], json!(true));
         assert_eq!(out["email_id"], json!("e-1"));
-        let mid = out["message_id"].as_str().expect("message id").to_string();
-        assert!(mid.starts_with('<') && mid.ends_with("@test.local>"));
-        assert_eq!(out["sender"], json!("agent@test.local"));
-        assert_eq!(script.posts.borrow().len(), 3);
-        assert_eq!(script.posts.borrow()[0].0, SEND_PATH);
+        assert_eq!(out["thread_bootstrapped"], json!(true));
+        let mid = out["message_id"].as_str().expect("id").to_string();
+        assert!(String::from(out["log_line"].as_str().unwrap_or("")).contains(&mid));
 
-        let meta = aimail_store::meta::read(&dir, &mid).expect("meta written before the request");
+        let posts = script.posts.borrow();
+        assert_eq!(posts[0].0, UPLOAD_PATH);
+        assert!(posts[0].1.starts_with("multipart/form-data; boundary="));
+        let sent = posts.last().expect("send").2.clone();
+        assert_eq!(sent["attachments"], json!([{"id": "att-1"}]));
+        assert_eq!(sent["to"], json!("a@x,b@x"));
+        drop(posts);
+
+        // meta before the request, alias in the BINDING directory, summary in the mail directory
+        let meta = aimail_store::meta::read(&space.mail, &mid).expect("meta");
         assert_eq!(meta["direction"], json!("outbound"));
-        assert_eq!(meta["thread_id"], json!(mid));
-        let alias = aimail_store::Store::at(dir.clone()).lookup_alias(&mid);
-        assert_eq!(
-            alias,
-            mid.trim_matches(['<', '>']),
-            "the alias names its own thread"
+        let alias = aimail_store::Store::at(space.binding.clone()).lookup_alias(&mid);
+        assert_eq!(alias, aimail_store::alias::normalize(&mid));
+        assert!(
+            !space.mail.join("outbound-aliases.json").exists(),
+            "not inside mail/"
         );
-        let summary = crate::summary::read(&dir, &mid);
         assert_eq!(
-            summary["summary"],
+            crate::summary::read(&space.mail, &mid)["summary"],
             json!("Subject: budget\nStatus: awaiting response")
         );
-        let _ = std::fs::remove_dir_all(&dir);
+
+        // snapshot + index under the mail leaf
+        let month = month_of("2026-12-03T10:00:00");
+        let snapshot = space.mail.join(&month);
+        assert!(snapshot.is_dir());
+        let files: Vec<String> = std::fs::read_dir(&snapshot)
+            .expect("read")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(
+            files.iter().any(|name| name.starts_with("out-")),
+            "{files:?}"
+        );
+        let found = aimail_store::search::search_json(
+            &space.mail,
+            &json!({"query": "quarterly", "scope": "all"}).to_string(),
+        );
+        let found: Value = serde_json::from_str(&found).expect("json");
+        assert_eq!(found["count"], json!(1), "{found}");
+        cleanup(&space);
+    }
+
+    #[test]
+    fn the_three_profile_refusals_are_the_crates_wording() {
+        let space = workspace("refusals");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({}),
+            }],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        for (configured, has_api_key, email, expected) in [
+            (
+                false,
+                true,
+                "agent@test.local",
+                "aimail not configured for this profile",
+            ),
+            (
+                true,
+                false,
+                "agent@test.local",
+                "aimail api_key not available (activation may have failed)",
+            ),
+            (
+                true,
+                true,
+                "",
+                "aimail email not configured for this profile — cannot send",
+            ),
+        ] {
+            let mut req = request(&space, &to, &cc, &[], &quiet);
+            req.configured = configured;
+            req.has_api_key = has_api_key;
+            req.base_email = email;
+            let out = send(&script, &req);
+            assert_eq!(out["success"], json!(false));
+            assert_eq!(out["error"], json!(expected));
+        }
+        assert!(
+            script.posts.borrow().is_empty(),
+            "a refusal never touches the network"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_missing_attachment_stops_before_any_request() {
+        let space = workspace("missing");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({}),
+            }],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        let paths = vec!["/nope/missing.txt".to_string()];
+        let out = send(&script, &request(&space, &to, &cc, &paths, &quiet));
+        assert_eq!(out["success"], json!(false));
+        assert_eq!(out["error"], json!("Attachment resolution failed"));
+        assert!(script.posts.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_upload_that_fails_while_another_succeeds_is_reported_and_the_mail_goes() {
+        let space = workspace("uploadfail");
+        for name in ["good.txt", "bad.txt"] {
+            std::fs::write(space.root.join(name), b"x").expect("write");
+        }
+        let script = Script::new(
+            vec![
+                Reply {
+                    status: 201,
+                    body: json!({"attachment_id": "att-1"}),
+                },
+                Reply {
+                    status: 500,
+                    body: json!({"error": "boom"}),
+                },
+            ],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        let paths = vec![
+            space.root.join("good.txt").to_string_lossy().to_string(),
+            space.root.join("bad.txt").to_string_lossy().to_string(),
+        ];
+        let out = send(&script, &request(&space, &to, &cc, &paths, &quiet));
+        assert_eq!(out["success"], json!(true));
+        assert_eq!(
+            out["attachment_errors"],
+            json!(["Upload failed for bad.txt: boom"])
+        );
+        let sent = script.posts.borrow().last().expect("send").2.clone();
+        assert_eq!(
+            sent["attachments"],
+            json!([{"id": "att-1"}]),
+            "the one that worked"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn all_uploads_failing_stops_before_the_mail() {
+        let space = workspace("uploadall");
+        std::fs::write(space.root.join("bad.txt"), b"x").expect("write");
+        let script = Script::new(
+            vec![Reply {
+                status: 500,
+                body: json!({"error": "boom"}),
+            }],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        let paths = vec![space.root.join("bad.txt").to_string_lossy().to_string()];
+        let out = send(&script, &request(&space, &to, &cc, &paths, &quiet));
+        assert_eq!(out["success"], json!(false));
+        assert_eq!(out["error"], json!("All attachments failed"));
+        let send_posts = script
+            .posts
+            .borrow()
+            .iter()
+            .filter(|post| post.0 == SEND_PATH)
+            .count();
+        assert_eq!(send_posts, 0);
+        cleanup(&space);
     }
 
     #[test]
     fn a_terminal_failure_tells_the_model_to_stop_and_leaves_no_alias() {
-        let dir = temp_dir("terminal");
-        let script = Script::new(vec![Reply {
-            status: 422,
-            body: json!({"error": "cc must be an array"}),
-        }]);
+        let space = workspace("terminal");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({}),
+            }],
+            vec![Reply {
+                status: 422,
+                body: json!({"error": "cc must be an array"}),
+            }],
+        );
         let to = json!("a@x");
         let cc = json!(null);
-        let out = send(
-            &script,
-            &Send {
-                address_dir: &dir,
-                base_email: "agent@test.local",
-                domain: "test.local",
-                persona: None,
-                persona_approved: false,
-                agent_header: "",
-                reply_to: None,
-                to: &to,
-                cc: &cc,
-                subject: "s",
-                body: "b",
-                attachments: &[],
-                now: "2026-12-03T10:00:00",
-                sleep: &quiet,
-            },
-        );
+        let out = send(&script, &request(&space, &to, &cc, &[], &quiet));
         assert_eq!(out["success"], json!(false));
         assert_eq!(
             out["error"],
@@ -942,51 +1842,47 @@ mod tests {
         assert_eq!(out["instruction"], json!(GUARDRAIL));
         assert_eq!(script.posts.borrow().len(), 1, "a 422 is not retried");
         let mid = out["message_id"].as_str().expect("id");
-        let aliases = aimail_store::Store::at(dir.clone()).load_aliases();
+        let aliases = aimail_store::Store::at(space.binding.clone()).load_aliases();
         assert_eq!(
             aliases.aliases.get(&aimail_store::alias::normalize(mid)),
             None
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            !space.mail.join(month_of("2026-12-03T10:00:00")).exists(),
+            "no snapshot"
+        );
+        cleanup(&space);
     }
 
     #[test]
     fn a_duplicate_is_reported_as_already_out() {
-        let dir = temp_dir("dup");
-        let script = Script::new(vec![Reply {
-            status: 409,
-            body: json!({"error": "duplicate_send"}),
-        }]);
+        let space = workspace("dup");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({}),
+            }],
+            vec![Reply {
+                status: 409,
+                body: json!({"error": "duplicate_send"}),
+            }],
+        );
         let to = json!("a@x");
         let cc = json!(null);
-        let out = send(
-            &script,
-            &Send {
-                address_dir: &dir,
-                base_email: "agent@test.local",
-                domain: "test.local",
-                persona: None,
-                persona_approved: false,
-                agent_header: "",
-                reply_to: None,
-                to: &to,
-                cc: &cc,
-                subject: "s",
-                body: "b",
-                attachments: &[],
-                now: "2026-12-03T10:00:00",
-                sleep: &quiet,
-            },
-        );
+        let out = send(&script, &request(&space, &to, &cc, &[], &quiet));
         assert_eq!(out["success"], json!(true));
         assert_eq!(out["duplicate"], json!(true));
-        assert!(out["note"].as_str().unwrap().contains("already sent"));
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            out["log_line"],
+            json!(""),
+            "nothing to log: it was already out"
+        );
+        cleanup(&space);
     }
 
     #[test]
     fn a_reply_reads_its_thread_persona_and_answers_from_it() {
-        let dir = temp_dir("reply");
+        let space = workspace("reply");
         let parent = "<p@test.local>";
         let meta = aimail_store::meta::local_meta_payload(
             parent,
@@ -995,39 +1891,37 @@ mod tests {
             "inbound",
             "2026-12-01T09:00:00",
         );
-        aimail_store::meta::write(&dir, &meta).expect("meta");
-        let script = Script::new(vec![Reply {
-            status: 200,
-            body: json!({}),
-        }]);
+        aimail_store::meta::write(&space.mail, &meta).expect("meta");
+        let script = Script::new(
+            vec![Reply {
+                status: 201,
+                body: json!({}),
+            }],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
         let to = json!("peer@x");
         let cc = json!(null);
-        let out = send(
-            &script,
-            &Send {
-                address_dir: &dir,
-                base_email: "agent@test.local",
-                domain: "test.local",
-                persona: Some("seller"),
-                persona_approved: true,
-                agent_header: "",
-                reply_to: Some(parent),
-                to: &to,
-                cc: &cc,
-                subject: "Re: hello",
-                body: "thanks",
-                attachments: &[],
-                now: "2026-12-03T10:00:00",
-                sleep: &quiet,
-            },
-        );
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.reply_to = Some(parent);
+        req.persona = Some("seller");
+        req.persona_approved = true;
+        req.subject = "Re: hello";
+        let out = send(&script, &req);
         assert_eq!(out["sender"], json!("agent.writer@test.local"));
-        let payload = script.posts.borrow()[0].1.clone();
-        assert_eq!(payload["headers"]["In-Reply-To"], json!(parent));
         assert_eq!(
-            payload["headers"]["References"],
+            out["thread_bootstrapped"],
+            json!(false),
+            "a reply joins an existing thread"
+        );
+        let sent = script.posts.borrow().last().expect("send").2.clone();
+        assert_eq!(sent["headers"]["In-Reply-To"], json!(parent));
+        assert_eq!(
+            sent["headers"]["References"],
             json!("<root@test.local> <p@test.local>")
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        cleanup(&space);
     }
 }

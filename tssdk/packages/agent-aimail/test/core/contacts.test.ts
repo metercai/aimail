@@ -75,7 +75,7 @@ describe('D4: the send carries the host identity', () => {
     })
     await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
     setKernelForTests(undefined)
-    expect(seen[0]![8]).toBe('dsh/9.9.9')
+    expect(seen[0]![11]).toBe('dsh/9.9.9')  // agentHeader: after mailDir/bindingDir/configured/hasApiKey/baseEmail/domain/persona/personaApproved
   })
 })
 

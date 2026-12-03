@@ -654,8 +654,8 @@ struct HttpSender {
 }
 
 impl aimail_tools::send::Sender for HttpSender {
-    fn post(&self, path: &str, body: &[u8]) -> aimail_tools::send::Reply {
-        let headers = aimail_transport::service::signed_headers_for(
+    fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
+        let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
             &self.api_key,
             &self.identity,
@@ -664,6 +664,7 @@ impl aimail_tools::send::Sender for HttpSender {
             path,
             body,
         );
+        headers.push(("Content-Type".to_string(), content_type.to_string()));
         let reply = aimail_transport::blocking::request(
             config(&self.base_url, self.timeout_ms),
             "POST",
@@ -678,15 +679,20 @@ impl aimail_tools::send::Sender for HttpSender {
     }
 }
 
-/// `send_mail`: the composition the two SDKs used to spell twice. `AsyncTask`, like every blocking
-/// export here — the retry ladder sleeps, and a synchronous export would hold the event loop for it.
+/// `send_mail`: the whole tool, one call (see the Python binding's twin).
+///
+/// `AsyncTask`, like every blocking export here: the retry ladder sleeps and the uploads read files,
+/// and a synchronous export would hold the event loop for both.
 #[napi(ts_return_type = "Promise<string>")]
 #[allow(clippy::too_many_arguments)]
 pub fn tool_send_mail(
     base_url: String,
     api_key: String,
     identity: String,
-    address_dir: String,
+    mail_dir: String,
+    binding_dir: String,
+    configured: bool,
+    has_api_key: bool,
     base_email: String,
     domain: String,
     persona: String,
@@ -698,6 +704,9 @@ pub fn tool_send_mail(
     subject: String,
     body: String,
     attachments_json: String,
+    roots_json: String,
+    cwd: String,
+    save_snapshots: bool,
     now: String,
     timeout_ms: u32,
 ) -> AsyncTask<SendMail> {
@@ -705,7 +714,10 @@ pub fn tool_send_mail(
         base_url,
         api_key,
         identity,
-        address_dir,
+        mail_dir,
+        binding_dir,
+        configured,
+        has_api_key,
         base_email,
         domain,
         persona,
@@ -717,6 +729,9 @@ pub fn tool_send_mail(
         subject,
         body,
         attachments_json,
+        roots_json,
+        cwd,
+        save_snapshots,
         now,
         timeout_ms: u64::from(timeout_ms),
     })
@@ -727,7 +742,10 @@ pub struct SendMail {
     base_url: String,
     api_key: String,
     identity: String,
-    address_dir: String,
+    mail_dir: String,
+    binding_dir: String,
+    configured: bool,
+    has_api_key: bool,
     base_email: String,
     domain: String,
     persona: String,
@@ -739,6 +757,9 @@ pub struct SendMail {
     subject: String,
     body: String,
     attachments_json: String,
+    roots_json: String,
+    cwd: String,
+    save_snapshots: bool,
     now: String,
     timeout_ms: u64,
 }
@@ -754,6 +775,13 @@ impl Task for SendMail {
             serde_json::from_str(&self.cc_json).unwrap_or(serde_json::Value::Null);
         let attachments: Vec<String> =
             serde_json::from_str(&self.attachments_json).unwrap_or_default();
+        let roots: Vec<std::path::PathBuf> =
+            serde_json::from_str(&self.roots_json).unwrap_or_default();
+        let cwd = if self.cwd.is_empty() {
+            std::env::current_dir().unwrap_or_default()
+        } else {
+            std::path::PathBuf::from(&self.cwd)
+        };
         let sender = HttpSender {
             base_url: self.base_url.clone(),
             api_key: self.api_key.clone(),
@@ -763,7 +791,10 @@ impl Task for SendMail {
         let result = aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {
-                address_dir: std::path::Path::new(&self.address_dir),
+                mail_dir: std::path::Path::new(&self.mail_dir),
+                binding_dir: std::path::Path::new(&self.binding_dir),
+                configured: self.configured,
+                has_api_key: self.has_api_key,
                 base_email: &self.base_email,
                 domain: &self.domain,
                 persona: if self.persona.is_empty() {
@@ -783,6 +814,9 @@ impl Task for SendMail {
                 subject: &self.subject,
                 body: &self.body,
                 attachments: &attachments,
+                roots: &roots,
+                cwd: &cwd,
+                save_snapshots: self.save_snapshots,
                 now: &self.now,
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
             },

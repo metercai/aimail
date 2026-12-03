@@ -216,28 +216,6 @@ class _GatewayClient:
             )
         )
 
-    # ── Attachment API ──────────────────────────────────────────
-
-    def upload_attachment(self, file_path: str) -> dict:
-        """POST /api/v1/upload -- upload a file as an attachment."""
-        path = Path(file_path)
-        if not path.is_file():
-            return {"status": 400, "error": f"File not found: {file_path}"}
-        content = path.read_bytes()
-        # Use multipart-like approach via raw bytes with content-type header
-        boundary = "----HermesBoundary"
-        body = (
-            f"--{boundary}\r\n"
-            f"Content-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
-            f"Content-Type: application/octet-stream\r\n\r\n"
-        ).encode("utf-8") + content + f"\r\n--{boundary}--\r\n".encode("utf-8")
-        return self._request(
-            "POST",
-            "/api/v1/upload",
-            raw_body=body,
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        )
-
     def download_attachment(self, attachment_id: str) -> Optional[bytes]:
         """GET /api/v1/attachments/{id} -- download attachment bytes."""
         path = f"/api/v1/attachments/{attachment_id}"
@@ -1045,87 +1023,69 @@ def send_mail(
 ) -> dict:
     """Send an email via your aimail address.
 
-    Attachments (file paths) are automatically uploaded before sending.
-    For replies, pass the original email's message_id -- the tool will
-    automatically resolve In-Reply-To, References headers, and the
-    sender persona (from the stored inbound message metadata).
+    Attachments are references — an absolute path, a path relative to the working directory, or a
+    bare filename the workspace is searched for. For a reply, pass the original email's message_id:
+    the kernel resolves In-Reply-To, References and the sender persona from the stored metadata.
 
-    Everything after the upload is the kernel's (`aimail-tools::send::send`): the sender persona,
-    the threading headers, the minted Message-ID, the local meta written before the request, the
-    retry ladder and the terminal wording. What stays here is host business — which file an
-    attachment path points at, and the outbound log line.
+    The whole tool is the kernel's (`aimail-tools::send`): the profile refusals, resolving and
+    uploading the attachments, minting the Message-ID, writing the local meta before the request, the
+    retry ladder, the outbound alias, the thread summary and the snapshot. This reads the profile,
+    hands over its workspace roots and clock, and appends the log line the kernel renders.
     """
-    config = _load_profile_config()
-    if not config:
-        return {"success": False, "error": "aimail not configured for this profile"}
-    if not config.get("api_key"):
-        return {"success": False, "error": "aimail api_key not available (activation may have failed)"}
-    base_email = config.get("email", "")
-    if not base_email:
-        return {"success": False, "error": "aimail email not configured for this profile — cannot send"}
-
-    resolved_paths, resolve_errors = _resolve_attachments(attachments) if attachments else ([], [])
-    if resolve_errors:
-        return {"success": False, "error": "Attachment resolution failed", "details": resolve_errors}
-
-    upload_errors: List[str] = []
-    attachment_ids: List[str] = []
-    if resolved_paths:
-        client = _GatewayClient(config["gateway_url"], config["api_key"], identity=base_email)
-        for path in resolved_paths:
-            size_err = _check_attachment_size(path)
-            if size_err:
-                upload_errors.append(size_err)
-                continue
-            resp = client.upload_attachment(path)
-            if resp.get("status") == 201:
-                attachment_ids.append(str(resp.get("attachment_id", resp.get("id", ""))))
-            else:
-                upload_errors.append(
-                    f"Upload failed for {Path(path).name}: "
-                    f"{resp.get('error', 'HTTP ' + str(resp.get('status', '?')))}")
-        if upload_errors and not attachment_ids:
-            return {"success": False, "error": "All attachments failed", "details": upload_errors}
-
+    config = _load_profile_config() or {}
     persona = _current_persona_name()
-    approved = list_personas() if persona else []
     out = json.loads(_ffi.tool_send_mail(
         str(config.get("gateway_url") or ""),
         str(config.get("api_key") or ""),
-        base_email,
+        str(config.get("email") or ""),
         str(_aimail_dir()),
-        base_email,
+        _outbound_binding_dir(config),
+        bool(config),
+        bool(config.get("api_key")),
+        str(config.get("email") or ""),
         str(config.get("domain") or ""),
         persona or "",
-        bool(persona and persona in approved),
+        bool(persona and persona in list_personas()),
         _agent_identity(),
         message_id or "",
         json.dumps(to),
         json.dumps(cc),
         subject or "",
         body or "",
-        json.dumps(attachment_ids),
+        json.dumps([str(a) for a in (attachments or [])]),
+        json.dumps([str(root) for root in _workspace_roots()]),
+        str(Path.cwd()),
+        bool(config.get("save_raw_snapshots", True)),
         datetime.now().isoformat(),
         int(float(getattr(config, "timeout", 30) or 30) * 1000),
     ))
-    if out.get("success") and not out.get("duplicate") and config.get("save_raw_snapshots", True):
-        _save_outbound_snapshot(
-            out.get("message_id", ""), out.get("sender", base_email), out.get("sender", base_email),
-            ", ".join(to) if isinstance(to, (list, tuple)) else str(to), subject, body,
-            out.get("cc") or [], resolved_paths, [{"id": i} for i in attachment_ids],
-            out.get("in_reply_to", ""), out.get("references", ""))
-    if out.get("success") and not message_id:
-        out["thread_bootstrapped"] = True
-    if out.get("success") and upload_errors:
-        out["note"] = (f"Sent, but {len(upload_errors)} attachment(s) had issues: "
-                       f"{'; '.join(upload_errors[:3])}")
-    if out.get("success"):
-        try:
-            _log_aimail("outbound", out.get("sender", base_email), to, subject,
-                        email_id=out.get("message_id", ""))
-        except Exception:
-            pass
+    line = out.pop("log_line", "")
+    if line:
+        _append_aimail_line(line)
+    errors = out.pop("attachment_errors", []) or []
+    if out.get("success") and errors:
+        out["note"] = (f"Sent, but {len(errors)} attachment(s) had issues: "
+                       f"{'; '.join(str(e) for e in errors[:3])}")
     return out
+
+
+def _outbound_binding_dir(config: dict) -> str:
+    """The directory that owns this binding (`…/systems/<sid>/<addr>`).
+
+    The outbound alias lives next to the binding, not under `mail/`: an inbound reply resolves it
+    there, so this is the one place the two sides must agree on.
+    """
+    from v2 import outbound as _outbound
+    return _outbound.binding_dir(config) or str(_aimail_dir().parent)
+
+
+def _append_aimail_line(line: str) -> None:
+    """Append one rendered `agentmail.log` entry (the kernel decides what it says)."""
+    import aimail_base as _abm
+    try:
+        _abm.append_private(_abm.aimail_log_path(_resolve_agent_email()), line + "\n")
+    except Exception:
+        logger.debug("Failed to write aimail log")
 
 
 def manage_contacts(
@@ -1273,102 +1233,6 @@ def _read_local_meta(message_id: str) -> Optional[dict]:
 
 
 
-# ── Attachment path resolution ─────────────────────────────────────
-
-ATTACH_MAX_SIZE_MB = 10
-ATTACH_MAX_SEARCH_DEPTH = 5    # max directory depth from workspace root
-ATTACH_MAX_SEARCH_MATCHES = 50  # stop early if too many candidates
-ATTACH_SKIP_DIRS = {
-    ".git", "__pycache__", "node_modules", "venv", ".venv",
-    ".hermes", "target", ".pytest_cache", ".mypy_cache",
-    ".tox", ".eggs", "dist", "build", "__pypackages__",
-}
-
-
-def _resolve_attachments(raw_paths: list) -> tuple:
-    """Resolve a list of attachment references to verified absolute paths.
-
-    Resolution order for each item:
-      1. Absolute path — verify it exists.
-      2. CWD-relative — resolve, verify it exists.
-      3. Bare filename — walk workspace looking for a unique match.
-      4. No match / ambiguous → returned as error for the caller to surface.
-
-    Returns (resolved: list[str], errors: list[str]).
-    """
-    resolved: list[str] = []
-    errors: list[str] = []
-
-    cwd = Path.cwd()
-    workspace_roots = _workspace_roots()
-
-    for raw in raw_paths:
-        raw = raw.strip()
-        if not raw:
-            continue
-
-        p = Path(raw)
-
-        # 1. Absolute path
-        if p.is_absolute():
-            if p.is_file():
-                resolved.append(str(p))
-            else:
-                errors.append(f"Attachment not found: {raw}")
-            continue
-
-        # 2. CWD-relative
-        cwd_candidate = (cwd / p).resolve()
-        if cwd_candidate.is_file():
-            resolved.append(str(cwd_candidate))
-            continue
-
-        # 3. Bare filename — search workspace trees
-        name = p.name
-        if not name:
-            errors.append(f"Invalid attachment path: {raw}")
-            continue
-
-        matches: list[Path] = []
-        for root in workspace_roots:
-            if not root.is_dir():
-                continue
-            for candidate in root.rglob(name):
-                # Depth guard — skip files nested too deep
-                depth = len(candidate.relative_to(root).parts)
-                if depth > ATTACH_MAX_SEARCH_DEPTH:
-                    continue
-                if _is_skipped_dir(candidate):
-                    continue
-                if candidate.name != name:
-                    continue
-                matches.append(candidate)
-                # Early exit — avoid scanning the entire filesystem
-                if len(matches) >= ATTACH_MAX_SEARCH_MATCHES:
-                    break
-            if len(matches) >= ATTACH_MAX_SEARCH_MATCHES:
-                break
-
-        # Deduplicate by resolved path
-        unique = list(dict.fromkeys(str(m.resolve()) for m in matches))
-
-        if len(unique) == 0:
-            errors.append(
-                f"Attachment '{name}' not found in workspace. "
-                f"Provide an absolute or CWD-relative path."
-            )
-        elif len(unique) == 1:
-            resolved.append(unique[0])
-        else:
-            # Multiple matches — need disambiguation
-            candidates = "\n    ".join(unique[:5])
-            errors.append(
-                f"Ambiguous attachment '{name}' — found {len(unique)} files:\n"
-                f"    {candidates}\n"
-                f"  Use a more specific path."
-            )
-
-    return resolved, errors
 
 
 def _workspace_roots() -> list[Path]:
@@ -1390,92 +1254,9 @@ def _workspace_roots() -> list[Path]:
     return roots
 
 
-def _is_skipped_dir(path: Path) -> bool:
-    """True if any ancestor of *path* is a directory that should be skipped."""
-    for parent in path.parents:
-        if parent.name in ATTACH_SKIP_DIRS:
-            return True
-    return False
 
 
-def _check_attachment_size(path: str) -> Optional[str]:
-    """Return an error message if the file exceeds the size limit, else None."""
-    try:
-        size_mb = Path(path).stat().st_size / (1024 * 1024)
-        if size_mb > ATTACH_MAX_SIZE_MB:
-            return (
-                f"Attachment '{Path(path).name}' is {size_mb:.1f} MB — "
-                f"max allowed is {ATTACH_MAX_SIZE_MB} MB"
-            )
-    except OSError:
-        pass
-    return None
 
-
-# ── Raw email snapshots ────────────────────────────────────────────
-
-def _save_outbound_snapshot(out_msg_id: str, my_addr: str, sender: str,
-                             to: str, subject: str, body: str,
-                             cc_list: list, resolved_paths: list, attachment_ids: list,
-                             in_reply_to: str, references: str) -> None:
-    """Save a JSON snapshot of an outbound email to raw_email/.
-
-    my_addr determines the snapshot subdirectory (persona or base address).
-    Attachments are copied to {yyyymm}/attch/{safe_mid}/ (same layout as
-    inbound); the snapshot records local paths + gateway attachment_ids.
-    """
-    safe_mid = _sanitize_message_id(out_msg_id)
-    now = datetime.now()
-    yyyymm = now.strftime("%Y%m")
-    snapshot_dir = _raw_email_dir() / yyyymm
-    snapshot_path = snapshot_dir / f"out-{safe_mid}.json"
-    local_atts: list = []
-    for src in resolved_paths or []:
-        s = Path(src)
-        if not s.is_file():
-            continue
-        try:
-            local_atts.append(_ffi.attachment_copy_from(
-                str(_raw_email_dir()), yyyymm, out_msg_id, s.name, str(s)))
-        except Exception:
-            logger.warning("Failed to copy outbound attachment %s for %s", s.name, safe_mid)
-    att_md = _collect_attachments_md(local_atts)
-    payload = {
-        "message_id": out_msg_id,
-        "direction": "outbound",
-        "sender": sender,
-        "to": to,
-        "cc": ", ".join(cc_list) if cc_list else "",
-        "subject": subject,
-        "body": body,
-        "attachments": local_atts,
-        "attachment_ids": attachment_ids,
-        "in_reply_to": in_reply_to,
-        "references": references,
-        "sent_at": now.isoformat(),
-    }
-    if att_md:
-        payload["attachments_md"] = att_md
-    try:
-        import aimail_base as _abm
-        snapshot_dir.mkdir(parents=True, exist_ok=True)
-        _abm.atomic_write_private(
-            snapshot_path, json.dumps(payload, ensure_ascii=False, indent=2, default=str))
-        # Incremental index AFTER the snapshot file is on disk.
-        to_list = [t.strip() for t in (to or "").split(",") if t.strip()] + list(cc_list or [])
-        _index_snapshot_record(
-            mid=out_msg_id,
-            direction="outbound",
-            ts=now.isoformat(),
-            subject=subject or "",
-            from_addr=sender or "",
-            to_json=json.dumps(to_list, ensure_ascii=False),
-            body=body or "",
-            att_text=_join_att_md(att_md),
-            thread_id="",
-        )
-    except Exception:
-        logger.warning("Failed to save outbound email snapshot for %s", safe_mid)
 
 
 # ── persona context injection point (Hermes adaptation layer injects; OpenClaw no persona → None) ──

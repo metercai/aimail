@@ -138,16 +138,20 @@ export interface KernelNative {
    * the JSON-encoded value so the crate — not a coerced string — decides what a bad type means. */
   toolSetEmailSummary(addressDir: string, messageId: string, summaryJson: string, at: string): string
   /**
-   * `send_mail`: compose, retry and record one outbound mail, answered as the tool result.
+   * `send_mail`: the whole tool — resolve and upload the attachments, compose, retry, record.
    *
-   * A Promise because the addon makes the request (and waits out the backoff) on a worker thread.
-   * The attachments are ids the caller already uploaded — resolving a bare filename is host business.
+   * A Promise because the addon does the work on a worker thread (uploads read files, the retry
+   * ladder sleeps). `attachmentsJson` holds the references as the model wrote them, `rootsJson` the
+   * workspace roots a bare filename is searched under.
    */
   toolSendMail(
     baseUrl: string,
     apiKey: string,
     identity: string,
-    addressDir: string,
+    mailDir: string,
+    bindingDir: string,
+    configured: boolean,
+    hasApiKey: boolean,
     baseEmail: string,
     domain: string,
     persona: string,
@@ -159,6 +163,9 @@ export interface KernelNative {
     subject: string,
     body: string,
     attachmentsJson: string,
+    rootsJson: string,
+    cwd: string,
+    saveSnapshots: boolean,
     now: string,
     timeoutMs: number,
   ): Promise<string>

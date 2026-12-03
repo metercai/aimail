@@ -182,16 +182,21 @@ def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
 
     def fake(*args):
         seen.append(args)
-        return '{"success": true, "email_id": "e-2", "message_id": "<m2@a1.local>", "sender": "%s"}' % cfg["email"]
+        return json.dumps({
+            "success": True, "email_id": "e-2", "message_id": "<m2@a1.local>",
+            "sender": cfg["email"], "thread_bootstrapped": True, "log_line": "",
+        })
 
     monkeypatch.setattr(T._ffi, "tool_send_mail", fake)
     res = T.send_mail(to="bob@a1.local", subject="hi", body="there")
     assert res["success"] is True
     assert res["thread_bootstrapped"] is True
-    base_url, api_key, identity = seen[0][0], seen[0][1], seen[0][2]
-    assert identity == cfg["email"]
-    assert base_url == cfg["gateway_url"] and api_key == cfg["api_key"]
-    assert seen[0][12] == "hi" and seen[0][13] == "there"
+    args = seen[0]
+    assert args[0] == cfg["gateway_url"] and args[1] == cfg["api_key"]
+    assert args[2] == cfg["email"], "the address-scoped identity"
+    assert args[5] is True and args[6] is True, "configured and has-key are the kernel's to judge"
+    assert args[7] == cfg["email"] and args[11], "sender address and the host identity header"
+    assert args[15] == "hi" and args[16] == "there"
 
 
 # ── 3. System-scope call sites must pass identity=system_id ──────────────────

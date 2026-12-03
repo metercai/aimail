@@ -111,15 +111,15 @@ export function joinAttMd(attMd: Array<{ text: string }>): string {
 
 // ── search ───────────────────────────────────────────────────────
 
-/** Search the local mail index (offline). The answer shape is the kernel's, so both SDKs match. */
+/**
+ * Search the local mail index (offline).
+ *
+ * Delegates to the tool: the option normalisation and the kernel call live in `searchMail`, so the
+ * SDK and a host's model cannot search differently. Kept as an entry point because hosts and tests
+ * import it by name.
+ */
 export async function searchLocalMail(email: string, opts: SearchOptions = {}): Promise<SearchResult> {
-  const options = {
-    query: String(opts.query ?? ''),
-    scope: opts.scope ?? 'all',
-    since: String(opts.since ?? ''),
-    until: String(opts.until ?? ''),
-    from: String(opts.from ?? ''),
-    limit: opts.limit ?? 20,
-  }
-  return JSON.parse(kernel().searchMailJson(agentMailDir(email), JSON.stringify(options))) as SearchResult
+  const { searchMail } = await import('./tools.js')
+  const result = await searchMail({ systemId: '', email }, { ...opts })
+  return result as unknown as SearchResult
 }

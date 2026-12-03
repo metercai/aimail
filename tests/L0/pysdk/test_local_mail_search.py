@@ -63,10 +63,35 @@ def _store_inbound(mid, subject="", body="", sender="boss@corp.com",
 
 def _store_outbound(mid, subject="", body="", sender=AGENT, to="peer@corp.com",
                     cc=None, att_paths=None):
-    aimail_tools._save_outbound_snapshot(
-        mid, AGENT, sender, to, subject, body, cc or [], att_paths or [],
-        [], "<prev>", "[t]",
-    )
+    """Write one outbound snapshot + its index row, the way `send_mail` leaves them.
+
+    The production writer is `aimail-tools::send` now (`outbound_snapshot` there, asserted against a
+    scripted sender), so this fixture spells the document itself: these cases are about *searching*
+    what is on disk, and they need the file and the row, not a gateway.
+    """
+    leaf = _leaf_for(aimail_tools)
+    leaf.mkdir(parents=True, exist_ok=True)
+    month = "202612"
+    snapshot_dir = leaf / month
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in mid.strip("<>"))
+    payload = {
+        "message_id": mid, "direction": "outbound", "sender": sender, "to": to,
+        "cc": ", ".join(cc or []), "subject": subject, "body": body,
+        "attachments": list(att_paths or []), "attachment_ids": [],
+        "in_reply_to": "<prev>", "references": "[t]", "sent_at": "2026-12-03T10:00:00",
+    }
+    (snapshot_dir / f"out-{safe}.json").write_text(json.dumps(payload), encoding="utf-8")
+    aimail_tools._ffi.search_index_row(str(leaf), json.dumps({
+        "mid": mid.strip("<>"), "dir": "outbound", "ts": "2026-12-03T10:00:00",
+        "subject": subject, "fromAddr": sender,
+        "toJson": json.dumps([to] + list(cc or [])), "body": body,
+        "attText": "", "threadId": "",
+    }))
+
+
+def _leaf_for(tools) -> Path:
+    return Path(tools._aimail_dir())
 
 
 def _leaf(home) -> Path:

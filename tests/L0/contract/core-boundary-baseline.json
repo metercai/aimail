@@ -21,15 +21,15 @@
    "tssdk/packages/agent-aimail/src/openclaw/inbound.ts": 1
   },
   "routing": {
-   "python/aimail/aimail_tools.py": 2,
+   "python/aimail/aimail_tools.py": 1,
    "tssdk/packages/agent-aimail/src/core/meta.ts": 9,
    "tssdk/packages/agent-aimail/src/desktop/inbox.ts": 2
   }
  },
  "sizes": {
-  "py-core": 6112,
+  "py-core": 5893,
   "py-plugins": 1297,
-  "ts-core": 6271,
+  "ts-core": 6178,
   "ts-runtime": 209,
   "ts-hosts": 4418
  }

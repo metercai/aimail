@@ -722,8 +722,8 @@ struct HttpSender {
 }
 
 impl aimail_tools::send::Sender for HttpSender {
-    fn post(&self, path: &str, body: &[u8]) -> aimail_tools::send::Reply {
-        let headers = aimail_transport::service::signed_headers_for(
+    fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
+        let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
             &self.api_key,
             &self.identity,
@@ -732,6 +732,7 @@ impl aimail_tools::send::Sender for HttpSender {
             path,
             body,
         );
+        headers.push(("Content-Type".to_string(), content_type.to_string()));
         let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
             .with_timeout_ms(self.timeout_ms);
         let reply = aimail_transport::blocking::request(config, "POST", path, Some(body), &headers);
@@ -742,20 +743,24 @@ impl aimail_tools::send::Sender for HttpSender {
     }
 }
 
-/// `send_mail`: the composition the two SDKs used to spell twice.
+/// `send_mail`: the whole tool, one call.
 ///
-/// Everything after the attachments — the sender, the thread headers, the minted id, the local meta,
-/// the retry ladder, the alias — is `aimail_tools::send::send`. The attachments are already uploaded
-/// by the caller, because resolving a bare filename against the workspace is host business.
+/// The attachment references arrive as the model wrote them — resolving a bare filename, the size
+/// guard, the multipart upload, the snapshot and its search row are `aimail_tools::send`'s, so the
+/// two SDKs cannot disagree about any of them. The host hands over its profile, its workspace roots
+/// and its clock, and appends the log line the kernel renders.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (base_url, api_key, identity, address_dir, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", now="", timeout_ms=30_000))]
+#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000))]
 fn tool_send_mail(
     py: Python<'_>,
     base_url: &str,
     api_key: &str,
     identity: &str,
-    address_dir: &str,
+    mail_dir: &str,
+    binding_dir: &str,
+    configured: bool,
+    has_api_key: bool,
     base_email: &str,
     domain: &str,
     persona: &str,
@@ -767,12 +772,16 @@ fn tool_send_mail(
     subject: &str,
     body: &str,
     attachments_json: &str,
+    roots_json: &str,
+    cwd: &str,
+    save_snapshots: bool,
     now: &str,
     timeout_ms: u64,
 ) -> String {
     let to: serde_json::Value = serde_json::from_str(to_json).unwrap_or(serde_json::Value::Null);
     let cc: serde_json::Value = serde_json::from_str(cc_json).unwrap_or(serde_json::Value::Null);
     let attachments: Vec<String> = serde_json::from_str(attachments_json).unwrap_or_default();
+    let roots: Vec<std::path::PathBuf> = serde_json::from_str(roots_json).unwrap_or_default();
     let persona = if persona.is_empty() {
         None
     } else {
@@ -782,6 +791,11 @@ fn tool_send_mail(
         None
     } else {
         Some(reply_to)
+    };
+    let cwd = if cwd.is_empty() {
+        std::env::current_dir().unwrap_or_default()
+    } else {
+        std::path::PathBuf::from(cwd)
     };
     let sender = HttpSender {
         base_url: base_url.to_string(),
@@ -793,7 +807,10 @@ fn tool_send_mail(
         aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {
-                address_dir: std::path::Path::new(address_dir),
+                mail_dir: std::path::Path::new(mail_dir),
+                binding_dir: std::path::Path::new(binding_dir),
+                configured,
+                has_api_key,
                 base_email,
                 domain,
                 persona,
@@ -805,6 +822,9 @@ fn tool_send_mail(
                 subject,
                 body,
                 attachments: &attachments,
+                roots: &roots,
+                cwd: &cwd,
+                save_snapshots,
                 now,
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
             },

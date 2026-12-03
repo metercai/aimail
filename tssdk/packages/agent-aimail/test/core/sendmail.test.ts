@@ -180,7 +180,7 @@ describe('sendMail through the kernel', () => {
     expect(headers['In-Reply-To']).toBe(parent)
     expect(headers['References']).toBe(`<root@token.tm> ${parent}`)
     expect(sent.sender).toBe('persona@token.tm')
-    expect(res.thread_bootstrapped).toBeUndefined()
+    expect(res.thread_bootstrapped).toBe(false)
   })
 
   it('a terminal failure keeps the meta, writes no snapshot and no log line', async () => {
@@ -224,7 +224,7 @@ describe('sendMail through the kernel', () => {
   it('all attachments failing stops before the send', async () => {
     const res = await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo', attachments: ['/nope/missing.txt'] })
     expect(res.success).toBe(false)
-    expect(res.error).toBe('All attachments failed')
+    expect(res.error).toBe('Attachment resolution failed')
     expect(Array.isArray(res.details) && (res.details as string[]).length).toBe(1)
     expect(calls.some(c => c.path.includes('/api/v1/send'))).toBe(false)
   })
