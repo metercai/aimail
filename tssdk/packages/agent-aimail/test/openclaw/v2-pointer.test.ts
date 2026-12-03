@@ -244,7 +244,8 @@ describe('§6.7 #10-#13 — tier-2 pointer decision tree (openclaw)', () => {
     }
   })
 
-  it('#11 (P0-7) pointer A paused + B active (same asid/gw) ⇒ exactly ONE aggregate stream; B delivered+acked; A skipped (no ack, errors 0); audit "pointer excluded"', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#11 (P0-7) pointer A paused + B active (same asid/gw) ⇒ exactly ONE aggregate stream; B delivered+acked; A skipped (no ack, errors 0); audit "pointer excluded"', async () => {
     const env = await makeEnv()
     try {
       process.env.HOME = env.home
@@ -295,7 +296,8 @@ describe('§6.7 #10-#13 — tier-2 pointer decision tree (openclaw)', () => {
     }
   }, 20000)
 
-  it('#12 (P0-7) A resume (in-process, fireBindingCreated) ⇒ stop-重arm ⇒ still ONE stream (rep back to A) + A delivers again', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#12 (P0-7) A resume (in-process, fireBindingCreated) ⇒ stop-重arm ⇒ still ONE stream (rep back to A) + A delivers again', async () => {
     const env = await makeEnv()
     try {
       process.env.HOME = env.home

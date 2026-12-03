@@ -43,6 +43,8 @@ export interface SystemPullOptions {
   onEmail: (mail: SystemPullMail) => void | Promise<void | PullDeliveryResult>
   log?: (line: string) => void
   client?: RequestClient
+  /** Test seam: the kernel service (production omits it; the loop builds one). */
+  serviceFor?: (gatewayUrl: string, apiKey: string) => import('../native.js').KernelPullService | undefined
   signal?: AbortSignal
   /** Transport seam (plugin hosts without a global `fetch`): forwarded to the constructed client. */
   fetchImpl?: GatewayFetchImpl
@@ -96,6 +98,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
   // Transport events (stream_end / poll_round / poll_error) go to the account's ledger: `systemId`
   // is the address for the agent-scope hosts, so the audit line lands next to the mail it concerns.
   const logEmail = opts.systemId
+  const seam = opts.serviceFor?.(opts.gatewayUrl ?? '', opts.apiKey ?? '')
   const done = startPolling(
     client,
     async (mail) => {
@@ -110,6 +113,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     },
     {
       stats,
+      ...(seam ? { service: seam } : {}),
       logEmail,
       signal: controller.signal,
       ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),

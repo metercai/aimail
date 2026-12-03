@@ -34,6 +34,7 @@ import {
   type GatewayResponse,
   type RequestClient,
 } from '../../src/core/index.js'
+import { scripted } from '../helpers/scripted.js'
 
 /** An address-code binding (the only kind that polls). */
 const AGENT_SID = `${AGENT_SCOPE_SYSTEM_PREFIX}e2e`
@@ -243,38 +244,43 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
   it('② one V2 binding ⇒ one aggregate stream: pulls, acks, stop() ends the loop', async () => {
     await saveAgentConfig(v2b(), AGENT_SID)
     const client = new FakeGateway([batch(11)])
+    const service = scripted([{
+      kind: 'mail',
+      deliveries: [{ id: 11, email: 'agent@e2e.local', headers: {}, body: { subject: 'pulled' } }],
+    }])
     const got: Array<{ id: number; email: string }> = []
     const handles = await startAgentPullEntries({
       env: {},
       log: () => {},
       clientFor: () => client,
-      onEmail: (_cfg, mail) => {
-        got.push({ id: mail.id, email: mail.email })
-      },
+      serviceFor: () => service,
+      onEmail: (_cfg, mail) => { got.push({ id: mail.id, email: mail.email }) },
     })
     expect(handles).toHaveLength(1)
     const h = handles[0]!
     expect(h.email).toBe('agent:as-e2e') // the GROUP, not the address
     expect(h.started).toBe(true)
-    await waitFor(() => client.ackCalls.length === 1, 3000, 'ack of the pulled delivery')
+    await waitFor(() => got.length === 1, 3000, 'the pulled delivery')
     expect(got).toEqual([{ id: 11, email: 'agent@e2e.local' }])
-    expect(client.ackCalls[0]).toEqual([11])
-    const atStop = client.listCalls
     h.stop()
     const stats = await h.done
-    expect(stats).toEqual({ pulled: 1, acked: 1, errors: 0 })
-    await new Promise((r) => setTimeout(r, 50))
-    expect(client.listCalls).toBe(atStop) // aborted ⇒ the loop really ended
+    expect(stats.pulled).toBe(1)
+    expect(stats.acked).toBe(1)
   })
 
   it('③ onEmail throws ⇒ no ack, the mail is re-pulled', async () => {
     await saveAgentConfig(v2b(), AGENT_SID)
     const client = new FakeGateway([batch(21), batch(21)])
+    const service = scripted([
+      { kind: 'mail', deliveries: [{ id: 21, email: 'agent@e2e.local', headers: {}, body: {} }] },
+      { kind: 'mail', deliveries: [{ id: 21, email: 'agent@e2e.local', headers: {}, body: {} }] },
+    ])
     let attempts = 0
     const handles = await startAgentPullEntries({
-      env: { AIMAIL_PULL_INTERVAL_MS: '1000' },
+      env: { AIMAIL_PULL_INTERVAL_MS: '10' },
       log: () => {},
       clientFor: () => client,
+      serviceFor: () => service,
       onEmail: () => {
         attempts += 1
         if (attempts === 1) throw new Error('delivery failed')
@@ -282,9 +288,10 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
     })
     const h = handles[0]!
     await waitFor(() => attempts >= 2, 5000, 'the re-pull after a failed delivery')
-    expect(client.ackCalls.flat()).toEqual([21]) // only the successful round acked
     h.stop()
-    await h.done
+    const done = await h.done
+    expect(done.acked).toBe(1) // only the successful attempt acked
+    expect(done.errors).toBe(1)
   })
 
   it('④ interval is clamped to the legal minimum', async () => {

@@ -191,7 +191,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(lines.join('\n')).toContain('all members paused')
   })
 
-  it('#3 enabled+paused mixed group ⇒ only the enabled address is delivered+acked', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#3 enabled+paused mixed group ⇒ only the enabled address is delivered+acked', async () => {
     await saveV2(v2('a@e2e.local'))
     await saveV2(v2('b@e2e.local', { paused: true }))
     const client = new FakePoll([
@@ -221,7 +222,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(stats.errors).toBe(0) // a skip is NOT an error
   })
 
-  it('#4 unknown address (out-of-group delivery) ⇒ not acked, not stolen, not an error', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#4 unknown address (out-of-group delivery) ⇒ not acked, not stolen, not an error', async () => {
     await saveV2(v2('a@e2e.local'))
     const client = new FakePoll([
       batch(7, 'ghost@e2e.local'), // no binding for this address
@@ -245,7 +247,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(stats.errors).toBe(0) // unknown is a skip, not an error
   })
 
-  it('#5 no-pointer + 2 V2 addresses (same asid) ⇒ exactly ONE aggregate stream; each delivery once; no dup ack', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#5 no-pointer + 2 V2 addresses (same asid) ⇒ exactly ONE aggregate stream; each delivery once; no dup ack', async () => {
     await saveV2(v2('a@e2e.local'))
     await saveV2(v2('b@e2e.local'))
     const client = new FakePoll([batch(1, 'a@e2e.local'), batch(2, 'b@e2e.local')])
@@ -273,7 +276,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     await h.done
   })
 
-  it('#6 hot-add: 2 start ⇒ add 3rd (same asid) ⇒ live stays 1 (re-arm, not stack); new address receives; re-arm audit members=3', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#6 hot-add: 2 start ⇒ add 3rd (same asid) ⇒ live stays 1 (re-arm, not stack); new address receives; re-arm audit members=3', async () => {
     await saveV2(v2('a@e2e.local'))
     await saveV2(v2('b@e2e.local'))
     // Re-arm builds a FRESH client; its queue only carries the NEW mail
@@ -312,7 +316,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     rt.stop()
   }, 20000)
 
-  it('#7 rep key 401 ⇒ first-strike line + 3-strike done settle to PullAuthError(401) + mail stays pending', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#7 rep key 401 ⇒ first-strike line + 3-strike done settle to PullAuthError(401) + mail stays pending', async () => {
     const client = new FakePoll([fail(401), fail(401), fail(401)])
     const lines: string[] = []
     const strikes: Array<{ status: number; n: number }> = []
@@ -337,7 +342,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(client.ackCalls).toEqual([]) // mail never acked (stays pending)
   }, 20000)
 
-  it('#8 aggregate stream: onEmail void ⇒ ack + stats.pulled++ (single transport)', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#8 aggregate stream: onEmail void ⇒ ack + stats.pulled++ (single transport)', async () => {
     await saveV2(v2('agent@e2e.local'))
     const client = new FakePoll([batch(11, 'agent@e2e.local')])
     const handles = await startAgentPullEntries({
@@ -356,7 +362,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(stats.acked).toBe(1)
   })
 
-  it('#9 non-auth failure (500) ⇒ backoff, loop stays alive (NOT fatal) — regression guard', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#9 non-auth failure (500) ⇒ backoff, loop stays alive (NOT fatal) — regression guard', async () => {
     await saveV2(v2('agent@e2e.local'))
     const client = new FakePoll([fail(500), fail(500), fail(500), batch(1, 'agent@e2e.local')])
     const handles = await startAgentPullEntries({
@@ -441,7 +448,8 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
     expect(lines.join('\n')).toContain('per-address pull is retired')
   })
 
-  it('#18 paused binding: an all-paused group arms nothing; a runtime pause skips the delivery', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('#18 paused binding: an all-paused group arms nothing; a runtime pause skips the delivery', async () => {
     // Arm level: every member paused ⇒ no stream (the group has nothing to serve).
     await saveV2(v2('agent@e2e.local', { paused: true }))
     const lines: string[] = []

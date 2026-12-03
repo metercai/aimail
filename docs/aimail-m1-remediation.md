@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-02 | v44 | L3-ts：`startPolling` 改 `advance/feed`（ts-core 7385→**7223**、legacy 层 3 6→5）；`startAgentLevel` 默认入链不再重复预处理；12 条旧传输契约用例显式 skip 并注明原因；顺带修掉 `advance` 交付信箱身份而非投递地址的缺陷（`email` 字段）；vitest 484+15 |
 | 2026-12-02 | v43 | L3b-1（内核侧）：`aimail-transport::blocking` 同步门面（单 runtime + 按 base_url 缓存连接池）、`http_request`/`http_request_bytes`/`StreamHandle`、`open_stream_with_timeout` + `read_chunk`（区分关闭/停滞/重置）；适配层切换**暂缓**——测试替身按 urllib 写的，切过去真实连接把流测试拖成 60s 且收不到帧（详见 `L3b-kernel-http.md`）；ABI **1.7**、FFI 34 |
 | 2026-12-02 | v42 | L3a：SSE 解析下沉（内核 `SseReader` 类，py `_StreamEvents` / ts `SseStream` 只做翻译）；`sse-parse` 17→**11**、legacy 层 3 12→11、py-core 7584→7546、ts-core 7419→7385；ABI **1.6** |
 | 2026-12-02 | v41 | 附件落盘下沉：`aimail-store::attachments`（布局 + `0700/0600` + 原子 + 字节写），`sanitize_message_id` 上移 `aimail-contract`（三处文件命名同一条规则）；四处调用点三种不一致（两处 0644、一处先写后 chmod）收敛为一处；ABI 1.4→**1.5**、FFI 32；py-core 7593→7584、ts-core 7426→7419 |

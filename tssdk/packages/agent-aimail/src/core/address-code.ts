@@ -22,19 +22,12 @@ import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
 import { kernel } from '../native.js'
 import { BINDING_SOURCE_ACTIVATION } from './binding-provenance.js'
 import { anchorId } from './anchor-id.js'
-import { logAimailEvent } from './log.js'
 import {
   PULL_HOLD_MAX_MS,
   PULL_MODE_ENV,
-  PULL_REPROBE_INTERVAL_MS,
-  isAuthResult,
   parsePullMode,
-  pullDecideNextMode,
-  pullPollBackoffSecs,
-  pullStreamBackoffSecs,
   type PullBatch,
   type PullMode,
-  type StreamRoundResult,
 } from './pull-contract.js'
 import {
   type AgentConfig,
@@ -63,6 +56,12 @@ import type { GatewayResponse } from './types.js'
 export interface RequestClient {
   /** Base URL the client talks to (GatewayClient stores it without trailing slash). */
   readonly baseUrl: string
+  /** The address's key (the kernel signs with it; this layer never signs). */
+  readonly apiKey?: string
+  /** Reused wholesale: `X-Aimail-Anchor` and any other mailbox header the gateway requires. */
+  readonly extraHeaders?: Record<string, string>
+  /** `X-Api-Identity`: the key's email or its system id. */
+  readonly identity?: string
   request(
     method: string,
     path: string,
@@ -79,7 +78,7 @@ export interface RequestClient {
     onBatches: (batches: PullBatch[]) => void | Promise<void>,
     signal?: AbortSignal,
     pingTimeoutMs?: number,
-  ): Promise<StreamRoundResult>
+  ): Promise<import('./pull-contract.js').StreamRoundResult>
 }
 
 export interface ActivateAddressCodeResult {
@@ -418,6 +417,8 @@ export interface PollStats {
   pulled: number
   acked: number
   errors: number
+  /** Deliveries the host declined on purpose: not acked, not an error. */
+  skipped?: number
 }
 
 /**
@@ -450,6 +451,8 @@ export class PullAuthError extends Error {
 }
 
 export interface StartPollingOptions {
+  /** The kernel service (tests). Production omits it and the loop builds one from `client`. */
+  service?: import('../native.js').KernelPullService
   intervalMs?: number
   limit?: number
   /** Bounds the Poll rounds for tests (undefined = forever; probes/stream are not counted). */
@@ -520,87 +523,6 @@ function pollSleep(ms: number, signal?: AbortSignal): Promise<void> {
  *   - a throw (sync or rejected) → left un-acked (re-pulled) + counted as
  *     an error (a genuine delivery failure, distinct from a skip).
  */
-async function deliverBatches(
-  client: RequestClient,
-  batches: PullBatch[],
-  onEmail: (mail: { id: number; email: string; headers: unknown; body: unknown }) => void | Promise<void | PullDeliveryResult>,
-  seen: Set<number>,
-  stats: PollStats,
-): Promise<void> {
-  const delivered: number[] = []
-  // Which address each acked id belonged to: the ledger is per address, and the ack event is what
-  // the L2 delivery stage judges (it used to poll pending_deliveries and could miss the window).
-  const byAddr = new Map<string, number[]>()
-  for (const batch of batches) {
-    let body: unknown = batch.body
-    if (typeof body === 'string') {
-      try {
-        body = JSON.parse(body) as unknown
-      } catch {
-        // keep the raw string — onEmail sees the wire shape
-      }
-    }
-    for (const d of batch.deliveries ?? []) {
-      if (seen.has(d.id)) continue
-      seen.add(d.id)
-      try {
-        // Awaited: an async delivery that rejects must count as a failure
-        // (un-acked ⇒ re-pull). Fire-and-forget would ack mail the agent
-        // never took.
-        const r = await onEmail({ id: d.id, email: d.email, headers: d.headers, body })
-        if (r && typeof r === 'object' && 'status' in r) {
-          // Only accepted/intercepted may be acked. skip/deferred/rejected
-          // leave the delivery pending and remove it from the dedup set so a
-          // later round re-evaluates it (REQ-4).
-          if (r.status === 'accepted' || r.status === 'intercepted') {
-            delivered.push(d.id)
-            const addr = String(d.email ?? '').toLowerCase()
-            if (addr) {
-              const ids = byAddr.get(addr) ?? []
-              ids.push(Number(d.id))
-              byAddr.set(addr, ids)
-            }
-            stats.pulled++
-          } else {
-            seen.delete(d.id)
-            if (r.status === 'rejected') stats.errors++
-          }
-          continue
-        }
-        // void/undefined → accepted (backward-compatible hosts).
-        delivered.push(d.id)
-        {
-          const addr = String(d.email ?? '').toLowerCase()
-          if (addr) {
-            const ids = byAddr.get(addr) ?? []
-            ids.push(Number(d.id))
-            byAddr.set(addr, ids)
-          }
-        }
-        stats.pulled++
-      } catch {
-        // un-acked on purpose: re-pulls next round
-        seen.delete(d.id)
-        stats.errors++
-      }
-    }
-  }
-  if (delivered.length) {
-    const ack = await pullAck(client, delivered)
-    if (ack.success) {
-      stats.acked += ack.acked ?? 0
-      // Audit: one line per address that had something acked. `acked` is the server's count for the
-      // whole batch; `ids` is what this address contributed, so a partial ack stays visible.
-      for (const [addr, ids] of byAddr) {
-        await logAimailEvent(addr, 'ack', {
-          ids: ids.length,
-          acked: ack.acked ?? 0,
-          transport: 'poll-or-stream',
-        })
-      }
-    }
-  }
-}
 
 /**
  * Stream (SSE) primary / long-pull fallback — state machine (three-client
@@ -643,186 +565,94 @@ export async function startPolling(
   onEmail: (mail: { id: number; email: string; headers: unknown; body: unknown }) => void | Promise<void | PullDeliveryResult>,
   opts: StartPollingOptions = {},
 ): Promise<PollStats> {
-  const intervalMs = opts.intervalMs ?? 30_000
-  const limit = opts.limit ?? 20
-  const mode: PullMode = opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV])
   const stats: PollStats = opts.stats ?? { pulled: 0, acked: 0, errors: 0 }
-  const seen = new Set<number>()
-  const sleep = (ms: number) => pollSleep(ms, opts.signal)
-  // Explicit transport state: true while in the long-poll fallback.
-  // Auto starts optimistic (Stream); Poll is forced.
-  let inPoll = mode === 'poll'
-  let streamStreak = 0
-  let occupiedStreak = 0
-  let pollFailures = 0
-  // Consecutive 401/403 rejections (stream or poll). Any successful round
-  // clears it; AUTH_FATAL_STREAK consecutive ⇒ throw PullAuthError (fatal).
-  let authStreak = 0
-  // "Due immediately" so the first Poll round re-probes right away.
-  let lastReprobe = Date.now() - PULL_REPROBE_INTERVAL_MS
+  const service = opts.service ?? new (kernel().PullService)(serviceConfig(client, opts))
   let rounds = 0
-  // Report one auth rejection: callback (first-strike visibility) + streak.
-  // At the fatal threshold the loop stops (throw) instead of sleeping.
-  const handleAuthFailure = (status: number): void => {
-    authStreak++
-    opts.onAuthFailure?.(status, authStreak)
-  }
-  // Transport events go to the per-address ledger when the caller named one (audit: a loop that
-  // armed and then went silent is exactly what an operator needs to see). Hard-capped so a broken
-  // link cannot flood the audit file.
-  const ledgerAddr = (opts.logEmail ?? '').trim().toLowerCase()
-  let transportLines = 0
-  const lx = async (event: string, fields: Record<string, unknown> = {}): Promise<void> => {
-    if (!ledgerAddr || transportLines >= 40) return
-    transportLines++
-    await logAimailEvent(ledgerAddr, event, fields)
-  }
   for (;;) {
-    if (opts.signal?.aborted) break
-    // ── Poll state: due re-probe of the stream endpoint ────────────
-    // Contract cadence (10 min), NOT every round — a streamless server
-    // costs one 404 per reprobe, not per poll. A failed probe sleeps the
-    // round out; a ready probe hands over to the stream branch below.
-    if (inPoll && mode !== 'poll' && Date.now() - lastReprobe >= PULL_REPROBE_INTERVAL_MS) {
-      lastReprobe = Date.now()
-      if (client.streamProbe && (await client.streamProbe())) {
-        streamStreak = 0 // recovery: a fresh stream run starts clean
-        inPoll = false
-      } else {
-        await sleep(intervalMs)
-        continue
-      }
+    if (opts.signal?.aborted) {
+      service.stop()
+      break
     }
-    // ── Stream state (auto/stream modes, not currently in poll) ────
-    if (!inPoll && client.streamRound) {
-      const res = await client.streamRound(
-        (batches) => deliverBatches(client, batches, onEmail, seen, stats),
-        opts.signal,
-        opts.streamPingTimeoutMs,
-      )
-      // Audit (per address): the stream outcomes that carry a decision of their own. `stay` is a
-      // healthy max-life rotation; a plain drop/error is logged where the state machine decides
-      // what comes next, so the reason names that decision rather than the raw result.
-      if (res === 'stop') break
-      if (isAuthResult(res)) {
-        // Key rejected (401/403): a config problem, not a transport failure.
-        // Report (first strike ⇒ group-failure line) and pace retries via the
-        // Poll backoff; AUTH_FATAL_STREAK consecutive ⇒ fatal (throw).
-        await lx('stream_end', { reason: 'auth', status: res.auth, round: rounds })
-        handleAuthFailure(res.auth)
-        if (authStreak >= AUTH_FATAL_STREAK) throw new PullAuthError(res.auth)
-        inPoll = true
-        lastReprobe = Date.now()
-        continue
-      }
-      if (res === 'stay') {
-        // Server max-life rotation: a HEALTHY round. Only a healthy
-        // rotation breaks the streaks (a fresh run starts from 1) —
-        // bridge parity (plan 0.3 B).
-        streamStreak = 0
-        occupiedStreak = 0
-        authStreak = 0 // the key is valid (a round completed) — clear auth streak
-        continue
-      }
-      if (res === 'occupied') {
-        // Single-slot lock held by ANOTHER client: stay in the current
-        // mode (NO downgrade — the slot frees via the holder's lease/grace)
-        // and retry the SAME endpoint with the stream backoff ramp. Not a
-        // transport error ⇒ the transport streak is untouched (bridge/py
-        // parity).
-        authStreak = 0 // 409 is post-auth — the key is valid, clear auth streak
-        const backoff = pullStreamBackoffSecs(occupiedStreak + 1)
-        occupiedStreak++
-        if (backoff > 0) await sleep(backoff * 1000)
-        await lx('stream_end', { reason: 'occupied', round: rounds })
-        continue
-      }
-      if (res === 'error') {
-        // Mid-stream transport drop: shared decision function (override
-        // "stream" never downgrades; auto gives up after 3 consecutive).
-        streamStreak++
-        const [nextMode, backoff] = pullDecideNextMode(mode, null, streamStreak)
-        if (nextMode === 'poll') {
-          streamStreak = 0
-          inPoll = true
-          lastReprobe = Date.now()
-          await lx('stream_end', { reason: 'error_to_poll', round: rounds })
-        } else {
-          await lx('stream_end', { reason: 'error', streak: streamStreak, round: rounds })
-          if (backoff > 0) await sleep(backoff * 1000)
-          continue
-        }
-      } else {
-        // 'drop': connect failed or stalled — no alternative transport;
-        // the Poll-state re-probe recovers later.
-        inPoll = true
-        lastReprobe = Date.now()
-        await lx('stream_end', { reason: 'drop_to_poll', round: rounds })
-      }
-    } else if (!inPoll) {
-      // Poll-only client (no stream methods): straight to Poll.
-      inPoll = true
-      lastReprobe = Date.now()
+    // A *step* bound, not a gateway-round bound (one round of N deliveries costs N+1 steps). Tests only.
+    if (opts.maxRounds !== undefined && rounds >= opts.maxRounds) {
+      service.stop()
+      break
     }
-    // ── Poll state: one long-pull round ─────────────────────────────
-    if (opts.maxRounds !== undefined && rounds >= opts.maxRounds) break
-    if (opts.signal?.aborted) break
-    rounds++
+    rounds += 1
+    const step = JSON.parse(service.advance()) as {
+      step: string
+      ms?: number
+      fatal?: boolean
+      deliveryId?: number
+      email?: string
+      payload?: Record<string, unknown>
+      sessionId?: string
+      attachments?: string[]
+      attachmentsMd?: unknown[]
+      ctx?: Record<string, string>
+      rolePrompt?: string
+    }
+    if (step.step === 'stop') {
+      if (step.fatal) {
+        // The kernel decides that a rejected key ends the group; the SDK only reports it.
+        opts.onAuthFailure?.(401, 1)
+        throw new PullAuthError(401)
+      }
+      break
+    }
+    if (step.step === 'idle') {
+      await pollSleep(step.ms ?? 0, opts.signal)
+      continue
+    }
+    const delivery = {
+      id: step.deliveryId ?? 0,
+      // The delivery's own address (the gateway's), not the mailbox identity: a hub can serve several.
+      email: String(step.email ?? step.payload?.['my_aimail_addr'] ?? ''),
+      headers: {} as Record<string, unknown>,
+      body: step.payload ?? {},
+      sessionId: step.sessionId ?? '',
+      attachments: step.attachments ?? [],
+      attachmentsMd: step.attachmentsMd ?? [],
+      ctx: step.ctx ?? {},
+      rolePrompt: step.rolePrompt ?? '',
+    }
+    let verdict: Record<string, unknown>
     try {
-      const lst = await pullList(client, limit)
-      if (!lst.success) {
-        await lx('poll_error', {
-          status: lst.status ?? 0,
-          error: String(lst.error ?? '').slice(0, 120),
-          round: rounds,
-        })
-        // Auth rejection (401/403) is FATAL-ish: report it and, at
-        // AUTH_FATAL_STREAK consecutive, stop the loop (throw). Other
-        // failures (5xx/404/transport) keep the legacy exponential
-        // backoff and never go fatal (regression guard).
-        const st = lst.status
-        if (st === 401 || st === 403) {
-          stats.errors++
-          handleAuthFailure(st)
-          if (authStreak >= AUTH_FATAL_STREAK) throw new PullAuthError(st)
-          pollFailures++
-          await sleep(pullPollBackoffSecs(Math.trunc(intervalMs / 1000), pollFailures) * 1000)
-          continue
-        }
-        // Failed round: exponential backoff (bridge parity:
-        // interval*2^failures, cap 300s) — NOT the plain interval.
-        stats.errors++
-        pollFailures++
-        await sleep(pullPollBackoffSecs(Math.trunc(intervalMs / 1000), pollFailures) * 1000)
-        continue
+      const result = (await onEmail(delivery)) as { status?: string; reason?: string } | undefined
+      if (result && String(result.status ?? '') === 'skip') {
+        stats.skipped = (stats.skipped ?? 0) + 1
+        verdict = { status: 'skipped', reason: String(result.reason ?? '') }
+      } else {
+        stats.pulled += 1
+        verdict = { status: 'accepted' }
+        if (delivery.sessionId) verdict.sessionId = delivery.sessionId
       }
-      pollFailures = 0
-      authStreak = 0 // a successful round proves the key is valid
-      const batches = lst.batches
-      if (!batches.length) {
-        // Empty round: the server held us for timeout_ms already, so a
-        // plain poll-interval sleep paces the next round.
-        await sleep(intervalMs)
-        continue
-      }
-      // Non-empty round: NO sleep — straight to the next round so a
-      // continuous mail flow is not throttled by the poll interval.
-      // Logged BEFORE delivery so the ordering in the ledger is round-then-ack (the ack is written
-      // by deliverBatches, one line per address).
-      await lx('poll_round', { batches: batches.length, round: rounds })
-      await deliverBatches(client, batches, onEmail, seen, stats)
     } catch (e) {
-      // A PullAuthError from the loop's own fatal check must propagate
-      // (settle done to the error); everything else is a round failure.
-      if (e instanceof PullAuthError) throw e
-      stats.errors++
-      pollFailures++
-      await sleep(pullPollBackoffSecs(Math.trunc(intervalMs / 1000), pollFailures) * 1000)
+      // Plan D-3: a raised host is not an accepted delivery — not acked, offered again next round.
+      stats.errors += 1
+      verdict = { status: 'failed', detail: e instanceof Error ? e.message : String(e) }
     }
+    service.feed(JSON.stringify(verdict))
   }
+  const final = JSON.parse(service.stats()) as { acked?: number; skipped?: number; round_errors?: number }
+  stats.acked = final.acked ?? 0
+  stats.skipped = Math.max(stats.skipped ?? 0, final.skipped ?? 0)
+  stats.errors += final.round_errors ?? 0
   return stats
 }
 
+/** The one document the kernel needs, from what the client already holds. */
+function serviceConfig(client: RequestClient, opts: StartPollingOptions): string {
+  return JSON.stringify({
+    base_url: client.baseUrl,
+    api_key: client.apiKey ?? '',
+    identity: client.identity ?? '',
+    anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
+    limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
+    interval_ms: Math.max(0, opts.intervalMs ?? 30_000),
+    mode: opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV]),
+  })
+}
 // ────────────────────── address lifecycle (bind/pause/resume/unbind) ──────────────────────
 //
 // Parity port of the Python `aimail_address(action=...)` single entry

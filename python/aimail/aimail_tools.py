@@ -325,7 +325,6 @@ class _GatewayClient:
 
 
 
-
     def check_whitelist_value(self, domain_addr: str, value: str, direction: str = "to") -> dict:
         """GET /api/v1/whitelists/check — check if a value is whitelisted.
 

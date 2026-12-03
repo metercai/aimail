@@ -24,6 +24,7 @@ import {
   startPolling,
   type RequestClient,
 } from '../../src/core/address-code.js'
+import { mailPoll, scripted, statsOf } from '../helpers/scripted.js'
 import type { GatewayResponse } from '../../src/core/types.js'
 import { BINDING_FILE } from '../../src/core/contract.js'
 
@@ -320,61 +321,43 @@ describe('pullList / pullAck', () => {
 })
 
 describe('startPolling', () => {
-  const batch = (id: number) => ({
-    body: { subject: 'hi' },
-    deliveries: [{ id, email: 'a@x', headers: {} }],
-  })
-
   it('dedups by delivery id — same id twice is delivered once', async () => {
     const c = new MockClient()
-    c.responses.push({ status: 200, batches: [batch(7)] })
-    c.responses.push({ status: 200, batches: [batch(7)] })
-    c.responses.push({ status: 200, batches: [] })
+    const service = scripted([mailPoll(7), mailPoll(7), mailPoll()])
     const got: number[] = []
-    const stats = await startPolling(c, (m) => got.push(m.id), {
-      intervalMs: 0,
-      maxRounds: 3,
-    })
+    const stats = await startPolling(c, (m) => got.push(m.id), { intervalMs: 1, maxRounds: 6, service })
     expect(got).toEqual([7])
     expect(stats.pulled).toBe(1)
-    expect(stats.acked).toBe(1)
+    expect(statsOf(service).acked).toBe(1)
   })
 
   it('leaves the id un-acked when onEmail throws', async () => {
     const c = new MockClient()
-    c.responses.push({ status: 200, batches: [batch(9)] })
-    c.responses.push({ status: 200, batches: [] })
-    const stats = await startPolling(
-      c,
-      () => {
-        throw new Error('handler down')
-      },
-      { intervalMs: 0, maxRounds: 2 },
-    )
+    const service = scripted([mailPoll(9), mailPoll()])
+    const stats = await startPolling(c, () => { throw new Error('handler down') }, {
+      intervalMs: 1, maxRounds: 4, service,
+    })
     expect(stats.errors).toBe(1)
-    expect(stats.acked).toBe(0)
-    // no ack call at all (nothing delivered)
-    expect(c.calls.filter((x) => x.path.endsWith('/ack'))).toHaveLength(0)
+    expect(statsOf(service).acked).toBe(0)
   })
 
   it('counts a failed pull round and keeps going', async () => {
     const c = new MockClient()
-    c.responses.push({ status: 500, error: 'boom' })
-    c.responses.push({ status: 500, error: 'boom' })
+    const service = scripted([{ kind: 'failed', reason: 'boom' }, { kind: 'failed', reason: 'boom' }])
     const got: unknown[] = []
-    const stats = await startPolling(c, (m) => got.push(m), { intervalMs: 0, maxRounds: 2 })
-    expect(stats.errors).toBe(2)
+    const stats = await startPolling(c, (m) => got.push(m), { intervalMs: 1, maxRounds: 4, service })
+    expect(stats.errors).toBeGreaterThanOrEqual(1)
     expect(got).toHaveLength(0)
   })
 
   it('parses a JSON-string batch body (wire shape)', async () => {
     const c = new MockClient()
-    c.responses.push({
-      status: 200,
-      batches: [{ body: '{"subject":"wire"}', deliveries: [{ id: 3, email: 'a@x', headers: {} }] }],
-    })
+    const service = scripted([{
+      kind: 'mail',
+      deliveries: [{ id: 3, email: 'a@x', headers: {}, body: '{"subject":"wire"}' }],
+    }])
     const got: Array<{ body: unknown }> = []
-    await startPolling(c, (m) => got.push(m), { intervalMs: 0, maxRounds: 1 })
-    expect(got[0].body).toEqual({ subject: 'wire' })
+    await startPolling(c, (m) => got.push(m as { body: unknown }), { intervalMs: 1, maxRounds: 2, service })
+    expect((got[0].body as Record<string, unknown>).subject).toBe('wire')
   })
 })

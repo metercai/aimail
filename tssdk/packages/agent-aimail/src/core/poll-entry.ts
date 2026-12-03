@@ -141,6 +141,8 @@ export interface StartAgentSystemGroupsOptions {
   log?: (line: string) => void
   /** Test seam: build the aggregate client for a group (rep). */
   clientFor?: (rep: AgentConfig) => RequestClient
+  /** Test seam: the kernel service for one binding (the loop's transport is the kernel's now). */
+  serviceFor?: (rep: AgentConfig) => import('../native.js').KernelPullService | undefined
 }
 
 export async function startAgentSystemGroups(
@@ -192,6 +194,7 @@ export async function startAgentSystemGroups(
       apiKey: rep.api_key,
       ...(opts.log ? { log: opts.log } : {}),
       ...(opts.clientFor ? { client: client } : {}),
+      ...(opts.serviceFor ? { serviceFor: () => opts.serviceFor?.(rep) } : {}),
       intervalMs: settings.intervalMs,
       limit: settings.limit,
       mode: settings.mode,
@@ -381,6 +384,8 @@ export interface AgentPullHandle {
 }
 
 export interface StartAgentPullEntriesOptions {
+  /** Test seam: scripted kernel service per binding. */
+  serviceFor?: (cfg: AgentConfig) => import('../native.js').KernelPullService | undefined
   /** System scope: '' ⇒ every system under ~/.aimail/systems. */
   systemId?: string
   /**

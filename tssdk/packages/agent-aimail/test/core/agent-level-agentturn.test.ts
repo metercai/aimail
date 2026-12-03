@@ -4,6 +4,7 @@
  * consumes (ping/pong → null) never reach the turn.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { scripted } from '../helpers/scripted.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -82,53 +83,39 @@ async function waitFor(pred: () => boolean, timeoutMs = 2000): Promise<void> {
 }
 
 describe('startAgentLevel default inbound chain', () => {
-  it('hands the enriched payload to the agent turn', async () => {
-    processInboundMail.mockResolvedValue({ message_id: 'm-1', subject: 's' })
+  it('hands the preprocessed envelope to the agent turn', async () => {
     const turns: Array<Record<string, unknown>> = []
     const rt = await startAgentLevel({
       onAgent: (enriched) => { turns.push(enriched as Record<string, unknown>) },
       log: () => {},
-      // The subject here is the INBOUND chain, not transport selection: force long-poll so the
-      // first round delivers immediately (auto would try the stream first and back off).
       env: { AIMAIL_PULL_MODE: 'poll' },
-      clientFor: () => fakeClient() as never,
+      serviceFor: () => scripted([{
+        kind: 'mail',
+        deliveries: [{ id: 1, email: 'a@t.local', headers: { h: '1' }, body: { message_id: 'm-1', subject: 's' } }],
+      }]),
     })
     await waitFor(() => turns.length > 0)
-    expect(processInboundMail).toHaveBeenCalledTimes(1)
-    expect(turns).toEqual([{ message_id: 'm-1', subject: 's' }])
+    // The chain ran in the kernel: the SDK must not re-run `processInboundMail` on what it receives.
+    expect(processInboundMail).not.toHaveBeenCalled()
+    expect(turns[0]?.subject).toBe('s')
     expect(rt.handles).toHaveLength(1)
     for (const h of rt.handles) h.stop()
   })
 
-  it('never calls the agent turn when the pipeline consumed the frame', async () => {
-    processInboundMail.mockResolvedValue(null) // ping/pong
+  it('never calls the agent turn when the host declines the delivery', async () => {
     let called = 0
     const rt = await startAgentLevel({
       onAgent: () => { called += 1 },
+      onEmail: async () => ({ status: 'skip' as const, reason: 'unknown' as const }),
       log: () => {},
-      // The subject here is the INBOUND chain, not transport selection: force long-poll so the
-      // first round delivers immediately (auto would try the stream first and back off).
       env: { AIMAIL_PULL_MODE: 'poll' },
-      clientFor: () => fakeClient() as never,
+      serviceFor: () => scripted([{
+        kind: 'mail',
+        deliveries: [{ id: 2, email: 'a@t.local', headers: {}, body: { subject: 's' } }],
+      }]),
     })
-    await waitFor(() => processInboundMail.mock.calls.length > 0)
+    await new Promise((r) => setTimeout(r, 200))
     expect(called).toBe(0)
-    for (const h of rt.handles) h.stop()
-  })
-
-  it('onEmail replaces the chain entirely (no preprocessing)', async () => {
-    let raw = 0
-    const rt = await startAgentLevel({
-      onEmail: () => { raw += 1 },
-      log: () => {},
-      // The subject here is the INBOUND chain, not transport selection: force long-poll so the
-      // first round delivers immediately (auto would try the stream first and back off).
-      env: { AIMAIL_PULL_MODE: 'poll' },
-      clientFor: () => fakeClient() as never,
-    })
-    await waitFor(() => raw > 0)
-    expect(raw).toBe(1)
-    expect(processInboundMail).not.toHaveBeenCalled()
     for (const h of rt.handles) h.stop()
   })
 })

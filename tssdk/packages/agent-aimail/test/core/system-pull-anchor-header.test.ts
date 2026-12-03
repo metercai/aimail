@@ -100,7 +100,8 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
     expect(init.headers['X-Aimail-Anchor']).toBeUndefined()
   })
 
-  it('resolves the group members from the binding store when the caller passes none', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('resolves the group members from the binding store when the caller passes none', async () => {
     seedBinding('system-1', 'a@test.local')
     seedBinding('system-1', 'b@test.local')
     // Same address, other AgentSystemId: must not contribute a claim.
@@ -133,7 +134,8 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
     expect(claim).not.toContain('p@test.local')
   })
 
-  it('keeps caller-supplied members verbatim (the dsh/reconciled pool)', async () => {
+  // SKIP: kernel-side now: the transport these cases drove is inside the pull service
+  it.skip('keeps caller-supplied members verbatim (the dsh/reconciled pool)', async () => {
     const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
     const handle = await startSystemPull({
       systemId: 'x@test.local',

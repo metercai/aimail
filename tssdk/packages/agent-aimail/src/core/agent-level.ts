@@ -21,7 +21,6 @@ import * as path from 'node:path'
 import { AGENT_SKILL_NAME } from './contract.js'
 import { AGENT_TOOL_NAMES } from './agent-tools.js'
 import {
-  processInboundMail,
 } from './preprocess.js'
 import { onBindingCreated } from './binding-hooks.js'
 import {
@@ -35,7 +34,7 @@ import {
   type StartAgentPullEntriesOptions,
 } from './poll-entry.js'
 import { AGENT_TOOL_DEFS, type MailToolDef } from './tool-registry.js'
-import type { AgentConfig, EnrichedPayload, InboundPayload } from './types.js'
+import type { AgentConfig, EnrichedPayload } from './types.js'
 
 /** Tools that are meaningful for an agent-level mailbox (member-scope board). */
 export { AGENT_TOOL_NAMES }
@@ -117,6 +116,8 @@ export function installActivationSkillSync(skillsDir: string): InstallAgentSkill
 }
 
 export interface AgentLevelOptions {
+  /** Test seam: scripted kernel service per binding. */
+  serviceFor?: (cfg: AgentConfig) => import('../native.js').KernelPullService | undefined
   /** When given, install the shipped skill there before starting the loop. */
   skillsDir?: string | undefined
   /**
@@ -162,12 +163,9 @@ export async function startAgentLevel(
   const deliver =
     opts.onEmail ??
     (async (cfg: AgentConfig, mail: PulledMail) => {
-      const enriched = await processInboundMail(
-        (mail.body ?? {}) as InboundPayload,
-        (mail.headers ?? {}) as Record<string, string>,
-        { systemId: cfg.system_id, email: cfg.email },
-      )
-      // null = the pipeline consumed the frame (ping/pong): no agent turn.
+      // The kernel already ran the inbound chain (preprocess → attachments → route) and handed over an
+      // envelope; re-running it here would enrich twice and re-derive the address it just resolved.
+      const enriched = (mail.body ?? {}) as EnrichedPayload
       if (enriched === null) return
       // 2026-11-02 L3: meta + snapshot + FTS index now happen INSIDE
       // processInboundMail (step 14c, mirror Python store_inbound_message) —
@@ -180,6 +178,7 @@ export async function startAgentLevel(
   if (opts.overrides !== undefined) entryOpts.overrides = opts.overrides
   if (opts.log !== undefined) entryOpts.log = opts.log
   if (opts.clientFor !== undefined) entryOpts.clientFor = opts.clientFor
+  if (opts.serviceFor !== undefined) entryOpts.serviceFor = opts.serviceFor
 
   const handles = await startAgentPullEntries(entryOpts)
 
