@@ -178,7 +178,6 @@ export type { MailToolDef, MailToolParam } from './tool-registry.js'
 export {
   PING_PREFIX,
   PONG_PREFIX,
-  processInboundMail,
   logPingEvent,
   logAimailInbound,
   parseAimailPersona,
@@ -191,8 +190,6 @@ export {
   setSoulProvider,
   setSkillsProvider,
   setToolsetProvider,
-  setPersonaSupport,
-  setPersonasProvider,
 } from './preprocess.js'
 export { ensureSkillToolExposure } from './skill-exposure.js'
 export { listSkillNames, combineSkillNames } from './skill-roots.js'

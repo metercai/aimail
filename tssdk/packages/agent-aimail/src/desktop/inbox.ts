@@ -13,7 +13,7 @@
  * title (contract §11.5 item 2) and is matched here, and a rename by the user
  * becomes a new session for that thread instead of a wrong delivery.
  */
-import { threadRoot, type RoutingPayload } from '../runtime/session-router.js'
+import { kernel } from '../native.js'
 import {
   createDesktopDelivery,
   importExternalId,
@@ -146,12 +146,12 @@ export function mailThreadRoot(body: unknown, headers: Record<string, unknown> =
     ? (payload['headers'] as Record<string, unknown>)
     : {}
   const merged: Record<string, unknown> = { ...own, ...headers }
-  const routing: RoutingPayload = {
+  const routing: Record<string, unknown> = {
     ...(payload['references'] !== undefined ? { references: payload['references'] } : {}),
     ...(text(payload['in_reply_to']) ? { in_reply_to: text(payload['in_reply_to']) } : {}),
     message_id: text(payload['message_id']) || text(merged['message-id']),
   }
-  const root = threadRoot(routing, merged)
+  const root = kernel().threadRoot(JSON.stringify(routing), JSON.stringify(merged))
   return root ? `<${root}>` : ''
 }
 

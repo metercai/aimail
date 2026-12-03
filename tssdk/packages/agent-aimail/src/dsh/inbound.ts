@@ -43,7 +43,8 @@ import {
   type InboundResult,
 } from '../core/index.js'
 import { installActivationSkillSync } from '../core/agent-level.js'
-import { normalizeMessageId, type WorkspaceRef } from '../runtime/index.js'
+import { normalizeMessageId } from '../core/tools.js'
+import type { WorkspaceRef } from '../runtime/index.js'
 import { resolveDshSkillRoots } from './skills.js'
 import type { MailService } from './mail-service.js'
 /** The resolved target of one inbound payload (binding + routed address). */

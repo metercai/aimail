@@ -17,7 +17,6 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { KernelDelivery } from '../native.js'
 import {
-  processInboundMail,
   routeAddressFromHeaders,
   logAimailDispatch,
   startAgentPullEntries,
@@ -35,16 +34,15 @@ import {
   type AgentPullOverrides,
   type InboundPayload,
   type RequestClient,
-  readLocalMeta,
   stampSessionMeta,
 } from '../core/index.js'
-import { parentMessageId, decideInboundDelivery } from '../runtime/index.js'
+
 import type { WorkspaceRef } from '../runtime/types.js'
 import type { OpenClawPluginApi } from 'openclaw/plugin-sdk/plugin-entry'
 import { resolveByRecipient } from '../mail/index.js'
 import { getAgentSystemId } from '../core/agent-system-id.js'
 import { logAimailEvent } from '../core/log.js'
-import { threadRoot } from '../runtime/session-router.js'
+import { kernel } from '../native.js'
 import { createHash } from 'node:crypto'
 import {
   configuredAgentIds,
@@ -191,7 +189,10 @@ function readHooksConfig(): { token: string; allowSessionKey: boolean; prefixes:
 }
 
 function threadSessionKey(agentId: string, payload: InboundPayload, headers: Record<string, unknown>): string {
-  const root = threadRoot(payload as never, headers) || String(payload.message_id ?? '')
+  // The thread root is the kernel's answer (one implementation for every host).
+  const root =
+    kernel().threadRoot(JSON.stringify(payload), JSON.stringify(headers)) ||
+    String(payload.message_id ?? '')
   return `agent:${agentId}:aimail:${createHash('sha256').update(root).digest('hex').slice(0, 24)}`
 }
 
@@ -291,144 +292,87 @@ export function resolveDispatchAgentId(cfg: AgentConfig, agentAddr: string): str
 }
 
 /**
- * Post-routing inbound chain: preprocess (13 steps + ping/pong intercept) →
- * deliver to the owning agent's session → dispatch log.
+ * Place one pulled mail and answer for it.
  *
- * ⚠ The TRUST step is deliberately not in here: pushed mail is verified by
- * the per-address HMAC (bridge↔endpoint boundary), pulled mail by the
- * gateway's own verification of the agent-scope key on `/admin/pending`.
- * Routing, enrichment and delivery are shared — one chain, two entries.
+ * The kernel decided the route (`resolution` + `sessionId`) and preprocessed the payload; this host
+ * contributes the two things only it knows: the dispatch id its own registry uses, and the session
+ * **key** — openclaw keys sessions on a string of its own, not on a UUID. A recorded id from the
+ * kernel is used as that key; a fresh delivery uses the host's thread-derived key, and that key is
+ * reported back in the verdict (`session_id`) so the kernel's ledger records the handle openclaw
+ * will look for next time. One identifier, chosen by the host that owns the sessions.
+ *
+ * ⚠ The TRUST step is deliberately not here: the gateway verified the agent-scope key, and the
+ * kernel consumed ping/pong frames before any host saw them.
  */
 export async function deliverInbound(
   api: OpenClawPluginApi,
   target: InboundTarget,
-  payload: InboundPayload,
-  headers: Record<string, unknown>,
+  delivery: KernelDelivery,
 ): Promise<InboundOutcome> {
   const { cfg, agentAddr } = target
-  const result = await processInboundMail(
-    payload,
-    headers as Record<string, string>,
-    { systemId: cfg.system_id, email: cfg.email },
-  )
-  if (result === null) {
-    // ping/pong & other intercepts: handled, nothing to deliver.
-    return { status: 'intercepted', ok: true }
-  }
-  // Dispatch target: `resolveDispatchAgentId` translates the binding into the
-  // host's agent namespace (address-level bindings must not hand the host an
-  // address local part — the 0.1.25 E2-pull defect). One rule, both entries.
+  const payload = delivery.payload
+  // Dispatch target: `resolveDispatchAgentId` translates the binding into the host's agent namespace
+  // (address-level bindings must not hand the host an address local part — the 0.1.25 E2-pull defect).
   const agentId = resolveDispatchAgentId(cfg, agentAddr)
-  // The key must name the agent the dispatch will actually run under (P1-1: an empty id made
-  // the key `agent::aimail:…` while the body fell back to `main`).
+  // The key must name the agent the dispatch will actually run under (P1-1: an empty id made the key
+  // `agent::aimail:…` while the body fell back to `main`).
   const keyAgentId = effectiveDispatchAgentId(agentId)
   const policy = readHooksConfig()
-  // §9.2 I1 first: when the mail answers one WE sent, it must land in the session that sent it.
-  // The parent's local meta carries that session's routable handle (`session_key`, stamped by
-  // send_mail); an unknown parent is not a direct reply (never inferred from the reference chain).
-  const parent = parentMessageId(payload as never, headers)
-  const parentMeta = parent ? await readLocalMeta(cfg.email, parent) : undefined
-  // ONE decision for every host: runtime/routing.ts `decideInboundDelivery()` (E1/E2/E3 + C16/I2).
-  // This adapter used to keep its own `selectSessionKey()`, which only looked at the recorded
-  // session_key and never compared anchors — so a reply whose parent session lived in ANOTHER
-  // anchor was dispatched straight into it (contract §9.2 I2 forbids exactly that), and the
-  // `anchor-moved` bookkeeping could never appear (L2 S8: "no marker", "edge='-'").
   const workspace: WorkspaceRef = {
     id: String(cfg.workspace_id ?? '').trim() || String(cfg.workspace_path ?? '').trim(),
     path: String(cfg.workspace_path ?? '').trim(),
     ...(cfg.workspace_title ? { title: String(cfg.workspace_title) } : {}),
   }
-  const route = await decideInboundDelivery({
-    email: cfg.email,
-    payload: payload as never,
-    headers,
-    workspace,
-  })
-  const derivedKey = threadSessionKey(keyAgentId, payload as never, headers)
-  const recordedKey = parentMeta?.session_key ? String(parentMeta.session_key).trim() : ''
-  // The host's routable handle for a recorded session is its session_key. After the anchor check a
-  // foreign session is no longer proposed at all (route becomes 'new'/'gone' with anchorMoved), so
-  // falling back to the thread-derived key is the correct re-rank inside the CURRENT anchor.
-  const sessionKey =
-    route.kind === 'direct' || route.kind === 'followup'
-      ? recordedKey || derivedKey
-      : derivedKey
-  const decision = {
-    sessionKey,
-    source: route.kind === 'direct' ? 'direct-reply' : 'thread',
-    ...(route.kind === 'direct' && !recordedKey ? { dropped: 'sessionKey-missing-in-meta' } : {}),
-  } as const
-  const requestKey = policy.allowSessionKey
-    && (policy.prefixes.length === 0 || policy.prefixes.some((p) => sessionKey.startsWith(p)))
+  // The kernel's id when it has one (a recorded session, or a freshly allocated one); otherwise this
+  // host's own derivation, which is what it has always keyed new threads on.
+  const sessionKey = delivery.sessionId || threadSessionKey(keyAgentId, payload as never, {})
+  const source = delivery.resolution === 'direct' ? 'direct-reply' : 'thread'
+  const requestKey =
+    policy.allowSessionKey &&
+    (policy.prefixes.length === 0 || policy.prefixes.some((p) => sessionKey.startsWith(p)))
   const idempotencyKey = dispatchIdempotencyKey(
     String(payload.message_id ?? ''),
     requestKey ? sessionKey : undefined,
   )
   const out = await deliverToAgent(api, {
     agentId,
-    message: JSON.stringify({ ...result, to: agentAddr }),
-    // The key locates the session; `persist` is what makes the host REUSE it instead of
-    // opening a fresh isolated run (C8 / §9 E1). Both travel only when the host opted in.
+    message: JSON.stringify({ ...payload, to: agentAddr }),
+    // The key locates the session; `persist` is what makes the host REUSE it instead of opening a
+    // fresh isolated run (C8 / §9 E1). Both travel only when the host opted in.
     ...(requestKey ? { sessionKey, persist: true } : {}),
     // A pull retry must not run the same mail twice — but the key includes the target, so a retry
-    // after the target changed is NOT served from the host's replay cache (see
-    // dispatchIdempotencyKey: that cache hit was an ack with zero landing).
+    // after the target changed is NOT served from the host's replay cache (that hit was an ack with
+    // zero landing).
     ...(idempotencyKey ? { idempotencyKey } : {}),
   })
-  // E3-① (owner ruling 2026-09-27): record the dispatch outcome in the SAME per-agent
-  // log the inbound line goes to. Measured on the CLI gate's J4e: without this line a
-  // refused/suppressed dispatch was invisible — the log showed only {"event":"inbound"}
-  // and nothing told the operator that no agent ever took the mail.
+  // E3-① (owner ruling 2026-09-27): record the dispatch outcome in the SAME per-agent log the
+  // inbound line goes to. Without it a refused/suppressed dispatch was invisible — only
+  // {"event":"inbound"} appeared and nothing said that no agent took the mail.
   await logAimailDispatch(cfg.email, out.status, out.detail, agentAddr, {
-    // The EFFECTIVE id, i.e. the one the dispatch body actually carried. Logging the raw value here
-    // made the log disagree with the request it described (`agentId: ""` next to a key naming
-    // `main`) — QA flagged it; both facts are useful, so keep the raw one under its own name.
     agentId: keyAgentId,
     dispatchAgentIdRaw: agentId,
-    // QA P1-1: say WHERE the id came from — a binding-derived id and the default-agent fallback
-    // look identical in the log otherwise.
     resolvedFrom: agentId ? 'binding' : 'default',
     sessionKey,
     sessionKeyRequested: requestKey,
-    // Evidence for C8: a reply can only return to its session when the host reused it.
     sessionModeRequested: requestKey ? 'persistent' : 'isolated',
-    // Which edge chose the session: E1 (direct reply to a mail we sent) or E2 (thread lineage).
-    sessionKeySource: decision.source,
-    // The anchor the shared router compared against. Without it in the log, "moved:false" cannot be
-    // told apart from "the comparison had an empty side" (S8 on openclaw is exactly that question).
+    sessionKeySource: source,
     routingWorkspace: workspace.path,
-    // §9.2 I2 / §9.3: the routing layer abandons an edge whose target lives in ANOTHER anchor and
-    // re-ranks here; the abandonment MUST be readable by ops and MUST name the edge + foreign anchor.
-    ...(route.kind === 'direct' || route.kind === 'followup' || route.kind === 'new' || route.kind === 'gone'
-      ? route.anchorMoved
-        ? {
-            anchor: 'anchor-moved',
-            anchorMovedEdge: route.anchorMoved.edge,
-            anchorMovedFrom: route.anchorMoved.space,
-          }
-        : {}
-      : {}),
-    ...(decision.dropped ? { directReplyDropped: decision.dropped } : {}),
-    // Contract §16 C17 证明范围 / 附 E: this host's 200 means "queued", not "landed". Recording it
-    // keeps the ack honest — nothing here may be read as proof that the turn ran.
+    ...(delivery.resolution === 'anchor-moved' ? { anchor: 'anchor-moved' } : {}),
+    // Contract §16 C17 证明范围 / 附 E: this host's 200 means "queued", not "landed".
     deliveryConfirmation: 'admission-only',
     bindingAgentId: cfg.agent_id ?? '',
     bindingSystemId: cfg.system_id,
     agentSystemId: cfg.agent_system_id ?? '',
   })
   if (out.status === 'delivered' && String(payload.message_id ?? '').trim()) {
-    // Remember where this mail landed: the next reply to it is a direct reply (E1), not a
-    // thread guess. Best-effort — a meta write must never fail a delivery.
+    // Remember where this mail landed: the next reply to it is a direct reply (E1), not a thread
+    // guess. Best-effort — a meta write must never fail a delivery.
     await stampSessionMeta(cfg.email, String(payload.message_id), {
       ...(requestKey ? { sessionKey } : {}),
-      // The shared routing layer reads the CANONICAL fields: `session_id` for the edge target and
-      // `workspace_path` for the anchor comparison (runtime/routing.ts `foreign()`). Recording only
-      // `session_key` made the anchor unjudgeable, which is why S8 saw moved:false / edge:'' even
-      // though the reply had been re-ranked correctly. The host handle stays in `session_key`.
-      // ALWAYS: these are routing bookkeeping (which session, which anchor), not host requests.
-      // Tying them to `requestKey` left the root mail without a session_id, so the shared router
-      // could not see the thread pointer the s8 driver rewrote and reported "not moved" — measured
-      // 2026-11-27 (dispatch line: sessionKeySource=thread, routingWorkspace set, anchorMoved none).
+      // The kernel reads `session_id` for the edge target and `workspace_path` for the anchor
+      // comparison. Recording only `session_key` made the anchor unjudgeable (S8 saw moved:false /
+      // edge:''), which is why both are written ALWAYS: they are routing bookkeeping, not host
+      // requests.
       sessionId: sessionKey,
       ...(workspace.path ? { workspacePath: workspace.path } : {}),
     }).catch(() => {})
@@ -469,11 +413,7 @@ async function deliverPulled(
   if (!target) {
     throw new Error(`pulled delivery ${mail.id}: no binding for ${mail.email} — not acking`)
   }
-  // TODO(S7 step 3, openclaw): this host routes on its own `session_key` handle and still runs the
-  // SDK chain to get it. Mapping the kernel's `sessionId` onto that handle is a design step (the
-  // kernel's ledger records session ids, openclaw's host API keys on `session_key`), not a rename.
-  // dsh is migrated; openclaw and pi follow in their own commit.
-  const out = await deliverInbound(api, target, mail.payload as InboundPayload, headers)
+  const out = await deliverInbound(api, target, mail)
   if (!out.ok) {
     throw new Error(
       `pulled delivery ${mail.id}: inbound chain did not deliver (${out.status}: ${out.detail ?? ''}) — not acking`,

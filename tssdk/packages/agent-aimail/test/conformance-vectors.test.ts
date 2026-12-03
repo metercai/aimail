@@ -19,11 +19,12 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
+import { kernel } from '../src/native.js'
 import { deriveAgentSystemId } from '../src/core/agent-system-id.js'
 import { anchorHeader, anchorId } from '../src/core/anchor-id.js'
 import { computeApiSignature } from '../src/core/api-signature.js'
 import * as gen from '../src/core/contract-generated.js'
-import { normalizeMessageId, threadRoot, type RoutingPayload } from '../src/runtime/session-router.js'
+import { normalizeMessageId } from '../src/core/tools.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const VECTORS = path.resolve(HERE, '../../../../rust/crates/aimail-conformance/vectors')
@@ -187,10 +188,12 @@ function computeIdentCase(c: Case, index: number): unknown {
     case 'asid':
       return deriveAgentSystemId({ agentHome: String(c.home), hardwareFingerprint: String(c.fingerprint) })
     case 'thread_root':
-      // The SDK's own rule is `normalizeMessageId(threadRoot(...))` — routing.ts and both inbound
-      // adapters apply exactly this pair, so the vector is checked against what ships.
+      // The pair the SDK applies: the kernel answers the root, the SDK normalises it for its own use.
       return normalizeMessageId(
-        threadRoot((c.payload ?? {}) as RoutingPayload, (c.headers ?? {}) as Record<string, unknown>),
+        kernel().threadRoot(
+          JSON.stringify(c.payload ?? {}),
+          JSON.stringify(c.headers ?? {}),
+        ),
       )
     case 'chat_id':
       throw new Error(

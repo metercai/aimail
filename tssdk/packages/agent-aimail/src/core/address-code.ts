@@ -402,7 +402,16 @@ export interface PollStats {
  * with every pre-existing onEmail).
  */
 export type PullDeliveryResult =
-  | { status: 'accepted'; detail?: string }
+  | {
+      status: 'accepted'
+      detail?: string
+      /**
+       * The session the host actually placed the mail in, when it differed from the one the kernel
+       * offered. A host whose session handle is its own (`openclaw`'s `session_key`) reports it here,
+       * so the kernel's ledger records the handle that will be needed next time.
+       */
+      session_id?: string
+    }
   | { status: 'intercepted'; detail?: string }
   | { status: 'deferred'; detail?: string }
   | { status: 'rejected'; detail?: string }
@@ -574,8 +583,13 @@ export async function startPolling(
       } else {
         stats.pulled += 1
         verdict = { status: 'accepted' }
-        // The verdict carries the same snake_case keys the kernel's `feed` reads.
-        if (delivery.sessionId) verdict['session_id'] = delivery.sessionId
+        // The verdict carries the same snake_case keys the kernel's `feed` reads. What the host
+        // actually used wins: a host may name its sessions itself.
+        const used = (result as PullDeliveryResult | undefined)
+        const session = used && used.status === 'accepted' && used.session_id
+          ? used.session_id
+          : delivery.sessionId
+        if (session) verdict['session_id'] = session
       }
     } catch (e) {
       // Plan D-3: a raised host is not an accepted delivery — not acked, offered again next round.

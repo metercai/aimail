@@ -21,7 +21,7 @@
  * there is no session for the inbound path to route to. That is a structural reason, not drift;
  * if pi ever grows an inbound module it must use the shared decision like everybody else.
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -67,11 +67,19 @@ describe('inbound pipeline parity', () => {
     )
   })
 
-  it('openclaw: still routes locally, and that is the remaining work', () => {
-    // Named so the gap cannot be forgotten: when openclaw moves to the kernel route this assertion
-    // flips, exactly like dsh's did.
+  it('openclaw: consumes the kernel route too', () => {
     const code = stripComments(read(join('openclaw', 'inbound.ts')))
-    expect(code).toMatch(/decideInboundDelivery/)
+    expect(code, 'openclaw/inbound.ts must not import a router').not.toMatch(/decideInboundDelivery/)
+    expect(code, 'openclaw/inbound.ts must not run the old preprocessing chain').not.toMatch(
+      /processInboundMail/,
+    )
+    expect(code, 'openclaw keys its sessions from the kernel route').toMatch(/delivery\.sessionId/)
+  })
+
+  it('pi hands the payload over without deriving anything', () => {
+    const code = stripComments(read(join('pi', 'index.ts')))
+    expect(code).not.toMatch(/processInboundMail/)
+    expect(code).toContain('sendUserMessage')
   })
 
   function stripComments(src: string): string {
@@ -90,12 +98,18 @@ describe('inbound pipeline parity', () => {
     expect(inboundHosts).not.toContain('pi')
   })
 
-  it('the shared decision is the only place that ranks the edges', () => {
-    const routing = readFileSync(join(SRC, 'runtime', 'routing.ts'), 'utf8')
-    for (const edge of ['direct', 'followup', 'new', 'gone']) {
-      expect(routing, `routing.ts must keep edge ${edge}`).toMatch(new RegExp(`'${edge}'`))
+  it('no host keeps a router: the ranking lives in the kernel', () => {
+    // `runtime/routing.ts` and `runtime/session-router.ts` were the shared decision (and were the
+    // thing dsh/openclaw drifted from). Both are gone; `aimail-route` ranks the edges now, pinned by
+    // its own tests and by `S7-route-e1` evidence. A host that reintroduces one fails here.
+    for (const file of ['dsh/inbound.ts', 'openclaw/inbound.ts']) {
+      const code = stripComments(read(file))
+      expect(code, `${file} must not rank edges itself`).not.toMatch(
+        /anchorMoved|sessionExists\s*\(|previousSessionId/,
+      )
     }
-    // The anchor check that outranks I1 must stay in the shared layer, not be re-derived per host.
-    expect(routing).toMatch(/anchorMoved/)
+    for (const gone of ['runtime/routing.ts', 'runtime/session-router.ts']) {
+      expect(existsSync(join(SRC, gone)), `${gone} must stay deleted`).toBe(false)
+    }
   })
 })

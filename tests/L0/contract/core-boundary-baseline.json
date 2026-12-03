@@ -23,7 +23,6 @@
   "routing": {
    "python/aimail/aimail_tools.py": 15,
    "tssdk/packages/agent-aimail/src/core/meta.ts": 9,
-   "tssdk/packages/agent-aimail/src/core/preprocess.ts": 1,
    "tssdk/packages/agent-aimail/src/core/tools.ts": 4,
    "tssdk/packages/agent-aimail/src/desktop/inbox.ts": 2
   }
@@ -31,8 +30,8 @@
  "sizes": {
   "py-core": 6961,
   "py-plugins": 1305,
-  "ts-core": 7001,
-  "ts-runtime": 473,
-  "ts-hosts": 4482
+  "ts-core": 6433,
+  "ts-runtime": 209,
+  "ts-hosts": 4409
  }
 }

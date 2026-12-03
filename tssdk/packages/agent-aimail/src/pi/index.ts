@@ -7,7 +7,7 @@
  *   names, registered with pi.registerTool (TypeBox parameters).
  * - Inbound receiver: pi has no HTTP route registration, so the extension
  *   owns a local listener (127.0.0.1:9099 by default — the common inbound_port) that the bridge pushes
- *   to; the handler runs HMAC verify → processInboundMail (13-step + ping/
+ *   to; the handler runs HMAC verify → the kernel's delivery (S7)
  *   pong intercept) → pi.sendUserMessage (always triggers a turn).
  * - Identity: ~/.pi/.agentmail pointer ({system_id, email}) is the sole
  *   trust source; outbound X-AIMail-Agent: pi/<detected host version>.
@@ -23,7 +23,7 @@ import * as path from 'node:path'
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import type { KernelDelivery } from '../native.js'
-import { processInboundMail, releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPullEntries, startSystemPull, startAgentSystemGroups, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
+import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPullEntries, startSystemPull, startAgentSystemGroups, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
 import { countActiveAgentSystemBindings } from '../core/index.js'
 import { setAgentHomeResolver } from '../core/index.js'
 import { resolveByRecipient } from '../mail/index.js'
@@ -103,30 +103,20 @@ export async function resolvePiTarget(
 }
 
 /**
- * Post-routing inbound chain: preprocess (13 steps + ping/pong intercept) →
- * deliver into the running session (always triggers a turn).
+ * Hand one pulled mail to pi.
  *
- * ⚠ The TRUST step is not here: pushed mail is verified by the per-address HMAC
- * (bridge↔endpoint boundary), pulled mail by the gateway's own verification of
- * the agent-scope key. Routing, enrichment and delivery are one chain.
+ * Nothing is derived here any more: the kernel preprocessed the payload and decided the route, and
+ * intercepted frames (ping/pong) never reach a host. pi is `admission-only` (contract 附 E) — it has
+ * no named sessions to place mail into, so the kernel's `sessionId`/`resolution` have no landing
+ * point here and are deliberately unused; the hand-off itself is the delivery.
  */
 export async function deliverPiInbound(
   pi: ExtensionAPI,
   target: PiInboundTarget,
   payload: InboundPayload,
-  headers: Record<string, unknown>,
 ): Promise<PiInboundOutcome> {
-  const { cfg, agentAddr } = target
-  const result = await processInboundMail(
-    payload,
-    headers as Record<string, string>,
-    { systemId: cfg.system_id, email: cfg.email },
-  )
-  if (result === null) {
-    return { status: 'intercepted', ok: true }
-  }
-  // Deliver into the running session — always triggers a turn.
-  pi.sendUserMessage(JSON.stringify({ ...result, to: agentAddr }), {
+  const { agentAddr } = target
+  pi.sendUserMessage(JSON.stringify({ ...payload, to: agentAddr }), {
     deliverAs: 'steer',
   })
   // `sendUserMessage` is fire-and-forget: this is the hand-off, not a landing. Contract 附 E marks
@@ -324,11 +314,7 @@ async function deliverPiPulled(
   if (!target) {
     throw new Error(`pulled delivery ${mail.id}: no binding for ${mail.email} — not acking`)
   }
-  // TODO(S7 step 3, pi): pi's own chain still runs here. Its session model is
-  // `admission-only` (contract 附 E: the mail is handed to `pi.sendUserMessage`, not placed in a
-  // named session), so consuming the kernel's `sessionId`/`resolution` needs a decision about what
-  // those mean for pi — not a mechanical rewrite. dsh is migrated; openclaw and pi follow.
-  const out = await deliverPiInbound(pi, target, mail.payload as InboundPayload, headers)
+  const out = await deliverPiInbound(pi, target, mail.payload as InboundPayload)
   if (!out.ok) {
     throw new Error(
       `pulled delivery ${mail.id}: inbound chain did not deliver (${out.status}) — not acking`,

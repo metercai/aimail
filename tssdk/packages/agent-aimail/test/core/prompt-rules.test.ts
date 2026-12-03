@@ -15,7 +15,7 @@ import { beforeAll, beforeEach, afterAll, describe, it, expect, vi } from 'vites
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { processInboundMail, readPromptRules, promptRuleMatches } from '../../src/core/preprocess.js'
+import { readPromptRules, promptRuleMatches } from '../../src/core/preprocess.js'
 import { cleanAddr } from '../../src/core/config.js'
 import type { AgentConfig, InboundPayload } from '../../src/core/types.js'
 
@@ -120,82 +120,5 @@ describe('readPromptRules (②③ loader filter + name order)', () => {
     expect(readPromptRules(cfgOf())).toEqual([])
     expect(readPromptRules(cfgOf(null))).toEqual([])
     expect(readPromptRules(cfgOf('nope'))).toEqual([])
-  })
-})
-
-describe('selection chain (③⑦ header layer + board + first hit)', () => {
-  it('L4 header (payload.headers) wins over local rules', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'hdr_role.md'), 'HDR {{INQUIRY_SUBJECT}}', 'utf-8')
-    await fs.writeFile(path.join(d, 'local_role.md'), 'LOCAL', 'utf-8')
-    await writeAgentConfig({ prompt_rules: [{ name: '10_local', file: 'local_role', subject: ['quarterly'] }] })
-    const r = await processInboundMail(
-      mail({ headers: { 'X-AIMail-Prompt': 'hdr_role' } }), {}, CTX)
-    expect(r?._role_prompt).toBe('HDR quarterly review')
-  })
-
-  it('L4 header also read from HTTP headers param (dual source)', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'hdr_role.md'), 'HDR-VIA-HTTP', 'utf-8')
-    const r = await processInboundMail(mail({}), { 'x-aimail-prompt': 'hdr_role' }, CTX)
-    expect(r?._role_prompt).toBe('HDR-VIA-HTTP')
-  })
-
-  it('L4 header names a missing file → warns and falls through to L5', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'local_role.md'), 'LOCAL', 'utf-8')
-    await writeAgentConfig({ prompt_rules: [{ name: '10_local', file: 'local_role', subject: ['quarterly'] }] })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const r = await processInboundMail(
-      mail({ headers: { 'X-AIMail-Prompt': 'ghost' } }), {}, CTX)
-    expect(r?._role_prompt).toBe('LOCAL')
-    expect(warn.mock.calls.some((c) => String(c[0]).includes('X-AIMail-Prompt'))).toBe(true)
-    warn.mockRestore()
-  })
-
-  it('board role (L3) blocks L4/L5', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'worker.md'), 'WORKER {{BOARD_ID}}', 'utf-8')
-    await fs.writeFile(path.join(d, 'local_role.md'), 'LOCAL', 'utf-8')
-    await writeAgentConfig({ prompt_rules: [{ name: '10_local', file: 'local_role', subject: ['quarterly'] }] })
-    const r = await processInboundMail(
-      mail({ board_id: 'B-7', board_role: 'worker', headers: { 'X-AIMail-Prompt': 'ghost' } }), {}, CTX)
-    expect(r?._role_prompt).toBe('WORKER B-7')
-    expect(r?._a2a_session_key).toBe('a2a:B-7:boss@corp.com')
-  })
-
-  it('L5 name order first hit (10 before 12)', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'audit.md'), 'AUDIT', 'utf-8')
-    await fs.writeFile(path.join(d, 'incident.md'), 'INCIDENT', 'utf-8')
-    await writeAgentConfig({ prompt_rules: [
-      { name: '12_incident', file: 'incident', subject: ['quarterly'] },
-      { name: '10_audit', file: 'audit', subject: ['quarterly'] },
-    ] })
-    const r = await processInboundMail(mail({}), {}, CTX)
-    expect(r?._role_prompt).toBe('AUDIT')
-  })
-
-  it('matched rule with missing file → warn + next rule (③)', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'real.md'), 'REAL', 'utf-8') // ghost all three levels none (no common)
-    await writeAgentConfig({ prompt_rules: [
-      { name: '10_ghost', file: 'ghost', subject: ['quarterly'] },
-      { name: '12_real', file: 'real', subject: ['quarterly'] },
-    ] })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const r = await processInboundMail(mail({}), {}, CTX)
-    expect(r?._role_prompt).toBe('REAL')
-    expect(warn.mock.calls.some((c) => String(c[0]).includes('10_ghost') && String(c[0]).includes('missing'))).toBe(true)
-    warn.mockRestore()
-  })
-
-  it('built-ins preempt custom rules (WHOAMI early-return)', async () => {
-    const d = await roleDir()
-    await fs.writeFile(path.join(d, 'whoami.md'), 'WHOAMI', 'utf-8')
-    await writeAgentConfig({ prompt_rules: [{ name: '10_local', file: 'local_role', subject: ['who'] }] })
-    const r = await processInboundMail(mail({ subject: '[WHOAMI] who?' }), {}, CTX)
-    expect(r?._whoami_prompt).toBe('WHOAMI')
-    expect(r?._role_prompt).toBeUndefined()
   })
 })
