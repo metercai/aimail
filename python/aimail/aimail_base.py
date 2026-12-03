@@ -214,6 +214,90 @@ def _recipients_text(result: dict) -> str:
     return str(rec)
 
 
+def header_addrs(header_val: str) -> list:
+    """Addresses out of one header value: ``[(name, email), …]``, emails lower-cased.
+
+    The shipped rules, quirks included (a quoted ``"Doe, John" <j@x>`` splits at the comma, a part
+    without ``@`` is dropped): the kernel port `aimail-preprocess::headers::addrs` reproduces exactly
+    this, and `preprocess_enrich.json` pins both against each other.
+    """
+    import re as _re
+    _name_re = _re.compile(r'^(.+?)\s*<')
+    _email_re = _re.compile(r'<([^>]+)>')
+    results = []
+    for part in header_val.split(','):
+        part = part.strip()
+        if not part:
+            continue
+        m = _email_re.search(part)
+        if m:
+            email = m.group(1).strip().lower()
+            nm = _name_re.match(part)
+            name = nm.group(1).strip() if nm else email.split('@')[0]
+        elif '@' in part:
+            email = part.strip().lower()
+            name = email.split('@')[0]
+        else:
+            continue
+        results.append((name, email))
+    return results
+
+
+def base_email(email: str, system_name: str = "") -> str:
+    """``support.alice@x`` → ``alice@x`` (persona stripped, shared system kept)."""
+    _persona, profile, sys_name = parse_aimail_persona(email, system_name)
+    domain = email.split('@', 1)[1] if '@' in email else ''
+    if sys_name:
+        return f"{profile}.{sys_name}@{domain}"
+    return f"{profile}@{domain}"
+
+
+def recipients_block(payload: dict, headers: dict) -> dict:
+    """Steps 4–6: ``recipients`` in display form plus the bare lists and the ``sender`` line."""
+    text = lambda key: str((headers or {}).get(key) or "").strip()  # noqa: E731
+    to_named, cc_named, from_named = header_addrs(text("to")), header_addrs(text("cc")), header_addrs(text("from"))
+
+    def to_list(v):
+        if isinstance(v, list):
+            return [s.strip() for s in v if s and str(s).strip()]
+        if isinstance(v, str):
+            return [s.strip() for s in v.split(',') if s.strip()]
+        return []
+
+    to_raw, cc_raw = to_list(payload.get("to")), to_list(payload.get("cc"))
+    fmt = lambda n, e: f"{n} <{e}>" if n else e  # noqa: E731
+    block = {
+        "to": [fmt(n, e) for n, e in to_named] if to_named else to_raw,
+        "cc": [fmt(n, e) for n, e in cc_named] if cc_named else cc_raw,
+        "sender": fmt(*from_named[0]) if from_named else "",
+        "to_bare": [e for _, e in to_named] if to_named else [a.lower() for a in to_raw],
+        "cc_bare": [e for _, e in cc_named] if cc_named else [a.lower() for a in cc_raw],
+    }
+    return block
+
+
+def aimed_facts(agent_email: str, profile: str, system_name: str, block: dict,
+                headers: dict, body: str) -> dict:
+    """Step 9: was this mail aimed at us (``direct_message``) and does the body name us (``mentioned``)."""
+    if not agent_email:
+        return {"direct_message": False, "mentioned": False}
+    to_bare, cc_bare = block["to_bare"], block["cc_bare"]
+    agent_base = base_email(agent_email.lower(), system_name)
+    direct = len(to_bare) == 1 and not cc_bare and base_email(to_bare[0], system_name) == agent_base
+    agent_local = agent_email.split('@')[0]
+    targets = [agent_local] + ([profile] if profile else [])
+    for key in ("to", "cc"):
+        for name, email in header_addrs(str((headers or {}).get(key) or "").strip()):
+            if name and base_email(email, system_name) == agent_base:
+                targets.append(name)
+                break
+    body_lower = (body or "").lower()
+    tokens = body_lower.split()
+    mentioned = any(
+        f"@{t.lower()}" in body_lower or t.lower() in tokens for t in targets if t)
+    return {"direct_message": direct, "mentioned": mentioned}
+
+
 def build_ctx(payload: dict, headers: dict, config: Optional[dict] = None) -> dict:
     """Build template context dict from available data.
 
@@ -992,76 +1076,14 @@ def preprocess_mail_payload(payload: dict, headers: dict) -> Optional[dict]:
         result["_preprocess_error"] = "aimail email not configured"
         return result
 
-    # ── Extract display names from headers before stripping ──
-    import re as _re
-    _name_re = _re.compile(r'^(.+?)\s*<')
-    _email_re = _re.compile(r'<([^>]+)>')
-
-    def _parse_header_addrs(header_val: str):
-        results = []
-        for part in header_val.split(','):
-            part = part.strip()
-            if not part:
-                continue
-            m = _email_re.search(part)
-            if m:
-                email = m.group(1).strip().lower()
-                nm = _name_re.match(part)
-                name = nm.group(1).strip() if nm else email.split('@')[0]
-            elif '@' in part:
-                email = part.strip().lower()
-                name = email.split('@')[0]
-            else:
-                continue
-            results.append((name, email))
-        return results
-
-    def _to_list(v):
-        if isinstance(v, list):
-            return [s.strip() for s in v if s and s.strip()]
-        if isinstance(v, str):
-            return [s.strip() for s in v.split(',') if s.strip()]
-        return []
-
-    def _base_email(email: str) -> str:
-        """Strip persona prefix: support.alice@agent.com -> alice@agent.com"""
-        persona, profile, sys_name = parse_aimail_persona(email, system_name)
-        domain = email.split('@', 1)[1] if '@' in email else ''
-        if sys_name:
-            return f"{profile}.{sys_name}@{domain}"
-        return f"{profile}@{domain}"
-
-    to_raw = _to_list(result.get("to", []))
-    cc_raw = _to_list(result.get("cc", []))
-
-    # Extract display names from MIME headers
+    # ── Steps 4–6: display names, recipients, sender (shared with the kernel port) ──
     raw_headers = result.get("headers", {}) or {}
-    to_named = _parse_header_addrs(raw_headers.get("to", ""))
-    cc_named = _parse_header_addrs(raw_headers.get("cc", ""))
+    block = recipients_block(result, raw_headers)
+    result["recipients"] = {"to": block["to"], "cc": block["cc"]}
+    if block["sender"]:
+        result["sender"] = block["sender"]
+    to_bare, cc_bare = block["to_bare"], block["cc_bare"]
 
-    def _fmt(n, e): return f"{n} <{e}>" if n else e
-
-    if to_named:
-        to_display = [_fmt(n, e) for n, e in to_named]
-    else:
-        to_display = to_raw
-    if cc_named:
-        cc_display = [_fmt(n, e) for n, e in cc_named]
-    else:
-        cc_display = cc_raw
-    result["recipients"] = {"to": to_display, "cc": cc_display}
-
-    # Bare emails for matching
-    to_bare = [e for _, e in to_named] if to_named else [a.lower() for a in to_raw]
-    cc_bare = [e for _, e in cc_named] if cc_named else [a.lower() for a in cc_raw]
-
-    # Set sender field with display name (SKILL.md defines "sender", not "from")
-    from_named = _parse_header_addrs(raw_headers.get("from", ""))
-    if from_named:
-        result["sender"] = _fmt(from_named[0][0], from_named[0][1])
-
-    # ── Persona extraction from 'to' address ──
-    # Find the recipient that belongs to our agent domain
     agent_domain = agent_email.split('@', 1)[1] if agent_email and '@' in agent_email else ''
     my_to_addr = ''
     for addr in to_bare:
@@ -1087,38 +1109,8 @@ def preprocess_mail_payload(payload: dict, headers: dict) -> Optional[dict]:
     if not result.get("my_aimail_addr"):
         result["my_aimail_addr"] = my_to_addr or agent_email
 
-    # ── Persona-aware direct_message / mentioned ──
-    if agent_email:
-        agent_email_lower = agent_email.lower()
-        agent_base = _base_email(agent_email_lower)
-        all_bare = to_bare + cc_bare
-        all_base = [_base_email(a) for a in all_bare]
-
-        # DM: only one to-recipient, and it's us (persona-aware)
-        result["direct_message"] = (
-            len(to_bare) == 1
-            and not cc_bare
-            and all_base[0] == agent_base
-        )
-
-        # mentioned: match profile name and display name
-        agent_local = agent_email.split('@')[0]
-        agent_display = ''
-        for n, e in to_named + cc_named:
-            if _base_email(e) == agent_base and n:
-                agent_display = n
-                break
-        match_targets = [agent_local, profile] if profile else [agent_local]
-        if agent_display:
-            match_targets.append(agent_display)
-        body_lower = (body or "").lower()
-        result["mentioned"] = any(
-            f'@{t.lower()}' in body_lower or t.lower() in body_lower.split()
-            for t in match_targets if t
-        ) if agent_email else False
-    else:
-        result["direct_message"] = False
-        result["mentioned"] = False
+    # ── Step 9: was it aimed at us (shared with the kernel port) ──
+    result.update(aimed_facts(agent_email, profile, system_name, block, raw_headers, body))
 
     # ── B1: batch profile injection (one gateway round-trip) ──
     # my_profile / sender_profile / recipients_profile come from a single

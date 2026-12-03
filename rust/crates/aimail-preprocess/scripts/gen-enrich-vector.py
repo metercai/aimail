@@ -77,6 +77,46 @@ CTX_CASES = [
 ]
 
 
+HEADER_CASES = [
+    "Ann Lee <ann@x.test>, bob@y.test",
+    "\"Doe, John <j@x.test>",
+    "ann@x.test",
+    "no-at-sign",
+    "",
+    "  ,  ",
+    "Support <SUPPORT.alice@agent.test>, peer@corp.test",
+]
+
+BASE_EMAIL_CASES = [
+    ("support.ql-biopharm.myco@aimail.token.tm", "myco"),
+    ("support.alice@agent.test", ""),
+    ("alice@agent.test", ""),
+    ("no-at", ""),
+]
+
+AIMED_CASES = [
+    # (me, profile, system_name, payload, headers, body)
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": []}, {"to": "Alice <alice@agent.test>"}, "hello"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": ["peer@corp.test"]}, {}, "hi"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["support.alice@agent.test"], "cc": []}, {}, "thanks @alice"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": []}, {}, "alice please look"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": []}, {}, "alice: look"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": []}, {}, "alices mailbox"),
+    ("alice@agent.test", "alice", "",
+     {"to": ["alice@agent.test"], "cc": []}, {"to": "Alice Zhang <alice@agent.test>"},
+     "ping @Alice"),
+    ("", "alice", "", {"to": ["alice@agent.test"], "cc": []}, {}, "@alice"),
+    ("ql-biopharm.myco@aimail.token.tm", "ql-biopharm", "myco",
+     {"to": ["support.ql-biopharm.myco@aimail.token.tm"], "cc": []}, {}, "hi"),
+]
+
+
 def main() -> int:
     cases = []
 
@@ -122,6 +162,40 @@ def main() -> int:
             }
         )
 
+    for header in HEADER_CASES:
+        cases.append(
+            {
+                "kind": "header_addrs",
+                "header": header,
+                "expected": [list(item) for item in aimail_base.header_addrs(header)],
+            }
+        )
+
+    for email, system_name in BASE_EMAIL_CASES:
+        cases.append(
+            {
+                "kind": "base_email",
+                "email": email,
+                "system_name": system_name,
+                "expected": aimail_base.base_email(email, system_name),
+            }
+        )
+
+    for me, profile, system_name, payload, headers, body in AIMED_CASES:
+        block = aimail_base.recipients_block(dict(payload), dict(headers))
+        cases.append(
+            {
+                "kind": "aimed",
+                "me": me,
+                "profile": profile,
+                "system_name": system_name,
+                "payload": payload,
+                "headers": headers,
+                "body": body,
+                "expected": aimail_base.aimed_facts(me, profile, system_name, block, dict(headers), body),
+            }
+        )
+
     document = {
         "why": (
             "S5: the enrichment pipeline decides what the model is told about a mail (persona, "
@@ -131,7 +205,7 @@ def main() -> int:
             "nobody notices. The three host-injected ctx values (SOUL/skills/toolset) are pinned at "
             "their un-injected fallback: the values themselves stay on the host (inventory §2.1)."
         ),
-        "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx}",
+        "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
         "cases": cases,
     }
     OUT.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

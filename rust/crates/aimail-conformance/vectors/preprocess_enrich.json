@@ -1,6 +1,6 @@
 {
   "why": "S5: the enrichment pipeline decides what the model is told about a mail (persona, recipients, template fields, ctx). The expectations here were produced by the shipped Python (`parse_aimail_persona`, `_recipients_text`, `fill_template`, `build_ctx`) before the port, so a drift is one failing case with a name rather than a behaviour change nobody notices. The three host-injected ctx values (SOUL/skills/toolset) are pinned at their un-injected fallback: the values themselves stay on the host (inventory §2.1).",
-  "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx}",
+  "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
   "cases": [
     {
       "kind": "persona",
@@ -296,6 +296,261 @@
         "SOUL_MD_CONTENT": "",
         "SKILLS_LIST": "",
         "TOOLSET_LIST": ""
+      }
+    },
+    {
+      "kind": "header_addrs",
+      "header": "Ann Lee <ann@x.test>, bob@y.test",
+      "expected": [
+        [
+          "Ann Lee",
+          "ann@x.test"
+        ],
+        [
+          "bob",
+          "bob@y.test"
+        ]
+      ]
+    },
+    {
+      "kind": "header_addrs",
+      "header": "\"Doe, John <j@x.test>",
+      "expected": [
+        [
+          "John",
+          "j@x.test"
+        ]
+      ]
+    },
+    {
+      "kind": "header_addrs",
+      "header": "ann@x.test",
+      "expected": [
+        [
+          "ann",
+          "ann@x.test"
+        ]
+      ]
+    },
+    {
+      "kind": "header_addrs",
+      "header": "no-at-sign",
+      "expected": []
+    },
+    {
+      "kind": "header_addrs",
+      "header": "",
+      "expected": []
+    },
+    {
+      "kind": "header_addrs",
+      "header": "  ,  ",
+      "expected": []
+    },
+    {
+      "kind": "header_addrs",
+      "header": "Support <SUPPORT.alice@agent.test>, peer@corp.test",
+      "expected": [
+        [
+          "Support",
+          "support.alice@agent.test"
+        ],
+        [
+          "peer",
+          "peer@corp.test"
+        ]
+      ]
+    },
+    {
+      "kind": "base_email",
+      "email": "support.ql-biopharm.myco@aimail.token.tm",
+      "system_name": "myco",
+      "expected": "ql-biopharm.myco@aimail.token.tm"
+    },
+    {
+      "kind": "base_email",
+      "email": "support.alice@agent.test",
+      "system_name": "",
+      "expected": "alice@agent.test"
+    },
+    {
+      "kind": "base_email",
+      "email": "alice@agent.test",
+      "system_name": "",
+      "expected": "alice@agent.test"
+    },
+    {
+      "kind": "base_email",
+      "email": "no-at",
+      "system_name": "",
+      "expected": "no-at@"
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {
+        "to": "Alice <alice@agent.test>"
+      },
+      "body": "hello",
+      "expected": {
+        "direct_message": true,
+        "mentioned": false
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": [
+          "peer@corp.test"
+        ]
+      },
+      "headers": {},
+      "body": "hi",
+      "expected": {
+        "direct_message": false,
+        "mentioned": false
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "support.alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "thanks @alice",
+      "expected": {
+        "direct_message": true,
+        "mentioned": true
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "alice please look",
+      "expected": {
+        "direct_message": true,
+        "mentioned": true
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "alice: look",
+      "expected": {
+        "direct_message": true,
+        "mentioned": false
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "alices mailbox",
+      "expected": {
+        "direct_message": true,
+        "mentioned": false
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "alice@agent.test",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {
+        "to": "Alice Zhang <alice@agent.test>"
+      },
+      "body": "ping @Alice",
+      "expected": {
+        "direct_message": true,
+        "mentioned": true
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "",
+      "profile": "alice",
+      "system_name": "",
+      "payload": {
+        "to": [
+          "alice@agent.test"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "@alice",
+      "expected": {
+        "direct_message": false,
+        "mentioned": false
+      }
+    },
+    {
+      "kind": "aimed",
+      "me": "ql-biopharm.myco@aimail.token.tm",
+      "profile": "ql-biopharm",
+      "system_name": "myco",
+      "payload": {
+        "to": [
+          "support.ql-biopharm.myco@aimail.token.tm"
+        ],
+        "cc": []
+      },
+      "headers": {},
+      "body": "hi",
+      "expected": {
+        "direct_message": true,
+        "mentioned": false
       }
     }
   ]

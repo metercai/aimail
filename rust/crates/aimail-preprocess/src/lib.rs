@@ -19,6 +19,7 @@
 pub mod attachments;
 pub mod contacts;
 pub mod enrich;
+pub mod headers;
 pub mod prompt_chain;
 pub mod roles;
 pub mod thread;

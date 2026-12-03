@@ -990,6 +990,7 @@ fn pull_event_of(step: &serde_json::Value) -> Option<aimail_transport::pull_mach
 fn run_preprocess_enrich(json: &serde_json::Value) -> (usize, usize) {
     use aimail_host::HostContext;
     use aimail_preprocess::enrich::{build_ctx, fill_template, parse_address, recipients_text};
+    use aimail_preprocess::headers::{addrs, aimed, base_email, recipients};
     use std::collections::BTreeMap;
 
     let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
@@ -1070,6 +1071,70 @@ fn run_preprocess_enrich(json: &serde_json::Value) -> (usize, usize) {
                 }
                 let got: BTreeMap<String, String> = built.into_iter().collect();
                 (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            "header_addrs" => {
+                let got: Vec<Vec<String>> =
+                    addrs(case.get("header").and_then(|v| v.as_str()).unwrap_or(""))
+                        .into_iter()
+                        .map(|item| vec![item.name, item.email])
+                        .collect();
+                let want: Vec<Vec<String>> = expected
+                    .as_array()
+                    .map(|pairs| {
+                        pairs
+                            .iter()
+                            .filter_map(|pair| {
+                                let pair = pair.as_array()?;
+                                Some(vec![
+                                    pair.first()?.as_str().unwrap_or("").to_string(),
+                                    pair.get(1)?.as_str().unwrap_or("").to_string(),
+                                ])
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            "base_email" => {
+                let got = base_email(
+                    case.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                    case.get("system_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                );
+                let want = expected.as_str().unwrap_or("").to_string();
+                (got != want).then(|| format!("got {got:?}, table says {want:?}"))
+            }
+            "aimed" => {
+                let payload = case
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({}));
+                let headers = case
+                    .get("headers")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({}));
+                let block = recipients(&payload, &headers);
+                let got = aimed(
+                    case.get("me").and_then(|v| v.as_str()).unwrap_or(""),
+                    case.get("profile").and_then(|v| v.as_str()).unwrap_or(""),
+                    case.get("system_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                    &block,
+                    &headers,
+                    case.get("body").and_then(|v| v.as_str()).unwrap_or(""),
+                );
+                let want_direct = expected.get("direct_message").and_then(|v| v.as_bool());
+                let want_mentioned = expected.get("mentioned").and_then(|v| v.as_bool());
+                let ok = Some(got.direct_message) == want_direct
+                    && Some(got.mentioned) == want_mentioned;
+                (!ok).then(|| {
+                    format!(
+                        "got direct={} mentioned={}, table says direct={want_direct:?} mentioned={want_mentioned:?}",
+                        got.direct_message, got.mentioned
+                    )
+                })
             }
             other => {
                 eprintln!("[vectors] preprocess_enrich.json: unknown kind {other:?}");

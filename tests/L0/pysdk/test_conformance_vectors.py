@@ -183,6 +183,16 @@ def test_preprocess_enrich_vectors() -> None:
         elif kind == "build_ctx":
             built = aimail_base.build_ctx(dict(case.get("payload") or {}), {}, None)
             actual = {key: str(value) for key, value in built.items()}
+        elif kind == "header_addrs":
+            actual = [list(item) for item in aimail_base.header_addrs(case["header"])]
+        elif kind == "base_email":
+            actual = aimail_base.base_email(case["email"], case.get("system_name", ""))
+        elif kind == "aimed":
+            block = aimail_base.recipients_block(
+                dict(case.get("payload") or {}), dict(case.get("headers") or {}))
+            actual = aimail_base.aimed_facts(
+                case["me"], case["profile"], case.get("system_name", ""), block,
+                dict(case.get("headers") or {}), case.get("body", ""))
         else:
             pytest.fail(f"preprocess_enrich.json case #{i}: no Python executor for kind {kind!r}")
         if actual != case["expected"]:

@@ -905,19 +905,18 @@ impl<L: Link> PullService<L> {
         if let Some(object) = payload.as_object_mut() {
             object.insert("persona".to_string(), json!(address.persona));
             object.insert("sys_name".to_string(), json!(address.sys_name));
-            if object.get("recipients").is_none() {
-                let list = |key: &str| -> Vec<Value> {
-                    text(&Value::Object(object.clone()), key)
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|part| !part.is_empty())
-                        .map(|part| json!(part))
-                        .collect()
-                };
-                let recipients = json!({ "to": list("to"), "cc": list("cc") });
-                object.insert("recipients".to_string(), recipients);
-            }
         }
+        // Steps 4–9: the recipients in display form (the headers carry the names), the `sender` line,
+        // and the two "aimed at us" facts. They land in the payload because that is the document the
+        // model reads — a host that forwards only `payload` must not lose them.
+        let me = self.config.identity.clone();
+        let _ = aimail_preprocess::headers::apply(
+            payload,
+            headers,
+            &me,
+            &address.profile,
+            &self.config.system_name,
+        );
         let recipients_text = aimail_preprocess::enrich::recipients_text(payload);
 
         let mut thread_summary = None;
