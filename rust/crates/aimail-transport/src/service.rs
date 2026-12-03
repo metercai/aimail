@@ -70,6 +70,9 @@ pub struct ServiceConfig {
     pub timeout_ms: u64,
     /// Stream idle budget (the stall detector, i.e. the ping window).
     pub ping_timeout_ms: u64,
+    /// The aimail home (`~/.aimail`), when routing should be resolved against the local store.
+    /// `None` skips routing (a host that routes by itself, or a test).
+    pub home: Option<std::path::PathBuf>,
 }
 
 impl ServiceConfig {
@@ -86,7 +89,154 @@ impl ServiceConfig {
             mode: Mode::Auto,
             timeout_ms: 65_000,
             ping_timeout_ms: 30_000,
+            home: None,
         }
+    }
+}
+
+/// Where one delivery goes, resolved before the host is asked anything.
+///
+/// The pieces were already in the kernel (`aimail-engine::arm::delivery_binding`,
+/// `aimail_store::Store::resolve_thread`, `aimail-ident::thread_root`) but nothing on the SDK side called
+/// them: both loops re-derived "is this address paused / which session owns this thread" in Python and in
+/// TypeScript. Doing it here means a paused address costs no host round-trip at all, and the host receives
+/// a session it does not have to compute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryRoute {
+    /// The address the mail belongs to (lower-cased, from the binding).
+    pub address: String,
+    /// The binding document the decision came from (diagnostics, and what a re-read updates).
+    pub binding_path: String,
+    /// The thread this mail belongs to (empty when the mail carries no reference).
+    pub thread_root: String,
+    /// The session to deliver into.
+    pub session_id: String,
+    /// `new` / `followup` / `anchor-moved` — what the thread ledger said.
+    pub resolution: &'static str,
+    /// The abandoned anchor, when the session was re-hung.
+    pub moved_from: Option<String>,
+}
+
+/// A delivery that must not be delivered, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteSkip {
+    /// Paused, or addressed to a mailbox this service does not feed.
+    Unknown,
+    /// The address is paused.
+    Paused,
+}
+
+impl RouteSkip {
+    /// The token the ledger and the host verdict use.
+    #[must_use]
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Paused => "paused",
+        }
+    }
+}
+
+/// Resolves one delivery before the host sees it.
+pub trait Router {
+    /// The route, or the reason not to deliver.
+    fn route(
+        &mut self,
+        delivery: &RawDelivery,
+        fresh_session: &mut dyn FnMut() -> String,
+    ) -> Result<DeliveryRoute, RouteSkip>;
+}
+
+/// The real router: the local store is the authority (binding, pause flag, thread ledger).
+pub struct LocalRouter {
+    service: ServiceConfig,
+}
+
+impl LocalRouter {
+    /// A router over the mailbox the service feeds.
+    #[must_use]
+    pub fn new(service: ServiceConfig) -> Self {
+        Self { service }
+    }
+}
+
+impl Router for LocalRouter {
+    fn route(
+        &mut self,
+        delivery: &RawDelivery,
+        fresh_session: &mut dyn FnMut() -> String,
+    ) -> Result<DeliveryRoute, RouteSkip> {
+        let Some(home) = self.service.home.clone() else {
+            return Err(RouteSkip::Unknown);
+        };
+        let layout = aimail_store::binding::BindingFile::at(home.clone());
+        let want = delivery.email.trim().to_lowercase();
+        let mut found = None;
+        for (system, path, doc) in layout.scan_with_system("") {
+            if doc.email() != want {
+                continue;
+            }
+            if !doc.addresses_gateway(&self.service.base_url) {
+                continue;
+            }
+            found = Some((system, path, doc));
+            break;
+        }
+        let Some((system, path, doc)) = found else {
+            return Err(RouteSkip::Unknown);
+        };
+        if doc.paused() {
+            return Err(RouteSkip::Paused);
+        }
+        let store = aimail_store::Store::at(
+            home.join("systems")
+                .join(&system)
+                .join(aimail_store::binding::BindingFile::dir_name(&want)),
+        );
+        let headers = delivery
+            .headers
+            .as_object()
+            .map(|_| delivery.headers.clone())
+            .unwrap_or_else(|| json!({}));
+        let root = aimail_ident::thread_root(&delivery.body, &headers);
+        let choice = store.resolve_thread(&root, &self.service.anchor, fresh_session);
+        let (resolution, moved_from) = match choice.resolution {
+            aimail_store::thread_ledger::ThreadResolution::New => ("new", None),
+            aimail_store::thread_ledger::ThreadResolution::Followup => ("followup", None),
+            aimail_store::thread_ledger::ThreadResolution::AnchorMoved => {
+                ("anchor-moved", choice.moved_from)
+            }
+        };
+        Ok(DeliveryRoute {
+            address: want,
+            binding_path: path.to_string_lossy().to_string(),
+            thread_root: root,
+            session_id: choice.session_id,
+            resolution,
+            moved_from,
+        })
+    }
+}
+
+/// A router for callers with no local store: everything goes to the configured identity.
+struct AllowAll {
+    address: String,
+}
+
+impl Router for AllowAll {
+    fn route(
+        &mut self,
+        _delivery: &RawDelivery,
+        _fresh_session: &mut dyn FnMut() -> String,
+    ) -> Result<DeliveryRoute, RouteSkip> {
+        Ok(DeliveryRoute {
+            address: self.address.clone(),
+            binding_path: String::new(),
+            thread_root: String::new(),
+            session_id: String::new(),
+            resolution: "new",
+            moved_from: None,
+        })
     }
 }
 
@@ -94,7 +244,14 @@ impl ServiceConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     /// Hand this mail to an agent, then call [`PullService::feed`] with the verdict.
-    Deliver(RawDelivery),
+    ///
+    /// The route is already resolved (binding, pause flag, thread/session): the host places the mail in
+    /// `route.session_id` and does not re-derive any of it.
+    Deliver {
+        /// The mail and its route. Boxed because the routed shape is much larger than the others and
+        /// every `Step` would otherwise carry its size.
+        delivery: Box<(RawDelivery, DeliveryRoute)>,
+    },
     /// Wait this long (interruptibly), then call [`PullService::advance`] again.
     Idle(u64),
     /// The loop is over. `fatal` = the key was rejected; re-bind with an activation code.
@@ -133,6 +290,7 @@ pub struct PullService<L: Link> {
     config: ServiceConfig,
     machine: PullMachine,
     link: L,
+    router: Box<dyn Router>,
     pending: Vec<Effect>,
     queue: VecDeque<RawDelivery>,
     owed: Option<Owed>,
@@ -151,10 +309,18 @@ impl<L: Link> PullService<L> {
     #[must_use]
     pub fn new(config: ServiceConfig, link: L) -> Self {
         let machine = PullMachine::new(config.limit, config.interval_ms);
+        let router: Box<dyn Router> = if config.home.is_some() {
+            Box::new(LocalRouter::new(config.clone()))
+        } else {
+            Box::new(AllowAll {
+                address: config.identity.clone(),
+            })
+        };
         Self {
             config,
             machine,
             link,
+            router,
             pending: Vec::new(),
             queue: VecDeque::new(),
             owed: None,
@@ -201,8 +367,24 @@ impl<L: Link> PullService<L> {
                     .extend(self.machine.on(Event::Tick { monotonic_ms: now }, now));
             }
             if let Some(delivery) = self.queue.pop_front() {
-                self.in_flight = Some(delivery.handle());
-                return Step::Deliver(delivery);
+                // Routing happens before the host sees anything: a paused address or a foreign mailbox
+                // is answered here, with no round-trip. The session id for a *new* thread is the host's
+                // to create, so `fresh_session` hands back an empty one and `record_session` stores the
+                // real id once the host has it.
+                let mut fresh = || String::new();
+                match self.router.route(&delivery, &mut fresh) {
+                    Ok(route) => {
+                        self.in_flight = Some(delivery.handle());
+                        return Step::Deliver {
+                            delivery: Box::new((delivery, route)),
+                        };
+                    }
+                    Err(skip) => {
+                        self.stats.skipped = self.stats.skipped.saturating_add(1);
+                        self.lines.push(format!("skip {}", skip.token()));
+                        continue;
+                    }
+                }
             }
             if let Some(owed) = self.owed.take() {
                 self.finish_round(owed);
@@ -245,6 +427,25 @@ impl<L: Link> PullService<L> {
                 return step;
             }
         }
+    }
+
+    /// Record which session a delivery landed in (the host created it, the ledger keeps it).
+    ///
+    /// The thread root and the anchor come from the route, so a caller cannot record an edge under a
+    /// different anchor than the one it was routed with.
+    pub fn record_session(&self, route: &DeliveryRoute, session_id: &str) -> bool {
+        let (Some(home), false) = (self.config.home.clone(), route.thread_root.is_empty()) else {
+            return false;
+        };
+        let store = aimail_store::Store::at(home);
+        let edge = aimail_store::thread_ledger::ThreadEdge {
+            root: route.thread_root.clone(),
+            anchor: self.config.anchor.clone(),
+            workspace_path: String::new(),
+            session_id: session_id.to_string(),
+            updated_at: String::new(),
+        };
+        store.write_thread_edge(&edge)
     }
 
     /// Take the host's verdict for the delivery [`Step::Deliver`] just returned.
@@ -660,7 +861,8 @@ mod scenarios {
         let mut idles = 0;
         loop {
             match service.advance() {
-                Step::Deliver(delivery) => {
+                Step::Deliver { delivery } => {
+                    let (delivery, _route) = *delivery;
                     delivered.push(delivery);
                     service.feed(&verdict);
                 }
@@ -681,6 +883,128 @@ mod scenarios {
             email: "a@test.local".into(),
             headers: serde_json::json!({"X-Aimail-Email": "a@test.local"}),
             body: serde_json::json!({"subject": "hi"}),
+        }
+    }
+
+    fn temp_home(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "aimail-service-{tag}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp home");
+        dir
+    }
+
+    /// One binding on disk, the way the store writes it.
+    fn write_binding(home: &std::path::Path, email: &str, extra: serde_json::Value) {
+        let dir = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name(email));
+        std::fs::create_dir_all(&dir).expect("binding dir");
+        let mut doc = serde_json::json!({
+            "email": email,
+            "gateway_url": "http://127.0.0.1:9",
+            "api_key": "key",
+        });
+        if let (Some(base), Some(add)) = (doc.as_object_mut(), extra.as_object()) {
+            for (key, value) in add {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+        std::fs::write(
+            dir.join(aimail_contract::naming::BINDING_FILE),
+            serde_json::to_vec_pretty(&doc).expect("json"),
+        )
+        .expect("write binding");
+    }
+
+    #[test]
+    fn a_paused_address_is_skipped_without_asking_the_host() {
+        let home = temp_home("paused");
+        write_binding(&home, "a@test.local", serde_json::json!({"paused": true}));
+
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(5)],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.home = Some(home);
+        let mut service = PullService::new(config, script);
+
+        // Never a Deliver: the kernel answered "paused" itself.
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            2,
+        );
+        assert!(
+            delivered.is_empty(),
+            "a paused address must not reach the host"
+        );
+        assert_eq!(service.stats().skipped, 1);
+        assert!(
+            service.link.acks.borrow().is_empty(),
+            "a skipped mail is not acked"
+        );
+        assert!(
+            service
+                .drain_ledger()
+                .iter()
+                .any(|line| line.contains("paused")),
+            "the skip must be on the record"
+        );
+    }
+
+    #[test]
+    fn a_known_thread_is_routed_to_its_recorded_session() {
+        let home = temp_home("followup");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let store = aimail_store::Store::at(
+            home.join("systems")
+                .join("sys-1")
+                .join(aimail_store::binding::BindingFile::dir_name("a@test.local")),
+        );
+        store.write_thread_edge(&aimail_store::thread_ledger::ThreadEdge {
+            root: "root@test.local".into(),
+            anchor: String::new(),
+            workspace_path: String::new(),
+            session_id: "s-42".into(),
+            updated_at: String::new(),
+        });
+
+        let script = Script::new();
+        let mut delivery = mail(6);
+        delivery.body = serde_json::json!({"references": "<root@test.local>"});
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![delivery],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.home = Some(home);
+        let mut service = PullService::new(config, script);
+
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (_delivery, route) = *delivery;
+                assert_eq!(route.resolution, "followup");
+                assert_eq!(
+                    route.session_id, "s-42",
+                    "the host does not re-derive the session"
+                );
+                assert_eq!(route.thread_root, "root@test.local");
+                assert!(route
+                    .binding_path
+                    .ends_with(aimail_contract::naming::BINDING_FILE));
+            }
+            other => panic!("expected a routed delivery, got {other:?}"),
         }
     }
 
@@ -718,8 +1042,9 @@ mod scenarios {
         // First delivery lands, second is skipped: only the first may be acked.
         let mut delivered = Vec::new();
         match service.advance() {
-            Step::Deliver(d) => {
-                delivered.push(d.id);
+            Step::Deliver { delivery } => {
+                let (delivery, _route) = *delivery;
+                delivered.push(delivery.id);
                 service.feed(&HostVerdict::Accepted {
                     detail: String::new(),
                 });
@@ -727,8 +1052,9 @@ mod scenarios {
             other => panic!("expected a delivery, got {other:?}"),
         }
         match service.advance() {
-            Step::Deliver(d) => {
-                delivered.push(d.id);
+            Step::Deliver { delivery } => {
+                let (delivery, _route) = *delivery;
+                delivered.push(delivery.id);
                 service.feed(&HostVerdict::Skipped {
                     reason: "paused".into(),
                 });
@@ -798,7 +1124,7 @@ mod scenarios {
                     assert_eq!(reason, "auth-fatal");
                     break;
                 }
-                Step::Idle(_) | Step::Deliver(_) => continue,
+                Step::Idle(_) | Step::Deliver { .. } => continue,
             }
         }
     }

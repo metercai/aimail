@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 aimail-auth.workspace = true
 aimail-contract.workspace = true
+aimail-ident.workspace = true
+aimail-store.workspace = true
 aimail-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
