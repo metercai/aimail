@@ -2164,18 +2164,15 @@ def _save_outbound_snapshot(out_msg_id: str, my_addr: str, sender: str,
     snapshot_dir = _raw_email_dir() / yyyymm
     snapshot_path = snapshot_dir / f"out-{safe_mid}.json"
     local_atts: list = []
-    if resolved_paths:
-        attch_dir = snapshot_dir / "attch" / safe_mid
+    for src in resolved_paths or []:
+        s = Path(src)
+        if not s.is_file():
+            continue
         try:
-            attch_dir.mkdir(parents=True, exist_ok=True)
-            for src in resolved_paths:
-                s = Path(src)
-                if s.is_file():
-                    dest = attch_dir / s.name
-                    dest.write_bytes(s.read_bytes())
-                    local_atts.append(str(dest))
+            local_atts.append(_ffi.attachment_copy_from(
+                str(_raw_email_dir()), yyyymm, out_msg_id, s.name, str(s)))
         except Exception:
-            logger.warning("Failed to copy outbound attachments for %s", safe_mid)
+            logger.warning("Failed to copy outbound attachment %s for %s", s.name, safe_mid)
     att_md = _collect_attachments_md(local_atts)
     payload = {
         "message_id": out_msg_id,
@@ -2326,7 +2323,6 @@ def store_inbound_message(
     yyyymm = now.strftime("%Y%m")
     snapshot_dir = _raw_email_dir() / yyyymm
     snapshot_path = snapshot_dir / f"in-{safe_mid}.json"
-    attch_dir = snapshot_dir / "attch" / safe_mid
 
     snapshot_saved = False
     att_md: list = []
@@ -2365,20 +2361,15 @@ def store_inbound_message(
         except Exception:
             logger.warning("Failed to save inbound email snapshot for %s", safe_mid)
 
-    if attachment_sources:
+    for filename, src_path in (attachment_sources or {}).items():
+        src = Path(src_path)
+        if not src.is_file():
+            continue
         try:
-
-
-            attch_dir.mkdir(parents=True, exist_ok=True)
-            for filename, src_path in (attachment_sources or {}).items():
-                src = Path(src_path)
-                if not src.is_file():
-                    continue
-                safe_name = Path(filename).name
-                dst = attch_dir / safe_name
-                dst.write_bytes(src.read_bytes())
+            _ffi.attachment_copy_from(
+                str(_raw_email_dir()), yyyymm, mid, Path(filename).name, str(src))
         except Exception:
-            logger.warning("Failed to copy attachments for %s", safe_mid)
+            logger.warning("Failed to copy attachment %s for %s", src.name, safe_mid)
 
     return str(snapshot_path) if snapshot_saved else None
 

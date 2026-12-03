@@ -131,7 +131,7 @@ fn layout() -> Finding {
     let mut finding = Finding::new(SURFACES[0]);
     let root = PathBuf::from("/frozen/mailbox");
     let store = Store::at(root.clone());
-    let cases: [(&str, PathBuf); 11] = [
+    let cases: [(&str, PathBuf); 12] = [
         ("keys", store.key_dir(&KeyRef::new("k1"))),
         ("primary key pointer", store.primary_path()),
         ("nonce index", store.nonce_index_path()),
@@ -152,6 +152,10 @@ fn layout() -> Finding {
             "outbound snapshot",
             store.snapshot_path("202612", Direction::Outbound, "00aa@test.local"),
         ),
+        (
+            "attachment directory (one per mail)",
+            aimail_store::attachments::dir(&store.mail_dir(), "202612", "00aa@test.local"),
+        ),
     ];
     let expected = [
         "did/keys/k1",
@@ -165,6 +169,7 @@ fn layout() -> Finding {
         "mail/202612",
         "mail/202612/in-00aa@test.local.json",
         "mail/202612/out-00aa@test.local.json",
+        "mail/202612/attch/00aa_test.local",
     ];
     for ((label, path), want) in cases.iter().zip(expected.iter()) {
         finding.expect(label, want, &relative(&root, path));
@@ -282,12 +287,14 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 30] = [
+const FFI_EXPORTS: [&str; 32] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
     "append_private_text",
     "archived_binding_path",
+    "attachment_copy_from",
+    "attachment_save_bytes",
     "board_credential_token",
     "board_creds_path",
     "board_upsert_credential",
@@ -510,7 +517,7 @@ fn versions(root: &Path) -> Finding {
     finding.expect("abi major", "1", &major.to_string());
     // S7: the FFI surface grew (pointer + board documents, five exports), which is additive —
     // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
-    finding.expect("abi minor", "4", &minor.to_string());
+    finding.expect("abi minor", "5", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

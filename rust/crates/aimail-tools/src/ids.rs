@@ -7,28 +7,9 @@
 
 use serde_json::{json, Value};
 
-/// The characters a message id may not keep in a file name.
-///
-/// The set is the shipped one (`/ \ : * ? " < > | @` and space) and it is deliberately not
-/// "everything but alphanumerics": ids are round-tripped through these file names, and
-/// widening the set would rename existing files on upgrade — which reads as lost mail.
-const UNSAFE: [char; 11] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|', '@', ' '];
-
-/// `Message-ID` → a file-name-safe key.
-///
-/// Strips the surrounding angle brackets the header carries, then replaces path-hostile
-/// characters with `_`. Order matters: strip first, then replace, so `<a@b>` → `a_b` and not
-/// `_a@b_`.
-#[must_use]
-pub fn sanitize_message_id(message_id: &str) -> String {
-    let trimmed = message_id.trim();
-    let trimmed = trimmed.trim_start_matches('<');
-    let trimmed = trimmed.trim_end_matches('>');
-    trimmed
-        .chars()
-        .map(|ch| if UNSAFE.contains(&ch) { '_' } else { ch })
-        .collect()
-}
+/// Re-exported from `aimail-contract`: the same rule decides the sharded `meta/` names, the snapshot
+/// names and the attachment directories, so it is defined once at the base of the dependency graph.
+pub use aimail_contract::sanitize_message_id;
 
 /// `<aimail>/meta/{first two chars}/{key}.json` — 256 buckets, relative to the mailbox root.
 ///

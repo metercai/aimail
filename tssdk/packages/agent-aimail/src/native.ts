@@ -95,6 +95,22 @@ export interface KernelNative {
   searchIndexRow(mailDir: string, rowJson: string): number
   /** Search one mailbox; the answer is the contract object (`{success,count,results[],note?}`). */
   searchMailJson(mailDir: string, optionsJson: string): string
+  /** Write attachment bytes (paths `0700`, file `0600` at creation, atomic). Returns the path. */
+  attachmentSaveBytes(
+    mailDir: string,
+    yyyymm: string,
+    messageId: string,
+    fileName: string,
+    bytes: Buffer,
+  ): string
+  /** Copy a local file into the attachment directory under `fileName`. Returns the path. */
+  attachmentCopyFrom(
+    mailDir: string,
+    yyyymm: string,
+    messageId: string,
+    fileName: string,
+    source: string,
+  ): string
   /** The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`). */
   metaRelPath(messageId: string): string | null
   /** The shared tool spec, byte for byte. */

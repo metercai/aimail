@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 4;
+pub const ABI_MINOR: u16 = 5;
 
 /// The `(major, minor)` pair the bindings assert at load time (rule F5).
 ///
@@ -143,6 +143,36 @@ pub mod naming {
     ];
 }
 
+///
+/// The set is the shipped one (`/ \ : * ? " < > | @` and space) and it is deliberately not
+/// "everything but alphanumerics": ids are round-tripped through these file names, so widening the
+/// set would rename existing files on upgrade — which reads as lost mail.
+pub const MESSAGE_ID_UNSAFE: [char; 11] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|', '@', ' '];
+
+/// `Message-ID` → a file-name-safe key.
+///
+/// Strips the surrounding angle brackets the header carries, then replaces path-hostile characters
+/// with `_`. Order matters: strip first, then replace, so `<a@b>` becomes `a_b` and not `_a@b_`.
+///
+/// Lives here rather than in a tools crate because three consumers need the same answer for the same
+/// file names — the sharded `meta/` paths, the snapshot names and the attachment directories.
+#[must_use]
+pub fn sanitize_message_id(message_id: &str) -> String {
+    let trimmed = message_id.trim();
+    let trimmed = trimmed.trim_start_matches('<');
+    let trimmed = trimmed.trim_end_matches('>');
+    trimmed
+        .chars()
+        .map(|ch| {
+            if MESSAGE_ID_UNSAFE.contains(&ch) {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
 /// Capability bits reported by `capabilities()` (rule F24).
 ///
 /// All four are `false` for the whole of M1: the bits exist so the four frontends agree on the
@@ -185,10 +215,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn abi_version_is_one_four() {
+    fn abi_version_is_one_five() {
         assert_eq!(
             abi_version(),
-            (1, 4),
+            (1, 5),
             "S7: additive exports ⇒ minor, never major"
         );
     }

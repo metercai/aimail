@@ -279,6 +279,46 @@ pub fn search_index_row(mail_dir: String, row_json: String) -> napi::Result<i64>
 pub fn search_mail_json(mail_dir: String, options_json: String) -> String {
     aimail_store::search::search_json(std::path::Path::new(&mail_dir), &options_json)
 }
+
+/// Write attachment bytes (paths `0700`, file `0600` at creation, atomic). Returns the path.
+#[napi]
+pub fn attachment_save_bytes(
+    mail_dir: String,
+    yyyymm: String,
+    message_id: String,
+    file_name: String,
+    bytes: napi::bindgen_prelude::Buffer,
+) -> napi::Result<String> {
+    aimail_store::attachments::save(
+        std::path::Path::new(&mail_dir),
+        &yyyymm,
+        &message_id,
+        &file_name,
+        &bytes,
+    )
+    .map(|written| written.to_string_lossy().to_string())
+    .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// Copy a local file into the attachment directory under `file_name`. Returns the path.
+#[napi]
+pub fn attachment_copy_from(
+    mail_dir: String,
+    yyyymm: String,
+    message_id: String,
+    file_name: String,
+    source: String,
+) -> napi::Result<String> {
+    aimail_store::attachments::copy_from(
+        std::path::Path::new(&mail_dir),
+        &yyyymm,
+        &message_id,
+        &file_name,
+        std::path::Path::new(&source),
+    )
+    .map(|written| written.to_string_lossy().to_string())
+    .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
 /// The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`).
 #[napi]
 pub fn meta_rel_path(message_id: String) -> Option<String> {

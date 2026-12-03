@@ -206,23 +206,13 @@ export async function saveOutboundSnapshot(
   const snapshotPath = path.join(snapshotDir, `out-${safeMid}.json`)
 
   const localAtts: string[] = []
-  if (resolvedPaths.length) {
-    const attchDir = path.join(snapshotDir, 'attch', safeMid)
+  for (const src of resolvedPaths) {
     try {
-      kernel().ensurePrivateDir(attchDir)
-      for (const src of resolvedPaths) {
-        try {
-          const name = path.basename(src)
-          const dest = path.join(attchDir, name)
-          await fs.copyFile(src, dest)
-          await fs.chmod(dest, 0o600)
-          localAtts.push(dest)
-        } catch {
-          /* skip unreadable */
-        }
-      }
+      localAtts.push(
+        kernel().attachmentCopyFrom(leaf, yyyymm, outMsgId, path.basename(src), src),
+      )
     } catch (e) {
-      console.warn(`Failed to copy outbound attachments for ${safeMid}: ${e instanceof Error ? e.message : String(e)}`)
+      console.warn(`Failed to copy outbound attachment ${src} for ${safeMid}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 

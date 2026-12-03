@@ -13,7 +13,7 @@ import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, cleanAddr, loadAgentConfig, systemDir } from './config.js'
-import { sendMail, sanitizeMessageId } from './tools.js'
+import { sendMail } from './tools.js'
 import { appendLog } from './log.js'
 import { saveLocalMeta, saveInboundSnapshot, threadPath, agentMailDir } from './meta.js'
 import { boardInviteFrom, registerBoardGateway } from './board.js'
@@ -165,8 +165,8 @@ async function downloadAttachments(
   // the leaf already encodes the address; yyyymm in LOCAL time like %Y%m).
   const now = new Date()
   const yyyymm = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
-  const attchDir = path.join(agentMailDir(cfg.email), yyyymm, 'attch', sanitizeMessageId(messageId || 'unknown'))
-  await fsp.mkdir(attchDir, { recursive: true })
+  const leaf = agentMailDir(cfg.email)
+  const mid = messageId || 'unknown'
   const localPaths: string[] = []
   for (const att of attachments) {
     if (typeof att !== 'object' || att === null) continue
@@ -176,8 +176,9 @@ async function downloadAttachments(
     const content = await client.downloadAttachment(attId)
     if (!content) continue
     const safeName = path.basename(fname) || 'unnamed_attachment'
-    const localPath = path.join(attchDir, safeName)
-    await fsp.writeFile(localPath, content)
+    const localPath = kernel().attachmentSaveBytes(
+      leaf, yyyymm, mid, safeName, Buffer.from(content),
+    )
     localPaths.push(localPath)
     // markdown conversion for binary docs (docx/xlsx/html/htm) — via external
     // helper when available; keep original otherwise (mirror markitdown best-effort)
@@ -186,8 +187,10 @@ async function downloadAttachments(
       try {
         const mdText = await convertToMarkdown(localPath)
         if (mdText.trim()) {
-          const mdPath = path.join(attchDir, `${path.basename(fname, path.extname(fname))}.md`)
-          await fsp.writeFile(mdPath, mdText, 'utf-8')
+          const mdName = `${path.basename(fname, path.extname(fname))}.md`
+          const mdPath = kernel().attachmentSaveBytes(
+            leaf, yyyymm, mid, mdName, Buffer.from(mdText, 'utf-8'),
+          )
           localPaths.push(mdPath)
         }
       } catch {

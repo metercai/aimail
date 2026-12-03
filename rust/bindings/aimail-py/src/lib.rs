@@ -345,6 +345,49 @@ fn search_index_row(mail_dir: &str, row_json: &str) -> PyResult<i64> {
 fn search_mail_json(mail_dir: &str, options_json: &str) -> String {
     aimail_store::search::search_json(std::path::Path::new(mail_dir), options_json)
 }
+
+/// Write attachment bytes (paths `0700`, file `0600` at creation, atomic). Returns the path.
+///
+/// Bytes, not text: an attachment is routinely a `.docx` or a PDF, and a round trip through UTF-8 would
+/// corrupt it while looking like it worked — the same split as `sign_v1`/`sign_v1_bytes`.
+#[pyfunction]
+fn attachment_save_bytes(
+    mail_dir: &str,
+    yyyymm: &str,
+    message_id: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> PyResult<String> {
+    aimail_store::attachments::save(
+        std::path::Path::new(mail_dir),
+        yyyymm,
+        message_id,
+        file_name,
+        bytes,
+    )
+    .map(|written| written.to_string_lossy().to_string())
+    .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
+/// Copy a local file into the attachment directory under `file_name`. Returns the path.
+#[pyfunction]
+fn attachment_copy_from(
+    mail_dir: &str,
+    yyyymm: &str,
+    message_id: &str,
+    file_name: &str,
+    source: &str,
+) -> PyResult<String> {
+    aimail_store::attachments::copy_from(
+        std::path::Path::new(mail_dir),
+        yyyymm,
+        message_id,
+        file_name,
+        std::path::Path::new(source),
+    )
+    .map(|written| written.to_string_lossy().to_string())
+    .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
 #[pyfunction]
 fn archived_binding_path(path: &str, suffix: &str) -> String {
     aimail_store::binding::BindingFile::archived_path(std::path::Path::new(path), suffix)
@@ -674,6 +717,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(board_upsert_credential, m)?)?;
     m.add_function(wrap_pyfunction!(search_index_row, m)?)?;
     m.add_function(wrap_pyfunction!(search_mail_json, m)?)?;
+    m.add_function(wrap_pyfunction!(attachment_save_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
