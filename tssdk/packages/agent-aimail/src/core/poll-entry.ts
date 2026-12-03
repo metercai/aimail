@@ -386,11 +386,7 @@ export interface StartAgentPullEntriesOptions {
   log?: (line: string) => void
   /** Test seam: build the request client for a binding. */
   clientFor?: (cfg: AgentConfig) => RequestClient
-  /**
-   * An explicit pool (a host that already enumerated this profile's members). Present ⇒ these are
-   * the bindings to arm and `systemId`/`onlyEmail` are NOT re-enumerated: enumeration and an
-   * explicit pool are two answers to the same question, never cumulative.
-   */
+  /** Explicit pool (a host that already enumerated its members): arm these, do not re-enumerate. */
   pool?: readonly AgentConfig[]
 }
 
@@ -400,9 +396,8 @@ export type StartAgentPullEntryOptions = Omit<
   'systemId' | 'onlyEmail' | 'pool'
 >
 /**
- * The ONE entry a host calls to receive mail: arm this resolved group (`SystemPullOptions`) or what
- * this profile owns (`pool`, else enumerated from `systemId`/`onlyEmail`). Both answer
- * `AgentPullHandle[]`, so a host never has to know which layer ran.
+ * The ONE entry a host calls: arm this resolved group (`SystemPullOptions`) or what this profile owns
+ * (`pool`, else enumerated from `systemId`/`onlyEmail`); both answer `AgentPullHandle[]`.
  */
 export type StartAgentPullOptions = StartAgentPullEntriesOptions | SystemPullOptions
 
@@ -468,9 +463,15 @@ export async function startAgentPullEntries(
     const seen = new Set<string>()
     const out: AgentConfig[] = []
     for (const c of pool) {
-      if (!isV2AgentScopeBinding(c) || c.agent_system_id !== asid) continue
+      if (c.agent_system_id !== asid) {
+        // Another profile's address: not armed here, and said out loud — a silent skip looked exactly
+        // like "pull disabled".
+        log(`[aimail-pull] ${c.email}: agent_system_id ${c.agent_system_id ?? ''} != ${asid} — not armed here`)
+        continue
+      }
       const e = (c.email ?? '').toLowerCase()
       if (seen.has(e)) continue
+      seen.add(e)
       seen.add(e)
       if (isRefusedByGateway(c.email)) {
         log(

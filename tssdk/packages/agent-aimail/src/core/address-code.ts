@@ -461,12 +461,6 @@ export interface StartPollingOptions {
   onAuthFailure?: (status: number, streak: number) => void
   /** Live stats object the caller can read while the loop runs (C3). */
   stats?: PollStats
-  /**
-   * Address the TRANSPORT events of this loop are attributed to in the per-address ledger
-   * (`stream_end` / `poll_round` / `poll_error`). The loop itself only knows a system id, and the
-   * ledger is keyed per address, so the caller names it. Absent ⇒ no transport lines (never guess).
-   */
-  logEmail?: string
 }
 
 /** Consecutive 401/403 failures before a pull loop goes fatal (PullAuthError). */
@@ -579,6 +573,14 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
       if (result && String(result.status ?? '') === 'skip') {
         stats.skipped = (stats.skipped ?? 0) + 1
         verdict = { status: 'skipped', reason: String(result.reason ?? '') }
+      } else if (
+        result && ['rejected', 'deferred', 'intercepted'].includes(String(result.status ?? ''))
+      ) {
+        // Only `accepted` — or silence — may ack. A host that could not deliver leaves the mail
+        // pending (contract §7.2: no workspace ⇒ do not ack); folding these into `accepted` turned
+        // "not delivered" into mail loss (dsh's boot window: no agents service yet).
+        stats.errors += 1
+        verdict = { status: 'failed', detail: String((result as { detail?: string }).detail ?? result.status) }
       } else {
         stats.pulled += 1
         verdict = { status: 'accepted' }

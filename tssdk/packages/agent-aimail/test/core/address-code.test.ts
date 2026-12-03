@@ -319,6 +319,16 @@ describe('startPolling', () => {
     expect(got).toHaveLength(0)
   })
 
+  it('leaves the id un-acked when the host answers `rejected` (no workspace ⇒ not acked, §7.2)', async () => {
+    const c = new MockClient()
+    const service = scripted([mailPoll(11), mailPoll()])
+    const stats = await startPolling(c, () => ({ status: 'rejected', detail: 'no workspace' }), {
+      intervalMs: 1, maxRounds: 4, service,
+    })
+    expect(stats.errors).toBe(1)
+    expect(statsOf(service).acked).toBe(0)
+  })
+
   it('hands the kernel payload to the host unchanged', async () => {
     // The wire shape (a JSON string body) is decoded by the kernel before it reaches a host, so what
     // this asserts is the adapter's half: the payload arrives as the object the kernel produced,

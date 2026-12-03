@@ -1,12 +1,7 @@
 /**
- * dsh mail hub — the ONE inbound component (SSE pull only).
- *
- * - system onboarded: one stream with the system/domain key; deliveries are
- *   routed by recipient to the binding/workspace.
- * - no system (advanced shared addresses): one stream per agent key.
- * - pause/unbind: no ack (mail stays pending); resume/bind drains pending.
- *
- * No HTTP listener, no HMAC, no webhook fields, no bridge key.
+ * dsh mail hub — the ONE inbound component. It no longer drives a pull loop of its own: the stream
+ * comes from `startAgentPull` (the same entry the other hosts call) and this class only routes a
+ * delivery to a session/workspace, reports status, and answers pause/resume/unbind.
  */
 import { promises as fs } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
@@ -25,7 +20,6 @@ import {
   type PullDeliveryResult,
 } from '../core/index.js'
 import { AIMAIL_HOME } from '../core/config.js'
-import { anchorHeader } from '../core/anchor-id.js'
 import { getAgentSystemId, setAgentHomeResolver } from '../core/agent-system-id.js'
 import { logAimailEvent } from '../core/log.js'
 import { isV2AgentScopeBinding } from '../core/poll-entry.js'
@@ -70,25 +64,11 @@ import { kernel, type KernelDelivery, type KernelPullService } from '../native.j
  */
 function authFailureLine(email: string, status: number, detail = ''): string {
   if (status === 403) {
-    if (detail === 'anchor_required') {
-      return (
-        `[agent-aimail] pull refused for ${email}: the request carried no X-Aimail-Anchor claim ` +
-        '(anchor_required) — this client/binding knows no anchor; re-activate the address'
-      )
-    }
-    if (detail === 'anchor_unregistered') {
-      return (
-        `[agent-aimail] pull refused for ${email}: this address was activated WITHOUT an anchor ` +
-        '(anchor_unregistered) — re-activate it with an anchor (contract §7.1)'
-      )
-    }
-    return (
-      `[agent-aimail] anchor refused by gateway for ${email}: this address is registered to a ` +
-      `different anchor (${detail || 'anchor_mismatch'}) — re-activate it (contract §13.3); ` +
-      'mail stays pending until then'
-    )
+    if (detail === 'anchor_required') return `[agent-aimail] pull refused for ${email}: no X-Aimail-Anchor claim (anchor_required) — re-activate the address`
+    if (detail === 'anchor_unregistered') return `[agent-aimail] pull refused for ${email}: activated WITHOUT an anchor (anchor_unregistered) — re-activate with one (§7.1)`
+    return `[agent-aimail] anchor refused for ${email}: registered to a different anchor (${detail || 'anchor_mismatch'}) — re-activate (§13.3); mail stays pending`
   }
-  return `[agent-aimail] pull rejected by gateway for ${email}: HTTP ${status} — the key was not accepted (re-activate)`
+  return `[agent-aimail] pull rejected for ${email}: HTTP ${status} — the key was not accepted (re-activate)`
 }
 export class MailHub {
   private readonly ctx: Context
@@ -98,6 +78,7 @@ export class MailHub {
   private lastEventAt = ''
   private lastError = ''
   private agentSystemId = ''
+  private memberAddresses: string[] = []
   private statusTimer: NodeJS.Timeout | undefined
 
   constructor(ctx: Context, _config: Config = {}) {
@@ -147,6 +128,7 @@ export class MailHub {
 
   async reconcile(): Promise<void> {
     this.stopAll()
+    this.memberAddresses = []
     if (this.ctrl.signal.aborted) return
     const sids = await listSystemDirs()
     const bindings: AgentConfig[] = []
@@ -218,17 +200,27 @@ export class MailHub {
         // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
         // so a partial claim list is refused exactly like a missing one.
         members,
-        serviceFor: () => this.serviceFor(rep, anchorHeader(members)),
         signal: this.ctrl.signal,
+        // A rejected key must be visible: `done` swallows the auth fatal, so without this the stream
+        // dies with no line at all (the deleted `startStream` printed one).
+        onAuthFailure: (status: number) => {
+          console.error((this.lastError = authFailureLine(rep.email, status)))
+        },
+        // The loop hands a `KernelDelivery` (camelCase); this host's chain reads the snake_case names
+        // `advance()` prints. Map them field by field — a cast dropped session_id/thread_root, which
+        // silently created a new session for every reply in a thread.
         onEmail: async (mail: KernelDelivery) =>
-          // Same kernel, same delivery shape: `advance()`'s JSON tag (`step`) is not part of a
-          // delivery, everything the chain reads is.
-          this.handleDelivery(
-            String(mail.email ?? rep.email).toLowerCase(),
-            mail as unknown as KernelStep,
-          ),
+          this.handleDelivery(String(mail.email ?? rep.email).toLowerCase(), {
+            step: 'deliver',
+            payload: mail.payload,
+            session_id: mail.sessionId,
+            resolution: mail.resolution,
+            thread_root: mail.threadRoot,
+            delivery_id: mail.id,
+          }),
       })
       this.handles.push(...handles)
+      this.memberAddresses.push(...members.map((m) => String(m.email ?? '').toLowerCase()).filter(Boolean))
     }
     for (const b of legacy) {
       console.error(
@@ -281,7 +273,7 @@ export class MailHub {
       mode: 'sse',
       agentSystemId: this.agentSystemId,
       connected,
-      streams: this.handles.map((h) => h.email),
+      streams: this.memberAddresses,
       gateways,
       lastEventAt: this.lastEventAt,
       lastError: this.lastError,
@@ -383,7 +375,6 @@ export class MailHub {
   private async drain(email: string): Promise<void> {
     const found = await this.findBinding(email)
     if (!found) return
-    // One synchronous round: pull until the kernel asks to wait (its `Idle` is the pacing decision).
     const service = this.serviceFor(found.cfg)
     for (let steps = 0; steps < 64; steps += 1) {
       const step = JSON.parse(service.advance()) as KernelStep
@@ -397,7 +388,12 @@ export class MailHub {
       if (step.step === 'idle' || step.ms !== undefined) return
       const recipient = String(step.email ?? found.cfg.email).toLowerCase()
       const verdict = await this.handleDelivery(recipient, step)
-      service.feed(JSON.stringify(verdict))
+      // `feed()` reads the kernel's wire words, not the loop's typed result (`skip`/`rejected` are
+      // this layer's names and the kernel refuses them).
+      // `feed()` reads the kernel's wire words; `skip`/`rejected` are this layer's names and it refuses them.
+      service.feed(JSON.stringify(verdict.status === 'skip'
+        ? { status: 'skipped', reason: verdict.reason }
+        : verdict.status === 'accepted' ? { status: 'accepted' } : { status: 'failed', detail: verdict.detail ?? '' }))
     }
   }
 
@@ -411,7 +407,11 @@ export class MailHub {
       limit: 20,
       mode: 'poll',
       home: AIMAIL_HOME(),
-      system_id: cfg.agent_system_id ?? this.agentSystemId,
+      // The kernel's key is `agent_system_id`: with `system_id` it silently fell back to the retired
+      // per-address pull surface (410) and `advance()` returned idle forever — the whole of dsh's
+      // "mail never entered the inbound chain". The shared entry builds this config itself now; this
+      // one stays only for the one-shot `drain()`.
+      agent_system_id: cfg.agent_system_id ?? this.agentSystemId,
     }))
   }
 
