@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 41] = [
+const FFI_EXPORTS: [&str; 42] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -318,6 +318,7 @@ const FFI_EXPORTS: [&str; 41] = [
     "search_index_row",
     "search_mail_json",
     "sign_v1",
+    "signed_headers_json",
     "thread_root",
     "tool_aimail_address",
     "tool_email_summary",
@@ -544,7 +545,9 @@ fn versions(root: &Path) -> Finding {
     // (retry ladder, terminal wording, meta before request) had to live in one place.
     // 18: `aimail_address` — the mailbox lifecycle: the only tool that also creates and destroys
     // bindings, so it is the last one to move and the first whose answer carries host hooks.
-    finding.expect("abi minor", "18", &minor.to_string());
+    // 19: `signed_headers_json` — the header assembly was the last second copy of a rule in the
+    // adapters (identity + signature + the host's own header, in that order).
+    finding.expect("abi minor", "19", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

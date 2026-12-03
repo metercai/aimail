@@ -1463,7 +1463,7 @@ list_agent_scope_bindings = lambda system_id="": json.loads(  # noqa: E731
 
 
 
-def binding_config_path(cfg):
+def binding_config_path(cfg):  # carrier-allowed: reads the injected _config_path, computes no path rule
     """On-disk path of the binding — the ``_config_path`` injected when ``iter_agentmail_configs`` reads it in."""
     if not isinstance(cfg, dict):
         return None

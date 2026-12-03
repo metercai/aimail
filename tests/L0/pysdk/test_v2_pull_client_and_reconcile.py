@@ -40,7 +40,7 @@ def test_aggregate_client_carries_paths_and_header():
     assert client.stream_path == "/api/v1/agent-system/pending/stream"
     assert client.pending_path == "/api/v1/agent-system/pending"
     assert client.ack_path == "/api/v1/agent-system/pending/ack"
-    headers = client._signed_headers("GET", client.stream_path, b"")
+    headers = client.signed_headers("GET", client.stream_path, b"")
     assert headers.get("X-Agent-System-Id") == ASID
     assert headers.get("X-Api-Identity") == "a@test.local"
 
@@ -50,7 +50,7 @@ def test_legacy_client_is_unchanged():
     client = tools._GatewayClient("http://gw", "sk-x", identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is False
     assert client.stream_path == tools.PULL_STREAM_PATH
-    assert "X-Agent-System-Id" not in client._signed_headers("GET", "/x", b"")
+    assert "X-Agent-System-Id" not in client.signed_headers("GET", "/x", b"")
 
 
 def test_aggregate_client_requires_asid():

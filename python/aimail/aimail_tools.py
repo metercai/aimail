@@ -162,24 +162,15 @@ class _GatewayClient:
         self.ack_path = ack_path or "/api/v1/admin/pending/ack"
         self.extra_headers: Dict[str, str] = dict(extra_headers or {})
 
-    def _signed_headers(self, method: str, path: str,
-                        data: Optional[bytes]) -> Dict[str, str]:
-        """Return the v1 signature headers for a request (empty if no key)."""
-        from aimail_base import compute_api_signature
-        h: Dict[str, str] = {}
-        if not self.api_key:
-            return h
-        if self.identity:
-            h["X-Api-Identity"] = self.identity
-        sig = compute_api_signature(self.api_key, method, path,
-                                    data or b"")
-        if sig:
-            h.update(sig)
-        # Aggregation header rides on every leg (stream/pending/ack): the gateway
-        # authorizes the AgentSystemId per request, so a client that sets it on only
-        # one endpoint is broken by construction.
-        h.update(self.extra_headers)
-        return h
+
+    def signed_headers(self, method: str, path: str, data: Optional[bytes] = None) -> Dict[str, str]:
+        """The v1 signature headers for one request — the transport's rule, not this class's.
+
+        `extra_headers` rides on every leg (the gateway authorizes the AgentSystemId per request).
+        """
+        return json.loads(_ffi.signed_headers_json(
+            self.api_key, self.identity, "", method, path, data,
+            json.dumps(self.extra_headers)))
 
     def _request(
         self,
@@ -201,8 +192,9 @@ class _GatewayClient:
         elif body is not None:
             data = json.dumps(body).encode("utf-8")
 
-        # v1 API signature (raw key stays offline).
-        req_headers = self._signed_headers(method, path, data)
+        # The v1 signature headers are the transport's one rule; `headers` are the caller's own
+        # additions (an aggregation header), merged by the same function that renders the rest.
+        req_headers = self.signed_headers(method, path, data)
         if headers:
             req_headers.update(headers)
         return json.loads(
@@ -225,7 +217,7 @@ class _GatewayClient:
                 "GET",
                 path,
                 None,
-                json.dumps(dict(self._signed_headers("GET", path, None))),
+                json.dumps(self.signed_headers("GET", path)),
                 int(float(self.timeout or 30) * 1000),
             )
         except Exception as e:
@@ -552,7 +544,7 @@ class _GatewayClient:
             "timeout_ms": int(float(self.timeout or 30) * 1000),
         })
 
-    def start_polling(self, on_email: Callable[[dict], Any], interval: float = 30.0,
+    def start_polling(self, on_email: Callable[[dict], Any], interval: float = 30.0,  # carrier-allowed: host loop entry over PullService (deliveries and acks are the kernel's)
                       limit: int = 20, max_rounds: Optional[int] = None,
                       stop_event: Optional[Any] = None,
                       mode: Optional[str] = None,

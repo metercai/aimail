@@ -1451,7 +1451,39 @@ impl HttpLink {
 /// The rule is one rule: a leg that assembles its own headers would drift from this one, and a
 /// signature that disagrees with the gateway's is a 401 nobody can debug. Exposed so the bindings
 /// can compose a tool call (the welcome mail, a send) without re-deriving it.
+/// The same headers, with the caller's own additions merged last (a host's `X-Agent-System-Id`).
+///
+/// `extra` is a JSON object of strings; a non-object is ignored rather than fatal — the headers are
+/// a convenience over a request that is already signed by the key.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn signed_headers_json(
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    anchor: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    extra: &str,
+) -> String {
+    let mut headers = signed_headers_for(base_url, api_key, identity, anchor, method, path, body);
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str::<serde_json::Value>(extra)
+    {
+        for (name, value) in fields {
+            if let Some(text) = value.as_str() {
+                headers.retain(|(existing, _)| existing != &name);
+                headers.push((name, text.to_string()));
+            }
+        }
+    }
+    let object: serde_json::Map<String, serde_json::Value> = headers
+        .into_iter()
+        .map(|(name, value)| (name, serde_json::Value::String(value)))
+        .collect();
+    serde_json::Value::Object(object).to_string()
+}
+
 pub fn signed_headers_for(
     base_url: &str,
     api_key: &str,

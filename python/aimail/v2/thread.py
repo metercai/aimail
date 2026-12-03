@@ -67,7 +67,7 @@ thread_root = lambda payload=None, headers=None: _ffi.thread_root(  # noqa: E731
 chat_id_for = lambda root, anchor="": _ffi.chat_id(root, anchor)  # noqa: E731
 
 
-def thread_id_for(gateway_system_id: str, address: str, root: str, anchor: str = "") -> str:
+def thread_id_for(gateway_system_id: str, address: str, root: str, anchor: str = "") -> str:  # carrier-allowed: DeerFlow host thread key (uuid5 over GatewaySystemId|address|root), not a mail-contract value
     """Deterministic DeerFlow ``thread_id`` (uuid5-shaped, contract §9.7).
 
     Scoped by GatewaySystemId + address so two mailboxes never collide, and by the thread

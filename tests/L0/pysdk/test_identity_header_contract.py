@@ -142,11 +142,11 @@ def test_identity_is_put_on_the_wire_when_set(monkeypatch):
 
 def test_signed_headers_carry_identity_for_system_key():
     c = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="sys1")
-    h = c._signed_headers("POST", "/api/v1/whoami", b"{}")
+    h = c.signed_headers("POST", "/api/v1/whoami", b"{}")
     assert h.get("X-Api-Identity") == "sys1"
     assert h.get("X-Api-Signature")
     c2 = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="")
-    assert "X-Api-Identity" not in c2._signed_headers("GET", "/x", b"")
+    assert "X-Api-Identity" not in c2.signed_headers("GET", "/x", b"")
 
 
 # ── 2. Agent-scope call sites must pass identity=email ───────────────────────

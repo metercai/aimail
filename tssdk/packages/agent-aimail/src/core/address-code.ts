@@ -540,7 +540,7 @@ function pollSleep(ms: number, signal?: AbortSignal): Promise<void> {
  * bounds Poll rounds only (probes are not counted); signal stops the loop at
  * the next check and interrupts any pending sleep.
  */
-export async function startPolling(
+export async function startPolling(  // carrier-allowed: host loop entry over PullService (deliveries and acks are the kernel's)
   client: RequestClient,
   onEmail: (delivery: KernelDelivery) => void | Promise<void | PullDeliveryResult>,
   opts: StartPollingOptions = {},

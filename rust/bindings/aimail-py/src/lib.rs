@@ -604,6 +604,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;
     m.add_function(wrap_pyfunction!(tool_send_mail, m)?)?;
+    m.add_function(wrap_pyfunction!(signed_headers_json, m)?)?;
     m.add_function(wrap_pyfunction!(tool_aimail_address, m)?)?;
     m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
@@ -709,6 +710,35 @@ fn tool_manage_contacts(
     let fields = serde_json::Value::Object(reply.fields.clone());
     aimail_tools::contacts::finish(&intent, i64::from(reply.status), &fields, manager_address)
         .to_string()
+}
+
+/// The v1 signature headers for one request, as a JSON object of strings.
+///
+/// The assembly rule — which headers, in which order, and how the caller's own additions merge —
+/// is `aimail-transport`'s, so a host that still drives a request itself does not keep a second copy
+/// of it. `extra_json` is a JSON object (a host's `X-Agent-System-Id`).
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (api_key, identity, anchor, method, path, body=None, extra_json="{}"))]
+fn signed_headers_json(
+    api_key: &str,
+    identity: &str,
+    anchor: &str,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    extra_json: &str,
+) -> String {
+    aimail_transport::service::signed_headers_json(
+        "",
+        api_key,
+        identity,
+        anchor,
+        method,
+        path,
+        body.unwrap_or(&[]),
+        extra_json,
+    )
 }
 
 /// One signed POST, as the tool crate's `Sender` port sees it.
