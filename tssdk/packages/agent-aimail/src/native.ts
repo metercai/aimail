@@ -272,6 +272,28 @@ export function devAddonPath(): string {
   return join(dir, 'rust', 'target', 'debug', names[0])
 }
 
+/** The platform triple the packaged addon is named after (`linux-x64-gnu`, `darwin-arm64`, …). */
+export function platformTriple(): string {
+  const { platform, arch } = process
+  if (platform === 'linux') {
+    // glibc reports a runtime version; musl (Alpine) does not. Read defensively: the report's shape
+    // is Node's, not ours, and a missing field must not turn into a crash at load time.
+    const report = process.report?.getReport() as
+      | { header?: { glibcVersionRuntime?: string } }
+      | undefined
+    const libc = report?.header?.glibcVersionRuntime ? 'gnu' : 'musl'
+    return `linux-${arch}-${libc}`
+  }
+  if (platform === 'darwin') return `darwin-${arch}`
+  if (platform === 'win32') return `win32-${arch}-msvc`
+  return `${platform}-${arch}`
+}
+
+/** `dist/native/aimail_node.<triple>.node`, next to this module (works from src and from dist). */
+export function packagedAddonPath(): string {
+  return join(fileURLToPath(new URL('.', import.meta.url)), 'native', `aimail_node.${platformTriple()}.node`)
+}
+
 /** Resolve the addon path, or throw with a message that says what to do about it. */
 export function resolveAddon(): string {
   const pinned = process.env.AIMAIL_NATIVE_LIB
@@ -284,10 +306,15 @@ export function resolveAddon(): string {
     }
     return pinned
   }
+  // The packaged addon: `dist/native/aimail_node.<triple>.node`, put there by `scripts/build-native.mjs`
+  // at build time. One package per platform, so the file name — not a guess — decides which binary
+  // runs, and every host on this platform resolves the same one.
+  const packaged = packagedAddonPath()
+  if (existsSync(packaged)) return packaged
   const dev = devAddonPath()
   if (existsSync(dev)) return dev
   throw new Error(
-    `the aimail kernel addon is not available (looked for AIMAIL_NATIVE_LIB and ${dev}). ` +
+    `the aimail kernel addon is not available (looked for AIMAIL_NATIVE_LIB, ${packaged} and ${dev}). ` +
       'In a checkout run `cargo build -p aimail-node`; in an installed package reinstall it ' +
       '(npm install --force agent-aimail).',
   )

@@ -85,6 +85,24 @@ if [ "$need_ts" = 1 ]; then
 fi
 PY_SDK_DIR="${SDK_TARBALL_DIR:-}"; PY_SDK_FILE="${SDK_FILE:-}"; PY_SDK_VER="${SDK_VER:-}"
 
+# ── the kernel addon: inside the package, or the ts hosts measure air ───────────────────────────
+# `scripts/build-native.mjs` copies the cdylib into `dist/native/aimail_node.<triple>.node` at build
+# time, so the packed tarball ships the binary for THIS platform and every Node host on it installs
+# the same file. A tarball without it produces hosts that cannot arm the pull (measured 2026-12-03:
+# "the aimail kernel addon is not available", then every delivery/ack case measured air), so the run
+# refuses to start instead of reporting that as host failures.
+if [ "$need_ts" = 1 ]; then
+  _tgz="$(ls "$TS_SDK_DIR"/*.tgz 2>/dev/null | head -1)"
+  if [ -z "$_tgz" ] || ! tar tzf "$_tgz" 2>/dev/null | grep -qE '/native/aimail_node\..*\.node$'; then
+    echo "GAP: the packed tarball carries no addon (dist/native/aimail_node.<triple>.node)."
+    echo "     Run \`pnpm build\` in tssdk/packages/agent-aimail (it calls scripts/build-native.mjs),"
+    echo "     and make sure a cdylib exists (cargo build -p aimail-node). A Node host without the"
+    echo "     addon cannot arm the pull, and every delivery/ack case would be measuring air."
+    exit 2
+  fi
+  echo "── kernel addon in the package: $(tar tzf "$_tgz" | grep -E '/native/aimail_node\..*\.node$' | head -1)"
+fi
+
 # ── gateway: ONCE for the run (every host talks to 127.0.0.1:$GW_HTTP_PORT) ─────────────────────
 GATEWAY_VERSION="$(_gw_pin GATEWAY_VERSION)"
 echo "── published gateway $GATEWAY_VERSION ($(gw_platform))"

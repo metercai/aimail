@@ -55,9 +55,12 @@ for prov in provs.values():
 d.setdefault("defaultModel", "custom-api-xiaomimimo-com/mimo-v2.6-flash")
 p.write_text(json.dumps(d, indent=2))
 PY
+      # ONE install path for every stage. The delivery stage used to install from /root/pkg while
+      # the turn stage installed from /tmp/sdk, and pi then refused the second copy ("Tool ...
+      # conflicts with ...") — measured 2026-12-03, and it made the whole delivery stage measure air.
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
-      mkdir -p /tmp/sdk && tar -xzf "$TGZ" -C /tmp/sdk
-      pi install /tmp/sdk/package >/tmp/install.log 2>&1 || true
+      rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       timeout 420 pi -p "$PROMPT" >/tmp/pi.log 2>&1 || true
       python3 /opt/v2lib/dsh_state.py /root/.aimail count > /out/bindings_seen 2>/dev/null || echo 0 > /out/bindings_seen
@@ -114,17 +117,18 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
-    -v "${SDK_TARBALL_DIR:?}:/tmp/sdk:ro" -v "$out:/out" \
+    -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
-      # The extension MUST be installed in THIS container: `pi install` (the turn path) leaves a
-      # settings.json entry pointing at the extracted package, and /tmp/sdk is a read-only mount of
-      # the tarball directory here — no package/ inside it. Without this unpack the rpc session
-      # loads no extension at all (measured 2026-11-29: silent session, empty ledger, the pull
-      # never armed while the S1 turn had armed it) — the whole delivery stage was measuring air.
+      # The extension MUST be installed in THIS container: `pi install` leaves a settings.json entry
+      # pointing at the extracted package, and the tarball directory is mounted read-only at /opt/sdk
+      # (no package/ inside it). Without this unpack the rpc session loads no extension at all
+      # (measured 2026-11-29: silent session, empty ledger, the pull never armed while the S1 turn had
+      # armed it) — the whole delivery stage was measuring air. The path is /root/pkg in every stage so
+      # a second copy can never appear (2026-12-03: pi refused the duplicate).
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
-      mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
@@ -196,12 +200,12 @@ _pi_live_start() {  # _pi_live_start <out>
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
-    -v "${SDK_TARBALL_DIR:?}:/tmp/sdk:ro" -v "$out:/out" \
+    -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
-      mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
