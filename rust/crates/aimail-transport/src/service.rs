@@ -73,6 +73,15 @@ pub struct ServiceConfig {
     /// The aimail home (`~/.aimail`), when routing should be resolved against the local store.
     /// `None` skips routing (a host that routes by itself, or a test).
     pub home: Option<std::path::PathBuf>,
+    /// The system id, for role/persona lookups that live under `systems/<sid>/`.
+    pub system_id: String,
+    /// The system's display name (used to derive the uniform address base).
+    pub system_name: String,
+    /// The host's own facts (model, skills, toolset, SOUL text). The only preprocessing input that is
+    /// genuinely the host's; everything else is derived.
+    pub host_context: aimail_host::HostContext,
+    /// `YYYYMM` override for the attachment directory (tests); `None` = local clock.
+    pub month: Option<String>,
 }
 
 impl ServiceConfig {
@@ -90,9 +99,79 @@ impl ServiceConfig {
             timeout_ms: 65_000,
             ping_timeout_ms: 30_000,
             home: None,
+            system_id: String::new(),
+            system_name: String::new(),
+            host_context: aimail_host::HostContext::empty(),
+            month: None,
         }
     }
 }
+
+/// A mail after the preprocessing chain, ready for a session.
+///
+/// This is what the host receives instead of the gateway's raw envelope: the address/persona are
+/// normalised, the thread's summary is loaded, the template context is built, and the role prompt is
+/// resolved. The host no longer runs those steps — that is the point of them living here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Envelope {
+    /// The gateway's delivery id (the ack handle this mail travels under).
+    pub delivery_id: u64,
+    /// The enriched payload (the raw one plus the derived fields).
+    pub payload: Value,
+    /// `Message-ID` without brackets.
+    pub message_id: String,
+    /// The address this mailbox answers as (persona stripped when the host has none).
+    pub address: String,
+    /// The persona, when the host supports them.
+    pub persona: String,
+    /// The system's display name.
+    pub sys_name: String,
+    /// `"A <a@b>, C <c@d>"` — the recipients line the prompt shows.
+    pub recipients_text: String,
+    /// The template context (`{{KEY}}` values), including the host-injected three.
+    pub ctx: std::collections::BTreeMap<String, String>,
+    /// The thread this mail belongs to (may be empty).
+    pub thread_id: String,
+    /// The thread's recorded summary, when the thread is already known.
+    pub thread_summary: Option<String>,
+    /// Which prompt channel this mail belongs to (`whoami` / `role-calibrator` / `board` / …).
+    pub prompt: &'static str,
+    /// The role text, already template-filled.
+    pub role_prompt: String,
+    /// Where attachments will land, when the mail has any.
+    pub attachment_dir: Option<std::path::PathBuf>,
+}
+
+/// A mail the loop consumes instead of delivering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intercepted {
+    /// A keepalive ping: the reply is the gateway's business, the agent must not run.
+    Ping {
+        /// The ping id the reply must carry.
+        id: String,
+    },
+    /// A pong for a ping we sent: record it, do not run the agent.
+    Pong {
+        /// The pong id.
+        id: String,
+    },
+}
+
+impl Intercepted {
+    /// The token used in the ledger.
+    #[must_use]
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::Ping { .. } => "ping",
+            Self::Pong { .. } => "pong",
+        }
+    }
+}
+
+/// The ping/pong subject prefixes (contract: both sides must agree to the byte).
+pub const PING_PREFIX: &str = "__aimail_ping__:";
+/// See [`PING_PREFIX`].
+pub const PONG_PREFIX: &str = "__aimail_pong__:";
 
 /// Where one delivery goes, resolved before the host is asked anything.
 ///
@@ -143,6 +222,7 @@ pub trait Router {
     fn route(
         &mut self,
         delivery: &RawDelivery,
+        envelope: &Envelope,
         fresh_session: &mut dyn FnMut() -> String,
     ) -> Result<DeliveryRoute, RouteSkip>;
 }
@@ -164,6 +244,7 @@ impl Router for LocalRouter {
     fn route(
         &mut self,
         delivery: &RawDelivery,
+        envelope: &Envelope,
         fresh_session: &mut dyn FnMut() -> String,
     ) -> Result<DeliveryRoute, RouteSkip> {
         let Some(home) = self.service.home.clone() else {
@@ -193,12 +274,7 @@ impl Router for LocalRouter {
                 .join(&system)
                 .join(aimail_store::binding::BindingFile::dir_name(&want)),
         );
-        let headers = delivery
-            .headers
-            .as_object()
-            .map(|_| delivery.headers.clone())
-            .unwrap_or_else(|| json!({}));
-        let root = aimail_ident::thread_root(&delivery.body, &headers);
+        let root = envelope.thread_id.clone();
         let choice = store.resolve_thread(&root, &self.service.anchor, fresh_session);
         let (resolution, moved_from) = match choice.resolution {
             aimail_store::thread_ledger::ThreadResolution::New => ("new", None),
@@ -227,12 +303,13 @@ impl Router for AllowAll {
     fn route(
         &mut self,
         _delivery: &RawDelivery,
+        envelope: &Envelope,
         _fresh_session: &mut dyn FnMut() -> String,
     ) -> Result<DeliveryRoute, RouteSkip> {
         Ok(DeliveryRoute {
             address: self.address.clone(),
             binding_path: String::new(),
-            thread_root: String::new(),
+            thread_root: envelope.thread_id.clone(),
             session_id: String::new(),
             resolution: "new",
             moved_from: None,
@@ -248,9 +325,9 @@ pub enum Step {
     /// The route is already resolved (binding, pause flag, thread/session): the host places the mail in
     /// `route.session_id` and does not re-derive any of it.
     Deliver {
-        /// The mail and its route. Boxed because the routed shape is much larger than the others and
-        /// every `Step` would otherwise carry its size.
-        delivery: Box<(RawDelivery, DeliveryRoute)>,
+        /// The preprocessed mail and its route. Boxed because the shape is much larger than the
+        /// others and every `Step` would otherwise carry its size.
+        delivery: Box<(Envelope, DeliveryRoute)>,
     },
     /// Wait this long (interruptibly), then call [`PullService::advance`] again.
     Idle(u64),
@@ -274,6 +351,8 @@ pub struct ServiceStats {
     pub skipped: u64,
     /// Deliveries the host failed (not acked).
     pub failed: u64,
+    /// Control mail consumed without reaching an agent (pings, pongs).
+    pub intercepted: u64,
 }
 
 /// What a finished round owes the state machine.
@@ -371,12 +450,24 @@ impl<L: Link> PullService<L> {
                 // is answered here, with no round-trip. The session id for a *new* thread is the host's
                 // to create, so `fresh_session` hands back an empty one and `record_session` stores the
                 // real id once the host has it.
+                let envelope = match self.preprocess(&delivery) {
+                    Ok(envelope) => envelope,
+                    Err(intercepted) => {
+                        // Control mail: consumed (acked) but never handed to an agent. No session, no
+                        // preprocessing side effects, nothing for the host to do.
+                        self.stats.intercepted = self.stats.intercepted.saturating_add(1);
+                        self.landed.push(delivery.handle());
+                        self.lines
+                            .push(format!("intercept {}", intercepted.token()));
+                        continue;
+                    }
+                };
                 let mut fresh = || String::new();
-                match self.router.route(&delivery, &mut fresh) {
+                match self.router.route(&delivery, &envelope, &mut fresh) {
                     Ok(route) => {
                         self.in_flight = Some(delivery.handle());
                         return Step::Deliver {
-                            delivery: Box::new((delivery, route)),
+                            delivery: Box::new((envelope, route)),
                         };
                     }
                     Err(skip) => {
@@ -462,6 +553,177 @@ impl<L: Link> PullService<L> {
         } else {
             self.stats.failed = self.stats.failed.saturating_add(1);
         }
+    }
+
+    /// Run the preprocessing chain (contract steps 1–13, minus the attachment bytes).
+    ///
+    /// Order matters and is the shipped one: intercepts first (a ping must never be enriched), then the
+    /// address/persona normalisation (everything downstream keys off the resolved address), then the
+    /// thread (the summary is part of the payload), then the template context and the role prompt (both
+    /// read the payload).
+    fn preprocess(&mut self, delivery: &RawDelivery) -> Result<Envelope, Intercepted> {
+        let text = |value: &Value, key: &str| -> String {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let mut payload = match &delivery.body {
+            Value::Object(_) => delivery.body.clone(),
+            Value::String(raw) => match serde_json::from_str::<Value>(raw) {
+                Ok(Value::Object(object)) => Value::Object(object),
+                _ => json!({ "body": raw }),
+            },
+            other => json!({ "body": other }),
+        };
+        let subject = text(&payload, "subject");
+        // 1. control mail terminates here: the agent must not run for a keepalive.
+        if let Some(id) = subject.trim().strip_prefix(PING_PREFIX) {
+            return Err(Intercepted::Ping {
+                id: id.trim().to_string(),
+            });
+        }
+        if let Some(id) = subject.trim().strip_prefix(PONG_PREFIX) {
+            return Err(Intercepted::Pong {
+                id: id.trim().to_string(),
+            });
+        }
+
+        // The headers the gateway attached ride along with the payload (step 4–6).
+        let headers = delivery.headers.clone();
+        let header_text = |key: &str| -> String {
+            headers
+                .as_object()
+                .and_then(|object| {
+                    object
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                        .and_then(|(_, value)| value.as_str())
+                })
+                .unwrap_or("")
+                .to_string()
+        };
+        // The mail's id, without the angle brackets a header carries. The *file-name* form
+        // (`sanitize_message_id`) is derived where a path is built, not here: a payload that carried
+        // `a_b` instead of `a@b` would stop matching the message it belongs to.
+        let message_id = {
+            let from_payload = text(&payload, "message_id");
+            let chosen = if from_payload.is_empty() {
+                header_text("message-id")
+            } else {
+                from_payload
+            };
+            let bare = chosen.trim().trim_start_matches('<').trim_end_matches('>');
+            bare.trim().to_string()
+        };
+        if let Some(object) = payload.as_object_mut() {
+            // The id is normalised *here*, once: a `References` header keeps its brackets, a file name
+            // cannot, and two SDKs used to disagree about which form the payload carried.
+            object.insert("message_id".to_string(), json!(message_id.clone()));
+            object
+                .entry("my_aimail_addr")
+                .or_insert_with(|| json!(self.config.identity.clone()));
+        }
+
+        // 2. address + persona: a host without personas normalises to the base address.
+        let to = text(&payload, "to");
+        let mut address = aimail_preprocess::enrich::parse_address(&to, &self.config.system_name);
+        if !self.config.host_context.personas_supported {
+            address.persona.clear();
+        }
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("persona".to_string(), json!(address.persona));
+            object.insert("sys_name".to_string(), json!(address.sys_name));
+        }
+        // Steps 4–6: the gateway's flat `to`/`cc` strings become the `recipients` object the renderer
+        // reads. Done once here — both SDKs used to normalise this per host.
+        if payload.get("recipients").is_none() {
+            let list = |key: &str| -> Vec<Value> {
+                text(&payload, key)
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(|part| json!(part))
+                    .collect()
+            };
+            let recipients = json!({ "to": list("to"), "cc": list("cc") });
+            if let Some(object) = payload.as_object_mut() {
+                object.insert("recipients".to_string(), recipients);
+            }
+        }
+        let recipients_text = aimail_preprocess::enrich::recipients_text(&payload);
+
+        // 3. thread: the summary belongs to the payload, the id to the route.
+        let mut thread_summary = None;
+        let mut thread_id = String::new();
+        if let Some(home) = self.config.home.clone() {
+            let mail_dir = self.mail_dir(&home);
+            aimail_preprocess::thread::preload(&mut payload, &mail_dir);
+            thread_summary = payload
+                .get("thread_summary")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            // The ledger keys a thread by the *bare* root (`root@x`), while a `References` header keeps
+            // its angle brackets: normalise here, or every recorded thread looks new.
+            thread_id = aimail_ident::thread_root(&payload, &headers);
+            if thread_id.is_empty() {
+                thread_id = aimail_preprocess::thread::thread_id(&payload);
+            }
+        }
+
+        // 4. template context and the role prompt.
+        let ctx = aimail_preprocess::enrich::build_ctx(&payload, &self.config.host_context);
+        let hit = aimail_preprocess::prompt_chain::classify(&payload, &headers);
+        let role_prompt = if let Some(home) = self.config.home.clone() {
+            let lookup = aimail_preprocess::roles::read_role(
+                &home,
+                &self.config.system_id,
+                &address.persona,
+                hit.token(),
+                hit.allows_common(),
+            );
+            aimail_preprocess::enrich::fill_template(&lookup.text, &ctx)
+        } else {
+            String::new()
+        };
+
+        // 5. where attachments land (the bytes themselves are the caller's next step: they need a
+        //    signed GET and the markdown twin, which is the one piece still outside this chain).
+        let attachment_dir = self.config.home.as_ref().map(|home| {
+            let month = self.config.month.clone().unwrap_or_else(local_month);
+            aimail_preprocess::attachments::landing_directory(
+                &self.mail_dir(home),
+                &month,
+                &message_id,
+            )
+        });
+
+        Ok(Envelope {
+            delivery_id: delivery.handle(),
+            payload,
+            message_id,
+            address: address.profile.clone(),
+            persona: address.persona,
+            sys_name: address.sys_name,
+            recipients_text,
+            ctx,
+            thread_id,
+            thread_summary,
+            prompt: hit.token(),
+            role_prompt,
+            attachment_dir,
+        })
+    }
+
+    /// The address's mail directory inside the aimail home.
+    fn mail_dir(&self, home: &std::path::Path) -> std::path::PathBuf {
+        home.join("systems")
+            .join(&self.config.system_id)
+            .join(aimail_store::binding::BindingFile::dir_name(
+                &self.config.identity,
+            ))
+            .join("mail")
     }
 
     fn apply(&mut self, effect: Effect) -> Option<Step> {
@@ -725,6 +987,30 @@ impl Link for HttpLink {
     }
 }
 
+/// The local month as `YYYYMM`.
+///
+/// Written out rather than pulled from a date crate: this is the only date arithmetic in the crate
+/// (attachment directories), and the conversion is twelve lines of the standard civil-from-days
+/// algorithm. UTC, deliberately: a mail's month directory is a filing convenience, not a timestamp.
+fn local_month() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}{month:02}")
+}
+
 /// The wall clock, in milliseconds since the epoch (signing is the only thing that needs it).
 fn wall_clock_ms() -> u64 {
     std::time::SystemTime::now()
@@ -856,14 +1142,14 @@ mod scenarios {
         service: &mut PullService<L>,
         verdict: HostVerdict,
         idle_budget: usize,
-    ) -> Vec<RawDelivery> {
+    ) -> Vec<Envelope> {
         let mut delivered = Vec::new();
         let mut idles = 0;
         loop {
             match service.advance() {
                 Step::Deliver { delivery } => {
-                    let (delivery, _route) = *delivery;
-                    delivered.push(delivery);
+                    let (envelope, _route) = *delivery;
+                    delivered.push(envelope);
                     service.feed(&verdict);
                 }
                 Step::Idle(_) => {
@@ -921,6 +1207,90 @@ mod scenarios {
             serde_json::to_vec_pretty(&doc).expect("json"),
         )
         .expect("write binding");
+    }
+
+    #[test]
+    fn a_ping_is_consumed_without_an_agent_run() {
+        let script = Script::new();
+        let mut ping = mail(31);
+        ping.body = serde_json::json!({"subject": "__aimail_ping__:p-9", "body": "hi"});
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![ping],
+        });
+        let mut service = PullService::new(poll_config(), script);
+
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            2,
+        );
+        assert!(
+            delivered.is_empty(),
+            "a keepalive must never reach an agent"
+        );
+        assert_eq!(service.stats().intercepted, 1);
+        assert_eq!(
+            service.link.acks.borrow().as_slice(),
+            &[vec![31]],
+            "the ping is consumed: acked, so it is not offered again"
+        );
+        assert!(service
+            .drain_ledger()
+            .iter()
+            .any(|line| line.contains("intercept ping")));
+    }
+
+    #[test]
+    fn a_delivered_mail_arrives_preprocessed() {
+        let home = temp_home("envelope");
+        write_binding(
+            &home,
+            "a@test.local",
+            serde_json::json!({"system_name": "agent"}),
+        );
+        let script = Script::new();
+        let mut raw = mail(41);
+        raw.body = serde_json::json!({
+            "message_id": "<m-41@test.local>",
+            "subject": "hello",
+            "from": "boss@corp.com",
+            "to": "support.alice.agent@test.local",
+            "body": "please review",
+            "references": "<root@test.local>",
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.system_name = "agent".into();
+        config.host_context.personas_supported = true;
+        config.home = Some(home);
+        let mut service = PullService::new(config, script);
+
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, route) = *delivery;
+                // The chain ran: persona parsed, recipients rendered, context built, thread resolved.
+                assert_eq!(envelope.persona, "support");
+                assert_eq!(envelope.sys_name, "agent");
+                assert!(!envelope.recipients_text.is_empty());
+                assert_eq!(envelope.thread_id, "root@test.local");
+                assert_eq!(
+                    envelope.ctx.get("INQUIRY_SENDER").map(String::as_str),
+                    Some("boss@corp.com")
+                );
+                assert_eq!(
+                    envelope.payload["message_id"], "m-41@test.local",
+                    "the id is normalised once, here"
+                );
+                assert_eq!(route.thread_root, envelope.thread_id);
+            }
+            other => panic!("expected a preprocessed delivery, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1024,8 +1394,8 @@ mod scenarios {
             2,
         );
         assert_eq!(delivered.len(), 1);
-        assert_eq!(delivered[0].id, 7);
-        assert_eq!(delivered[0].body["subject"], "hi");
+        assert_eq!(delivered[0].delivery_id, 7);
+        assert_eq!(delivered[0].payload["subject"], "hi");
         assert_eq!(service.stats().delivered, 1);
         assert_eq!(service.stats().acked, 1);
         assert_eq!(service.link.acks.borrow().as_slice(), &[vec![7]]);
@@ -1040,11 +1410,11 @@ mod scenarios {
         let mut service = PullService::new(poll_config(), script);
 
         // First delivery lands, second is skipped: only the first may be acked.
-        let mut delivered = Vec::new();
+        let mut delivered: Vec<u64> = Vec::new();
         match service.advance() {
             Step::Deliver { delivery } => {
-                let (delivery, _route) = *delivery;
-                delivered.push(delivery.id);
+                let (envelope, _route) = *delivery;
+                delivered.push(envelope.delivery_id);
                 service.feed(&HostVerdict::Accepted {
                     detail: String::new(),
                 });
@@ -1053,8 +1423,8 @@ mod scenarios {
         }
         match service.advance() {
             Step::Deliver { delivery } => {
-                let (delivery, _route) = *delivery;
-                delivered.push(delivery.id);
+                let (envelope, _route) = *delivery;
+                delivered.push(envelope.delivery_id);
                 service.feed(&HostVerdict::Skipped {
                     reason: "paused".into(),
                 });
@@ -1064,7 +1434,7 @@ mod scenarios {
         // One more turn lets the round close (ack + machine event).
         let _ = service.advance();
 
-        assert_eq!(delivered, vec![1, 2]);
+        assert_eq!(delivered, vec![1, 2], "the ids, in delivery order");
         assert_eq!(service.link.acks.borrow().as_slice(), &[vec![1]]);
         assert_eq!(service.stats().skipped, 1);
         assert_eq!(service.stats().acked, 1);
@@ -1151,7 +1521,7 @@ mod scenarios {
             3,
         );
         assert_eq!(delivered.len(), 1);
-        assert_eq!(delivered[0].id, 11);
+        assert_eq!(delivered[0].delivery_id, 11);
     }
 
     #[test]
@@ -1181,7 +1551,7 @@ mod scenarios {
             3,
         );
         assert_eq!(delivered.len(), 1);
-        assert_eq!(delivered[0].id, 21);
+        assert_eq!(delivered[0].delivery_id, 21);
         assert_eq!(service.stats().acked, 1);
     }
 }
