@@ -160,7 +160,7 @@ def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(
         T._ffi, "tool_role_calibrator",
-        lambda base_url, api_key, identity, anchor, timeout_ms: (
+        lambda base_url, api_key, identity, anchor, configured, timeout_ms: (
             seen.update(identity=identity)
             or '{"success": true, "email_id": "e-1", "message_id": "<m1@a1.local>", "cc": []}'))
     res = T.role_calibrator()

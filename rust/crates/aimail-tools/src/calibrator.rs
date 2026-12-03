@@ -18,10 +18,20 @@ pub fn welcome_body() -> Vec<u8> {
     serde_json::to_vec(&json!({ "to": [] })).unwrap_or_else(|_| b"{}".to_vec())
 }
 
-/// The refusal when the profile has no usable config.
+/// The refusal when the profile has no usable config — before any request is attempted.
 #[must_use]
 pub fn not_activated() -> Value {
     json!({ "success": false, "error": "not activated" })
+}
+
+/// Whether the tool may call the gateway at all.
+///
+/// `configured` is the host's fact (is there a binding for this profile?) and `api_key` is the
+/// kernel's empty check; both refusals are the tool's answer, so both belong here rather than in
+/// each adapter.
+#[must_use]
+pub fn may_call(configured: bool, api_key: &str) -> bool {
+    configured && !api_key.is_empty()
 }
 
 /// The outcome envelope for a welcome request.

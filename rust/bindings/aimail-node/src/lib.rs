@@ -495,6 +495,7 @@ pub fn tool_role_calibrator(
     api_key: String,
     identity: String,
     anchor: String,
+    configured: bool,
     timeout_ms: u32,
 ) -> AsyncTask<RoleCalibrator> {
     AsyncTask::new(RoleCalibrator {
@@ -502,6 +503,7 @@ pub fn tool_role_calibrator(
         api_key,
         identity,
         anchor,
+        configured,
         timeout_ms: u64::from(timeout_ms),
     })
 }
@@ -512,6 +514,7 @@ pub struct RoleCalibrator {
     api_key: String,
     identity: String,
     anchor: String,
+    configured: bool,
     timeout_ms: u64,
 }
 
@@ -520,7 +523,7 @@ impl Task for RoleCalibrator {
     type JsValue = String;
 
     fn compute(&mut self) -> napi::Result<String> {
-        if self.api_key.is_empty() {
+        if !aimail_tools::calibrator::may_call(self.configured, &self.api_key) {
             return Ok(aimail_tools::calibrator::not_activated().to_string());
         }
         let path = aimail_tools::calibrator::WELCOME_PATH;

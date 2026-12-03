@@ -1001,14 +1001,13 @@ def role_calibrator() -> dict:
     welcome. The refusal-before-calling order and the envelope are the kernel's
     (`aimail-tools::calibrator`); this only reads the profile.
     """
-    config = _load_profile_config()
-    if not config:
-        return {"success": False, "error": "not activated"}
+    config = _load_profile_config() or {}
     return json.loads(_ffi.tool_role_calibrator(
         str(config.get("gateway_url") or ""),
         str(config.get("api_key") or ""),
         str(config.get("email") or ""),
         str(config.get("workspace_path") or ""),
+        bool(config),
         int(float(getattr(config, "timeout", 30) or 30) * 1000),
     ))
 

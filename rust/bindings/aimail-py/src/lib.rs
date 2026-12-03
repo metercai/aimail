@@ -627,16 +627,17 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// its client, and the envelope is `aimail-tools::calibrator`. A profile with no key answers
 /// "not activated" without touching the network — that order is the tool's contract.
 #[pyfunction]
-#[pyo3(signature = (base_url, api_key, identity, anchor="", timeout_ms=30_000))]
+#[pyo3(signature = (base_url, api_key, identity, anchor="", configured=true, timeout_ms=30_000))]
 fn tool_role_calibrator(
     py: Python<'_>,
     base_url: &str,
     api_key: &str,
     identity: &str,
     anchor: &str,
+    configured: bool,
     timeout_ms: u64,
 ) -> String {
-    if api_key.is_empty() {
+    if !aimail_tools::calibrator::may_call(configured, api_key) {
         return aimail_tools::calibrator::not_activated().to_string();
     }
     let path = aimail_tools::calibrator::WELCOME_PATH;

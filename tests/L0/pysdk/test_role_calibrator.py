@@ -22,11 +22,11 @@ def test_role_calibrator_in_mcp_tool_surface():
 
 
 def test_role_calibrator_requires_activation(monkeypatch, tmp_path):
+    """No profile ⇒ the kernel's refusal, before any request (real addon, no network)."""
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setattr(ab, "_CONFIG_LOADER", lambda: None)
     res = T.role_calibrator()
-    assert res["success"] is False
-    assert "not activated" in res["error"]
+    assert res == {"success": False, "error": "not activated"}
 
 
 def test_role_calibrator_hands_the_profile_to_the_kernel(monkeypatch, tmp_path):
@@ -47,17 +47,18 @@ def test_role_calibrator_hands_the_profile_to_the_kernel(monkeypatch, tmp_path):
     monkeypatch.setattr(ab, "_CONFIG_LOADER", lambda: cfg)
     seen = []
 
-    def fake(base_url, api_key, identity, anchor, timeout_ms):
-        seen.append((base_url, api_key, identity, anchor, timeout_ms))
+    def fake(base_url, api_key, identity, anchor, configured, timeout_ms):
+        seen.append((base_url, api_key, identity, anchor, configured, timeout_ms))
         return '{"success": true, "email_id": "e-1", "message_id": "<m1@token.tm>", "cc": ["mgr@corp.com"]}'
 
     monkeypatch.setattr(T._ffi, "tool_role_calibrator", fake)
     res = T.role_calibrator()
     assert res["success"] is True and res["email_id"] == "e-1"
     assert res["cc"] == ["mgr@corp.com"]
-    base_url, api_key, identity, anchor, timeout_ms = seen[0]
+    base_url, api_key, identity, anchor, configured, timeout_ms = seen[0]
     assert (base_url, api_key, identity) == ("http://127.0.0.1:9", "deadbeef", "agent1@token.tm")
     assert anchor == "/work/ws", "the anchor rides on the request that signs it"
+    assert configured is True, "the kernel decides whether a profile may call at all"
     assert timeout_ms == 30_000
 
 

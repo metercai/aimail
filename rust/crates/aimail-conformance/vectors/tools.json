@@ -1193,6 +1193,7 @@
       },
       "expected": {
         "value": {
+          "success": true,
           "thread_id": "",
           "summary": "",
           "found": false
@@ -1207,6 +1208,7 @@
       },
       "expected": {
         "value": {
+          "success": true,
           "thread_id": "t1",
           "summary": "",
           "found": true
@@ -1223,6 +1225,7 @@
       },
       "expected": {
         "value": {
+          "success": true,
           "thread_id": "t1",
           "summary": "agreed",
           "found": true
@@ -1239,6 +1242,7 @@
       },
       "expected": {
         "value": {
+          "success": true,
           "thread_id": "t1",
           "summary": "",
           "found": true

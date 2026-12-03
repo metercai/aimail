@@ -442,12 +442,7 @@ export async function emailSummary(ctx: ToolCtx, args: EmailSummaryArgs): Promis
   // (`aimail-tools::summary::read`): which file a summary lives in cannot differ between the SDKs.
   const cfg = await requireConfig(ctx.systemId, ctx.email)
   const mid = normalizeMessageId(args.message_id)
-  const read = JSON.parse(kernel().toolEmailSummary(agentMailDir(cfg.email), mid)) as {
-    thread_id: string
-    summary: string
-    found: boolean
-  }
-  return { success: true, thread_id: read.thread_id, summary: read.summary, found: read.found }
+  return JSON.parse(kernel().toolEmailSummary(agentMailDir(cfg.email), mid)) as ToolResult
 }
 
 export async function setEmailSummary(ctx: ToolCtx, args: { message_id: string; summary: string }): Promise<ToolResult> {

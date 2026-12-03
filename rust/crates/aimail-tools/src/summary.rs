@@ -90,14 +90,14 @@ pub fn validate_write(
 #[must_use]
 pub fn read_envelope(thread_id: &str, thread_file: Option<&Value>) -> Value {
     if thread_id.is_empty() {
-        return json!({ "thread_id": "", "summary": "", "found": false });
+        return json!({ "success": true, "thread_id": "", "summary": "", "found": false });
     }
     let summary = thread_file
         .and_then(|file| file.get("summary"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    json!({ "thread_id": thread_id, "summary": summary, "found": true })
+    json!({ "success": true, "thread_id": thread_id, "summary": summary, "found": true })
 }
 
 /// The thread id a message belongs to: its local meta's `thread_id`, else the id itself.
@@ -160,8 +160,7 @@ pub fn write(
             let Some(path) = thread_path(address_dir, &thread_id) else {
                 return json!({ "success": false, "error": "Failed to store summary: no thread path" });
             };
-            let document = json!({
-                "thread_id": thread_id,
+            let document = json!({ "success": true, "thread_id": thread_id,
                 "summary": summary,
                 "updated_at": updated_at,
             });
@@ -223,7 +222,7 @@ mod tests {
         // the file path sanitises, the value does not.
         assert_eq!(
             read_back,
-            json!({"thread_id": "<m-1@x>", "summary": "a summary", "found": true})
+            json!({ "success": true, "thread_id": "<m-1@x>", "summary": "a summary", "found": true})
         );
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -257,12 +256,12 @@ mod tests {
         let dir = temp_dir("unknown");
         assert_eq!(
             read(&dir, "never-seen@x"),
-            json!({"thread_id": "never-seen@x", "summary": "", "found": true}),
+            json!({ "success": true, "thread_id": "never-seen@x", "summary": "", "found": true}),
             "the shipped fallback: an unknown id is its own thread"
         );
         assert_eq!(
             read(&dir, ""),
-            json!({"thread_id": "", "summary": "", "found": false})
+            json!({ "success": true, "thread_id": "", "summary": "", "found": false})
         );
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -317,19 +316,19 @@ mod tests {
     fn the_read_envelope_separates_absent_from_empty() {
         assert_eq!(
             read_envelope("", None),
-            json!({ "thread_id": "", "summary": "", "found": false })
+            json!({ "success": true, "thread_id": "", "summary": "", "found": false })
         );
         assert_eq!(
             read_envelope("t1", None),
-            json!({ "thread_id": "t1", "summary": "", "found": true })
+            json!({ "success": true, "thread_id": "t1", "summary": "", "found": true })
         );
         assert_eq!(
             read_envelope("t1", Some(&json!({ "summary": "agreed on X" }))),
-            json!({ "thread_id": "t1", "summary": "agreed on X", "found": true })
+            json!({ "success": true, "thread_id": "t1", "summary": "agreed on X", "found": true })
         );
         assert_eq!(
-            read_envelope("t1", Some(&json!({ "thread_id": "t1" }))),
-            json!({ "thread_id": "t1", "summary": "", "found": true }),
+            read_envelope("t1", Some(&json!({ "success": true, "thread_id": "t1" }))),
+            json!({ "success": true, "thread_id": "t1", "summary": "", "found": true }),
             "a thread file without a summary is not a miss"
         );
     }
