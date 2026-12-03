@@ -12,7 +12,8 @@ import * as path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, loadAgentConfig } from './config.js'
-import { readLocalMeta, saveLocalMeta, saveOutboundSnapshot, resolveThreadId, threadPath, stampSessionMeta } from './meta.js'
+import { agentMailDir, readLocalMeta, saveLocalMeta, saveOutboundSnapshot, stampSessionMeta } from './meta.js'
+import { kernel } from '../native.js'
 import { logAimailOutbound } from './log.js'
 import type { AgentConfig } from './types.js'
 import { activateAddressCodePersist, aimailAddress } from './address-code.js'
@@ -548,60 +549,25 @@ export interface ManageContactsArgs {
 }
 
 export async function manageContacts(ctx: ToolCtx, args: ManageContactsArgs): Promise<ToolResult> {
-  const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
-  const direction = args.direction ?? 'all'
-  const emailAddr = cfg.email
-
-  switch (args.action) {
-    case 'check': {
-      if (!args.address) return { success: false, error: 'address is required for check' }
-      // gateway returns {whitelisted, domain_addr, value, direction} — read
-      // the `whitelisted` field (mirror Python check_whitelist_value; the
-      // former `in_contacts` read was always false → D6).
-      const r = await client.checkWhitelist(emailAddr, args.address, direction)
-      const whitelisted = r.status === 200 && r.whitelisted === true
-      const entryDirection = (whitelisted && typeof r.direction === 'string' && r.direction) || direction
-      return { success: true, in_contacts: whitelisted, direction: entryDirection, address: args.address }
-    }
-    case 'add': {
-      if (!args.address) return { success: false, error: 'address is required for add' }
-      const managerAddr = cfg.manager_address ?? ''
-      if (!managerAddr) return { success: false, error: 'No manager_address configured — cannot send approval request' }
-      const descLine = args.description ? `\ndescription: ${args.description}` : ''
-      const r = await client.sendMail({
-        to: managerAddr,
-        subject: `[AIMail] Contact request: ${args.address}`,
-        body: `Please add ${args.address} to ${emailAddr}'s contacts with direction=${direction}.${descLine}\n\n` +
-              `To approve, reply to this email with the subject set exactly to:\n` +
-              `[CMD] add contact\n` +
-              `and the body:\nadd ${args.address} to my contacts with direction=${direction}`,
-      })
-      if (r.status >= 200 && r.status < 300) {
-        return { success: true, note: `Approval request sent to manager (${managerAddr})` }
-      }
-      return { success: false, error: `Failed to send approval request: ${r.error ?? `HTTP ${r.status}`}` }
-    }
-    case 'remove': {
-      if (!args.address) return { success: false, error: 'address is required for remove' }
-      const r = await client.deleteWhitelist(emailAddr, args.address)
-      if (r.status === 204) return { success: true }
-      if (r.status === 404) return { success: false, error: `${args.address} not found in whitelist` }
-      return { success: false, error: `Failed to remove ${args.address}: ${r.error ?? r.detail ?? `HTTP ${r.status}`}` }
-    }
-    case 'update': {
-      if (!args.address) return { success: false, error: 'address is required for update' }
-      const newDirection = args.direction ?? direction
-      if (!newDirection) return { success: false, error: 'direction is required for update' }
-      const r = await client.setWhitelist(emailAddr, args.address, newDirection)
-      if (r.status >= 200 && r.status < 300) {
-        return { success: true, note: `direction updated to ${newDirection}` }
-      }
-      return { success: false, error: `Failed to update ${args.address}: ${r.error ?? r.detail ?? `HTTP ${r.status}`}` }
-    }
-    default:
-      return { success: false, error: `Unknown action: ${String(args.action)}` }
-  }
+  // The whitelist's semantics — the refusal wording, the approval mail the gateway's command
+  // handler parses, the queries, and what each status means — are `aimail-tools::contacts`' now.
+  // What is left here is the profile and the call: no config means `configured: false`, which the
+  // crate answers with the shipped refusal instead of a thrown error.
+  const cfg = ctx.email ? await loadAgentConfig(ctx.systemId, ctx.email) : undefined
+  return JSON.parse(
+    await kernel().toolManageContacts(
+      cfg?.gateway_url ?? '',
+      cfg?.api_key ?? '',
+      cfg?.email ?? '',
+      cfg?.manager_address ?? '',
+      args.action,
+      args.address ?? '',
+      args.direction ?? 'all',
+      args.description ?? '',
+      !!cfg,
+      30_000,
+    ),
+  ) as ToolResult
 }
 
 // ── contact profile ────────────────────────────────────────────
@@ -662,63 +628,30 @@ export interface EmailSummaryArgs {
 }
 
 export async function emailSummary(ctx: ToolCtx, args: EmailSummaryArgs): Promise<ToolResult> {
+  // Resolving the message to its thread and reading that thread's document are the kernel's
+  // (`aimail-tools::summary::read`): which file a summary lives in cannot differ between the SDKs.
   const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const email = cfg.email
-  // 2026-11-02 L3 defect E: accept HTML-escaped ids too (see normalizeMessageId)
   const mid = normalizeMessageId(args.message_id)
-  const threadId = mid ? await resolveThreadId(email, mid) : ''
-  if (!threadId) return { success: true, thread_id: '', summary: '', found: false }
-  // 2026-11-02 L3 criterion ③: `found` tells the model whether this id exists in
-  // the LOCAL mailbox (meta hit) — so "no summary yet" (found=true, summary='')
-  // is distinguishable from "this id is not here" (found=false). Additive field;
-  // thread_id/summary shapes are unchanged.
-  const found = !!(mid && (await readLocalMeta(email, mid)) !== undefined)
-  try {
-    const raw = await fsp.readFile(threadPath(email, threadId), 'utf-8')
-    const data = JSON.parse(raw) as { summary?: string }
-    return { success: true, thread_id: threadId, summary: data.summary ?? '', found }
-  } catch {
-    return { success: true, thread_id: threadId, summary: '', found }
+  const read = JSON.parse(kernel().toolEmailSummary(agentMailDir(cfg.email), mid)) as {
+    thread_id: string
+    summary: string
+    found: boolean
   }
+  return { success: true, thread_id: read.thread_id, summary: read.summary, found: read.found }
 }
 
 export async function setEmailSummary(ctx: ToolCtx, args: { message_id: string; summary: string }): Promise<ToolResult> {
+  // Validation (MESSAGE_ID_REQUIRED / SUMMARY_MUST_BE_STRING / SUMMARY_TOO_LONG), the thread
+  // resolution and the write are the kernel's; empty means delete, and the clock is ours.
   const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const email = cfg.email
-  if (!args.message_id || !args.message_id.trim()) {
-    return { success: false, error_code: 'MESSAGE_ID_REQUIRED' }
-  }
-  if (typeof args.summary !== 'string') {
-    return { success: false, error_code: 'SUMMARY_MUST_BE_STRING' }
-  }
-  if (args.summary.length > 2000) {
-    return { success: false, error_code: 'SUMMARY_TOO_LONG', max_length: 2000 }
-  }
-  // 2026-11-02 L3 defect E: accept HTML-escaped ids too (see normalizeMessageId)
-  const threadId = await resolveThreadId(email, normalizeMessageId(args.message_id))
-  if (!args.summary.trim()) {
-    // Empty summary = delete thread file (consistent with original gateway semantics)
-    try {
-      await fsp.rm(threadPath(email, threadId), { force: true })
-    } catch {
-      /* ignore */
-    }
-    return { success: true }
-  }
-  const p = threadPath(email, threadId)
-  try {
-    await fsp.mkdir(path.dirname(p), { recursive: true })
-    const tmp = `${p}.tmp`
-    await fsp.writeFile(
-      tmp,
-      JSON.stringify({ thread_id: threadId, summary: args.summary, updated_at: new Date().toISOString() }, null, 2),
-      'utf-8',
-    )
-    await fsp.rename(tmp, p)
-  } catch (e) {
-    return { success: false, error: `Failed to store summary: ${e instanceof Error ? e.message : String(e)}` }
-  }
-  return { success: true }
+  return JSON.parse(
+    kernel().toolSetEmailSummary(
+      agentMailDir(cfg.email),
+      normalizeMessageId(args.message_id),
+      JSON.stringify(args.summary),
+      new Date().toISOString(),
+    ),
+  ) as ToolResult
 }
 
 // ── search_mail (local mail history, offline) ───────────────────

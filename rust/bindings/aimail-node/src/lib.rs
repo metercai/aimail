@@ -486,34 +486,75 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
     serde_json::Value::Object(out).to_string()
 }
 /// `role_calibrator`: the identity-calibration welcome mail (see the Python binding's twin).
-#[napi]
+///
+/// `AsyncTask` like `http_request`: the call blocks on the network, and a host that answers from a
+/// server in this process can only answer while the event loop keeps turning.
+#[napi(ts_return_type = "Promise<string>")]
 pub fn tool_role_calibrator(
     base_url: String,
     api_key: String,
     identity: String,
     anchor: String,
     timeout_ms: u32,
-) -> String {
-    if api_key.is_empty() {
-        return aimail_tools::calibrator::not_activated().to_string();
+) -> AsyncTask<RoleCalibrator> {
+    AsyncTask::new(RoleCalibrator {
+        base_url,
+        api_key,
+        identity,
+        anchor,
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The work `tool_role_calibrator` hands to libuv's thread pool.
+pub struct RoleCalibrator {
+    base_url: String,
+    api_key: String,
+    identity: String,
+    anchor: String,
+    timeout_ms: u64,
+}
+
+impl Task for RoleCalibrator {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        if self.api_key.is_empty() {
+            return Ok(aimail_tools::calibrator::not_activated().to_string());
+        }
+        let path = aimail_tools::calibrator::WELCOME_PATH;
+        let body = aimail_tools::calibrator::welcome_body();
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            &self.anchor,
+            "POST",
+            path,
+            &body,
+        );
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            "POST",
+            path,
+            Some(&body),
+            &headers,
+        );
+        let fields = serde_json::Value::Object(reply.fields.clone());
+        Ok(aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string())
     }
-    let path = aimail_tools::calibrator::WELCOME_PATH;
-    let body = aimail_tools::calibrator::welcome_body();
-    let headers = aimail_transport::service::signed_headers_for(
-        &base_url, &api_key, &identity, &anchor, "POST", path, &body,
-    );
-    let config =
-        aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(u64::from(timeout_ms));
-    let reply = aimail_transport::blocking::request(config, "POST", path, Some(&body), &headers);
-    let fields = serde_json::Value::Object(reply.fields.clone());
-    aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
 }
 
 /// `manage_contacts`: the whitelist tool (see the Python binding's twin).
 ///
 /// Same plan, same envelopes — `contacts::{manage_contacts, call_for, finish}` — so the two SDKs
-/// cannot send different queries to the same gateway.
-#[napi]
+/// cannot send different queries to the same gateway. `AsyncTask` for the same reason as above.
+#[napi(ts_return_type = "Promise<string>")]
 #[allow(clippy::too_many_arguments)]
 pub fn tool_manage_contacts(
     base_url: String,
@@ -526,41 +567,82 @@ pub fn tool_manage_contacts(
     description: String,
     configured: bool,
     timeout_ms: u32,
-) -> String {
-    let intent = match aimail_tools::contacts::manage_contacts(
-        &action,
-        &address,
-        &direction,
-        &description,
+) -> AsyncTask<ManageContacts> {
+    AsyncTask::new(ManageContacts {
+        base_url,
+        api_key,
+        identity,
+        manager_address,
+        action,
+        address,
+        direction,
+        description,
         configured,
-        &manager_address,
-        &identity,
-    ) {
-        Ok(intent) => intent,
-        Err(refusal) => return refusal.to_string(),
-    };
-    let call = aimail_tools::contacts::call_for(&intent, &identity);
-    let headers = aimail_transport::service::signed_headers_for(
-        &base_url,
-        &api_key,
-        &identity,
-        "",
-        call.method,
-        &call.path,
-        call.body.as_deref().unwrap_or(&[]),
-    );
-    let config =
-        aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(u64::from(timeout_ms));
-    let reply = aimail_transport::blocking::request(
-        config,
-        call.method,
-        &call.path,
-        call.body.as_deref(),
-        &headers,
-    );
-    let fields = serde_json::Value::Object(reply.fields.clone());
-    aimail_tools::contacts::finish(&intent, i64::from(reply.status), &fields, &manager_address)
-        .to_string()
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The work `tool_manage_contacts` hands to libuv's thread pool.
+pub struct ManageContacts {
+    base_url: String,
+    api_key: String,
+    identity: String,
+    manager_address: String,
+    action: String,
+    address: String,
+    direction: String,
+    description: String,
+    configured: bool,
+    timeout_ms: u64,
+}
+
+impl Task for ManageContacts {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        let intent = match aimail_tools::contacts::manage_contacts(
+            &self.action,
+            &self.address,
+            &self.direction,
+            &self.description,
+            self.configured,
+            &self.manager_address,
+            &self.identity,
+        ) {
+            Ok(intent) => intent,
+            Err(refusal) => return Ok(refusal.to_string()),
+        };
+        let call = aimail_tools::contacts::call_for(&intent, &self.identity);
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            "",
+            call.method,
+            &call.path,
+            call.body.as_deref().unwrap_or(&[]),
+        );
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            call.method,
+            &call.path,
+            call.body.as_deref(),
+            &headers,
+        );
+        let fields = serde_json::Value::Object(reply.fields.clone());
+        Ok(aimail_tools::contacts::finish(
+            &intent,
+            i64::from(reply.status),
+            &fields,
+            &self.manager_address,
+        )
+        .to_string())
+    }
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
 }
 
 /// `email_summary`: the stored summary for the thread a message belongs to.
@@ -574,13 +656,14 @@ pub fn tool_email_summary(address_dir: String, message_id: String) -> String {
 pub fn tool_set_email_summary(
     address_dir: String,
     message_id: String,
-    summary: String,
+    summary_json: String,
     at: String,
 ) -> String {
+    let summary = serde_json::from_str(&summary_json).unwrap_or(serde_json::Value::Null);
     aimail_tools::summary::write(
         std::path::Path::new(&address_dir),
         &message_id,
-        &serde_json::json!(summary),
+        &summary,
         &at,
     )
     .to_string()

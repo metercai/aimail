@@ -13,8 +13,9 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { sendMail, manageContacts, contactProfile, setAgentIdentity } from '../../src/core/tools.js'
 import { GatewayClient } from '../../src/core/gateway.js'
-import { cleanAddr } from '../../src/core/config.js'
 import { stubKernel, type KernelStub } from '../helpers/kernel.js'
+import { kernel, setKernelForTests } from '../../src/native.js'
+import { cleanAddr } from '../../src/core/config.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
@@ -72,41 +73,48 @@ describe('D4: X-AIMail-Agent header (new name)', () => {
   })
 })
 
-describe('D6: manage_contacts check reads gateway `whitelisted` field', () => {
-  it('whitelisted=true → in_contacts=true with entry direction', async () => {
-    const { restore } = stubFetch({
-      '/api/v1/whitelists/check': [200, {
-        whitelisted: true, domain_addr: EMAIL, value: 'a@x', direction: 'from',
-      }],
-    })
-    const r = await manageContacts(ctx, { action: 'check', address: 'a@x', direction: 'from' })
-    restore()
-    expect(r.success).toBe(true)
-    expect(r.in_contacts).toBe(true)
-    expect(r.direction).toBe('from')
+describe('D6: manage_contacts passes its profile to the kernel and returns its answer', () => {
+  // The whitelist's behaviour (which query, which status means what, the approval body) moved to
+  // `aimail-tools::contacts`, where `contacts.rs` pins all four intents. What is left to test here
+  // is the adapter's half: the profile it hands over, and that the kernel's JSON is the tool result.
+  it('an unconfigured profile is refused by the kernel, not by a thrown error', async () => {
+    const r = await manageContacts({ systemId: SYSTEM_ID }, { action: 'check', address: 'a@x' })
+    expect(r).toEqual({ success: false, error: 'aimail not configured for this profile' })
   })
 
-  it('whitelisted=false → in_contacts=false, requested direction echoed', async () => {
-    const { restore } = stubFetch({
-      '/api/v1/whitelists/check': [200, {
-        whitelisted: false, domain_addr: EMAIL, value: 'b@x', direction: 'to',
-      }],
+  it('hands the profile, the arguments and `configured` to the kernel', async () => {
+    const seen: unknown[][] = []
+    const real = kernel()
+    setKernelForTests({
+      ...real,
+      toolManageContacts: async (...args: unknown[]) => {
+        seen.push(args)
+        return JSON.stringify({ success: true, in_contacts: true, direction: 'from', address: 'a@x' })
+      },
     })
-    const r = await manageContacts(ctx, { action: 'check', address: 'b@x', direction: 'to' })
-    restore()
-    expect(r.success).toBe(true)
-    expect(r.in_contacts).toBe(false)
-    expect(r.direction).toBe('to')
+    const r = await manageContacts(ctx, {
+      action: 'check', address: 'a@x', direction: 'from',
+    })
+    setKernelForTests(undefined)
+    expect(r).toMatchObject({ success: true, in_contacts: true, direction: 'from' })
+    expect(seen[0]).toEqual([
+      FAKE_GATEWAY, 'deadbeef', EMAIL, 'boss@token.tm', 'check', 'a@x', 'from', '', true, 30_000,
+    ])
   })
 
-  it('non-200 → in_contacts=false (no info leakage)', async () => {
-    const { restore } = stubFetch({
-      '/api/v1/whitelists/check': [403, { error: 'forbidden' }],
+  it('the description reaches the approval request', async () => {
+    const seen: unknown[][] = []
+    const real = kernel()
+    setKernelForTests({
+      ...real,
+      toolManageContacts: async (...args: unknown[]) => {
+        seen.push(args)
+        return JSON.stringify({ success: true, note: 'Approval request sent to manager (boss@token.tm)' })
+      },
     })
-    const r = await manageContacts(ctx, { action: 'check', address: 'c@x' })
-    restore()
-    expect(r.success).toBe(true)
-    expect(r.in_contacts).toBe(false)
+    await manageContacts(ctx, { action: 'add', address: 'bob@example.com', description: 'works with us' })
+    setKernelForTests(undefined)
+    expect(seen[0]![7]).toBe('works with us')
   })
 })
 

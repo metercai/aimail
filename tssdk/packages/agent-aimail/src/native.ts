@@ -128,6 +128,34 @@ export interface KernelNative {
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
   /**
+   * `email_summary`: the stored summary for the thread a message belongs to.
+   *
+   * `addressDir` is the address's mail directory; the kernel resolves the thread from the local
+   * meta and reads the thread document, so both SDKs agree on which file a summary lives in.
+   */
+  toolEmailSummary(addressDir: string, messageId: string): string
+  /** `set_email_summary`: store, or clear (empty summary) one thread's summary. `summaryJson` is
+   * the JSON-encoded value so the crate — not a coerced string — decides what a bad type means. */
+  toolSetEmailSummary(addressDir: string, messageId: string, summaryJson: string, at: string): string
+  /**
+   * `manage_contacts`: the whitelist tool, answered as JSON.
+   *
+   * A Promise because the addon makes the request on a worker thread. The crate decides what is
+   * asked and what the answer means; the adapter hands its profile over.
+   */
+  toolManageContacts(
+    baseUrl: string,
+    apiKey: string,
+    identity: string,
+    managerAddress: string,
+    action: string,
+    address: string,
+    direction: string,
+    description: string,
+    configured: boolean,
+    timeoutMs: number,
+  ): Promise<string>
+  /**
    * One ledger line, rendered from the contract's template (`pull.reconcile`, `pull.skip`, …).
    *
    * A host chooses *where* a line goes, never *what* it says: the templates are the ledger's

@@ -1906,9 +1906,8 @@ def set_email_summary(message_id: str, summary: str) -> dict:
     host's value, not the kernel's.
     """
     return json.loads(_ffi.tool_set_email_summary(
-        str(_aimail_dir()), (message_id or "").strip(), summary if isinstance(summary, str) else "",
+        str(_aimail_dir()), (message_id or "").strip(), json.dumps(summary),
         datetime.now().isoformat()))
-
 
 # ═══════════════════════════════════════════════════════════════
 # Local full-text search: the kernel's index + search_mail (2026-09-05)

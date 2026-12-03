@@ -721,14 +721,16 @@ fn tool_email_summary(address_dir: &str, message_id: &str) -> String {
 ///
 /// `at` is the caller's clock value, like every other document the kernel writes on a host's behalf.
 #[pyfunction]
-fn tool_set_email_summary(address_dir: &str, message_id: &str, summary: &str, at: &str) -> String {
-    aimail_tools::summary::write(
-        std::path::Path::new(address_dir),
-        message_id,
-        &serde_json::json!(summary),
-        at,
-    )
-    .to_string()
+fn tool_set_email_summary(
+    address_dir: &str,
+    message_id: &str,
+    summary_json: &str,
+    at: &str,
+) -> String {
+    let summary: serde_json::Value =
+        serde_json::from_str(summary_json).unwrap_or(serde_json::Value::Null);
+    aimail_tools::summary::write(std::path::Path::new(address_dir), message_id, &summary, at)
+        .to_string()
 }
 
 /// One gateway request through the kernel, normalised into the dict the SDKs return.
