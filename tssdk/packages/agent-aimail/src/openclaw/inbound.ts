@@ -15,6 +15,7 @@
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import type { KernelDelivery } from '../native.js'
 import {
   processInboundMail,
   routeAddressFromHeaders,
@@ -458,20 +459,21 @@ export async function deliverInbound(
  */
 async function deliverPulled(
   api: OpenClawPluginApi,
-  mail: { id: number; email: string; headers: Record<string, unknown>; body: unknown },
+  mail: KernelDelivery,
 ): Promise<void> {
-  if (typeof mail.body !== 'object' || mail.body === null) {
+  if (typeof mail.payload !== 'object' || mail.payload === null) {
     throw new Error(`pulled delivery ${mail.id} for ${mail.email} carries no JSON payload — not acking`)
   }
-  const headers: Record<string, unknown> = {
-    ...(mail.headers ?? {}),
-    'x-aimail-email': mail.email,
-  }
-  const target = await resolveInboundTarget(mail.body as InboundPayload, headers)
+  const headers: Record<string, unknown> = { 'x-aimail-email': mail.email }
+  const target = await resolveInboundTarget(mail.payload as InboundPayload, headers)
   if (!target) {
     throw new Error(`pulled delivery ${mail.id}: no binding for ${mail.email} — not acking`)
   }
-  const out = await deliverInbound(api, target, mail.body as InboundPayload, headers)
+  // TODO(S7 step 3, openclaw): this host routes on its own `session_key` handle and still runs the
+  // SDK chain to get it. Mapping the kernel's `sessionId` onto that handle is a design step (the
+  // kernel's ledger records session ids, openclaw's host API keys on `session_key`), not a rename.
+  // dsh is migrated; openclaw and pi follow in their own commit.
+  const out = await deliverInbound(api, target, mail.payload as InboundPayload, headers)
   if (!out.ok) {
     throw new Error(
       `pulled delivery ${mail.id}: inbound chain did not deliver (${out.status}: ${out.detail ?? ''}) — not acking`,

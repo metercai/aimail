@@ -67,14 +67,16 @@ describe('delivery path shape (SSE/pull only)', () => {
     }
   })
 
-  test('dsh delivers through exactly one function', () => {
+  test('dsh delivers through exactly one function, and derives no route', () => {
     const hub = code('dsh/mail-hub.ts')
     expect(hub).toContain('deliverInbound(')
-    // The hub must not re-implement routing: it hands the mail to the shared decision.
+    // Neither layer re-implements routing: the kernel decides, the host places (S7 step 3).
     expect(hub).not.toContain('decideInboundDelivery')
     expect(hub).not.toContain('routeThread')
     const core = code('dsh/inbound.ts')
-    expect(core).toContain('decideInboundDelivery(')
+    expect(core).not.toContain('decideInboundDelivery')
+    expect(core).not.toContain('processInboundMail')
+    expect(core).toContain('delivery.resolution')
     expect(core).toContain('logAimailDispatch(')
   })
 })

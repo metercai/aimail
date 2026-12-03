@@ -22,6 +22,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
+import type { KernelDelivery } from '../native.js'
 import { processInboundMail, releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPullEntries, startSystemPull, startAgentSystemGroups, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../core/index.js'
 import { countActiveAgentSystemBindings } from '../core/index.js'
 import { setAgentHomeResolver } from '../core/index.js'
@@ -313,20 +314,21 @@ export async function startInboundPull(
  */
 async function deliverPiPulled(
   pi: ExtensionAPI,
-  mail: { id: number; email: string; headers: Record<string, unknown>; body: unknown },
+  mail: KernelDelivery,
 ): Promise<void> {
-  if (typeof mail.body !== 'object' || mail.body === null) {
+  if (typeof mail.payload !== 'object' || mail.payload === null) {
     throw new Error(`pulled delivery ${mail.id} for ${mail.email} carries no JSON payload — not acking`)
   }
-  const headers: Record<string, unknown> = {
-    ...(mail.headers ?? {}),
-    'x-aimail-email': mail.email,
-  }
-  const target = await resolvePiTarget(mail.body as InboundPayload, headers)
+  const headers: Record<string, unknown> = { 'x-aimail-email': mail.email }
+  const target = await resolvePiTarget(mail.payload as InboundPayload, headers)
   if (!target) {
     throw new Error(`pulled delivery ${mail.id}: no binding for ${mail.email} — not acking`)
   }
-  const out = await deliverPiInbound(pi, target, mail.body as InboundPayload, headers)
+  // TODO(S7 step 3, pi): pi's own chain still runs here. Its session model is
+  // `admission-only` (contract 附 E: the mail is handed to `pi.sendUserMessage`, not placed in a
+  // named session), so consuming the kernel's `sessionId`/`resolution` needs a decision about what
+  // those mean for pi — not a mechanical rewrite. dsh is migrated; openclaw and pi follow.
+  const out = await deliverPiInbound(pi, target, mail.payload as InboundPayload, headers)
   if (!out.ok) {
     throw new Error(
       `pulled delivery ${mail.id}: inbound chain did not deliver (${out.status}) — not acking`,

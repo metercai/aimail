@@ -28,6 +28,19 @@ import { logAimailEvent } from '../core/log.js'
 import { isV2AgentScopeBinding } from '../core/poll-entry.js'
 import { deliverInbound, installDshInboundProviders, toInboundResult } from './inbound.js'
 import { agentHome, statusPath } from './workspace.js'
+/** One step of the kernel's pull service, as `advance()` prints it. */
+interface KernelStep {
+  step: string
+  ms?: number
+  fatal?: boolean
+  email?: string
+  payload?: unknown
+  session_id?: string
+  resolution?: string
+  thread_root?: string
+  delivery_id?: number
+}
+
 export interface Config {
   /** AIMAIL_PULL_MODE equivalent: auto|stream|poll. */
   mode?: string
@@ -320,13 +333,7 @@ export class MailHub {
     } as AgentConfig, anchorHeader(opts.members ?? []))
     const run = async (): Promise<void> => {
       while (!ctrl.signal.aborted && !this.ctrl.signal.aborted) {
-        const step = JSON.parse(service.advance()) as {
-          step: string
-          ms?: number
-          fatal?: boolean
-          email?: string
-          payload?: unknown
-        }
+        const step = JSON.parse(service.advance()) as KernelStep
         if (step.step === 'stop') {
           if (step.fatal) {
             const line = authFailureLine(opts.email, 401)
@@ -340,7 +347,7 @@ export class MailHub {
           continue
         }
         const recipient = String(step.email ?? opts.email).toLowerCase()
-        const verdict = await this.handleDelivery(recipient, step.payload, {})
+        const verdict = await this.handleDelivery(recipient, step)
         service.feed(JSON.stringify(verdict))
       }
       this.ctrl.signal.removeEventListener('abort', onAbort)
@@ -371,8 +378,8 @@ export class MailHub {
     }
   }
 
-  async deliverOne(cfg: AgentConfig, body: unknown, headers: Record<string, unknown>, recipient: string): Promise<InboundResult> {
-    return await this.deliver(cfg, body, headers, recipient)
+  async deliverOne(cfg: AgentConfig, step: KernelStep, recipient: string): Promise<InboundResult> {
+    return await this.deliver(cfg, step, recipient)
   }
 
   private async workspaceFor(cfg: AgentConfig): Promise<{ id: string; path: string; title?: string } | undefined> {
@@ -389,11 +396,10 @@ export class MailHub {
     return undefined
   }
 
-  private async deliver(cfg: AgentConfig, body: unknown, headers: Record<string, unknown>, recipient: string): Promise<InboundResult> {
-    if (typeof body !== 'object' || body === null) {
+  private async deliver(cfg: AgentConfig, step: KernelStep, recipient: string): Promise<InboundResult> {
+    if (typeof step.payload !== 'object' || step.payload === null) {
       return { status: 'rejected', detail: 'payload is not an object' }
     }
-    const payload = body as InboundPayload
     // REQ-2: workspace preflight BEFORE the heavy inbound pipeline. The pipeline writes
     // meta/snapshots/FTS and downloads attachments, so doing it first would leave dirty side effects
     // even though the delivery is not acked.
@@ -411,8 +417,13 @@ export class MailHub {
     const out = await deliverInbound(
       this.ctx,
       { cfg, agentAddr: recipient },
-      payload,
-      headers,
+      {
+        payload: step.payload as InboundPayload,
+        sessionId: step.session_id ?? '',
+        resolution: step.resolution ?? 'new',
+        threadRoot: step.thread_root ?? '',
+        ...(step.delivery_id === undefined ? {} : { deliveryId: step.delivery_id }),
+      },
       {
         workspace: { id: workspace.id, path: workspace.path },
         agents: this.agents(),
@@ -431,13 +442,7 @@ export class MailHub {
     // One synchronous round: pull until the kernel asks to wait (its `Idle` is the pacing decision).
     const service = this.serviceFor(found.cfg)
     for (let steps = 0; steps < 64; steps += 1) {
-      const step = JSON.parse(service.advance()) as {
-        step: string
-        ms?: number
-        fatal?: boolean
-        email?: string
-        payload?: unknown
-      }
+      const step = JSON.parse(service.advance()) as KernelStep
       if (step.step === 'stop') {
         if (step.fatal) {
           this.lastError = authFailureLine(found.cfg.email, 401)
@@ -447,7 +452,7 @@ export class MailHub {
       }
       if (step.step === 'idle' || step.ms !== undefined) return
       const recipient = String(step.email ?? found.cfg.email).toLowerCase()
-      const verdict = await this.handleDelivery(recipient, step.payload, {})
+      const verdict = await this.handleDelivery(recipient, step)
       service.feed(JSON.stringify(verdict))
     }
   }
@@ -474,19 +479,13 @@ export class MailHub {
    */
   private async handleDelivery(
     recipient: string,
-    body: unknown,
-    headers: Record<string, unknown>,
+    step: KernelStep,
   ): Promise<{ status: string; reason?: string; detail?: string }> {
     if (!recipient) return { status: 'skipped', reason: 'unknown' }
     const found = await this.findBinding(recipient)
     if (!found) return { status: 'skipped', reason: 'unknown' } // another agent's mail: leave pending
     if (found.cfg.paused) return { status: 'skipped', reason: 'paused' }
-    const result = await this.deliver(
-      found.cfg,
-      body,
-      { ...headers, 'x-aimail-email': recipient },
-      recipient,
-    )
+    const result = await this.deliver(found.cfg, step, recipient)
     if (isAckedInboundResult(result)) {
       this.lastEventAt = new Date().toISOString()
       await logAimailEvent(recipient, 'ack', { ids: 1, acked: 1, transport: 'dsh-hub' })

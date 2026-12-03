@@ -9,6 +9,8 @@ export * from './typebox-params.js'
 export * from './contract.js'
 export { GatewayClient } from './gateway.js'
 export type { GatewayClientOptions, GatewayFetchImpl } from './gateway.js'
+export { parseStep } from '../native.js'
+export type { KernelDelivery, KernelStep } from '../native.js'
 export { computeApiSignature, sha256Hex } from './api-signature.js'
 export {
   AIMAIL_HOME,

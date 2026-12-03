@@ -1,3 +1,4 @@
+import { kernel } from '../src/native.js'
 /**
  * The `native` entry loads the kernel addon, and fails closed when it cannot (S7-L1, TS half).
  *
@@ -65,4 +66,27 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
     expect(() => resolveAddon()).toThrow(/refusing to fall back/)
   })
 
+})
+
+
+describe('the step JSON one event, one spelling', () => {
+  it('uses the same keys as the Python binding', () => {
+    // A camelCase here and a snake_case there is how a host ends up reading `undefined` for every
+    // field but `step` — it happened, and it was silent (ids arrived as 0, sessions never travelled
+    // back through `feed`).
+    const service = kernel().PullService.scripted(
+      JSON.stringify({ base_url: 'http://127.0.0.1:1', api_key: '', identity: 'a@x', mode: 'poll', interval_ms: 1 }),
+      JSON.stringify({
+        polls: [{ kind: 'mail', deliveries: [{ id: 5, email: 'a@x', headers: {}, body: { subject: 's' } }] }],
+      }),
+    )
+    const step = JSON.parse(service.advance()) as Record<string, unknown>
+    expect(step.step).toBe('deliver')
+    expect(step.delivery_id).toBe(5)
+    expect(step.session_id).toBeDefined()
+    expect(step.thread_root).toBeDefined()
+    expect(step.attachments_md).toBeDefined()
+    expect(step).not.toHaveProperty('deliveryId')
+    expect(step).not.toHaveProperty('sessionId')
+  })
 })

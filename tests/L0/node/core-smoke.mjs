@@ -80,7 +80,7 @@ const service = native.PullService.scripted(
   ] }] }),
 )
 const step = JSON.parse(service.advance())
-if (step.step !== 'deliver' || step.deliveryId !== 7) {
+if (step.step !== 'deliver' || step.delivery_id !== 7) {
   fail(`PullService.advance() did not deliver: ${JSON.stringify(step)}`)
 }
 if (step.payload?.subject !== 'hi') {

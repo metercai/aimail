@@ -1,25 +1,25 @@
 /**
- * dsh inbound routing + the session-gone producer (§9 / §9.3 / C17).
+ * dsh delivery core, on the kernel's route (§9 / §9.3 / C17).
  *
- * QA's two findings drove this file:
+ * What these tests cover has narrowed on purpose. The *choice* — direct reply vs thread vs fresh, and
+ * C16's anchor refusal — is the kernel's now (`aimail-transport::service::LocalRouter`,
+ * `aimail-route`), pinned by the Rust tests and the `S7-route-e1` evidence. What is left here is the
+ * half only a host can do, and it is the half that used to break:
  *
- *  1. the producer was unreachable in the real flow: routing keyed off `cfg.session_id`, which is a
- *     transient tool-credential pointer (written before a turn, removed when idle), so `resume` never
- *     ran and `session-gone` never fired;
- *  2. nothing tested the branch that *was* there.
- *
- * Routing now follows the mail's own lineage through the local meta index (E1 direct reply → E2
- * thread → E3 fresh), and the delivery attempt itself is the existence probe: live ⇒ followup,
- * cold-but-resumable ⇒ resume, unresumable ⇒ fresh session + `session-gone`.
+ *  * place the mail in the session the kernel named (`resolution: direct | followup`);
+ *  * allocate one when the kernel said `new` / `anchor-moved`;
+ *  * and answer the one question the kernel cannot: **is that session still there**. The delivery
+ *    attempt is the probe — live ⇒ followup, cold-but-resumable ⇒ resume, unresumable ⇒ a fresh
+ *    session plus the `session-gone` record §9.3 wants.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { deliverInbound, deliverPulled } from '../../src/dsh/inbound.js'
+import { deliverInbound, deliverPulled, type KernelDelivery } from '../../src/dsh/inbound.js'
 import { saveAgentConfig } from '../../src/core/config.js'
-import { readLocalMeta, saveLocalMeta, stampSessionMeta } from '../../src/core/meta.js'
+import { readLocalMeta, stampSessionMeta } from '../../src/core/meta.js'
 import { aimailLogPath } from '../../src/core/log.js'
 import type { AgentConfig, InboundPayload } from '../../src/core/index.js'
 
@@ -84,15 +84,25 @@ const mail: InboundPayload = {
   body: 'approved',
 }
 
-/** The thread's session as recorded by a previous delivery. */
-async function seedThreadSession(sessionId: string): Promise<void> {
-  await saveLocalMeta(EMAIL, ROOT, [], EMAIL, 'inbound')
-  await stampSessionMeta(EMAIL, ROOT, { sessionId })
+/** The kernel's answer for one delivery: the payload it preprocessed plus the route it decided. */
+function delivery(over: Partial<KernelDelivery> = {}): KernelDelivery {
+  return {
+    payload: mail,
+    sessionId: '',
+    resolution: 'new',
+    threadRoot: ROOT,
+    deliveryId: 1,
+    email: EMAIL,
+    ...over,
+  }
 }
 
-describe('deliverInbound — routing by lineage, not by cfg.session_id', () => {
-  it('a thread whose session is gone gets a fresh one, stays acked, and names the redirect', async () => {
-    await seedThreadSession('sess-old')
+async function readLog(): Promise<string> {
+  return await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
+}
+
+describe('deliverInbound — placing the mail in the session the kernel named', () => {
+  it('a recorded session that no longer resumes gets a fresh one, stays acked, and names the redirect', async () => {
     const created: string[] = []
     const followUps: string[] = []
     const agents: Agents = {
@@ -106,7 +116,7 @@ describe('deliverInbound — routing by lineage, not by cfg.session_id', () => {
       },
     }
 
-    const out = await deliverInbound(ctxWith(agents), target, mail, {})
+    const out = await deliverInbound(ctxWith(agents), target, delivery({ sessionId: 'sess-old', resolution: 'followup' }))
 
     expect(out.ok).toBe(true)
     expect(created).toHaveLength(1)
@@ -115,16 +125,15 @@ describe('deliverInbound — routing by lineage, not by cfg.session_id', () => {
     expect(out.detail).toContain('session-gone')
     expect(out.detail).toContain('sess-old')
     expect(followUps).toHaveLength(1)
-    // §9.4: the thread pointer moves to the session that actually took the mail
+    // §9.4: the thread pointer moves to the session that actually took the mail.
     expect((await readLocalMeta(EMAIL, ROOT))?.session_id).toBe(created[0])
-    // QA T2-4: the downgrade is readable from the dispatch log the s7 driver greps
-    const log = await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
+    // QA T2-4: the downgrade is readable from the dispatch log the s7 driver greps.
+    const log = await readLog()
     expect(log).toContain('"reason":"session-gone"')
     expect(log).toContain('session_gone_redirected')
   })
 
-  it('a resumable thread session is resumed — no new session, no redirect marker', async () => {
-    await seedThreadSession('sess-old')
+  it('a resumable session is resumed — no new session, no redirect marker', async () => {
     const created: string[] = []
     const followUps: string[] = []
     const agents: Agents = {
@@ -136,68 +145,37 @@ describe('deliverInbound — routing by lineage, not by cfg.session_id', () => {
       },
     }
 
-    const out = await deliverInbound(ctxWith(agents), target, mail, {})
+    const out = await deliverInbound(ctxWith(agents), target, delivery({ sessionId: 'sess-cold', resolution: 'followup' }))
 
     expect(out).toMatchObject({ ok: true, status: 'resumed' })
     expect(created).toHaveLength(0)
     expect(followUps).toHaveLength(1)
   })
 
-  it('a live thread session is used directly (no resume round-trip)', async () => {
-    await seedThreadSession('sess-live')
+  it('a live session is used directly (no resume round-trip)', async () => {
     const followUps: string[] = []
-    const created: string[] = []
-    const agents: Agents = {
-      get: () => agent(followUps),
-      resume: async () => {
-        throw new Error('must not resume a live session')
-      },
-      create: async ({ sessionId }) => {
-        created.push(sessionId)
-        return { agent: agent(followUps), dispose: async () => undefined }
-      },
-    }
-
-    const out = await deliverInbound(ctxWith(agents), target, mail, {})
-
-    expect(out).toMatchObject({ ok: true, status: 'delivered' })
-    expect(created).toHaveLength(0)
-  })
-
-  it('a direct reply goes to the session that sent the parent, even with a different thread session', async () => {
-    // Thread already has a session …
-    await seedThreadSession('sess-thread')
-    // … but this mail answers one WE sent from another session: E1 wins (§9.2 I1).
-    await saveLocalMeta(EMAIL, PARENT, [], EMAIL, 'outbound')
-    await stampSessionMeta(EMAIL, PARENT, { sessionId: 'sess-sender' })
-
     const used: string[] = []
     const agents: Agents = {
       get: (id) => {
         used.push(String(id))
-        return agent([])
+        return agent(followUps)
       },
       resume: async () => {
-        throw new Error('not needed')
+        throw new Error('must not resume a live session')
       },
       create: async ({ sessionId }) => {
         used.push(`created:${sessionId}`)
-        return { agent: agent([]), dispose: async () => undefined }
+        return { agent: agent(followUps), dispose: async () => undefined }
       },
     }
 
-    const out = await deliverInbound(
-      ctxWith(agents),
-      target,
-      { ...mail, in_reply_to: PARENT, references: [ROOT, PARENT] },
-      {},
-    )
+    const out = await deliverInbound(ctxWith(agents), target, delivery({ sessionId: 'sess-live', resolution: 'direct' }))
 
     expect(out).toMatchObject({ ok: true, status: 'delivered' })
-    expect(used[0]).toBe('sess-sender')
+    expect(used).toEqual(['sess-live'])
   })
 
-  it('a first-seen thread opens a fresh session (E3) and pins the thread to it', async () => {
+  it('a new thread opens a fresh session and pins the thread to it', async () => {
     const created: string[] = []
     const agents: Agents = {
       get: () => undefined,
@@ -210,11 +188,43 @@ describe('deliverInbound — routing by lineage, not by cfg.session_id', () => {
       },
     }
 
-    const out = await deliverInbound(ctxWith(agents), target, { ...mail, message_id: '<brand-new@remote>' }, {})
+    const out = await deliverInbound(ctxWith(agents), target, delivery({ threadRoot: '<brand-new@remote>', payload: { ...mail, message_id: '<brand-new@remote>' } }))
 
     expect(out).toMatchObject({ ok: true, status: 'delivered' })
     expect(created).toHaveLength(1)
     expect((await readLocalMeta(EMAIL, '<brand-new@remote>'))?.session_id).toBe(created[0])
+  })
+
+  it('the payload the kernel preprocessed is what the session receives', async () => {
+    const received: string[] = []
+    const agents: Agents = {
+      get: () => ({
+        followup: (m: unknown) => {
+          const content = (m as { content?: Array<{ text?: string }> }).content
+          received.push(String(content?.[0]?.text ?? ''))
+        },
+        whenIdle: async () => undefined,
+      }),
+      resume: async () => {
+        throw new Error('not needed')
+      },
+      create: async () => {
+        throw new Error('not needed')
+      },
+    }
+    const payload = {
+      ...mail,
+      my_profile: 'reviewer',
+      direct_message: true,
+      _role_prompt: 'You are the reviewer.',
+    }
+    await deliverInbound(ctxWith(agents), target, delivery({ payload, sessionId: 'sess-live', resolution: 'followup' }))
+    const sent = JSON.parse(received[0] ?? '{}') as Record<string, unknown>
+    expect(sent.my_profile).toBe('reviewer')
+    expect(sent._role_prompt).toBe('You are the reviewer.')
+    expect(sent.direct_message).toBe(true)
+    // The host adds only the placement target; it derives nothing.
+    expect(sent.to).toBe(EMAIL)
   })
 })
 
@@ -230,7 +240,7 @@ describe('deliverInbound — refusal must not look like delivery (T2-6)', () => 
       },
     }
 
-    const out = await deliverInbound(ctxWith(agents), target, { ...mail, message_id: '<cannot-create@remote>' }, {})
+    const out = await deliverInbound(ctxWith(agents), target, delivery({ threadRoot: '<cannot-create@remote>' }))
 
     // ok:false ⇒ the caller (pull loop / push handler) must NOT ack: the mail stays pending instead of
     // disappearing into a session that was never created.
@@ -240,11 +250,8 @@ describe('deliverInbound — refusal must not look like delivery (T2-6)', () => 
   })
 })
 
-describe('deliverPulled — the REAL pull→adapter callback (QA question)', () => {
+describe('deliverPulled — the callback the hub calls for every step', () => {
   it('writes an event:"dispatch" line with reason when a pulled mail is redirected', async () => {
-    // This is the function `startInboundPull`'s onEmail calls (src/dsh/inbound.ts), so the
-    // dispatch line asserted here is produced by the live path, not by a private branch.
-    await seedThreadSession('sess-gone')
     const created: string[] = []
     const agents: Agents = {
       get: () => undefined,
@@ -256,112 +263,79 @@ describe('deliverPulled — the REAL pull→adapter callback (QA question)', () 
         return { agent: agent([]), dispose: async () => undefined }
       },
     }
-    // The pull path resolves the binding through the mail service; one binding is enough.
-    const mailService = {
-      systemId: SID,
-      // The pull path resolves the binding by recipient through the mail service.
-      resolveByRecipient: async (addr: string) =>
-        String(addr).toLowerCase() === EMAIL ? { system_id: SID, email: EMAIL } : undefined,
-    }
 
     const out = await deliverPulled(
       ctxWith(agents),
-      mailService as never,
-      { system_id: SID, email: EMAIL } as AgentConfig,
-      { id: 77, email: EMAIL, headers: {}, body: { message_id: ROOT, from: 'o@r', to: EMAIL, subject: 's', body: 'b' } },
+      target,
+      delivery({ sessionId: 'sess-gone', resolution: 'followup', deliveryId: 77 }),
     )
 
     expect(out).toMatchObject({ ok: true, status: 'session_gone_redirected' })
-    const log = await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
+    expect(created).toHaveLength(1)
+    const log = await readLog()
     expect(log).toContain('"event":"dispatch"')
     expect(log).toContain('"reason":"session-gone"')
   })
+
+  it('throws when the mail did not land, because a normal return is an ack', async () => {
+    const agents: Agents = {
+      get: () => undefined,
+      resume: async () => {
+        throw new Error('no such session')
+      },
+      create: async () => {
+        throw new Error('refused')
+      },
+    }
+    await expect(deliverPulled(ctxWith(agents), target, delivery({ deliveryId: 9 }))).rejects.toThrow(
+      /did not deliver/,
+    )
+  })
 })
 
-
-describe('§16 C16 — anchor isolation (never deliver across anchors)', () => {
-  // `anchor` = the workspace the address is bound to. The routing layer compares the space recorded
-  // on the meta index with the CURRENT one; a mismatch abandons that edge and re-ranks inside the
-  // current anchor, recording `anchor-moved` in the dispatch line (s8 evidence greps it).
-  const anchored = {
-    cfg: { system_id: SID, email: EMAIL, workspace_path: '/work/current' } as AgentConfig,
-    agentAddr: EMAIL,
-  }
-
-  function agentsCounting(created: string[], followUps: string[], live?: (id: string) => boolean): Agents {
-    return {
-      get: (id: unknown) => (live && live(String(id)) ? agent(followUps) : undefined),
-      resume: async (opts: unknown) => {
-        const id = String((opts as { resumeSessionId?: string }).resumeSessionId ?? '')
-        if (!live || !live(id)) throw new Error('no such session')
-        return { agent: agent(followUps) }
+describe('§16 C16 — the kernel already refused the foreign anchor; the host records it', () => {
+  it('an anchor-moved delivery gets a fresh session and a dispatch line that names it', async () => {
+    const created: string[] = []
+    const followUps: string[] = []
+    const agents: Agents = {
+      get: () => undefined,
+      resume: async () => {
+        throw new Error('not needed')
       },
       create: async ({ sessionId }) => {
         created.push(sessionId)
         return { agent: agent(followUps), dispose: async () => undefined }
       },
     }
-  }
 
-  it('a thread session in another anchor is not reused — fresh session + anchor-moved', async () => {
-    await saveLocalMeta(EMAIL, ROOT, [], EMAIL, 'inbound')
-    await stampSessionMeta(EMAIL, ROOT, { sessionId: 'sess-foreign', workspacePath: '/work/other' })
-    const created: string[] = []
-    const followUps: string[] = []
-    // The foreign session IS live — so only the anchor check can stop the delivery.
-    const agents = agentsCounting(created, followUps, (id) => id === 'sess-foreign')
-
-    const out = await deliverInbound(ctxWith(agents), anchored, mail, {})
+    const out = await deliverInbound(
+      ctxWith(agents),
+      { cfg: { system_id: SID, email: EMAIL, workspace_path: '/work/current' } as AgentConfig, agentAddr: EMAIL },
+      delivery({ resolution: 'anchor-moved', sessionId: 'sess-fresh-from-kernel' }),
+    )
 
     expect(out.ok).toBe(true)
-    expect(created).toHaveLength(1)
-    expect(created[0]).not.toBe('sess-foreign')
+    // The kernel names the fresh session; the host must not invent a second one when it has one.
+    expect(created).toEqual(['sess-fresh-from-kernel'])
     expect(followUps).toHaveLength(1)
-    const log = await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
+    const log = await readLog()
     expect(log).toContain('"anchor":"anchor-moved"')
-    expect(log).toContain('"anchorMovedEdge":"thread"')
-    expect(log).toContain('"anchorMovedFrom":"/work/other"')
   })
+})
 
-  it('a direct reply whose parent was sent from another anchor is not delivered there', async () => {
-    await saveLocalMeta(EMAIL, PARENT, [], EMAIL, 'outbound')
-    await stampSessionMeta(EMAIL, PARENT, { sessionId: 'sess-foreign-out', workspacePath: '/work/other' })
-    const created: string[] = []
-    const followUps: string[] = []
-    const agents = agentsCounting(created, followUps, (id) => id === 'sess-foreign-out')
-
-    const out = await deliverInbound(
-      ctxWith(agents),
-      anchored,
-      { ...mail, message_id: '<reply-c16@remote>', in_reply_to: PARENT } as InboundPayload,
-      {},
-    )
-
-    expect(out.ok).toBe(true)
-    expect(created).toHaveLength(1)
-    expect(created[0]).not.toBe('sess-foreign-out')
-    const log = await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
-    expect(log).toContain('"anchorMovedEdge":"direct"')
-    expect(log).toContain('"anchorMovedFrom":"/work/other"')
-  })
-
-  it('a session in the same anchor still takes the mail (the check is not a blanket refusal)', async () => {
-    await saveLocalMeta(EMAIL, PARENT, [], EMAIL, 'outbound')
-    await stampSessionMeta(EMAIL, PARENT, { sessionId: 'sess-home', workspacePath: '/work/current' })
-    const created: string[] = []
-    const followUps: string[] = []
-    const agents = agentsCounting(created, followUps, (id) => id === 'sess-home')
-
-    const out = await deliverInbound(
-      ctxWith(agents),
-      anchored,
-      { ...mail, message_id: '<reply-c16b@remote>', in_reply_to: PARENT } as InboundPayload,
-      {},
-    )
-
-    expect(out).toMatchObject({ ok: true, status: 'delivered' })
-    expect(created).toHaveLength(0)
-    const log = await fs.readFile(aimailLogPath(EMAIL), 'utf-8')
-    expect(log).not.toContain('anchor-moved')
+describe('the thread pointer is our bookkeeping, not a delivery receipt', () => {
+  it('a direct delivery stamps the thread with the session that took it', async () => {
+    const agents: Agents = {
+      get: () => agent([]),
+      resume: async () => {
+        throw new Error('not needed')
+      },
+      create: async () => {
+        throw new Error('not needed')
+      },
+    }
+    await stampSessionMeta(EMAIL, PARENT, { sessionId: 'sess-parent' })
+    await deliverInbound(ctxWith(agents), target, delivery({ sessionId: 'sess-parent', resolution: 'direct' }))
+    expect((await readLocalMeta(EMAIL, ROOT))?.session_id).toBe('sess-parent')
   })
 })

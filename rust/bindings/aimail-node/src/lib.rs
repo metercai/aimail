@@ -541,18 +541,20 @@ impl PullService {
                 self.last_route = Some(route.clone());
                 serde_json::json!({
                     "step": "deliver",
-                    "deliveryId": envelope.delivery_id,
+                    // The same keys the Python binding prints: one JSON shape for one event, so a
+                    // host cannot read `deliveryId` here and `delivery_id` there.
+                    "delivery_id": envelope.delivery_id,
                     "email": envelope.delivery_email,
-                    "messageId": envelope.message_id,
-                    "sessionId": route.session_id,
+                    "message_id": envelope.message_id,
+                    "session_id": route.session_id,
                     "resolution": route.resolution,
-                    "threadRoot": route.thread_root,
+                    "thread_root": route.thread_root,
                     "payload": envelope.payload,
-                    "recipientsText": envelope.recipients_text,
+                    "recipients_text": envelope.recipients_text,
                     "ctx": envelope.ctx,
-                    "rolePrompt": envelope.role_prompt,
+                    "role_prompt": envelope.role_prompt,
                     "attachments": envelope.attachments,
-                    "attachmentsMd": envelope.attachments_md,
+                    "attachments_md": envelope.attachments_md,
                 })
                 .to_string()
             }
@@ -598,7 +600,7 @@ impl PullService {
                 )))
             }
         };
-        let session = text("sessionId");
+        let session = text("session_id");
         if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
             self.inner.record_session(&route, &session);
         }

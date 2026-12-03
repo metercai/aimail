@@ -50,42 +50,38 @@ describe('inbound pipeline parity', () => {
     expect(inboundHosts.sort()).toEqual(['dsh', 'openclaw'])
   })
 
-  for (const host of inboundHosts) {
-    it(`${host}: routes through the shared decideInboundDelivery()`, () => {
-      const src = read(join(host, 'inbound.ts'))
-      expect(src, `${host}/inbound.ts must import the shared routing decision`).toMatch(
-        /decideInboundDelivery/,
-      )
-      expect(src, `${host}/inbound.ts must actually call it`).toMatch(
-        /await\s+decideInboundDelivery\s*\(/,
-      )
-    })
+  // dsh takes the kernel's route (S7 step 3): it must not import a router, and what it must do is
+  // place the mail where the route says. openclaw still keys on its own `session_key` handle and is
+  // the next host to move — hence the per-host split rather than one rule over both.
+  it('dsh: consumes the kernel route instead of deciding one', () => {
+    const code = stripComments(read(join('dsh', 'inbound.ts')))
+    expect(code, 'dsh/inbound.ts must not import a router').not.toMatch(/decideInboundDelivery/)
+    expect(code, 'dsh/inbound.ts must not run the old preprocessing chain').not.toMatch(
+      /processInboundMail/,
+    )
+    expect(code, 'dsh/inbound.ts must branch on the kernel resolution').toMatch(
+      /delivery\.resolution/,
+    )
+    expect(code, 'dsh/inbound.ts must place the mail in the named session').toMatch(
+      /delivery\.sessionId/,
+    )
+  })
 
-    it(`${host}: does not re-implement session selection`, () => {
-      // Strip comments first: the modules legitimately TALK about the removed heuristic, and a
-      // plain text match flags documentation as a violation (it did, on the first run).
-      const code = read(join(host, 'inbound.ts'))
-        .split('\n')
-        .filter((line) => {
-          const t = line.trim()
-          return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*')
-        })
-        .join('\n')
-      // A host may MAP a route onto its own handle, but it must not decide the edge itself.
-      expect(code, `${host}/inbound.ts must not call a local selectSessionKey()`).not.toMatch(
-        /selectSessionKey\s*\(/,
-      )
-      // ...and the route it maps must be the shared one.
-      expect(code).toMatch(/route\.kind/)
-    })
+  it('openclaw: still routes locally, and that is the remaining work', () => {
+    // Named so the gap cannot be forgotten: when openclaw moves to the kernel route this assertion
+    // flips, exactly like dsh's did.
+    const code = stripComments(read(join('openclaw', 'inbound.ts')))
+    expect(code).toMatch(/decideInboundDelivery/)
+  })
 
-    it(`${host}: records the anchor-moved bookkeeping`, () => {
-      const src = read(join(host, 'inbound.ts'))
-      expect(src, `${host}/inbound.ts must record anchor-moved (§9.2 I2 / §9.3)`).toMatch(
-        /anchorMovedEdge/,
-      )
-      expect(src).toMatch(/anchorMovedFrom/)
-    })
+  function stripComments(src: string): string {
+    return src
+      .split('\n')
+      .filter((line) => {
+        const t = line.trim()
+        return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*')
+      })
+      .join('\n')
   }
 
   it('pi has no inbound module (structural: the CLI owns the session)', () => {

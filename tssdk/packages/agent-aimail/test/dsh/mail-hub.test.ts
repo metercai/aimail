@@ -69,15 +69,22 @@ describe('mail hub delivery', () => {
     }
     await saveAgentConfig(cfg, 'sys-1')
     const hub = new MailHub(ctx())
+    // The kernel hands over the preprocessed payload plus the route it decided; the hub places it.
     const ok = await hub.deliverOne(cfg, {
-      message_id: 'm1',
-      from: 'sender@example.com',
-      to: ['u@a.com'],
-      subject: 'Hello',
-      body: 'hi there',
-      references: [],
-      headers: {},
-    }, {}, 'u@a.com')
+      step: 'deliver',
+      email: 'u@a.com',
+      payload: {
+        message_id: 'm1',
+        from: 'sender@example.com',
+        to: ['u@a.com'],
+        subject: 'Hello',
+        body: 'hi there',
+        references: [],
+      },
+      session_id: '',
+      resolution: 'new',
+      thread_root: 'm1',
+    }, 'u@a.com')
     expect(ok.status).toBe('accepted')
     expect(created).toHaveLength(1)
     expect(created[0]?.cwd).toBe(await fs.realpath(path.join(dsh, 'default-workspace')))
@@ -103,13 +110,17 @@ test('a reply whose thread meta points at a live session is delivered to it', as
   await saveAgentConfig(cfg, 'sys-1')
   const hub = new MailHub(ctx())
   const first = await hub.deliverOne(cfg, {
-    message_id: 'm1', from: 's@example.com', to: ['u@a.com'], subject: 'Hi', body: 'one', references: [], headers: {},
-  }, {}, 'u@a.com')
+    step: 'deliver', email: 'u@a.com', session_id: '', resolution: 'new', thread_root: 'm1',
+    payload: { message_id: 'm1', from: 's@example.com', to: ['u@a.com'], subject: 'Hi', body: 'one', references: [] },
+  }, 'u@a.com')
   expect(first.status).toBe('accepted')
   liveId = created[0]!.sessionId
+  // The kernel routed this reply to the session that took the thread (`followup`); the hub's job is
+  // to place it there, which is what this asserts.
   const second = await hub.deliverOne(cfg, {
-    message_id: 'm2', from: 's@example.com', to: ['u@a.com'], subject: 'Re: Hi', body: 'two', references: ['m1'], headers: { in_reply_to: 'm1' },
-  }, {}, 'u@a.com')
+    step: 'deliver', email: 'u@a.com', session_id: liveId, resolution: 'followup', thread_root: 'm1',
+    payload: { message_id: 'm2', from: 's@example.com', to: ['u@a.com'], subject: 'Re: Hi', body: 'two', references: ['m1'] },
+  }, 'u@a.com')
   expect(second.status).toBe('accepted')
   expect(created).toHaveLength(1)
   expect(followups).toHaveLength(2)

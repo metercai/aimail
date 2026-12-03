@@ -40,6 +40,7 @@ import {
 import { BINDING_FILE, POINTER_FILE } from './contract.js'
 import { getAddressModel, otherActiveAddress } from './host-capabilities.js'
 import { GatewayClient } from './gateway.js'
+import { parseStep, type KernelDelivery } from '../native.js'
 import type { GatewayResponse } from './types.js'
 
 /**
@@ -533,7 +534,7 @@ function pollSleep(ms: number, signal?: AbortSignal): Promise<void> {
  */
 export async function startPolling(
   client: RequestClient,
-  onEmail: (mail: { id: number; email: string; headers: unknown; body: unknown }) => void | Promise<void | PullDeliveryResult>,
+  onEmail: (delivery: KernelDelivery) => void | Promise<void | PullDeliveryResult>,
   opts: StartPollingOptions = {},
 ): Promise<PollStats> {
   const stats: PollStats = opts.stats ?? { pulled: 0, acked: 0, errors: 0 }
@@ -550,19 +551,7 @@ export async function startPolling(
       break
     }
     rounds += 1
-    const step = JSON.parse(service.advance()) as {
-      step: string
-      ms?: number
-      fatal?: boolean
-      deliveryId?: number
-      email?: string
-      payload?: Record<string, unknown>
-      sessionId?: string
-      attachments?: string[]
-      attachmentsMd?: unknown[]
-      ctx?: Record<string, string>
-      rolePrompt?: string
-    }
+    const step = parseStep(service.advance())
     if (step.step === 'stop') {
       if (step.fatal) {
         // The kernel decides that a rejected key ends the group; the SDK only reports it.
@@ -575,18 +564,7 @@ export async function startPolling(
       await pollSleep(step.ms ?? 0, opts.signal)
       continue
     }
-    const delivery = {
-      id: step.deliveryId ?? 0,
-      // The delivery's own address (the gateway's), not the mailbox identity: a hub can serve several.
-      email: String(step.email ?? step.payload?.['my_aimail_addr'] ?? ''),
-      headers: {} as Record<string, unknown>,
-      body: step.payload ?? {},
-      sessionId: step.sessionId ?? '',
-      attachments: step.attachments ?? [],
-      attachmentsMd: step.attachmentsMd ?? [],
-      ctx: step.ctx ?? {},
-      rolePrompt: step.rolePrompt ?? '',
-    }
+    const delivery = step.delivery
     let verdict: Record<string, unknown>
     try {
       const result = (await onEmail(delivery)) as { status?: string; reason?: string } | undefined
@@ -596,7 +574,8 @@ export async function startPolling(
       } else {
         stats.pulled += 1
         verdict = { status: 'accepted' }
-        if (delivery.sessionId) verdict.sessionId = delivery.sessionId
+        // The verdict carries the same snake_case keys the kernel's `feed` reads.
+        if (delivery.sessionId) verdict['session_id'] = delivery.sessionId
       }
     } catch (e) {
       // Plan D-3: a raised host is not an accepted delivery — not acked, offered again next round.

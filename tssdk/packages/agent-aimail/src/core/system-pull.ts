@@ -7,6 +7,7 @@
  * after the callback resolves, so a routing/delivery failure stays pending.
  */
 import { GatewayClient, type GatewayFetchImpl } from './gateway.js'
+import type { KernelDelivery } from '../native.js'
 import type { AgentConfig } from './types.js'
 import {
   buildAgentSystemClient,
@@ -21,12 +22,8 @@ import {
 } from './address-code.js'
 import { PULL_HTTP_TIMEOUT_MS, type PullMode } from './pull-contract.js'
 
-export interface SystemPullMail {
-  id: number
-  email: string
-  headers: Record<string, unknown>
-  body: unknown
-}
+/** The kernel's delivery, passed through unchanged (see `core/kernel-step.ts`). */
+export type SystemPullMail = KernelDelivery
 
 export interface SystemPullOptions {
   systemId: string
@@ -104,12 +101,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     async (mail) => {
       // RETURN the host's typed result (P1-A): a skip must reach
       // deliverBatches or the mail would be acked despite the decline.
-      return opts.onEmail({
-        id: mail.id,
-        email: mail.email,
-        headers: (mail.headers ?? {}) as Record<string, unknown>,
-        body: mail.body,
-      })
+      return opts.onEmail(mail)
     },
     {
       stats,

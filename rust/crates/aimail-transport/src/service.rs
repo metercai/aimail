@@ -1128,6 +1128,14 @@ impl<L: Link> PullService<L> {
         } else {
             String::new()
         };
+        // The role prompt is part of the document the model reads, under the name the shipped
+        // implementations use. The envelope carries it too (a host may want it on its own), but a
+        // host that forwards only `payload` must not lose it.
+        if !role_prompt.is_empty() {
+            if let Some(object) = payload.as_object_mut() {
+                object.insert("_role_prompt".to_string(), json!(role_prompt.clone()));
+            }
+        }
         ChainOut {
             address,
             recipients_text,

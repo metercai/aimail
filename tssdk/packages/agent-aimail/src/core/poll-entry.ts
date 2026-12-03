@@ -22,6 +22,7 @@
  *     (timer unref); interval/batch/master switch via env or explicit override.
  *   - **No timer leaks**: One binding per loop, handle convergence at startup.
  */
+import type { KernelDelivery } from '../native.js'
 import type { AgentConfig } from './types.js'
 import { listAgentConfigs } from './config.js'
 import { findBindingByEmail } from './address-code.js'
@@ -203,12 +204,7 @@ export async function startAgentSystemGroups(
         // snapshot — a runtime pause/archive must take effect NOW.
         const { cfg: fresh, skip } = await freshDeliveryTarget(mail.email)
         if (skip) return skip
-        await opts.onEmail(fresh ?? rep, {
-          id: mail.id,
-          email: mail.email,
-          headers: mail.headers,
-          body: mail.body,
-        })
+        await opts.onEmail(fresh ?? rep, mail)
       },
     })
     const live: PollStats = { pulled: 0, acked: 0, errors: 0 }
@@ -358,12 +354,8 @@ export function resolveAgentPullSettings(
 }
 
 /** One pulled delivery (batch body + its per-delivery routing facts). */
-export interface PulledMail {
-  id: number
-  email: string
-  headers: Record<string, unknown>
-  body: unknown
-}
+/** The kernel's delivery, passed through unchanged (see `core/kernel-step.ts`). */
+export type PulledMail = KernelDelivery
 
 /** The adapter's own inbound chain, entered with a pulled mail. */
 export type PullInboundDelivery = (mail: PulledMail) => void | Promise<void>

@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 
 /** The inbound service handle, as the addon exposes it. */
 export interface KernelPullService {
-  /** The next thing to do: `{step: "deliver" | "idle" | "stop", ...}` as JSON. */
+  /** The next thing to do, as JSON — parse it with [`parseStep`], never by hand. */
   advance(): string
   /** The host's answer for the delivery `advance` returned (plus the session it landed in). */
   feed(verdictJson: string): void
@@ -240,4 +240,85 @@ export function kernel(): KernelNative {
 /** Test seam: forget the loaded addon (so a test can point `AIMAIL_NATIVE_LIB` elsewhere). */
 export function resetKernelForTests(): void {
   cached = undefined
+}
+
+/**
+ * The kernel's `advance()` answer, parsed once for every host.
+ *
+ * It lives here, next to the surface it parses, rather than in `core/`: this module *is* the addon's
+ * description, and a host reading a step should not need to know which folder the parser is in.
+ *
+ * Why this exists: the addon prints the step as JSON with **snake_case** keys (`session_id`,
+ * `thread_root`, `delivery_id`, …), and three hosts each declared their own inline camelCase type
+ * over it. Those declarations were not just wrong — they were silently wrong: reading
+ * `step.sessionId` off a snake_case object yields `undefined`, so a delivery id reached the hub as
+ * `0` and the session the kernel routed to never travelled back through `feed`. One parser, one
+ * shape, and a test that fails if the two ever drift again.
+ */
+
+/** One delivery the kernel routed: the preprocessed payload plus where it belongs. */
+export interface KernelDelivery {
+  /** The gateway's delivery id (what `feed` acknowledges). */
+  id: number
+  /** The address the gateway delivered to (a hub can serve several). */
+  email: string
+  /** The preprocessed payload — persona, recipients, profiles, thread, attachments, role prompt. */
+  payload: Record<string, unknown>
+  /** The session the kernel decided (`""` when it has no store to decide with). */
+  sessionId: string
+  /** `new` | `direct` | `followup` | the anchor was abandoned */
+  resolution: string
+  /** The thread root the kernel resolved. */
+  threadRoot: string
+  /** Attachments that were saved locally, as absolute paths. */
+  attachments: string[]
+  /** The markdown twins of those attachments. */
+  attachmentsMd: unknown[]
+  /** Template context (`{{KEY}}` values). */
+  ctx: Record<string, string>
+  /** The role prompt, already rendered. */
+  rolePrompt: string
+  /** The recipients line the kernel flattened. */
+  recipientsText: string
+  /** The message id, without brackets. */
+  messageId: string
+}
+
+/** One step of the loop. */
+export type KernelStep =
+  | { step: 'deliver'; delivery: KernelDelivery }
+  | { step: 'idle'; ms: number }
+  | { step: 'stop'; reason: string; fatal: boolean }
+
+/** Parse one `advance()` answer. */
+export function parseStep(json: string): KernelStep {
+  const raw = JSON.parse(json) as Record<string, unknown>
+  const text = (key: string): string => {
+    const value = raw[key]
+    return typeof value === 'string' ? value : ''
+  }
+  if (raw['step'] === 'idle') {
+    const ms = typeof raw['ms'] === 'number' ? raw['ms'] : 0
+    return { step: 'idle', ms }
+  }
+  if (raw['step'] === 'stop') {
+    return { step: 'stop', reason: text('reason'), fatal: raw['fatal'] === true }
+  }
+  return {
+    step: 'deliver',
+    delivery: {
+      id: typeof raw['delivery_id'] === 'number' ? raw['delivery_id'] : 0,
+      email: text('email'),
+      payload: (raw['payload'] ?? {}) as Record<string, unknown>,
+      sessionId: text('session_id'),
+      resolution: text('resolution') || 'new',
+      threadRoot: text('thread_root'),
+      attachments: Array.isArray(raw['attachments']) ? (raw['attachments'] as string[]) : [],
+      attachmentsMd: Array.isArray(raw['attachments_md']) ? (raw['attachments_md'] as unknown[]) : [],
+      ctx: (raw['ctx'] ?? {}) as Record<string, string>,
+      rolePrompt: text('role_prompt'),
+      recipientsText: text('recipients_text'),
+      messageId: text('message_id'),
+    },
+  }
 }

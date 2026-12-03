@@ -11,8 +11,8 @@
  *   E2 thread      → the session this thread was last delivered to (same anchor)
  *   E3 otherwise   → a fresh session in the bound workspace
  *
- * C16 (anchor isolation) and C17 (`session-gone` redirect) are decided in `runtime/routing.ts` and
- * recorded on the dispatch line, so ops can see why a mail did — or did not — go to its session.
+ * C16 (anchor isolation) and C17 (the redirect) are decided by the kernel and recorded on the
+ * dispatch line, so ops can see why a mail did — or did not — go to its session.
  *
  * Before this refactor the shipped path used a second, weaker router (`routeThread`: thread-level
  * only, no E1, no dispatch line) while this module — the one the fixtures tested — was not mounted.
@@ -32,7 +32,6 @@ import {
   loadAgentConfig,
   logAimailDispatch,
   packageResourcesRoot,
-  processInboundMail,
   routeAddressFromHeaders,
   saveAgentConfig,
   setSkillsProvider,
@@ -44,7 +43,7 @@ import {
   type InboundResult,
 } from '../core/index.js'
 import { installActivationSkillSync } from '../core/agent-level.js'
-import { decideInboundDelivery, normalizeMessageId, threadRoot, type WorkspaceRef } from '../runtime/index.js'
+import { normalizeMessageId, type WorkspaceRef } from '../runtime/index.js'
 import { resolveDshSkillRoots } from './skills.js'
 import type { MailService } from './mail-service.js'
 /** The resolved target of one inbound payload (binding + routed address). */
@@ -130,23 +129,36 @@ export function toInboundResult(out: InboundOutcome): InboundResult {
     : { status: 'rejected', detail: out.detail }
 }
 
+/**
+ * One delivery as the kernel hands it over.
+ *
+ * The payload is already preprocessed (persona, recipients, profiles, thread summary, attachments,
+ * `_role_prompt`) and the route is already decided (`session_id` + `resolution` + `thread_root`).
+ * This host places it and reports; it derives nothing.
+ */
+export interface KernelDelivery {
+  payload: InboundPayload
+  /** The session the kernel says this mail belongs in (`""` when it decided a new one). */
+  sessionId: string
+  /** `new` | `direct` | `followup` | the anchor was abandoned (`resolution` from the kernel). */
+  resolution: string
+  /** The thread root the kernel resolved. */
+  threadRoot: string
+  /** The delivery id, for the dispatch log. */
+  deliveryId?: number
+  /** The address the gateway delivered to. */
+  email?: string
+}
+
 /** One inbound mail, end to end. Every path in this host goes through here. */
 export async function deliverInbound(
   ctx: Context,
   target: InboundTarget,
-  payload: InboundPayload,
-  headers: Record<string, unknown>,
+  delivery: KernelDelivery,
   env: DeliveryEnv = {},
 ): Promise<InboundOutcome> {
   const { cfg, agentAddr } = target
-  // TS preprocess chain (13 steps) + ping/pong intercept
-  const result = await processInboundMail(payload, headers as Record<string, string>, {
-    systemId: cfg.system_id,
-    email: cfg.email,
-  })
-  if (result === null) {
-    return { status: 'intercepted', ok: true }
-  }
+  const { payload } = delivery
 
   const found = env.agents ?? (ctx.get('agents') as AgentsService | undefined)
   if (found === undefined) {
@@ -160,33 +172,22 @@ export async function deliverInbound(
     env.agentOptions ??
     (ctx.get('agentDefaultModel') as { currentSelection(): unknown } | undefined)?.currentSelection()
   const message = createUserMessage({
-    content: [{ type: 'text', text: JSON.stringify({ ...result, to: agentAddr }) }],
+    content: [{ type: 'text', text: JSON.stringify({ ...payload, to: agentAddr }) }],
     source: { kind: 'user' },
   })
-  const root = normalizeMessageId(threadRoot(payload as never, headers))
+  const root = normalizeMessageId(delivery.threadRoot)
   const workspace: WorkspaceRef = env.workspace ?? {
     id: String(cfg.workspace_id ?? '').trim() || process.cwd(),
     path: String(cfg.workspace_path ?? '').trim() || process.cwd(),
   }
-  const route = await decideInboundDelivery({
-    email: cfg.email,
-    payload: payload as never,
-    headers,
-    workspace,
-    ...(env.sessionExists ? { sessionExists: env.sessionExists } : {}),
-  })
-  // §16 C16 — the routing layer refuses a recorded session that lives in ANOTHER anchor and
-  // re-ranks inside this one; `route.anchorMoved` is carried into the dispatch line below so ops
-  // can tell "no direct reply existed" from "the direct reply was dropped (foreign anchor)".
-  if (route.kind === 'direct' || route.kind === 'followup') {
-    const delivered = await deliverTo(route.sessionId)
+  // §16 C16 and C17 are decided in the kernel now (`resolution`): an abandoned anchor already carries
+  // a fresh session id, and `direct`/`followup` name the recorded one. What stays here is the one
+  // thing only a host can answer — is that session still there — which the delivery attempt itself
+  // answers: a resume that fails is the probe, and the redirect is recorded with its reason.
+  if (delivery.resolution === 'direct' || delivery.resolution === 'followup') {
+    const delivered = await deliverTo(delivery.sessionId)
     if (delivered) return delivered
-    // The recorded session is not there any more (deleted, or persistence is off). This attempt
-    // IS the existence probe. §9.3 wants the redirect recorded.
-    return await deliverFresh(`session-gone: ${route.sessionId} not resumable`)
-  }
-  if (route.kind === 'gone') {
-    return await deliverFresh(`session-gone: ${route.previousSessionId} not resumable`)
+    return await deliverFresh(`session-gone: ${delivery.sessionId} not resumable`)
   }
   if (env.allowCreate === false) {
     // The host cannot allocate a session (§11 creation is a preference, §16 C8 proof scope): the mail
@@ -199,7 +200,7 @@ export async function deliverInbound(
     await logDispatch(out, 'no-session-available')
     return out
   }
-  return await deliverFresh()
+  return await deliverFresh(undefined, delivery.sessionId)
 
   /** Live session ⇒ followup; cold but resumable ⇒ resume; otherwise `undefined` (caller redirects). */
   async function deliverTo(sessionId: string): Promise<InboundOutcome | undefined> {
@@ -255,13 +256,9 @@ export async function deliverInbound(
         ...(sessionId ? { sessionId } : {}),
         ...(root ? { threadRoot: root } : {}),
         workspacePath: workspace.path,
-        ...(route.anchorMoved
-          ? {
-              anchor: 'anchor-moved',
-              anchorMovedEdge: route.anchorMoved.edge,
-              anchorMovedFrom: route.anchorMoved.space,
-            }
-          : {}),
+        // C16's abandonment is the kernel's decision now (`resolution`); the dispatch line keeps
+        // naming it because that field is what the s7/s8 evidence greps for.
+        ...(delivery.resolution === 'anchor-moved' ? { anchor: 'anchor-moved' } : {}),
       })
     } catch (e) {
       // Never fail a delivery because bookkeeping failed — but never hide it either: the s7/s8
@@ -271,8 +268,11 @@ export async function deliverInbound(
   }
 
   /** Fresh disposable session in the bound workspace (also the C17 redirect target). */
-  async function deliverFresh(note?: string): Promise<InboundOutcome> {
-    const sessionId = randomUUID()
+  async function deliverFresh(note?: string, named?: string): Promise<InboundOutcome> {
+    // The kernel allocates the session id when it can (`new` and an abandoned anchor both carry one), and
+    // a host must place the mail where the kernel said. Only a kernel without a store leaves it
+    // empty, and then — and only then — this host invents one.
+    const sessionId = named && named.length > 0 ? named : randomUUID()
     try {
       // Bind this session into the agent's config so the mail tools can resolve credentials
       // (resolveBySessionId matches the binding's session_id). Unbind again once the turn settles —
@@ -330,28 +330,19 @@ export async function deliverInbound(
  */
 export async function deliverPulled(
   ctx: Context,
-  mail: MailService,
-  cfg: AgentConfig,
-  pulled: { id: number | string; email: string; headers?: Record<string, unknown>; body?: unknown },
+  target: InboundTarget,
+  delivery: KernelDelivery,
   env: DeliveryEnv = {},
 ): Promise<InboundOutcome> {
-  if (typeof pulled.body !== 'object' || pulled.body === null) {
-    throw new Error(`pulled delivery ${pulled.id} for ${cfg.email} carries no JSON payload — not acking`)
+  if (typeof delivery.payload !== 'object' || delivery.payload === null) {
+    throw new Error(
+      `pulled delivery ${delivery.deliveryId ?? '?'} for ${target.cfg.email} carries no JSON payload — not acking`,
+    )
   }
-  // The delivery's own address is authoritative for routing (it is what the agent-scope key was
-  // verified against server-side).
-  const headers: Record<string, unknown> = {
-    ...(pulled.headers ?? {}),
-    'x-aimail-email': pulled.email,
-  }
-  const target = await resolveInboundTarget(mail, pulled.body as InboundPayload, headers)
-  if (!target) {
-    throw new Error(`pulled delivery ${pulled.id}: no binding for ${pulled.email} — not acking`)
-  }
-  const out = await deliverInbound(ctx, target, pulled.body as InboundPayload, headers, env)
+  const out = await deliverInbound(ctx, target, delivery, env)
   if (!out.ok) {
     throw new Error(
-      `pulled delivery ${pulled.id}: inbound chain did not deliver (${out.status}: ${out.detail ?? ''}) — not acking`,
+      `pulled delivery ${delivery.deliveryId ?? '?'}: inbound chain did not deliver (${out.status}: ${out.detail ?? ''}) — not acking`,
     )
   }
   return out

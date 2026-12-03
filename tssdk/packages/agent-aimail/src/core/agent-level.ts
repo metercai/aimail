@@ -121,10 +121,9 @@ export interface AgentLevelOptions {
   /** When given, install the shipped skill there before starting the loop. */
   skillsDir?: string | undefined
   /**
-   * Your agent turn. The default inbound chain runs the SDK's shared pipeline
-   * (`processInboundMail` — the same chain push feeds) and hands the enriched
-   * payload here; ping/pong frames are consumed by the pipeline and never
-   * reach this callback.
+   * Your agent turn. The kernel has already preprocessed the mail (S7) and the
+   * delivery carries the payload it produced; ping/pong frames were consumed by
+   * the kernel and never reach this callback.
    */
   onAgent?: ((enriched: EnrichedPayload, cfg: AgentConfig, mail: PulledMail) => void | Promise<void>) | undefined
   /**
@@ -163,15 +162,10 @@ export async function startAgentLevel(
   const deliver =
     opts.onEmail ??
     (async (cfg: AgentConfig, mail: PulledMail) => {
-      // The kernel already ran the inbound chain (preprocess → attachments → route) and handed over an
-      // envelope; re-running it here would enrich twice and re-derive the address it just resolved.
-      const enriched = (mail.body ?? {}) as EnrichedPayload
-      if (enriched === null) return
-      // 2026-11-02 L3: meta + snapshot + FTS index now happen INSIDE
-      // processInboundMail (step 14c, mirror Python store_inbound_message) —
-      // the former explicit saveInboundSnapshot/saveLocalMeta block here was
-      // removed (double write).
-      if (opts.onAgent) await opts.onAgent(enriched, cfg, mail)
+      // The kernel already ran the whole chain (preprocess → attachments → route → inbox record) and
+      // handed over the delivery; re-running any of it here would do that work twice and re-derive
+      // the address the kernel just resolved.
+      if (opts.onAgent) await opts.onAgent(mail.payload as EnrichedPayload, cfg, mail)
     })
   const entryOpts: StartAgentPullEntryOptions = { onEmail: deliver }
   if (opts.env !== undefined) entryOpts.env = opts.env

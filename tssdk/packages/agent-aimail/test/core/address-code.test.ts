@@ -319,14 +319,21 @@ describe('startPolling', () => {
     expect(got).toHaveLength(0)
   })
 
-  it('parses a JSON-string batch body (wire shape)', async () => {
+  it('hands the kernel payload to the host unchanged', async () => {
+    // The wire shape (a JSON string body) is decoded by the kernel before it reaches a host, so what
+    // this asserts is the adapter's half: the payload arrives as the object the kernel produced,
+    // with the route beside it — the host parses nothing.
     const c = new MockClient()
     const service = scripted([{
       kind: 'mail',
-      deliveries: [{ id: 3, email: 'a@x', headers: {}, body: '{"subject":"wire"}' }],
+      deliveries: [{ id: 3, email: 'a@x', headers: {}, body: { subject: 'wire' } }],
     }])
-    const got: Array<{ body: unknown }> = []
-    await startPolling(c, (m) => got.push(m as { body: unknown }), { intervalMs: 1, maxRounds: 2, service })
-    expect((got[0].body as Record<string, unknown>).subject).toBe('wire')
+    const got: Array<{ payload: Record<string, unknown>; sessionId: string; resolution: string }> = []
+    await startPolling(c, (m) => {
+      got.push(m as never)
+    }, { intervalMs: 1, maxRounds: 2, service })
+    expect(got[0].payload.subject).toBe('wire')
+    expect(got[0].sessionId).toBe('')
+    expect(got[0].resolution).toBe('new')
   })
 })
