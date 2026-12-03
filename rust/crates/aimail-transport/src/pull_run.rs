@@ -72,10 +72,10 @@ pub enum StreamAnswer {
 /// One stream frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
-    /// A frame carrying delivery ids.
+    /// A frame carrying deliveries.
     Mail {
-        /// Delivery ids in the frame (already stored by the link).
-        ids: Vec<u64>,
+        /// The deliveries in this frame, payload included.
+        deliveries: Vec<RawDelivery>,
     },
     /// A keep-alive; no delivery.
     Ping,
@@ -91,10 +91,10 @@ pub enum Frame {
 /// What one poll round found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PollAnswer {
-    /// Deliveries (already stored by the link).
+    /// Deliveries, payload included.
     Mail {
-        /// Delivery ids in the round.
-        ids: Vec<u64>,
+        /// The deliveries from this round.
+        deliveries: Vec<RawDelivery>,
     },
     /// Nothing pending.
     Empty,
@@ -107,10 +107,46 @@ pub enum PollAnswer {
     },
 }
 
-/// The host side: deliver one id, write one ledger line.
+/// One delivery, payload included.
+///
+/// The id alone is not enough: the host needs the mail to hand it to an agent. Carrying the payload
+/// here (rather than leaving it in the transport that parsed it) is what lets the loop be resumable —
+/// a caller can be handed one delivery, answer for it, and come back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawDelivery {
+    /// The gateway's delivery id (the dedup key and the ack handle).
+    pub id: u64,
+    /// The address this delivery is for.
+    pub email: String,
+    /// Per-delivery headers, as the gateway sent them.
+    pub headers: serde_json::Value,
+    /// The mail body: the parsed envelope object, or the raw string when it was not JSON.
+    pub body: serde_json::Value,
+}
+
+impl RawDelivery {
+    /// A delivery with an id and nothing else (tests, and the id-only paths).
+    #[must_use]
+    pub fn bare(id: u64) -> Self {
+        Self {
+            id,
+            email: String::new(),
+            headers: serde_json::Value::Object(serde_json::Map::new()),
+            body: serde_json::Value::Null,
+        }
+    }
+
+    /// The id, for a caller that only tracks handles.
+    #[must_use]
+    pub fn handle(&self) -> u64 {
+        self.id
+    }
+}
+
+/// The host side: deliver one mail, write one ledger line.
 pub trait Sink {
     /// Hand one delivery to the host. `Err` means "the host raised" (plan D-3): not acked.
-    fn deliver(&mut self, id: u64) -> Result<HostVerdict, String>;
+    fn deliver(&mut self, delivery: &RawDelivery) -> Result<HostVerdict, String>;
     /// Append one evidence line, rendered from the template the contract owns.
     fn ledger(&mut self, template: LedgerTemplate, fields: &[(&str, &str)]);
 }
@@ -185,11 +221,13 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     ),
                 },
                 Effect::Poll { limit } => match link.poll(limit) {
-                    PollAnswer::Mail { ids } => {
-                        let landed = deliver(&ids, sink, &mut report);
+                    PollAnswer::Mail { deliveries } => {
+                        let landed = deliver(&deliveries, sink, &mut report);
                         ack(&landed, link, sink, &mut report);
                         next.extend(machine.on(
-                            Event::PollDelivered { mails: ids.len() },
+                            Event::PollDelivered {
+                                mails: deliveries.len(),
+                            },
                             control.monotonic_ms(),
                         ));
                     }
@@ -241,10 +279,12 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     break;
                 }
                 let event = match link.next_frame() {
-                    Frame::Mail { ids } => {
-                        let landed = deliver(&ids, sink, &mut report);
+                    Frame::Mail { deliveries } => {
+                        let landed = deliver(&deliveries, sink, &mut report);
                         ack(&landed, link, sink, &mut report);
-                        Event::StreamFrame { mails: ids.len() }
+                        Event::StreamFrame {
+                            mails: deliveries.len(),
+                        }
                     }
                     Frame::Ping => Event::StreamFrame { mails: 0 },
                     Frame::Closed { reason } => Event::StreamDropped { reason },
@@ -280,17 +320,17 @@ pub fn run<L: Link, S: Sink, C: Control>(
 }
 
 /// Deliver a batch; returns the ids that landed (in order).
-fn deliver<S: Sink>(ids: &[u64], sink: &mut S, report: &mut RunReport) -> Vec<u64> {
+fn deliver<S: Sink>(deliveries: &[RawDelivery], sink: &mut S, report: &mut RunReport) -> Vec<u64> {
     let mut landed = Vec::new();
-    for &id in ids {
-        let verdict = match sink.deliver(id) {
+    for delivery in deliveries {
+        let verdict = match sink.deliver(delivery) {
             Ok(verdict) => verdict,
             // Plan D-3: a raised sink is `Failed` — not acked, re-delivered next round, and the
             // ledger says one line. The two sides must not invent different semantics here.
             Err(detail) => HostVerdict::Failed { detail },
         };
         if verdict.requires_ack() {
-            landed.push(id);
+            landed.push(delivery.handle());
             report.delivered = report.delivered.saturating_add(1);
         } else {
             report.not_acked = report.not_acked.saturating_add(1);
@@ -397,7 +437,7 @@ mod tests {
     }
 
     impl Sink for ScriptSink {
-        fn deliver(&mut self, _id: u64) -> Result<HostVerdict, String> {
+        fn deliver(&mut self, _delivery: &RawDelivery) -> Result<HostVerdict, String> {
             self.verdicts
                 .borrow_mut()
                 .pop_front()
@@ -434,7 +474,9 @@ mod tests {
             content_type: "text/event-stream".into(),
         });
         link.opens.borrow_mut().push(StreamAnswer::Opened);
-        link.frames.borrow_mut().push(Frame::Mail { ids: vec![7] });
+        link.frames.borrow_mut().push(Frame::Mail {
+            deliveries: vec![RawDelivery::bare(7)],
+        });
 
         let mut sink = ScriptSink::accepting();
         let mut machine = PullMachine::new(20, 30_000);
@@ -464,7 +506,9 @@ mod tests {
             content_type: "text/event-stream".into(),
         });
         link.opens.borrow_mut().push(StreamAnswer::Opened);
-        link.frames.borrow_mut().push(Frame::Mail { ids: vec![9] });
+        link.frames.borrow_mut().push(Frame::Mail {
+            deliveries: vec![RawDelivery::bare(9)],
+        });
 
         let mut sink = ScriptSink::accepting();
         sink.verdicts
@@ -493,9 +537,9 @@ mod tests {
         link.probes.borrow_mut().push(ProbeAnswer::Refused {
             reason: "no stream".into(),
         });
-        link.polls
-            .borrow_mut()
-            .push(PollAnswer::Mail { ids: vec![3, 4] });
+        link.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![RawDelivery::bare(3), RawDelivery::bare(4)],
+        });
 
         let mut sink = ScriptSink::accepting();
         // First id lands, second is skipped (paused address).
