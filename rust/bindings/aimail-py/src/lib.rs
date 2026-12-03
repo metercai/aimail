@@ -727,11 +727,155 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(contacts_path, m)?)?;
     m.add_class::<PullSession>()?;
     m.add_class::<SseReader>()?;
+    m.add_class::<StreamHandle>()?;
+    m.add_function(wrap_pyfunction!(http_request, m)?)?;
+    m.add_function(wrap_pyfunction!(http_request_bytes, m)?)?;
     m.add(
         "__doc__",
         "AIMail kernel: ABI, capability surface and the contract entry points",
     )?;
     Ok(())
+}
+
+/// One gateway request through the kernel, normalised into the dict the SDKs return.
+///
+/// `base_url` and `path` are the caller's (a mailbox knows where its gateway is); everything else —
+/// redirect policy, timeout, the process client id, the envelope rules that make the HTTP status
+/// authoritative over the body — is the kernel's. `headers_json` is a JSON object of strings.
+#[pyfunction]
+#[pyo3(signature = (base_url, method, path, body=None, headers_json="{}", timeout_ms=30_000))]
+fn http_request(
+    base_url: &str,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    headers_json: &str,
+    timeout_ms: u64,
+) -> PyResult<String> {
+    let headers = parse_headers(headers_json)?;
+    let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
+    let reply = aimail_transport::blocking::request(config, method, path, body, &headers);
+    Ok(reply_json(&reply))
+}
+
+/// The reply as the flat dict every Python call site already reads: `status` first, then the body's
+/// fields, plus `error` / `body` when they exist.
+fn reply_json(reply: &aimail_transport::http::Reply) -> String {
+    let mut out = serde_json::Map::new();
+    out.insert("status".to_string(), serde_json::json!(reply.status));
+    for (key, value) in &reply.fields {
+        out.insert(key.clone(), value.clone());
+    }
+    if let Some(error) = &reply.error {
+        out.insert("error".to_string(), serde_json::json!(error));
+    }
+    if let Some(text) = &reply.body_text {
+        out.insert("body".to_string(), serde_json::json!(text));
+    }
+    serde_json::Value::Object(out).to_string()
+}
+
+/// `{"Name": "value"}` → pairs, refusing anything that is not a string (a number header is a bug).
+fn parse_headers(headers_json: &str) -> PyResult<Vec<(String, String)>> {
+    let parsed = parse_json(headers_json, "headers")?;
+    let object = parsed
+        .as_object()
+        .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("headers must be a JSON object"))?;
+    let mut out = Vec::with_capacity(object.len());
+    for (name, value) in object {
+        let text = match value {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        out.push((name.clone(), text));
+    }
+    Ok(out)
+}
+
+/// One request answered as raw bytes (attachment download): reuses the same client, timeout and client
+/// id as `http_request`, but does not decode the body — a `.docx` through text is a corrupt `.docx`.
+/// A non-2xx answer raises `OSError`, like the `urlopen` it replaces.
+#[pyfunction]
+#[pyo3(signature = (base_url, method, path, body=None, headers_json="{}", timeout_ms=30_000))]
+fn http_request_bytes(
+    base_url: &str,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    headers_json: &str,
+    timeout_ms: u64,
+) -> PyResult<Vec<u8>> {
+    let headers = parse_headers(headers_json)?;
+    let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
+    let (status, bytes) =
+        aimail_transport::blocking::request_bytes(config, method, path, body, &headers)
+            .map_err(pyo3::exceptions::PyOSError::new_err)?;
+    if !(200..300).contains(&status) {
+        return Err(pyo3::exceptions::PyOSError::new_err(format!(
+            "HTTP {status}"
+        )));
+    }
+    Ok(bytes)
+}
+
+/// An open SSE stream, as a Python-owned handle (S7-L3b).
+///
+/// Opening is a separate step from reading because the outcomes differ: the open tells you *what the
+/// gateway said* (200 stream, 409 slot occupied, anything else), and each read tells you whether the
+/// link is alive. `next_chunk` raises `TimeoutError` for a stall and `OSError` for a reset, so the loop
+/// can keep its three-way decision (rotate / drop to poll / escalate) instead of guessing.
+#[pyclass]
+struct StreamHandle {
+    stream: aimail_transport::http::StreamResponse,
+}
+
+#[pymethods]
+impl StreamHandle {
+    #[new]
+    #[pyo3(signature = (base_url, path, headers_json="{}", idle_timeout_ms=30_000, timeout_ms=30_000))]
+    fn new(
+        base_url: &str,
+        path: &str,
+        headers_json: &str,
+        idle_timeout_ms: u64,
+        timeout_ms: u64,
+    ) -> PyResult<Self> {
+        let headers = parse_headers(headers_json)?;
+        let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
+        let stream =
+            aimail_transport::blocking::open_stream(config, path, &headers, idle_timeout_ms)
+                .map_err(pyo3::exceptions::PyOSError::new_err)?;
+        Ok(Self { stream })
+    }
+
+    /// The status of the opened stream (409 = the single-slot lock is held elsewhere).
+    fn status(&self) -> u16 {
+        self.stream.status()
+    }
+
+    /// The `Content-Type` the gateway answered with.
+    fn content_type(&self) -> String {
+        self.stream.content_type()
+    }
+
+    /// Whether this is a real event stream (200 + `text/event-stream`): the probe's whole answer.
+    fn is_event_stream(&self) -> bool {
+        self.stream.is_event_stream()
+    }
+
+    /// The next chunk. `None` at the end of the stream; `TimeoutError` on a stall; `OSError` on a reset.
+    fn next_chunk(&mut self) -> PyResult<Option<Vec<u8>>> {
+        match aimail_transport::blocking::next_chunk(&mut self.stream) {
+            aimail_transport::blocking::Chunk::Data(bytes) => Ok(Some(bytes)),
+            aimail_transport::blocking::Chunk::Closed => Ok(None),
+            aimail_transport::blocking::Chunk::Stalled => {
+                Err(pyo3::exceptions::PyTimeoutError::new_err("stream idle"))
+            }
+            aimail_transport::blocking::Chunk::Failed(reason) => {
+                Err(pyo3::exceptions::PyOSError::new_err(reason))
+            }
+        }
+    }
 }
 
 /// An incremental SSE frame reader, as a Python-owned handle (S7-L3).

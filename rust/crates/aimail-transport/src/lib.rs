@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aggregate;
+pub mod blocking;
 pub mod http;
 pub mod pull;
 pub mod pull_machine;

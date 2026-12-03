@@ -245,6 +245,38 @@ impl HttpClient {
         body: Option<&[u8]>,
         headers: &[(&str, &str)],
     ) -> Reply {
+        match self.send_raw(method, path, body, headers).await {
+            Ok((status, bytes)) => normalise(status, &String::from_utf8_lossy(&bytes)),
+            // No answer at all: the shipped clients report status 0 with the reason in `error`.
+            Err(error) => Reply {
+                status: 0,
+                error: Some(error.to_string()),
+                fields: Map::new(),
+                body_text: None,
+            },
+        }
+    }
+
+    /// One request answered as `(status, body bytes)` — for callers whose body is not JSON
+    /// (attachment downloads), where decoding to a string would corrupt the payload.
+    pub async fn request_bytes(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Vec<u8>), HttpError> {
+        self.send_raw(method, path, body, headers).await
+    }
+
+    /// The request itself: build, send, read the whole body.
+    async fn send_raw(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Vec<u8>), HttpError> {
         let mut builder = self
             .inner
             .request(method, self.url(path))
@@ -258,27 +290,16 @@ impl HttpClient {
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .body(bytes.to_vec());
         }
-        match builder.send().await {
-            Ok(response) => {
-                let status = response.status().as_u16();
-                match response.text().await {
-                    Ok(text) => normalise(status, &text),
-                    Err(error) => Reply {
-                        status: 0,
-                        error: Some(error.to_string()),
-                        fields: Map::new(),
-                        body_text: None,
-                    },
-                }
-            }
-            // No answer at all: the shipped clients report status 0 with the reason in `error`.
-            Err(error) => Reply {
-                status: 0,
-                error: Some(error.to_string()),
-                fields: Map::new(),
-                body_text: None,
-            },
-        }
+        let response = builder
+            .send()
+            .await
+            .map_err(|error| HttpError::Client(error.to_string()))?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| HttpError::Client(error.to_string()))?;
+        Ok((status, bytes.to_vec()))
     }
 
     /// `GET`, no body.
@@ -305,12 +326,28 @@ impl HttpClient {
         path: &str,
         headers: &[(&str, &str)],
     ) -> Result<StreamResponse, HttpError> {
+        self.open_stream_with_timeout(path, headers, STREAM_READ_TIMEOUT_MS)
+            .await
+    }
+
+    /// Open a stream with an explicit idle budget.
+    ///
+    /// The budget is a *stall detector*, not a request timer: a healthy stream yields a keepalive well
+    /// inside it, and a caller that sees the budget expire treats the link as dead. It has to be the
+    /// caller's number (the pull loop's ping timeout is 30 s, the default 90 s is the tolerant one), so
+    /// the constant is only a default.
+    pub async fn open_stream_with_timeout(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+        timeout_ms: u64,
+    ) -> Result<StreamResponse, HttpError> {
         let mut builder = self
             .inner
             .request(reqwest::Method::GET, self.url(path))
             .header(CLIENT_ID_HEADER, &self.config.client_id)
             .header(reqwest::header::ACCEPT, "text/event-stream")
-            .timeout(Duration::from_millis(STREAM_READ_TIMEOUT_MS));
+            .timeout(Duration::from_millis(timeout_ms));
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
@@ -354,9 +391,16 @@ impl StreamResponse {
 
     /// The next chunk, or `None` at end of stream.
     pub async fn next_chunk(&mut self) -> Option<Vec<u8>> {
+        self.read_chunk().await.ok().flatten()
+    }
+
+    /// The next chunk with the reason when it does not arrive: `Ok(None)` is a close, `Err` is a stall
+    /// (`is_timeout`) or a reset. The pull loop tells those three apart, so the reader does too.
+    pub async fn read_chunk(&mut self) -> Result<Option<Vec<u8>>, reqwest::Error> {
         match self.response.chunk().await {
-            Ok(Some(chunk)) => Some(chunk.to_vec()),
-            Ok(None) | Err(_) => None,
+            Ok(Some(chunk)) => Ok(Some(chunk.to_vec())),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
         }
     }
 }
