@@ -2001,59 +2001,24 @@ def _record_outbound_alias(config: dict, generated_mid: str,
 def email_summary(message_id: str) -> dict:
     """Look up the stored summary for the email thread containing this message.
 
-    Resolves message_id → thread_id via local meta (meta/{xx}/), then reads
-    threads/{xx}/{thread_id}.json. Returns {"thread_id": ..., "summary": ...,
-    "found": ...}. ``found`` tells the caller whether this id exists in the
-    LOCAL mailbox (meta hit) — so "no summary yet" (found=True, summary="")
-    is distinguishable from "this id is not here" (found=False). Mirrors the
-    TS SDK (L3 defect E, 2026-11-02); additive field, thread_id/summary
-    shapes unchanged.
+    Resolving the message to its thread (local meta) and reading the thread document are the
+    kernel's `aimail-tools::summary::read`, so both SDKs cannot disagree about which file a summary
+    lives in. ``found`` follows the shipped rule: `false` only when no thread id resolved.
     """
-    mid = (message_id or "").strip()
-    thread_id = _resolve_thread_id(mid) if mid else ""
-    if not thread_id:
-        return {"thread_id": "", "summary": "", "found": False}
-    try:
-        data = json.loads(_thread_path(thread_id).read_text(encoding="utf-8"))
-        return {"thread_id": thread_id, "summary": data.get("summary", ""), "found": True}
-    except Exception:
-        return {"thread_id": thread_id, "summary": "", "found": True}
+    return json.loads(_ffi.tool_email_summary(
+        str(_aimail_dir()), (message_id or "").strip()))
 
 
 def set_email_summary(message_id: str, summary: str) -> dict:
-    """Store or update the summary for the email thread containing this message.
+    """Store (or clear, with an empty summary) the summary for a message's thread.
 
-    Resolves message_id → thread_id via local meta, then writes
-    threads/{xx}/{thread_id}.json. Empty summary deletes the thread file.
+    Validation, the thread resolution and the write are the kernel's
+    (`aimail-tools::summary::write`); the clock is passed in because a document's timestamp is the
+    host's value, not the kernel's.
     """
-    if not message_id or not message_id.strip():
-        return {"success": False, "error_code": "MESSAGE_ID_REQUIRED"}
-    if not isinstance(summary, str):
-        return {"success": False, "error_code": "SUMMARY_MUST_BE_STRING"}
-    if len(summary) > 2000:
-        return {"success": False, "error_code": "SUMMARY_TOO_LONG", "max_length": 2000}
-
-    thread_id = _resolve_thread_id(message_id)
-    if not summary.strip():
-        # Empty summary = delete thread (consistent with original gateway semantics)
-        try:
-            _thread_path(thread_id).unlink(missing_ok=True)
-        except Exception:
-            pass
-        return {"success": True}
-    data = {
-        "thread_id": thread_id,
-        "summary": summary,
-        "updated_at": datetime.now().isoformat(),
-    }
-    try:
-        import aimail_base as _abm
-        p = _thread_path(thread_id)
-        _abm.atomic_write_private(p, json.dumps(data, ensure_ascii=False, indent=2))
-    except Exception as e:
-        return {"success": False, "error": f"Failed to store summary: {e}"}
-    return {"success": True}
-
+    return json.loads(_ffi.tool_set_email_summary(
+        str(_aimail_dir()), (message_id or "").strip(), summary if isinstance(summary, str) else "",
+        datetime.now().isoformat()))
 
 
 # ═══════════════════════════════════════════════════════════════

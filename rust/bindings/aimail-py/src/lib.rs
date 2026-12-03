@@ -601,6 +601,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;
     m.add_function(wrap_pyfunction!(preprocess_enrich, m)?)?;
@@ -614,6 +616,29 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "AIMail kernel: ABI, capability surface and the contract entry points",
     )?;
     Ok(())
+}
+
+/// `email_summary`: the stored summary for the thread a message belongs to.
+///
+/// The two steps the SDK used to take (resolve the thread through the local meta, then read the
+/// thread document) are one call, so both SDKs cannot disagree about which file a summary lives in.
+#[pyfunction]
+fn tool_email_summary(address_dir: &str, message_id: &str) -> String {
+    aimail_tools::summary::read(std::path::Path::new(address_dir), message_id).to_string()
+}
+
+/// `set_email_summary`: store (or clear, with an empty summary) one thread's summary.
+///
+/// `at` is the caller's clock value, like every other document the kernel writes on a host's behalf.
+#[pyfunction]
+fn tool_set_email_summary(address_dir: &str, message_id: &str, summary: &str, at: &str) -> String {
+    aimail_tools::summary::write(
+        std::path::Path::new(address_dir),
+        message_id,
+        &serde_json::json!(summary),
+        at,
+    )
+    .to_string()
 }
 
 /// One gateway request through the kernel, normalised into the dict the SDKs return.

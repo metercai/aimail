@@ -2,7 +2,7 @@
 """Constants the kernel owns, mirrored for the Python side."""
 
 ABI_MAJOR = 1
-ABI_MINOR = 13
+ABI_MINOR = 14
 
 CAPABILITY_BITS = ("did-sign", "did-verify", "sealed-v1", "did-http-auth")
 

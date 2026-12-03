@@ -485,6 +485,29 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
     }
     serde_json::Value::Object(out).to_string()
 }
+/// `email_summary`: the stored summary for the thread a message belongs to.
+#[napi]
+pub fn tool_email_summary(address_dir: String, message_id: String) -> String {
+    aimail_tools::summary::read(std::path::Path::new(&address_dir), &message_id).to_string()
+}
+
+/// `set_email_summary`: store (or clear) one thread's summary. `at` is the caller's clock value.
+#[napi]
+pub fn tool_set_email_summary(
+    address_dir: String,
+    message_id: String,
+    summary: String,
+    at: String,
+) -> String {
+    aimail_tools::summary::write(
+        std::path::Path::new(&address_dir),
+        &message_id,
+        &serde_json::json!(summary),
+        &at,
+    )
+    .to_string()
+}
+
 /// One ledger line, rendered from the contract's template — the same names the Python binding takes.
 #[napi]
 pub fn ledger_line(name: String, fields_json: String) -> napi::Result<String> {

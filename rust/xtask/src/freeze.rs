@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 35] = [
+const FFI_EXPORTS: [&str; 37] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -319,6 +319,8 @@ const FFI_EXPORTS: [&str; 35] = [
     "search_mail_json",
     "sign_v1",
     "thread_root",
+    "tool_email_summary",
+    "tool_set_email_summary",
     "tool_spec_json",
     "write_binding_config_json",
     "write_binding_json",
@@ -528,7 +530,9 @@ fn versions(root: &Path) -> Finding {
     // evidence line instead of inventing one.
     // 13: `ledger_line` — the ledger templates were already the contract's; now a host can render one
     // instead of spelling it out (and drifting).
-    finding.expect("abi minor", "13", &minor.to_string());
+    // 14: the first two tool entries (`email_summary` read/write) — the tool semantics are the
+    // kernel's now, and each tool lands as one export.
+    finding.expect("abi minor", "14", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

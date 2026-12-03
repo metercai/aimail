@@ -100,11 +100,172 @@ pub fn read_envelope(thread_id: &str, thread_file: Option<&Value>) -> Value {
     json!({ "thread_id": thread_id, "summary": summary, "found": true })
 }
 
+/// The thread id a message belongs to: its local meta's `thread_id`, else the id itself.
+///
+/// Parity: `_resolve_thread_id`. A message this mailbox never recorded resolves to itself — the
+/// shipped behaviour, and the reason a "not found" answer can still name a thread.
+#[must_use]
+pub fn thread_id_of(address_dir: &std::path::Path, message_id: &str) -> String {
+    let mid = message_id.trim();
+    if mid.is_empty() {
+        return String::new();
+    }
+    let stored = aimail_store::meta::read(address_dir, mid)
+        .and_then(|document| {
+            document
+                .get("thread_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    aimail_store::meta::thread_id_of(Some(&stored), mid)
+}
+
+/// Read one thread's summary: `{thread_id, summary, found}`, the tool's envelope.
+///
+/// The two steps the host used to do — resolve the thread through the local meta, then read the
+/// thread document — are one call now, so the two SDKs cannot disagree about which file a message's
+/// summary lives in.
+#[must_use]
+pub fn read(address_dir: &std::path::Path, message_id: &str) -> serde_json::Value {
+    let thread_id = thread_id_of(address_dir, message_id);
+    let file = thread_file(address_dir, &thread_id);
+    read_envelope(&thread_id, file.as_ref())
+}
+
+/// Write (or delete) one thread's summary; the shipped envelope on every path.
+pub fn write(
+    address_dir: &std::path::Path,
+    message_id: &str,
+    summary: &serde_json::Value,
+    now: &str,
+) -> serde_json::Value {
+    let thread_id = thread_id_of(address_dir, message_id);
+    let action = match validate_write(message_id, summary, &thread_id, now) {
+        Ok(action) => action,
+        Err(refusal) => return refusal,
+    };
+    match action {
+        SummaryWrite::Delete { thread_id } => {
+            if let Some(path) = thread_path(address_dir, &thread_id) {
+                let _ = std::fs::remove_file(path);
+            }
+            json!({ "success": true })
+        }
+        SummaryWrite::Store {
+            thread_id,
+            summary,
+            updated_at,
+        } => {
+            let Some(path) = thread_path(address_dir, &thread_id) else {
+                return json!({ "success": false, "error": "Failed to store summary: no thread path" });
+            };
+            let document = json!({
+                "thread_id": thread_id,
+                "summary": summary,
+                "updated_at": updated_at,
+            });
+            let bytes = match serde_json::to_vec_pretty(&document) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    return json!({ "success": false, "error": format!("Failed to store summary: {error}") })
+                }
+            };
+            match aimail_store::private::write_text(&path, &bytes) {
+                Ok(_) => json!({ "success": true }),
+                Err(error) => {
+                    json!({ "success": false, "error": format!("Failed to store summary: {error}") })
+                }
+            }
+        }
+    }
+}
+
+fn thread_path(address_dir: &std::path::Path, thread_id: &str) -> Option<std::path::PathBuf> {
+    aimail_store::meta::thread_rel_path(thread_id).map(|relative| address_dir.join(relative))
+}
+
+fn thread_file(address_dir: &std::path::Path, thread_id: &str) -> Option<serde_json::Value> {
+    let path = thread_path(address_dir, thread_id)?;
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "aimail-summary-{tag}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("dirs");
+        dir
+    }
+
+    #[test]
+    fn write_then_read_round_trips_through_the_thread_document() {
+        let dir = temp_dir("roundtrip");
+        let written = write(&dir, "<m-1@x>", &json!("a summary"), "2026-12-03T00:00:00");
+        assert_eq!(written, json!({"success": true}));
+        // The thread document is where both SDKs keep it: `threads/<xx>/<id>.json`.
+        let path = dir.join(aimail_store::meta::thread_rel_path("m-1@x").expect("path"));
+        assert!(path.is_file(), "the summary lands in the thread document");
+        let read_back = read(&dir, "<m-1@x>");
+        // The id keeps its angle brackets in the envelope, exactly as `_resolve_thread_id` leaves it:
+        // the file path sanitises, the value does not.
+        assert_eq!(
+            read_back,
+            json!({"thread_id": "<m-1@x>", "summary": "a summary", "found": true})
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_empty_summary_deletes_the_thread_document_and_still_succeeds() {
+        let dir = temp_dir("delete");
+        assert_eq!(
+            write(&dir, "m-2@x", &json!("first"), "t0"),
+            json!({"success": true})
+        );
+        assert_eq!(
+            write(&dir, "m-2@x", &json!("   "), "t1"),
+            json!({"success": true})
+        );
+        let path = dir.join(aimail_store::meta::thread_rel_path("m-2@x").expect("path"));
+        assert!(
+            !path.is_file(),
+            "an empty summary means there is no summary"
+        );
+        assert_eq!(
+            read(&dir, "m-2@x")["found"],
+            json!(true),
+            "the message is still here"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_message_this_mailbox_never_saw_resolves_to_itself() {
+        let dir = temp_dir("unknown");
+        assert_eq!(
+            read(&dir, "never-seen@x"),
+            json!({"thread_id": "never-seen@x", "summary": "", "found": true}),
+            "the shipped fallback: an unknown id is its own thread"
+        );
+        assert_eq!(
+            read(&dir, ""),
+            json!({"thread_id": "", "summary": "", "found": false})
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_missing_message_id_is_refused_before_anything_else() {

@@ -123,6 +123,7 @@ dependencies = [
  "aimail-preprocess",
  "aimail-route",
  "aimail-store",
+ "aimail-tools",
  "aimail-transport",
  "aimail-types",
  "pyo3",
