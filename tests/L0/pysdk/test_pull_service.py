@@ -111,6 +111,24 @@ def test_stop_event_ends_the_loop_without_delivering():
     assert stats["acked"] == 0
 
 
+def test_a_repeated_id_is_offered_once_and_a_declined_one_comes_back():
+    # The kernel keeps the `seen` set the old loops had: a gateway that re-offers an id must not make
+    # the host see the same mail twice, and a skip must leave the id eligible again.
+    seen = []
+
+    def on_email(delivery):
+        seen.append(delivery["id"])
+        return {"status": "skip", "reason": "paused"} if len(seen) == 1 else None
+
+    # Round 1: id 1 twice (one offer). Round 2: id 1 again (comes back after the skip).
+    service = scripted(mail(1), mail(1), mail(1))
+    stats = client().start_polling(on_email, max_rounds=5, _service=service)
+
+    assert seen == [1, 1], "the duplicate offer was dropped, the declined id returned"
+    assert stats["skipped"] == 1
+    assert stats["acked"] == 1
+
+
 def test_max_rounds_bounds_the_loop():
     stats = client().start_polling(lambda delivery: None, max_rounds=1, _service=scripted())
     assert stats["acked"] == 0
