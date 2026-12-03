@@ -121,53 +121,23 @@ def test_install_agent_skill_custom_subdir(tmp_path):
 
 # ── 3. one-call runtime ────────────────────────────────────────────────────
 
-def test_start_agent_level_defaults_to_the_shared_inbound_chain(monkeypatch):
+def test_start_agent_level_hands_the_kernel_payload_to_the_host(monkeypatch):
     cfg = _binding(SID, ADDR)
-    seen = {}
+    got = {}
 
-    def fake_process(payload, headers):
-        seen["payload"], seen["headers"] = payload, headers
-        return {"ok": True}
-
-    monkeypatch.setattr(base, "process_inbound_mail", fake_process)
     client = FakeClient(feed={"body": {"subject": "hi"}, "headers": {"x": "1"}})
 
-    rt = A.start_agent_level(client_for=lambda _cfg: client, log=lambda _l: None)
+    rt = A.start_agent_level(
+        on_agent=lambda enriched, cfg, mail: got.update(enriched=enriched, mail=mail),
+        client_for=lambda _cfg: client, log=lambda _l: None)
 
     assert rt["skill"] is None
     assert len(rt["handles"]) == 1
     assert [t["name"] for t in rt["tools"]] == [t["name"] for t in A.agent_toolset()]
-    # default inbound chain = the shared pipeline (same one push feeds)
-    assert seen["payload"] == {"subject": "hi"}
+    # The payload arrives as the kernel produced it: the host enriches nothing.
+    assert got["enriched"] == {"subject": "hi"}
     # activation-grade context injection, so module-level tools work
     assert base._load_profile_config() == cfg
-    for h in rt["handles"]:
-        h.stop()
-
-
-def test_default_chain_hands_enriched_to_on_agent(monkeypatch):
-    """The SDK runs the shared pipeline; the host only gets the enriched turn."""
-    _binding(SID, ADDR)
-    monkeypatch.setattr(base, "process_inbound_mail",
-                        lambda payload, headers: {"message_id": "m-1"})
-    got = {}
-    client = FakeClient(feed={"body": {}, "headers": {}})
-    rt = A.start_agent_level(
-        on_agent=lambda enriched, cfg, mail: got.update(enriched=enriched),
-        client_for=lambda _cfg: client, log=lambda _l: None)
-    assert got["enriched"] == {"message_id": "m-1"}
-    for h in rt["handles"]:
-        h.stop()
-
-
-def test_default_chain_skips_the_turn_when_the_pipeline_consumed_the_frame(monkeypatch):
-    _binding(SID, ADDR)
-    monkeypatch.setattr(base, "process_inbound_mail", lambda payload, headers: None)
-    calls = []
-    client = FakeClient(feed={"body": {}, "headers": {}})
-    rt = A.start_agent_level(on_agent=lambda *a: calls.append(a),
-                             client_for=lambda _cfg: client, log=lambda _l: None)
-    assert calls == []
     for h in rt["handles"]:
         h.stop()
 

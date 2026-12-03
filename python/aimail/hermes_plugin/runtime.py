@@ -19,7 +19,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
-import aimail_base as _base
 from v2 import binding as _binding
 from v2 import outbound as _outbound
 from v2 import system_pull as _system_pull
@@ -116,31 +115,26 @@ class HermesRuntime:
         routed_profile = _identity.route_profile(address, self._ctx)
         routed_workspace = _identity.profile_home(routed_profile, self._ctx)
         cur_anchor = _thread.anchor_of(address, routed_workspace)
-        edge = _thread.resolve_session(
-            aimail_dir=_identity.mail_dir_for(address),
-            root=root, current_anchor=cur_anchor,
-            session_id_fn=lambda: _thread.chat_id_for(root, cur_anchor))
-        chat_id = edge["session_id"]
-        if edge["kind"] == "anchor-moved":
+        # The kernel decided the session (E1/E2) and, when the thread's edge lived in another anchor,
+        # abandoned it and allocated a fresh one. hermes names its sessions after the thread, so that
+        # derived id is the fallback when the kernel has no store to decide with.
+        chat_id = str(mail.get("session_id") or "") or _thread.chat_id_for(root, cur_anchor)
+        if str(mail.get("resolution") or "") == "anchor-moved":
             self._log("[aimail-hermes] anchor-moved: thread %s belongs to another profile — "
-                      "edge=thread from=%s to=%s (contract §9.2 I2)"
-                      % (root or "(none)", edge["moved_from"][:12], (cur_anchor or "")[:12]))
+                      "re-ranked inside %s (contract §9.2 I2)"
+                      % (root or "(none)", (cur_anchor or "")[:12]))
             self._log("[aimail-hermes] %s -> profile %s (workspace %s)"
                       % (address, routed_profile, routed_workspace))
             try:
                 from v2 import events as _events
                 _events.log_event(address, "anchor", edge="thread", moved=True,
-                                  moved_from=edge["moved_from"][:16], anchor=cur_anchor[:16])
+                                  moved_from=str(mail.get("moved_from") or "")[:16],
+                                  anchor=cur_anchor[:16])
             except Exception:  # noqa: BLE001
                 pass
 
-        enriched = _base.process_inbound_mail(payload, headers)
-        if enriched is None:
-            # The pipeline consumed the frame (ping/pong): handled, no session, and the
-            # delivery must NOT be re-fetched forever.
-            self._log("[aimail-hermes] %s: consumed by the inbound pipeline (no session)"
-                      % (mail.get("email") or cfg.get("email") or ""))
-            return _binding.accepted_result("consumed-by-pipeline")
+        # The kernel preprocessed the payload and consumed any control frame (ping/pong).
+        enriched = payload
 
         text = render_inbound(enriched)
         accepted = self._bridge.deliver(

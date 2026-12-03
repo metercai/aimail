@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-03 | v56 | 第 3 步 py 收尾：删 `process_inbound_mail`/`preprocess_mail_payload`（306 行）/`handle_ping_pong`/`send_pong`/`_log_ping_event`/`v2/thread.py::resolve_session`，两个插件与 `aimail_agent` 改吃内核 payload 与 `session_id`/`resolution`；补 `moved_from` 字段（两绑定 + parseStep + 投递字典）供宿主证据行 → ABI **1.12**。py-core 6961→**6489**、L4 41→**35**、pytest 335；freeze 7 面 hold、L0 PASS |
 | 2026-12-03 | v55 | 修一个静默回归：**内核吞掉 ping 之后没人回 pong**（py 的 `send_pong` 只在被删的链里、ts 一直没有）。`Link` 增加 `send`（keepalive 的回复半边，宿主看不见这封信，只能由内核回）、`Intercepted::Ping` 带 `reply_to`、`HttpLink` 走签名的 `POST /api/v1/send`，脚本 link 记录并可用 `link_sends()` 断言；新增用例（永不 Deliver + intercepted=1 + pong 主题/收件人 + ledger）。transport 91→**92**；无 FFI/ABI 变更；L0 PASS |
 | 2026-12-03 | v54 | 第 3 步收尾：**三个宿主都只做映射+投递**——openclaw 的 `session_key` 归属定案（宿主选、内核记；`PullDeliveryResult.accepted.session_id` 回传实际用的 key）、pi 只 `sendUserMessage`；**删宿主两套链**：`processInboundMail` 及专属 helper、`runtime/routing.ts`、`runtime/session-router.ts` 与其用例，`threadRoot` 改调内核。ts-core 7001→**6433**、ts-runtime 473→209、ts-hosts 4482→4409、L4 45→**41**；vitest 383+14；L0 PASS |
 | 2026-12-03 | v53 | 第 3 步上段：**dsh 只做映射+投递**（删 `processInboundMail`/`decideInboundDelivery` 调用，消费 `step.session_id/resolution/thread_root`；`_role_prompt` 由内核写进 payload）；顺带修掉**两个绑定 key 拼写不同**的契约裂缝（napi 输出 camelCase、pyo3 snake_case ⇒ ts 侧每处强转都读到 `undefined`，id 变 0、会话 id 从不回传）——统一为 snake_case，新增 `parseStep` 与一条防回归用例。ts-core 7042→**7001**、ts-hosts 4488→4482、L4 47→**45**；pi/openclaw 留案（会话模型不同，见证据） |

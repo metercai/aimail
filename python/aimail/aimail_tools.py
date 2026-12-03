@@ -701,6 +701,7 @@ class _GatewayClient:
                 "headers": {},
                 "body": payload,
                 "session_id": step.get("session_id", ""),
+                "moved_from": step.get("moved_from") or "",
                 "resolution": step.get("resolution", ""),
                 "attachments": step.get("attachments") or [],
                 "attachments_md": step.get("attachments_md") or [],

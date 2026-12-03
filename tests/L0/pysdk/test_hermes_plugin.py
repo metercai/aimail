@@ -329,18 +329,6 @@ def test_runtime_raises_when_host_refuses_so_nothing_is_acked(home):
                         "body": {"subject": "s", "body": "b", "message_id": "<m2@x>"}})
 
 
-def test_runtime_consumed_pipeline_is_accepted_without_a_session(home, monkeypatch):
-    """ping/pong is handled by the pipeline: accepted (no re-fetch), but no session."""
-    bridge = FakeBridge()
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
-    monkeypatch.setattr("hermes_plugin.runtime._base.process_inbound_mail",
-                        lambda payload, headers: None)
-    result = rt.deliver({}, {"id": 3, "email": "a@test.local", "headers": {},
-                             "body": {"subject": "ping", "body": "ping"}})
-    assert result["status"] == "accepted"
-    assert bridge.calls == []
-
-
 def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
     bridge = FakeBridge()
     rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)

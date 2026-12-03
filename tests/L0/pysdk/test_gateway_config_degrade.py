@@ -33,30 +33,6 @@ def test_gateway_config_unresolvable_returns_none(tmp_path, monkeypatch):
     assert ab._load_gateway_config() is None
 
 
-def test_inbound_preprocessing_degrades_but_still_processes(tmp_path, monkeypatch):
-    _bare(tmp_path, monkeypatch)
-    role_dir = tmp_path / "systems" / SYSTEM_ID / "board" / "role_prompt"
-    role_dir.mkdir(parents=True, exist_ok=True)
-    (role_dir / "whoami.md").write_text("asker: {{INQUIRY_SENDER}}", encoding="utf-8")
-
-    # Key: do not raise RuntimeError (previously B1 step calling config parser without args would directly blow up the entire inbound)
-    r = ab.preprocess_mail_payload(
-        {
-            "mail_id": "m-1",
-            "message_id": "<mid-1@token.tm>",
-            "subject": "[WHOAMI] who are you",
-            "body": "who are you",
-            "to": [AGENT_EMAIL],
-            "from": "boss@corp.com",
-        },
-        {},
-    )
-
-    assert r is not None
-    assert r["_whoami_prompt"] == "asker: boss@corp.com"
-    assert "_preprocess_error" not in r
-
-
 def test_check_profile_pointer_flags_missing_then_ok(tmp_path, monkeypatch):
     _bare(tmp_path, monkeypatch)
     assert ab.check_profile_pointer() is False

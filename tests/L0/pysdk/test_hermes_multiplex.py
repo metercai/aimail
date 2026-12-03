@@ -54,10 +54,17 @@ class Bridge:
         return self.accepted
 
 
-def _deliver(rt, address, message_id="<m1@ext>"):
+def _deliver(rt, address, message_id="<m1@ext>", **route):
+    """One kernel delivery, as the pull loop hands it over.
+
+    `route` carries what the kernel decided (`session_id`, `resolution`, `moved_from`); a test that
+    wants the host's reaction to a routed move must say so, because the host no longer decides it.
+    """
     payload = {"subject": "Hi", "from": "x@ext", "body": "b", "message_id": message_id}
-    return rt.deliver({"email": address, "gateway_url": "http://gw"},
-                      {"id": 1, "email": address, "headers": {}, "body": payload})
+    mail = {"id": 1, "email": address, "headers": {}, "body": payload,
+            "session_id": "", "resolution": "new", "moved_from": ""}
+    mail.update(route)
+    return rt.deliver({"email": address, "gateway_url": "http://gw"}, mail)
 
 
 def test_asid_is_the_machines_not_the_profiles(machine):
@@ -114,8 +121,10 @@ def test_a_route_change_is_an_anchor_move(machine, monkeypatch):
         "    - {platform: aimail, user_id: owner@test.local, profile: l2b}\n", encoding="utf-8")
     bridge = Bridge()
     rt2 = HermesRuntime(bridge, agent_home=str(machine), agent_system_id="asid_x")
-    # Same thread root (the mail is a reply in that thread), new workspace.
-    _deliver(rt2, address, "<m1@ext>")
+    # Same thread root (the mail is a reply in that thread), new workspace: the kernel abandons the
+    # old edge and says so — the host's job is to record the marker, not to notice the move.
+    _deliver(rt2, address, "<m1@ext>", resolution="anchor-moved",
+             moved_from="deadbeefdeadbeef")
     assert bridge.calls[0]["chat_id"] != first, "a routed move must not reuse the old workspace's session"
 
     ledger = machine / "aimail"

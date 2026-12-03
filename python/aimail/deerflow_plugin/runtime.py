@@ -216,33 +216,31 @@ class DeerFlowRuntime:
         root = _outbound.resolve_root(payload, headers, _outbound.binding_dir(cfg))
         gateway_system_id = str(cfg.get("system_id") or "")
         address = str(cfg.get("email") or mail.get("email") or "")
-        # ── anchor of THIS delivery (contract §9.2 I2 / §16 C16) ────────────────────────────────
-        # The thread's session belongs to the anchor it was created under. If the binding's anchor
-        # changed (address moved to another workspace), the edge is abandoned, the mail is re-ranked
-        # inside the CURRENT anchor and the abandonment is recorded — a silent re-rank would be
-        # indistinguishable from "there never was a thread".
+        # ── the route the kernel decided (contract §9.2 I2 / §16 C16 / §9.3 C17) ─────────────
+        # `mail` is the kernel's delivery: it already resolved the binding, the pause flag, the
+        # thread's session and — when the thread's edge lived in another anchor — abandoned that edge
+        # and allocated a fresh one (`resolution: "anchor-moved"`). This plugin places the mail; it
+        # no longer re-derives any of it.
         cur_anchor = _thread.anchor_of(address, self.workspace_path)
-        edge = _thread.resolve_session(
-            aimail_dir=_base.aimail_log_path(address).parent / "mail",
-            root=root, current_anchor=cur_anchor,
-            session_id_fn=lambda: _thread.thread_id_for(
-                gateway_system_id, address, root, cur_anchor))
-        thread_id = edge["session_id"]
-        if edge["kind"] == "anchor-moved":
+        thread_id = str(mail.get("session_id") or "")
+        if not thread_id:
+            thread_id = _thread.thread_id_for(
+                gateway_system_id, address, root, cur_anchor)
+        if str(mail.get("resolution") or "") == "anchor-moved":
             self._log("[aimail-deerflow] anchor-moved: thread %s belongs to another anchor — "
-                      "edge=thread from=%s to=%s (contract §9.2 I2)"
-                      % (root or "(none)", edge["moved_from"][:12], (cur_anchor or "")[:12]))
+                      "re-ranked inside %s (contract §9.2 I2)"
+                      % (root or "(none)", (cur_anchor or "")[:12]))
             try:
                 from v2 import events as _events
                 _events.log_event(address, "anchor", edge="thread", moved=True,
-                                  moved_from=edge["moved_from"][:16], anchor=cur_anchor[:16])
+                                  moved_from=str(mail.get("moved_from") or "")[:16],
+                                  anchor=cur_anchor[:16])
             except Exception:  # noqa: BLE001 — the ledger must never break delivery
                 pass
 
-        enriched = _base.process_inbound_mail(payload, headers)
-        if enriched is None:
-            self._log("[aimail-deerflow] %s: consumed by the inbound pipeline (no run)" % address)
-            return _binding.accepted_result("consumed-by-pipeline")
+        # The kernel preprocessed the payload (persona, recipients, profiles, thread summary,
+        # attachments, role prompt) and consumed any control frame: there is nothing to enrich here.
+        enriched = payload
 
         # C17 §9.3: ask BEFORE re-creating whether the thread is still there. The create below is
         # idempotent, so without this probe the plugin cannot tell "re-attached after the session was

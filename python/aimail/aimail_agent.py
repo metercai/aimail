@@ -99,7 +99,7 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
 
     - ``skills_dir``: when given, install the shipped skill there first.
     - ``on_agent(enriched, cfg, mail)``: your agent turn. Used by the default
-      inbound chain: the SDK runs the shared pipeline (``process_inbound_mail``)
+      inbound chain: the kernel preprocesses and routes; this hands the payload to ``on_agent``
       and hands the enriched payload to you; ping/pong frames never reach it.
     - ``on_email(cfg, mail)``: raw-delivery escape hatch (no preprocessing).
     - **Hot-add**: the runtime starts fine with zero bindings (that is the normal
@@ -129,12 +129,12 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
     deliver = on_email
     if deliver is None:
         def _default_inbound(cfg, mail):
-            enriched = base.process_inbound_mail(mail.get("body") or {},
-                                                 mail.get("headers") or {})
-            # None = the pipeline consumed the frame (ping/pong): no agent turn.
-            if enriched is not None and on_agent is not None:
-                return on_agent(enriched, cfg, mail)
-            return enriched
+            # The kernel preprocessed the payload and consumed any control frame before this call:
+            # there is nothing left to enrich here, and a ping/pong never reaches a host.
+            payload = mail.get("body") or {}
+            if on_agent is not None:
+                return on_agent(payload, cfg, mail)
+            return payload
         deliver = _default_inbound
 
     handles: list = []

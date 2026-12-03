@@ -268,6 +268,8 @@ export interface KernelDelivery {
   sessionId: string
   /** `new` | `direct` | `followup` | the anchor was abandoned */
   resolution: string
+  /** The abandoned anchor, when `resolution` says one was (`""` otherwise). */
+  movedFrom: string
   /** The thread root the kernel resolved. */
   threadRoot: string
   /** Attachments that were saved locally, as absolute paths. */
@@ -312,6 +314,7 @@ export function parseStep(json: string): KernelStep {
       payload: (raw['payload'] ?? {}) as Record<string, unknown>,
       sessionId: text('session_id'),
       resolution: text('resolution') || 'new',
+      movedFrom: text('moved_from'),
       threadRoot: text('thread_root'),
       attachments: Array.isArray(raw['attachments']) ? (raw['attachments'] as string[]) : [],
       attachmentsMd: Array.isArray(raw['attachments_md']) ? (raw['attachments_md'] as unknown[]) : [],

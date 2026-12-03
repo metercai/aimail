@@ -523,7 +523,9 @@ fn versions(root: &Path) -> Finding {
     // answers `(status, bytes)` — both additive, so one more minor.
     // 11: `RouteDecision` gained `Direct` (E1) and `RouteInput` the two facts it needs — an added
     // variant and added inputs, which every consumer already tolerates.
-    finding.expect("abi minor", "11", &minor.to_string());
+    // 12: the delivery JSON gained `moved_from`, so a host can name the abandoned anchor in its own
+    // evidence line instead of inventing one.
+    finding.expect("abi minor", "12", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

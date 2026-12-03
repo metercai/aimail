@@ -210,18 +210,6 @@ def test_deliver_raises_when_the_run_is_refused(home, monkeypatch):
         rt.deliver(cfg, {"id": 8, "email": "a@test.local", "headers": {}, "body": {"message_id": "<m@x>"}})
 
 
-def test_consumed_pipeline_is_accepted_without_a_run(home, monkeypatch):
-    cfg = _seed(home, monkeypatch)
-    calls = []
-    monkeypatch.setattr("deerflow_plugin.runtime._post",
-                        lambda *a, **k: calls.append(a) or (200, {}))
-    monkeypatch.setattr("deerflow_plugin.runtime._base.process_inbound_mail",
-                        lambda payload, headers: None)
-    rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
-    res = rt.deliver(cfg, {"id": 9, "email": "a@test.local", "headers": {}, "body": {"message_id": "<p@x>"}})
-    assert res["status"] == "accepted" and calls == []
-
-
 def test_render_inbound_marks_external_provenance():
     text = render_inbound({"subject": "s", "from": "x@ext", "body": "b"})
     assert text.startswith("[AIMail inbound]") and text.rstrip().endswith("b")

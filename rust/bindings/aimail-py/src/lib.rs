@@ -796,6 +796,7 @@ impl PullService {
                     "message_id": envelope.message_id,
                     "session_id": route.session_id,
                     "resolution": route.resolution,
+                    "moved_from": route.moved_from,
                     "thread_root": route.thread_root,
                     "payload": envelope.payload,
                     "recipients_text": envelope.recipients_text,

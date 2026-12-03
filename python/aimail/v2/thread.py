@@ -165,35 +165,3 @@ def write_anchor(aimail_dir: Any, root: str, session_id: str, anchor: str,
         pass
 
 
-def resolve_session(*, aimail_dir: Any, root: str, current_anchor: str,
-                    session_id_fn) -> Dict[str, Any]:
-    """Which session may this delivery use, and was an edge abandoned?
-
-    Returns ``{kind: new|followup|anchor-moved, session_id, moved_from, anchor}``:
-
-    * no record              → ``new``; the caller's id is recorded under the current anchor.
-    * record, same anchor    → ``followup`` with the RECORDED id (upgrade-safe: an id created before
-                                anchors existed keeps working).
-    * record, other anchor   → ``anchor-moved``: the edge is abandoned, a fresh id for the CURRENT
-                                anchor is returned, and the old session is never touched again.
-    * host without workspace → empty anchor: no second anchor exists, so the recorded id is reused
-                                and nothing is ever reported as moved.
-    """
-    session_id_fn = session_id_fn or (lambda: "")
-    rec = read_anchor(aimail_dir, root)
-    prev = str(rec.get("anchor") or "").strip()
-    prev_sid = str(rec.get("session_id") or "").strip()
-    if not current_anchor:
-        sid = prev_sid or session_id_fn()
-        write_anchor(aimail_dir, root, sid, prev)
-        return {"kind": "followup" if prev_sid else "new", "session_id": sid,
-                "moved_from": "", "anchor": prev}
-    if not prev or prev == current_anchor:
-        sid = prev_sid if (prev == current_anchor and prev_sid) else session_id_fn()
-        write_anchor(aimail_dir, root, sid, current_anchor)
-        return {"kind": "followup" if (prev == current_anchor and prev_sid) else "new",
-                "session_id": sid, "moved_from": "", "anchor": current_anchor}
-    sid = session_id_fn()
-    write_anchor(aimail_dir, root, sid, current_anchor)
-    return {"kind": "anchor-moved", "session_id": sid, "moved_from": prev,
-            "anchor": current_anchor}
