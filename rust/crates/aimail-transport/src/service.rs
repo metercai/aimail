@@ -422,6 +422,8 @@ pub struct ServiceStats {
     pub failed: u64,
     /// Control mail consumed without reaching an agent (pings, pongs).
     pub intercepted: u64,
+    /// Rounds the gateway failed (transport errors, not host failures).
+    pub round_errors: u64,
 }
 
 /// What a finished round owes the state machine.
@@ -445,6 +447,7 @@ pub struct PullService<L: Link> {
     owed: Option<Owed>,
     landed: Vec<u64>,
     in_flight: Option<u64>,
+    seen: std::collections::BTreeSet<u64>,
     started: bool,
     tick_after_idle: bool,
     stopped: Option<(&'static str, bool)>,
@@ -481,6 +484,7 @@ impl<L: Link> PullService<L> {
             owed: None,
             landed: Vec::new(),
             in_flight: None,
+            seen: std::collections::BTreeSet::new(),
             started: false,
             tick_after_idle: false,
             stopped: None,
@@ -528,7 +532,10 @@ impl<L: Link> PullService<L> {
                 self.pending
                     .extend(self.machine.on(Event::Tick { monotonic_ms: now }, now));
             }
-            if let Some(delivery) = self.queue.pop_front() {
+            while let Some(delivery) = self.queue.pop_front() {
+                if !self.seen.insert(delivery.handle()) {
+                    continue; // already offered in this run and not declined
+                }
                 // Routing happens before the host sees anything: a paused address or a foreign mailbox
                 // is answered here, with no round-trip. The session id for a *new* thread is the host's
                 // to create, so `fresh_session` hands back an empty one and `record_session` stores the
@@ -554,6 +561,7 @@ impl<L: Link> PullService<L> {
                         };
                     }
                     Err(skip) => {
+                        self.seen.remove(&delivery.handle());
                         self.stats.skipped = self.stats.skipped.saturating_add(1);
                         self.lines.push(format!("skip {}", skip.token()));
                         continue;
@@ -633,8 +641,14 @@ impl<L: Link> PullService<L> {
             // Deliberate decline (paused / unknown target): the mail stays pending server-side and is
             // offered again next round — never acked, or it would be lost.
             self.stats.skipped = self.stats.skipped.saturating_add(1);
+            if let Some(id) = self.in_flight.take() {
+                self.seen.remove(&id);
+            }
         } else {
             self.stats.failed = self.stats.failed.saturating_add(1);
+            if let Some(id) = self.in_flight.take() {
+                self.seen.remove(&id);
+            }
         }
     }
 
@@ -982,6 +996,9 @@ impl<L: Link> PullService<L> {
                         self.pending.extend(self.machine.on(Event::PollEmpty, now));
                     }
                     PollAnswer::Failed { reason, auth } => {
+                        if !auth {
+                            self.stats.round_errors = self.stats.round_errors.saturating_add(1);
+                        }
                         let now = self.now_ms();
                         self.pending
                             .extend(self.machine.on(Event::PollFailed { reason, auth }, now));
@@ -1914,6 +1931,45 @@ mod scenarios {
             threads[0], threads[1],
             "the downloads must overlap, not queue behind each other"
         );
+    }
+
+    #[test]
+    fn an_id_already_offered_is_not_offered_twice_but_a_declined_one_comes_back() {
+        let script = Script::new();
+        // The script serves its polls last-pushed first: push them in reverse.
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(2), mail(2)],
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail(1), mail(1)],
+        });
+        let mut service = PullService::new(poll_config(), script);
+
+        // First offer lands, the duplicate is dropped, the second mail is skipped, and the skipped id
+        // comes back on the next round (the shipped `seen` semantics).
+        let first = match service.advance() {
+            Step::Deliver { delivery } => delivery.0.delivery_id,
+            other => panic!("expected a delivery, got {other:?}"),
+        };
+        assert_eq!(first, 1);
+        service.feed(&HostVerdict::Accepted {
+            detail: String::new(),
+        });
+
+        let second = match service.advance() {
+            Step::Deliver { delivery } => delivery.0.delivery_id,
+            other => panic!("expected a delivery, got {other:?}"),
+        };
+        assert_eq!(second, 2, "the duplicate id 1 was not offered again");
+        service.feed(&HostVerdict::Skipped {
+            reason: "paused".into(),
+        });
+
+        let third = match service.advance() {
+            Step::Deliver { delivery } => delivery.0.delivery_id,
+            other => panic!("expected the skipped id to come back, got {other:?}"),
+        };
+        assert_eq!(third, 2);
     }
 
     #[test]

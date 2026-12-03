@@ -956,6 +956,7 @@ impl PullService {
             "skipped": stats.skipped,
             "failed": stats.failed,
             "intercepted": stats.intercepted,
+            "round_errors": stats.round_errors,
         })
         .to_string()
     }
