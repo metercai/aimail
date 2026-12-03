@@ -11,8 +11,6 @@ import time
 import hmac
 import hashlib
 import threading
-import urllib.error
-import urllib.request
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Callable, Dict, List
@@ -2329,34 +2327,26 @@ def replay_inbound_delivery(cfg, mail: dict, url: str, secret: str,
     # gateway never sees it, so it is host wiring, not contract transport. The gateway-facing v1
     # signature is the kernel's (`_ffi.compute_api_signature`).
     sig = hmac.new(str(secret).encode(), body, hashlib.sha256).hexdigest()  # carrier-allowed: host webhook, not gateway
-    req = urllib.request.Request(
-        url, data=body, method="POST",
-        headers={"Content-Type": "application/json; charset=utf-8",
-                 "X-AIMail-Email": str(mail.get("email", "")),
-                 "X-Webhook-Signature": sig})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            code, raw = int(resp.status), resp.read()
-    except urllib.error.HTTPError as e:  # noqa: PERF203 — explicit classification, do not swallow diagnostics
-        detail = ""
-        try:
-            detail = e.read().decode("utf-8", "replace")[:200]
-        except Exception:
-            pass
-        raise RuntimeError("inbound replay rejected: HTTP %s %s %s"
-                           % (e.code, e.reason, detail)) from e
-    except Exception as e:
+        code, raw = _ffi.http_request_bytes(
+            "", "POST", url, body,
+            json.dumps({"Content-Type": "application/json; charset=utf-8",
+                        "X-AIMail-Email": str(mail.get("email", "")),
+                        "X-Webhook-Signature": sig}),
+            int(float(timeout or 15.0) * 1000))
+    except Exception as e:  # noqa: PERF203 — explicit classification, do not swallow diagnostics
         raise RuntimeError("inbound replay failed (%s: %s)" % (e.__class__.__name__, e)) from e
+    text = raw.decode("utf-8", "replace")
     try:
-        data = json.loads(raw.decode("utf-8", "replace"))
+        data = json.loads(text)
     except Exception:
         data = {}
     status = data.get("status") if isinstance(data, dict) else ""
     if code >= 300:
-        raise RuntimeError("inbound replay rejected: HTTP %d %s" % (code, raw[:200]))
+        raise RuntimeError("inbound replay rejected: HTTP %d %s" % (code, text[:200]))
     if status in ("no_agent", "no_local_config"):
         raise RuntimeError("inbound replay not delivered: status=%s %s"
-                           % (status, raw[:200]))
+                           % (status, text[:200]))
     return {"status": code, "remote": data}
 
 

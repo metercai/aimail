@@ -1,7 +1,7 @@
 /**
  * Task 4 contract tests: X-AIMail-Agent header, whitelist `whitelisted`
  * field, contact search `results` + ambiguous semantics.
- * Fetch is stubbed to return the REAL gateway response shapes
+ * Gateway answers come from a kernel stub (`test/helpers/kernel.ts`), in the REAL response shapes
  * (verified against aimail-gateway src/core/api/http.rs):
  *   - GET /whitelists/check  → {whitelisted, domain_addr, value, direction}
  *   - GET /contacts?name=    → {results: [{address, profile}]}
@@ -14,6 +14,7 @@ import * as path from 'node:path'
 import { sendMail, manageContacts, contactProfile, setAgentIdentity } from '../../src/core/tools.js'
 import { GatewayClient } from '../../src/core/gateway.js'
 import { cleanAddr } from '../../src/core/config.js'
+import { stubKernel, type KernelStub } from '../helpers/kernel.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
@@ -33,27 +34,8 @@ async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
   await fs.writeFile(path.join(dir, 'agentmail.json'), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 })
 }
 
-type Route = string
-function stubFetch(routes: Record<Route, [number, Record<string, unknown>]>): {
-  calls: Array<{ url: string; body?: Record<string, unknown> }>
-  restore: () => void
-} {
-  const calls: Array<{ url: string; body?: Record<string, unknown> }> = []
-  const mock = vi.fn(async (url: string, init?: RequestInit) => {
-    const u = String(url)
-    calls.push({
-      url: u,
-      body: init?.body ? JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)) : undefined,
-    })
-    for (const [route, [status, payload]] of Object.entries(routes)) {
-      if (u.includes(route)) {
-        return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } })
-      }
-    }
-    return new Response('{}', { status: 200 })
-  })
-  vi.stubGlobal('fetch', mock)
-  return { calls, restore: () => vi.unstubAllGlobals() }
+function stubFetch(routes: Record<string, [number, Record<string, unknown>]>): KernelStub {
+  return stubKernel(routes)
 }
 
 beforeAll(async () => {
@@ -70,7 +52,6 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
-  vi.unstubAllGlobals()
   await fs.rm(home, { recursive: true, force: true })
   delete process.env.AIMAIL_HOME
 })

@@ -7,12 +7,9 @@ import re
 import subprocess
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Optional, Dict, List, Any, Union, Callable
 from datetime import datetime, timezone
-import urllib.request
-import urllib.error
 
 from aimail_base import _load_profile_config, list_personas
 import aimail_contract as _contract   # agent-side contract constants (pointer file name, etc., single source of truth)
@@ -43,13 +40,6 @@ def _audit(email: str, event: str, **fields) -> None:
         pass
 _TOOLSET = "agentmail"
 
-# Stable-per-process client identity for the gateway single-slot mailbox
-# lock (RFC 4122 v4). Generated ONCE per process; the gateway treats it as
-# an opaque, equality-compared string — first connection wins, the same id
-# re-acquires (rotation / reconnect), a different id gets 409 occupied.
-# Three-client parity: bridge `client_id()` (sha2-derived), TS
-# `_clientId` (crypto.randomUUID).
-_CLIENT_ID = uuid.uuid4().hex
 
 
 def _poll_sleep(seconds: float, stop_event: Optional[threading.Event] = None) -> None:
@@ -199,48 +189,32 @@ class _GatewayClient:
         raw_body: Optional[bytes] = None,
         headers: Optional[dict] = None,
     ) -> dict:
-        """Make an HTTP request to the gateway API. Returns parsed JSON or error dict."""
-        url = f"{self.gateway_url}{path}"
-        req_headers = {"Accept": "application/json"}
+        """One gateway call, through the kernel's client.
 
+        Everything the old ``urlopen`` block did by hand — the JSON envelope, the array wrap, the
+        "status is authoritative" rule, the 30 s budget, the process client id — is
+        ``aimail-transport::http``'s now, so the answer here is the reply the kernel normalised.
+        """
         data = None
         if raw_body is not None:
             data = raw_body
         elif body is not None:
             data = json.dumps(body).encode("utf-8")
-            req_headers.setdefault("Content-Type", "application/json")
 
         # v1 API signature (raw key stays offline).
-        req_headers.update(self._signed_headers(method, path, data))
-        # Single-slot client identity (stable per process — parity bridge/TS).
-        req_headers["X-Aimail-Client"] = _CLIENT_ID
+        req_headers = self._signed_headers(method, path, data)
         if headers:
             req_headers.update(headers)
-
-        try:
-            req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
-                status = resp.status
-                try:
-                    parsed = json.loads(resp_body)
-                    # Handle JSON arrays -- wrap into {"data": [...]}
-                    if isinstance(parsed, list):
-                        return {"status": status, "data": parsed}
-                    # Don't let response body overwrite HTTP status
-                    parsed.pop("status", None)
-                    return {"status": status, **parsed}
-                except json.JSONDecodeError:
-                    return {"status": status, "body": resp_body}
-        except urllib.error.HTTPError as e:
-            try:
-                err_body = json.loads(e.read().decode("utf-8"))
-                err_body.pop("status", None)
-            except Exception:
-                err_body = {"error": str(e)}
-            return {"status": e.code, "error": str(e), **err_body}
-        except Exception as e:
-            return {"status": 0, "error": str(e)}
+        return json.loads(
+            _ffi.http_request(
+                self.gateway_url,
+                method,
+                path,
+                data,
+                json.dumps(req_headers),
+                int(float(self.timeout or 30) * 1000),
+            )
+        )
 
     # ── Send API ────────────────────────────────────────────────
 
@@ -310,18 +284,22 @@ class _GatewayClient:
     def download_attachment(self, attachment_id: str) -> Optional[bytes]:
         """GET /api/v1/attachments/{id} -- download attachment bytes."""
         path = f"/api/v1/attachments/{attachment_id}"
-        url = f"{self.gateway_url}{path}"
-        req_headers = dict(self._signed_headers("GET", path, None))
-        req = urllib.request.Request(
-            url,
-            headers=req_headers,
-        )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return resp.read()
+            status, payload = _ffi.http_request_bytes(
+                self.gateway_url,
+                "GET",
+                path,
+                None,
+                json.dumps(dict(self._signed_headers("GET", path, None))),
+                int(float(self.timeout or 30) * 1000),
+            )
         except Exception as e:
             logger.error("download_attachment(%s) failed: %s", attachment_id, e)
             return None
+        if not 200 <= status < 300:
+            logger.error("download_attachment(%s) failed: HTTP %d", attachment_id, status)
+            return None
+        return payload
 
 
 

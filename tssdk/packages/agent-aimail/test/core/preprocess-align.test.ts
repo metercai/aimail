@@ -22,11 +22,13 @@ import { BINDING_FILE } from '../../src/core/contract.js'
 import { readLocalMeta, localMetaPath } from '../../src/core/meta.js'
 import { cleanAddr, systemDir } from '../../src/core/config.js'
 import type { InboundPayload } from '../../src/core/types.js'
+import { stubKernel, type KernelStub } from '../helpers/kernel.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
 
 let home: string
+let kernelStub: KernelStub
 let sendBodies: Array<{ url: string; body: Record<string, unknown> }>
 
 function mail(over: Partial<InboundPayload> = {}): InboundPayload {
@@ -59,19 +61,13 @@ beforeEach(async () => {
   await fs.writeFile(path.join(dir, 'agentmail.json'), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 })
 
   sendBodies = []
-  const mock = vi.fn(async (url: string, init?: RequestInit) => {
-    const u = String(url)
-    if (u.includes('/api/v1/send')) {
-      sendBodies.push({ url: u, body: JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer)) })
-      return new Response(JSON.stringify({ status: 200 }), { status: 200 })
-    }
-    return new Response('{}', { status: 200 })
+  kernelStub = stubKernel({ '/api/v1/send': [200, {}] }, (call) => {
+    if (call.path.includes('/api/v1/send') && call.body) sendBodies.push({ url: call.url, body: call.body })
   })
-  vi.stubGlobal('fetch', mock)
 })
 
 afterAll(async () => {
-  vi.unstubAllGlobals()
+  kernelStub.restore()
   await fs.rm(home, { recursive: true, force: true })
   delete process.env.AIMAIL_HOME
 })

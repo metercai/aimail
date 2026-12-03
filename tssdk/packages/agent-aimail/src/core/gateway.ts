@@ -5,43 +5,14 @@
  * credential email query param when memberEmail provided.
  * Contract: gateway REST API + docs/API-SIGNATURE-PROTOCOL.md.
  */
+import { kernel } from '../native.js'
 import type { GatewayResponse, AttachmentSpec } from './types.js'
 import { computeApiSignature } from './api-signature.js'
-import { randomUUID } from 'node:crypto'
-
-/**
- * Stable-per-process client identity for the gateway single-slot mailbox
- * lock (RFC 4122 v4). Generated ONCE per process; the gateway treats it as
- * an opaque, equality-compared string — first connection wins, the same id
- * re-acquires (rotation / reconnect), a different id gets 409 occupied.
- * Parity: py `_CLIENT_ID` (uuid.uuid4), bridge `client_id()` (sha2-derived).
- */
-const CLIENT_ID: string = randomUUID()
-const CLIENT_ID_HEADER = 'X-Aimail-Client'
 import {
   AGENT_SYSTEM_ACK_PATH,
   AGENT_SYSTEM_PENDING_PATH,
   AGENT_SYSTEM_STREAM_PATH,
 } from './pull-contract.js'
-
-/**
- * Incremental SSE reader for the stream loop.
- *
- * The frame rules are the kernel's (`aimail-transport::sse`, exposed as the `SseReader` addon class):
- * chunk boundaries are unrelated to frame boundaries, a comment-only frame is a keepalive, a bad frame
- * is dropped rather than fatal. This class only maps the kernel's JSON to the tuple the loop wants.
- */
-/**
- * The gateway's error CODE from a JSON error body (`{"error":"anchor_mismatch","detail":"…"}`).
- *
- * Only the code is kept: printable, bounded, no prose, no address, no hash. It exists because a
- * 401/403 is answered without any gateway-side log line, so the client's own log is the only place
- * `anchor_required` / `anchor_unregistered` / `anchor_mismatch` can be told apart (v2.5 makes all
- * three hard refusals).
- */
-
-
-/** Race a stream read against the per-read (ping) timeout. */
 
 export interface GatewayClientOptions {
   /** SSE endpoint override (AgentSystemId aggregation). */
@@ -52,10 +23,10 @@ export interface GatewayClientOptions {
   /** Extra signed headers (e.g. X-Agent-System-Id). */
   extraHeaders?: Record<string, string>
   /**
-   * Transport override. The default is the global `fetch`; a plugin sandbox has
-   * no such global and must route egress through its host broker
-   * (`pi.net.fetch`), which is request/response only — hence no stream support
-   * there, and `mode: 'poll'` on the caller side.
+   * Transport override. The default is the kernel's client (`aimail-transport::http`, through the
+   * addon) — the same client, envelope rules, budget and process client id the Python SDK uses. A
+   * plugin sandbox has no global `fetch` and can route egress through a host broker (`pi.net.fetch`)
+   * instead, which is request/response only — hence no stream support there.
    */
   fetchImpl?: GatewayFetchImpl
 }
@@ -68,6 +39,33 @@ export type GatewayFetchImpl = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: Uint8Array },
 ) => Promise<{ status: number; text(): Promise<string>; headers?: { get(name: string): string | null } }>
+
+/**
+ * The default transport: the kernel's client, shaped as the `GatewayFetchImpl` this class already
+ * speaks, so nothing above changes.
+ *
+ * The reply arrives normalised (the HTTP status is authoritative over the body, an array body is
+ * `{data}`, a non-JSON body is `{body}`), so this adapter only turns it back into the text `request`
+ * re-parses, rather than re-deciding what the envelope is.
+ */
+function kernelTransport(baseUrl: string, timeoutMs: number): GatewayFetchImpl {
+  return async (url, init) => {
+    const path = url.startsWith(baseUrl) ? url.slice(baseUrl.length) : url
+    const reply = JSON.parse(
+      await kernel().httpRequest(
+        baseUrl,
+        init.method,
+        path,
+        init.body ? Buffer.from(init.body) : null,
+        JSON.stringify(init.headers),
+        timeoutMs,
+      ),
+    ) as { status: number; error?: string; body?: string; [key: string]: unknown }
+    const { status, error, body, ...fields } = reply
+    const text = body ?? JSON.stringify(error === undefined ? fields : { ...fields, error })
+    return { status, text: async () => text }
+  }
+}
 
 export class GatewayClient {
   readonly baseUrl: string
@@ -95,15 +93,7 @@ export class GatewayClient {
     this.pendingPath = opts.pendingPath ?? AGENT_SYSTEM_PENDING_PATH
     this.ackPath = opts.ackPath ?? AGENT_SYSTEM_ACK_PATH
     this.extraHeaders = opts.extraHeaders ?? {}
-    this.fetchImpl =
-      opts.fetchImpl ??
-      ((url, init) =>
-        fetch(url, {
-          method: init.method,
-          headers: init.headers,
-          ...(init.body ? { body: init.body as BodyInit } : {}),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        }))
+    this.fetchImpl = opts.fetchImpl ?? kernelTransport(this.baseUrl, this.timeoutMs)
     this.streamCapable = opts.fetchImpl === undefined
   }
 
@@ -129,10 +119,9 @@ export class GatewayClient {
     rawBody?: Uint8Array,
   ): Promise<GatewayResponse> {
     const url = `${this.baseUrl}${path}`
-    const reqHeaders: Record<string, string> = {
-      Accept: 'application/json',
-      [CLIENT_ID_HEADER]: CLIENT_ID,
-    }
+    // The client id is the kernel's (`aimail-transport::http`), one per process for both SDKs: it is
+    // what the gateway's single-slot lock compares, so a per-adapter copy would be a second identity.
+    const reqHeaders: Record<string, string> = { Accept: 'application/json' }
 
     let data: Uint8Array | undefined
     if (rawBody) {
@@ -250,16 +239,25 @@ export class GatewayClient {
     )
   }
 
+  /**
+   * One attachment, as bytes.
+   *
+   * Through the kernel's client, like every other call: the old version used the global `fetch`
+   * directly, which meant a host that brokered its egress got every request brokered *except* this one.
+   */
   async downloadAttachment(attachmentId: string): Promise<Uint8Array | undefined> {
     const path = `/api/v1/attachments/${encodeURIComponent(attachmentId)}`
-    const url = `${this.baseUrl}${path}`
     try {
-      const resp = await fetch(url, {
-        headers: this.signedHeaders('GET', path),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      })
-      if (!resp.ok) return undefined
-      return new Uint8Array(await resp.arrayBuffer())
+      const reply = await kernel().httpRequestBytes(
+        this.baseUrl,
+        'GET',
+        path,
+        null,
+        JSON.stringify(this.signedHeaders('GET', path)),
+        this.timeoutMs,
+      )
+      if (reply.status < 200 || reply.status >= 300) return undefined
+      return new Uint8Array(reply.body)
     } catch {
       return undefined
     }

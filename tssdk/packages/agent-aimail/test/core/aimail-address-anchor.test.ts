@@ -16,6 +16,7 @@ import { aimailAddressTool } from '../../src/core/tools.js'
 import { anchorId } from '../../src/core/anchor-id.js'
 import { BINDING_FILE } from '../../src/core/contract.js'
 import { setProfileDirResolver } from '../../src/core/index.js'
+import { stubKernel } from '../helpers/kernel.js'
 
 const EMAIL = 'pi@test.local'
 const ANCHOR = '/home/u/.pi/agent'
@@ -39,24 +40,20 @@ afterEach(async () => {
   if (prevAimail === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevAimail
   setProfileDirResolver(undefined)
-  vi.unstubAllGlobals()
   await fs.rm(home, { recursive: true, force: true })
 })
 
 async function captureActivation(): Promise<Record<string, unknown>> {
   const bodies: Array<Record<string, unknown>> = []
-  const fetchImpl = vi.fn(async (url: string, init: { body?: Uint8Array }) => {
-    bodies.push(JSON.parse(new TextDecoder().decode(init.body)) as Record<string, unknown>)
-    const payload = {
-      raw_key: 'k-new',
-      system_id: 'shared_addr_sys',
-      email_address: EMAIL,
-      expires_at: '2099-01-01T00:00:00Z',
-      manager_address: 'manager@test.local',
-    }
-    return { status: 200, text: async () => JSON.stringify(payload), headers: { get: () => 'application/json' } }
+  const stub = stubKernel({ '/activate': [200, {
+    raw_key: 'k-new',
+    system_id: 'shared_addr_sys',
+    email_address: EMAIL,
+    expires_at: '2099-01-01T00:00:00Z',
+    manager_address: 'manager@test.local',
+  }] }, (call) => {
+    if (call.body) bodies.push(call.body)
   })
-  vi.stubGlobal('fetch', fetchImpl)
 
   const res = await aimailAddressTool({
     action: 'bind',
@@ -67,7 +64,8 @@ async function captureActivation(): Promise<Record<string, unknown>> {
     workspacePath: ANCHOR,
   })
   expect(res.success).toBe(true)
-  expect(fetchImpl).toHaveBeenCalled()
+  expect(stub.calls.length).toBeGreaterThan(0)
+  stub.restore()
   return bodies[0]!
 }
 

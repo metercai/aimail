@@ -286,9 +286,15 @@ impl HttpClient {
             builder = builder.header(*name, *value);
         }
         if let Some(bytes) = body {
-            builder = builder
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(bytes.to_vec());
+            // A caller that brought its own content type keeps it: an upload is multipart, and a second
+            // `content-type` on the wire makes the body unparseable. Everything else is JSON.
+            let has_type = headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
+            if !has_type {
+                builder = builder.header(reqwest::header::CONTENT_TYPE, "application/json");
+            }
+            builder = builder.body(bytes.to_vec());
         }
         let response = builder
             .send()

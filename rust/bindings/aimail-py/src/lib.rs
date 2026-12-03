@@ -600,9 +600,13 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// `base_url` and `path` are the caller's (a mailbox knows where its gateway is); everything else —
 /// redirect policy, timeout, the process client id, the envelope rules that make the HTTP status
 /// authoritative over the body — is the kernel's. `headers_json` is a JSON object of strings.
+/// The GIL is released for the call: a host that answers from a thread of its own process (every test
+/// double, every `http.server`-backed fixture) can only accept while the caller is not holding it. Held,
+/// the same call waits out its whole budget and reports a transport failure that is not one.
 #[pyfunction]
 #[pyo3(signature = (base_url, method, path, body=None, headers_json="{}", timeout_ms=30_000))]
 fn http_request(
+    py: Python<'_>,
     base_url: &str,
     method: &str,
     path: &str,
@@ -612,7 +616,9 @@ fn http_request(
 ) -> PyResult<String> {
     let headers = parse_headers(headers_json)?;
     let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
-    let reply = aimail_transport::blocking::request(config, method, path, body, &headers);
+    let reply = py.allow_threads(|| {
+        aimail_transport::blocking::request(config, method, path, body, &headers)
+    });
     Ok(reply_json(&reply))
 }
 
@@ -650,30 +656,28 @@ fn parse_headers(headers_json: &str) -> PyResult<Vec<(String, String)>> {
     Ok(out)
 }
 
-/// One request answered as raw bytes (attachment download): reuses the same client, timeout and client
-/// id as `http_request`, but does not decode the body — a `.docx` through text is a corrupt `.docx`.
-/// A non-2xx answer raises `OSError`, like the `urlopen` it replaces.
+/// One request answered as raw bytes (an attachment download, a host webhook replay): the same client,
+/// budget and client id as `http_request`, but the body is not decoded into fields — a `.docx` through
+/// text is a corrupt `.docx`, and a host webhook's own `{"status": …}` is application data, not the HTTP
+/// status the kernel collapses. So this returns the status *and* the bytes, and the caller decides what
+/// an unexpected status means for it.
 #[pyfunction]
 #[pyo3(signature = (base_url, method, path, body=None, headers_json="{}", timeout_ms=30_000))]
 fn http_request_bytes(
+    py: Python<'_>,
     base_url: &str,
     method: &str,
     path: &str,
     body: Option<&[u8]>,
     headers_json: &str,
     timeout_ms: u64,
-) -> PyResult<Vec<u8>> {
+) -> PyResult<(u16, Vec<u8>)> {
     let headers = parse_headers(headers_json)?;
     let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
-    let (status, bytes) =
+    py.allow_threads(|| {
         aimail_transport::blocking::request_bytes(config, method, path, body, &headers)
-            .map_err(pyo3::exceptions::PyOSError::new_err)?;
-    if !(200..300).contains(&status) {
-        return Err(pyo3::exceptions::PyOSError::new_err(format!(
-            "HTTP {status}"
-        )));
-    }
-    Ok(bytes)
+    })
+    .map_err(pyo3::exceptions::PyOSError::new_err)
 }
 
 /// The inbound service: one object, five calls.
@@ -684,10 +688,31 @@ fn http_request_bytes(
 ///
 /// `scripted` is the only test seam: it builds the same service over a link that answers from a script,
 /// so a test exercises the real loop without a gateway.
+///
+/// The state sits behind a mutex rather than in the `PyCell`: `advance` and `feed` release the GIL (they
+/// are gateway calls, and the host may be answering from a thread in this process), so a second thread
+/// reaching `stats` while a round is in flight must *wait*, not fail a borrow check. That is also what
+/// a host does in practice — one thread drives, another reads the counters.
 #[pyclass]
 struct PullService {
-    inner: aimail_transport::service::PullService<aimail_transport::service::AnyLink>,
+    inner: std::sync::Arc<std::sync::Mutex<PullState>>,
+}
+
+struct PullState {
+    service: aimail_transport::service::PullService<aimail_transport::service::AnyLink>,
     last_route: Option<aimail_transport::service::DeliveryRoute>,
+}
+
+impl PullService {
+    fn shared(state: PullState) -> std::sync::Arc<std::sync::Mutex<PullState>> {
+        std::sync::Arc::new(std::sync::Mutex::new(state))
+    }
+
+    fn lock(&self) -> PyResult<std::sync::MutexGuard<'_, PullState>> {
+        self.inner
+            .lock()
+            .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("the service lock is poisoned"))
+    }
 }
 
 #[pymethods]
@@ -698,14 +723,15 @@ impl PullService {
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let link = aimail_transport::service::HttpLink::new(config.clone());
         Ok(Self {
-            inner: aimail_transport::service::PullService::new(
-                config,
-                aimail_transport::service::AnyLink::Http(Box::new(link)),
-            ),
-            last_route: None,
+            inner: Self::shared(PullState {
+                service: aimail_transport::service::PullService::new(
+                    config,
+                    aimail_transport::service::AnyLink::Http(Box::new(link)),
+                ),
+                last_route: None,
+            }),
         })
     }
-
     /// A service over a scripted gateway (tests only).
     #[staticmethod]
     fn scripted(config_json: &str, script_json: &str) -> PyResult<Self> {
@@ -714,20 +740,35 @@ impl PullService {
         let link = aimail_transport::service::ScriptedLink::from_json(script_json)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         Ok(Self {
-            inner: aimail_transport::service::PullService::new(
-                config,
-                aimail_transport::service::AnyLink::Scripted(Box::new(link)),
-            ),
-            last_route: None,
+            inner: Self::shared(PullState {
+                service: aimail_transport::service::PullService::new(
+                    config,
+                    aimail_transport::service::AnyLink::Scripted(Box::new(link)),
+                ),
+                last_route: None,
+            }),
         })
     }
-
-    /// The next thing to do, as JSON: `deliver` / `idle` / `stop`.
-    fn advance(&mut self) -> String {
-        match self.inner.advance() {
+    /// The next thing to do, as JSON: `deliver` / `idle` / `stop`. The GIL is released: a round is a
+    /// gateway call, and the host may be answering from a thread in this process.
+    fn advance(&self, py: Python<'_>) -> PyResult<String> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let outcome = py.allow_threads(move || {
+            let mut state = shared.lock().ok()?;
+            let step = state.service.advance();
+            if let aimail_transport::service::Step::Deliver { delivery } = &step {
+                state.last_route = Some(delivery.1.clone());
+            }
+            Some(step)
+        });
+        let Some(step) = outcome else {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "the service lock is poisoned",
+            ));
+        };
+        Ok(match step {
             aimail_transport::service::Step::Deliver { delivery } => {
                 let (envelope, route) = *delivery;
-                self.last_route = Some(route.clone());
                 serde_json::json!({
                     "step": "deliver",
                     "delivery_id": envelope.delivery_id,
@@ -751,11 +792,10 @@ impl PullService {
             aimail_transport::service::Step::Stop { reason, fatal } => {
                 serde_json::json!({ "step": "stop", "reason": reason, "fatal": fatal }).to_string()
             }
-        }
+        })
     }
 
-    /// The host's answer for the delivery `advance` returned, plus the session it landed in.
-    fn feed(&mut self, verdict_json: &str) -> PyResult<()> {
+    fn feed(&self, py: Python<'_>, verdict_json: &str) -> PyResult<()> {
         let parsed = parse_json(verdict_json, "verdict")?;
         let text = |key: &str| {
             parsed
@@ -786,28 +826,34 @@ impl PullService {
                 )))
             }
         };
-        if let (Some(route), Some(session)) = (self.last_route.clone(), {
-            let session = text("session_id");
-            if session.is_empty() {
-                None
-            } else {
-                Some(session)
+        let session = text("session_id");
+        let shared = std::sync::Arc::clone(&self.inner);
+        let fed = py.allow_threads(move || {
+            let mut state = shared.lock().ok()?;
+            if let Some(route) = state.last_route.clone() {
+                if !session.is_empty() {
+                    state.service.record_session(&route, &session);
+                }
             }
-        }) {
-            self.inner.record_session(&route, &session);
-        }
-        self.inner.feed(&verdict);
-        Ok(())
+            state.service.feed(&verdict);
+            Some(())
+        });
+        fed.ok_or_else(|| pyo3::exceptions::PyRuntimeError::new_err("the service lock is poisoned"))
     }
 
     /// Stop at the next safe point.
-    fn stop(&mut self) {
-        self.inner.stop();
+    fn stop(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.service.stop();
+        }
     }
 
     /// Counters, as JSON.
     fn stats(&self) -> String {
-        let stats = self.inner.stats();
+        let Ok(state) = self.lock() else {
+            return "{}".to_string();
+        };
+        let stats = state.service.stats();
         serde_json::json!({
             "delivered": stats.delivered,
             "acked": stats.acked,

@@ -127,6 +127,28 @@ export interface KernelNative {
   metaRelPath(messageId: string): string | null
   /** The shared tool spec, byte for byte. */
   toolSpecJson(): string
+  /**
+   * One gateway request, answered as the reply JSON `aimail._core.http_request` returns
+   * (`{status, …fields}`, plus `error` / `body`). A Promise, because the addon makes the call on a
+   * worker thread: a double answering from a server in this process keeps the event loop free.
+   */
+  httpRequest(
+    baseUrl: string,
+    method: string,
+    path: string,
+    body: Buffer | null,
+    headersJson: string,
+    timeoutMs: number,
+  ): Promise<string>
+  /** The same request as `{status, body}` — bytes stay bytes, and a body `status` stays data. */
+  httpRequestBytes(
+    baseUrl: string,
+    method: string,
+    path: string,
+    body: Buffer | null,
+    headersJson: string,
+    timeoutMs: number,
+  ): Promise<{ status: number; body: Buffer }>
   /** The pull loop handle (`step` / `stop` / `state`). */
   /**
    * The inbound service (S7-L3 final shape): config in, `advance`/`feed`/`stop`/`stats` out.
@@ -186,6 +208,19 @@ export function resolveAddon(): string {
 }
 
 let cached: KernelNative | undefined
+
+/**
+ * Replace (or restore, with `undefined`) the addon object — **tests only**.
+ *
+ * The kernel owns the transport now, so a test that wants gateway answers without a gateway has two
+ * honest options: a scripted link *inside* the kernel (`PullService.scripted`, for the loop) or this,
+ * one fake object at the loader boundary, where the code under test still calls `kernel()` exactly as
+ * production does. A transport override threaded through the tool API would be a production seam no
+ * host asked for; this one cannot be reached except by a test that imports it.
+ */
+export function setKernelForTests(next: KernelNative | undefined): void {
+  cached = next
+}
 
 /** Load (once) and return the kernel addon. */
 export function kernel(): KernelNative {

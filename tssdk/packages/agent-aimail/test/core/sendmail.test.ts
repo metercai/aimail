@@ -16,6 +16,7 @@ import * as path from 'node:path'
 import { sendMail, setAgentIdentity } from '../../src/core/tools.js'
 import { readLocalMeta, agentMailDir, saveLocalMeta } from '../../src/core/meta.js'
 import { cleanAddr } from '../../src/core/config.js'
+import { stubKernel } from '../helpers/kernel.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
@@ -61,20 +62,16 @@ function stubFetch(
   overrides: Partial<Record<'send' | 'upload', [number, Record<string, unknown>]>> = {},
 ): { sendBodies: Array<Record<string, unknown>>; restore: () => void } {
   const sendBodies: Array<Record<string, unknown>> = []
-  const mock = vi.fn(async (url: string, init?: RequestInit) => {
-    const u = String(url)
-    let status = 200
-    let payload: Record<string, unknown> = { status: 200 }
-    if (u.includes('/api/v1/send')) {
-      sendBodies.push(JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer)))
-      ;[status, payload] = overrides.send ?? [200, { email_id: '<api-returned-id@token.tm>', status: 200 }]
-    } else if (u.includes('/api/v1/upload')) {
-      ;[status, payload] = overrides.upload ?? [201, { attachment_id: 'att-1', status: 201 }]
-    }
-    return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } })
-  })
-  vi.stubGlobal('fetch', mock)
-  return { sendBodies, restore: () => vi.unstubAllGlobals() }
+  const stub = stubKernel(
+    {
+      '/api/v1/send': overrides.send ?? [200, { email_id: '<api-returned-id@token.tm>' }],
+      '/api/v1/upload': overrides.upload ?? [201, { attachment_id: 'att-1' }],
+    },
+    (call) => {
+      if (call.path.includes('/api/v1/send') && call.body) sendBodies.push(call.body)
+    },
+  )
+  return { sendBodies, restore: () => stub.restore() }
 }
 
 /** Make the tool's retry backoff sleeps (1s/2s/4s/8s) elapse instantly.
@@ -253,23 +250,19 @@ describe('sendMail save-then-call', () => {
   })
 
   it('retryable 500 is retried and succeeds on 3rd attempt', async () => {
-    let calls = 0
-    const mock = vi.fn(async (url: string, init?: RequestInit) => {
-      const u = String(url)
-      if (u.includes('/api/v1/send')) {
-        calls++
-        if (calls < 3) return new Response(JSON.stringify({ error: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
-        return new Response(JSON.stringify({ email_id: '<ok@token.tm>' }), { status: 201, headers: { 'Content-Type': 'application/json' } })
-      }
-      return new Response(JSON.stringify({}), { status: 200 })
+    let attempts = 0
+    const stub = stubKernel({
+      '/api/v1/send': () => {
+        attempts += 1
+        return attempts < 3 ? [500, { error: 'boom' }] : [201, { email_id: '<ok@token.tm>' }]
+      },
     })
-    vi.stubGlobal('fetch', mock)
     const sleepSpy = mockImmediateSleep()
     const res = await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
     sleepSpy.mockRestore()
-    vi.unstubAllGlobals()
+    stub.restore()
     expect(res.success).toBe(true)
-    expect(calls).toBe(3)
+    expect(attempts).toBe(3)
   })
 
   it('409 duplicate_send returns success (content already out)', async () => {

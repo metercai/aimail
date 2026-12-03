@@ -21,6 +21,7 @@ does not apply.
 """
 import re
 import sys
+import json
 from pathlib import Path
 
 # ── Self-contained environment isolation (owner rule: never depend on a
@@ -115,33 +116,28 @@ def test_unsigned_empty_key_is_not_gated_client_side():
 
 
 def test_identity_is_put_on_the_wire_when_set(monkeypatch):
-    import urllib.request as _ur
+    """The identity is a signed header on the request the kernel is asked to make.
 
+    Two halves, two subjects: this asserts the adapter's half (which headers it hands to
+    `aimail-transport`), `rust/crates/aimail-transport/tests/http_client.rs` asserts the kernel's
+    (that the client sends what it was given, with the process client id beside it).
+    """
     captured = {}
 
-    class _Resp:
-        status = 200
+    def _fake_request(base_url, method, path, body=None, headers_json="{}", timeout_ms=0):
+        captured["headers"] = json.loads(headers_json)
+        captured["path"] = path
+        return '{"status": 200, "ok": true}'
 
-        def read(self):
-            return b'{"ok": true}'
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    def _fake_urlopen(req, timeout=None):
-        captured["headers"] = dict(req.headers)
-        return _Resp()
-
-    monkeypatch.setattr(T.urllib.request, "urlopen", _fake_urlopen)
+    monkeypatch.setattr(T._ffi, "http_request", _fake_request)
     c = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="agent@x.com")
-    c._request("POST", "/api/v1/send", body={"to": []})
-    # urllib normalizes header names to first-upper: compare case-insensitively.
+    res = c._request("POST", "/api/v1/send", body={"to": []})
     low = {k.lower(): v for k, v in captured["headers"].items()}
     assert low.get("x-api-identity") == "agent@x.com"
     assert low.get("x-api-signature")
+    assert captured["path"] == "/api/v1/send"
+    assert res == {"status": 200, "ok": True}
+
 
 
 def test_signed_headers_carry_identity_for_system_key():

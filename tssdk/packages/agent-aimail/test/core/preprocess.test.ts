@@ -24,6 +24,7 @@ import { AGENT_TOOL_NAMES } from '../../src/core/agent-tools.js'
 import { cleanAddr } from '../../src/core/config.js'
 import { threadPath } from '../../src/core/meta.js'
 import type { InboundPayload } from '../../src/core/types.js'
+import { stubKernel } from '../helpers/kernel.js'
 
 const SYSTEM_ID = 'system-test'
 const AGENT_EMAIL = 'agent1@token.tm'
@@ -312,32 +313,27 @@ describe('processInboundMail', () => {
   // ── B1: batch profile injection ──────────────────────────────
 
   it('B1: one batch GET (sender first) → my_profile/sender_profile/recipients_profile', async () => {
-    const mock = vi.fn(async (url: string) => {
-      const u = String(url)
-      if (u.includes('/api/v1/contacts?')) {
-        return new Response(JSON.stringify({
-          my_profile: { address: AGENT_EMAIL, profile: 'Agent One — the agent persona' },
-          sender_profile: { 'boss@corp.com': 'Boss — manager' },
-          recipients_profile: { 'peer@corp.com': 'Peer — teammate' },
-          results: [],
-        }), { status: 200 })
-      }
-      return new Response('{}', { status: 200 })
+    const stub = stubKernel({
+      '/api/v1/contacts?': [200, {
+        my_profile: { address: AGENT_EMAIL, profile: 'Agent One — the agent persona' },
+        sender_profile: { 'boss@corp.com': 'Boss — manager' },
+        recipients_profile: { 'peer@corp.com': 'Peer — teammate' },
+        results: [],
+      }],
     })
-    vi.stubGlobal('fetch', mock)
     const r = await processInboundMail(mail({ to: [AGENT_EMAIL, 'peer@corp.com'] }), {}, CTX)
-    vi.unstubAllGlobals()
+    stub.restore()
     expect(r?.my_profile).toBe('Agent One — the agent persona')
     expect(r?.sender_profile).toEqual({ 'boss@corp.com': 'Boss — manager' })
     expect(r?.recipients_profile).toEqual({ 'peer@corp.com': 'Peer — teammate' })
-    const call = mock.mock.calls.find(c => String(c[0]).includes('/api/v1/contacts?'))
-    expect(String(call?.[0])).toContain('addresses=boss%40corp.com%2Cagent1%40token.tm%2Cpeer%40corp.com')
+    const call = stub.callsFor('/api/v1/contacts?')[0]
+    expect(call?.url).toContain('addresses=boss%40corp.com%2Cagent1%40token.tm%2Cpeer%40corp.com')
   })
 
   it('B1: gateway failure → no profile fields (non-fatal)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+    const stub = stubKernel({ '/api/v1/contacts': [500, {}] })
     const r = await processInboundMail(mail({}), {}, CTX)
-    vi.unstubAllGlobals()
+    stub.restore()
     expect(r).not.toBeNull()
     expect(r?.my_profile).toBeUndefined()
     expect(r?.sender_profile).toBeUndefined()

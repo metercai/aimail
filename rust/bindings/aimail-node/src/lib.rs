@@ -20,6 +20,8 @@
 
 #![deny(clippy::all)]
 
+use napi::bindgen_prelude::{AsyncTask, Buffer, Task};
+use napi::Env;
 use napi_derive::napi;
 
 /// The ABI version pair. Node callers compare the major and refuse on a mismatch (rule F5).
@@ -331,6 +333,158 @@ pub fn tool_spec_json() -> String {
     aimail_contract::tool_spec_json().to_string()
 }
 
+/// One gateway request, answered as the reply JSON `aimail._core.http_request` returns.
+///
+/// `AsyncTask`, not a plain call: the request blocks on the network, and a host that answers from a
+/// server **in this process** (every test double, every fixture) can only answer while the event loop
+/// keeps turning. A synchronous export would stand the loop still until the call's own timeout and
+/// report a transport failure that never happened.
+#[napi(ts_return_type = "Promise<string>")]
+pub fn http_request(
+    base_url: String,
+    method: String,
+    path: String,
+    body: Option<Buffer>,
+    headers_json: String,
+    timeout_ms: u32,
+) -> AsyncTask<HttpRequest> {
+    AsyncTask::new(HttpRequest {
+        base_url,
+        method,
+        path,
+        body: body.map(|bytes| bytes.to_vec()),
+        headers_json,
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The same request, answered as `{status, body}`: an attachment is bytes, and a host webhook's own
+/// `status` field is application data rather than the HTTP status.
+#[napi(ts_return_type = "Promise<HttpBytes>")]
+pub fn http_request_bytes(
+    base_url: String,
+    method: String,
+    path: String,
+    body: Option<Buffer>,
+    headers_json: String,
+    timeout_ms: u32,
+) -> AsyncTask<HttpBytesRequest> {
+    AsyncTask::new(HttpBytesRequest {
+        base_url,
+        method,
+        path,
+        body: body.map(|bytes| bytes.to_vec()),
+        headers_json,
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The request a [`http_request`] task performs.
+pub struct HttpRequest {
+    base_url: String,
+    method: String,
+    path: String,
+    body: Option<Vec<u8>>,
+    headers_json: String,
+    timeout_ms: u64,
+}
+
+impl Task for HttpRequest {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            &self.method,
+            &self.path,
+            self.body.as_deref(),
+            &headers(&self.headers_json)?,
+        );
+        Ok(reply_json(&reply))
+    }
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
+}
+
+/// The request a [`http_request_bytes`] task performs.
+pub struct HttpBytesRequest {
+    base_url: String,
+    method: String,
+    path: String,
+    body: Option<Vec<u8>>,
+    headers_json: String,
+    timeout_ms: u64,
+}
+
+/// One request's status and raw body, as JS receives it.
+#[napi(object)]
+pub struct HttpBytes {
+    /// The HTTP status; `0` when the request never reached the server.
+    pub status: u32,
+    /// The body, undecoded.
+    pub body: Buffer,
+}
+
+impl Task for HttpBytesRequest {
+    type Output = (u16, Vec<u8>);
+    type JsValue = HttpBytes;
+
+    fn compute(&mut self) -> napi::Result<(u16, Vec<u8>)> {
+        aimail_transport::blocking::request_bytes(
+            config(&self.base_url, self.timeout_ms),
+            &self.method,
+            &self.path,
+            self.body.as_deref(),
+            &headers(&self.headers_json)?,
+        )
+        .map_err(napi::Error::from_reason)
+    }
+
+    fn resolve(&mut self, _env: Env, output: (u16, Vec<u8>)) -> napi::Result<HttpBytes> {
+        Ok(HttpBytes {
+            status: u32::from(output.0),
+            body: output.1.into(),
+        })
+    }
+}
+
+fn config(base_url: &str, timeout_ms: u64) -> aimail_transport::http::HttpConfig {
+    aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms)
+}
+
+fn headers(json: &str) -> napi::Result<Vec<(String, String)>> {
+    let parsed = parse(json, "headers")?;
+    let object = parsed
+        .as_object()
+        .ok_or_else(|| napi::Error::from_reason("headers must be a JSON object"))?;
+    object
+        .iter()
+        .map(|(name, value)| {
+            value
+                .as_str()
+                .map(|value| (name.clone(), value.to_string()))
+                .ok_or_else(|| napi::Error::from_reason(format!("header {name:?} is not a string")))
+        })
+        .collect()
+}
+
+fn reply_json(reply: &aimail_transport::http::Reply) -> String {
+    let mut out = serde_json::Map::new();
+    out.insert("status".to_string(), serde_json::json!(reply.status));
+    for (key, value) in &reply.fields {
+        out.insert(key.clone(), value.clone());
+    }
+    if let Some(error) = &reply.error {
+        out.insert("error".to_string(), serde_json::json!(error));
+    }
+    if let Some(text) = &reply.body_text {
+        out.insert("body".to_string(), serde_json::json!(text));
+    }
+    serde_json::Value::Object(out).to_string()
+}
 fn parse(text: &str, what: &str) -> napi::Result<serde_json::Value> {
     serde_json::from_str(text)
         .map_err(|error| napi::Error::from_reason(format!("{what} is not valid JSON: {error}")))
