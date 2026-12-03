@@ -181,6 +181,9 @@ struct ChainOut {
 pub struct Envelope {
     /// The gateway's delivery id (the ack handle this mail travels under).
     pub delivery_id: u64,
+    /// The address this delivery is *for*, as the gateway named it (not the mailbox identity: a hub
+    /// can serve several addresses, and routing keys off this one).
+    pub delivery_email: String,
     /// The enriched payload (the raw one plus the derived fields).
     pub payload: Value,
     /// `Message-ID` without brackets.
@@ -859,6 +862,7 @@ impl<L: Link> PullService<L> {
 
         Ok(Envelope {
             delivery_id: delivery.handle(),
+            delivery_email: delivery.email.clone(),
             payload,
             message_id,
             address: address.profile.clone(),

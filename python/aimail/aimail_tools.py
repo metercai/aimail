@@ -819,7 +819,7 @@ class _GatewayClient:
             payload = step.get("payload") or {}
             delivery = {
                 "id": step.get("delivery_id"),
-                "email": payload.get("my_aimail_addr", ""),
+                "email": step.get("email") or payload.get("my_aimail_addr", ""),
                 "headers": {},
                 "body": payload,
                 "session_id": step.get("session_id", ""),

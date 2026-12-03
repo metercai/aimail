@@ -436,6 +436,7 @@ impl PullService {
                 serde_json::json!({
                     "step": "deliver",
                     "deliveryId": envelope.delivery_id,
+                    "email": envelope.delivery_email,
                     "messageId": envelope.message_id,
                     "sessionId": route.session_id,
                     "resolution": route.resolution,
