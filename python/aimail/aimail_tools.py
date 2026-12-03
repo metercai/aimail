@@ -1,7 +1,6 @@
 """aimail_tools — Mail toolset: send_mail, contacts, email_summary."""
 from __future__ import annotations
 import json
-import sqlite3
 import logging
 import os
 import re
@@ -23,6 +22,11 @@ from aimail_base import (
 )
 import aimail_contract as _contract   # agent-side contract constants (pointer file name, etc., single source of truth)
 import urllib.parse
+
+try:  # the kernel entry points (F5: one module imports the extension)
+    from . import _ffi as _ffi
+except ImportError:  # checkout context: python/aimail is on sys.path
+    import _ffi as _ffi
 
 
 logger = logging.getLogger(__name__)
@@ -2194,7 +2198,7 @@ def _save_outbound_snapshot(out_msg_id: str, my_addr: str, sender: str,
         snapshot_dir.mkdir(parents=True, exist_ok=True)
         _abm.atomic_write_private(
             snapshot_path, json.dumps(payload, ensure_ascii=False, indent=2, default=str))
-        # Incremental FTS5 index AFTER the snapshot file is on disk.
+        # Incremental index AFTER the snapshot file is on disk.
         to_list = [t.strip() for t in (to or "").split(",") if t.strip()] + list(cc_list or [])
         _index_snapshot_record(
             mid=out_msg_id,
@@ -2346,7 +2350,7 @@ def store_inbound_message(
             _abm.atomic_write_private(
                 snapshot_path, json.dumps(snapshot_payload, ensure_ascii=False, indent=2, default=str))
             snapshot_saved = True
-            # Incremental FTS5 index AFTER the snapshot file is on disk.
+            # Incremental index AFTER the snapshot file is on disk.
             _index_snapshot_record(
                 mid=mid,
                 direction="inbound",
@@ -2491,11 +2495,11 @@ def set_email_summary(message_id: str, summary: str) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════
-# Local full-text search: snapshot incremental FTS5 index + search_mail (2026-09-05)
+# Local full-text search: the kernel's index + search_mail (2026-09-05)
 #   Order contract: snapshot file lands on disk first, then incremental index (idempotent for same mid).
 #   Attachments: text-type attachments (within guardrails) are saved with snapshot as md-escaped text and indexed.
-#   Engine: sqlite FTS5 trigram (python built-in; hits both Chinese/English substrings);
-#   Automatic fallback to sequential scan of snapshots (LIKE) on failure, result semantics consistent.
+#   Engine: the kernel's index (aimail-store::search, so Chinese substrings match too);
+#   The kernel degrades to an ordered snapshot scan when the index cannot be opened, same semantics.
 # ═══════════════════════════════════════════════════════════════
 _TEXT_ATTACH_EXTS = {
     ".txt", ".md", ".markdown", ".json", ".csv", ".eml", ".log",
@@ -2505,65 +2509,18 @@ _TEXT_ATTACH_EXTS = {
 _ATTACH_TEXT_MAX = 512 * 1024
 
 
-def _search_index_path() -> Path:
-    """Per-agent FTS5 index db: mail/{addr}/.search/index.db."""
-    return _aimail_dir() / ".search" / "index.db"
-
-
-def _open_search_index() -> "sqlite3.Connection | None":
-    import sqlite3
-    try:
-        p = _search_index_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(str(p), timeout=5)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(
-            "CREATE TABLE IF NOT EXISTS emails("
-            " mid TEXT PRIMARY KEY, dir TEXT NOT NULL, ts TEXT NOT NULL,"
-            " subject TEXT DEFAULT '', from_addr TEXT DEFAULT '',"
-            " to_json TEXT DEFAULT '', body TEXT DEFAULT '',"
-            " att_text TEXT DEFAULT '', thread_id TEXT DEFAULT '');"
-            "CREATE VIRTUAL TABLE IF NOT EXISTS emails_fts USING fts5("
-            " subject, body, att_text, tokenize='trigram');"
-        )
-        return db
-    except Exception:
-        logger.debug("search index unavailable", exc_info=True)
-        return None
-
-
 def _index_snapshot_record(mid: str, direction: str, ts: str, subject: str,
                            from_addr: str, to_json: str, body: str,
                            att_text: str, thread_id: str) -> None:
-    """Incremental UPSERT (idempotent by mid). Silent on failure."""
-    db = _open_search_index()
-    if db is None:
-        return
+    """Index one mail for local search, through the kernel (idempotent on mid). Silent on failure."""
     try:
-        db.execute("DELETE FROM emails_fts WHERE rowid IN"
-                   " (SELECT rowid FROM emails WHERE mid = ?)", (mid,))
-        db.execute("DELETE FROM emails WHERE mid = ?", (mid,))
-        cur = db.execute(
-            "INSERT INTO emails(mid,dir,ts,subject,from_addr,to_json,body,att_text,thread_id)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (mid, direction, ts, subject, from_addr, to_json, body, att_text, thread_id),
-        )
-        db.execute(
-            "INSERT INTO emails_fts(rowid,subject,body,att_text) VALUES (?,?,?,?)",
-            (cur.lastrowid, subject, body, att_text),
-        )
-        db.commit()
+        _ffi.search_index_row(str(_aimail_dir()), json.dumps({
+            "mid": mid, "direction": direction, "ts": ts, "subject": subject,
+            "from_addr": from_addr, "to_json": to_json, "body": body,
+            "att_text": att_text, "thread_id": thread_id,
+        }))
     except Exception:
         logger.debug("search index upsert failed for %s", mid, exc_info=True)
-        try:
-            db.rollback()
-        except Exception:
-            pass
-    finally:
-        try:
-            db.close()
-        except Exception:
-            pass
 
 
 def _norm_to_json(v) -> str:
@@ -2619,76 +2576,6 @@ def _join_att_md(att_md: list) -> str:
     return "\n\n".join((a.get("text") or "") for a in att_md or [])
 
 
-def _make_snippet(text: str, words: list, width: int = 90) -> str:
-    """First hit of any word in text → window around it; '' if no hit."""
-    low = text.lower()
-    pos = -1
-    for w in words:
-        i = low.find(w)
-        if i >= 0:
-            pos = i
-            break
-    if pos < 0:
-        return ""
-    start = max(0, pos - width // 2)
-    end = min(len(text), pos + width // 2)
-    seg = text[start:end].replace("\n", " ").strip()
-    return ("…" if start > 0 else "") + seg + ("…" if end < len(text) else "")
-
-
-def _fts_query(words: list) -> str:
-    """Quote each word for a safe trigram MATCH (empty words dropped)."""
-    return " AND ".join(f'"{w}"' for w in words)
-
-
-def _scan_snapshot_files(words: list, scope: str, since: str, until: str,
-                         from_: str, limit: int) -> list:
-    """Ordered-scan fallback over snapshot JSON files when the index db is
-    unavailable. Month granularity for the time window (yyyymm dirs);
-    LIKE semantics identical to the index fallback path."""
-    import json as _json
-    root = _aimail_dir()
-    if not root.is_dir():
-        return []
-    rows = []
-    for d in sorted(root.iterdir(), reverse=True):
-        if not d.is_dir() or len(d.name) != 6 or not d.name.isdigit():
-            continue
-        ym = d.name
-        if since and ym < since[:4] + since[5:7]:
-            continue
-        if until and ym > until[:4] + until[5:7]:
-            continue
-        for f in sorted(d.glob("*.json"), reverse=True):
-            fn = f.name
-            if not (fn.startswith("in-") or fn.startswith("out-")):
-                continue
-            if scope == "inbound" and not fn.startswith("in-"):
-                continue
-            if scope == "outbound" and not fn.startswith("out-"):
-                continue
-            try:
-                data = _json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            dir_ = "inbound" if fn.startswith("in-") else "outbound"
-            subj = data.get("subject") or ""
-            body = data.get("body") or ""
-            att = "\n\n".join((a.get("text") or "") for a in (data.get("attachments_md") or []))
-            sender = data.get("sender") or data.get("from") or ""
-            if from_ and from_.lower() not in sender.lower():
-                continue
-            if words:
-                hay = " ".join([subj.lower(), body.lower(), att.lower()])
-                if not all(w in hay for w in words):
-                    continue
-            ts = (data.get("ts") or data.get("sent_at") or data.get("date")
-                  or f"{ym[:4]}-{ym[4:6]}-01")
-            rows.append((fn, dir_, ts, subj, sender, "[]", body, att, ""))
-            if len(rows) >= limit:
-                return rows
-    return rows
-
 
 
 def search_mail(query: str = "", scope: str = "all", since: str = "",
@@ -2699,126 +2586,13 @@ def search_mail(query: str = "", scope: str = "all", since: str = "",
     case-insensitive). Results newest first with a hit snippet.
 
     query: space-separated keywords (AND). Empty = filter-only browse.
+
+    The query, the validation and the fallback scan are the kernel's
+    (`aimail-store::search`): three implementations of "find my own mail" could
+    disagree about which column matched, and one of them would be the one users hit.
     """
-    if scope not in ("all", "inbound", "outbound"):
-        return {"success": False, "error_code": "INVALID_SCOPE",
-                "error": f"scope must be all|inbound|outbound, got {scope!r}"}
-    if limit is None:
-        limit = 20
-    try:
-        limit = max(1, min(int(limit), 50))
-    except (TypeError, ValueError):
-        limit = 20
-    import re as _re
-    _DATE_RE = _re.compile(r"^\d{4}-\d{2}-\d{2}$")
-    for label, val in (("since", since), ("until", until)):
-        if val and not _DATE_RE.match(val):
-            return {"success": False, "error_code": "INVALID_DATE",
-                    "error": f"{label} must be YYYY-MM-DD, got {val!r}"}
-    if since and until and until < since:
-        return {"success": False, "error_code": "INVALID_DATE",
-                "error": "until must not be earlier than since"}
-
-    words = [w.lower() for w in (query or "").split() if w.strip()]
-    rows: list = []
-    used_fts = False
-    note = ""
-    db = _open_search_index()
-    if db is not None:
-        try:
-            where, params = [], []
-            if scope != "all":
-                where.append("dir = ?")
-                params.append(scope)
-            if since:
-                where.append("substr(ts,1,10) >= ?")
-                params.append(since)
-            if until:
-                where.append("substr(ts,1,10) <= ?")
-                params.append(until)
-            if from_:
-                where.append("lower(from_addr) LIKE ?")
-                params.append(f"%{from_.lower()}%")
-            if words:
-                # FTS path: every keyword >= 3 chars & alnum-only → trigram MATCH
-                safe = all(len(w) >= 3 and w.isalnum() for w in words)
-                if safe:
-                    sql = ("SELECT mid,dir,ts,subject,from_addr,to_json,body,att_text,thread_id"
-                           " FROM emails e JOIN emails_fts f ON f.rowid = e.rowid"
-                           f" WHERE emails_fts MATCH ?{(' AND ' + ' AND '.join(where)) if where else ''}"
-                           " ORDER BY e.ts DESC LIMIT ?")
-                    match_params = [_fts_query(words)] + params + [limit]
-                    try:
-                        rows = db.execute(sql, match_params).fetchall()
-                        used_fts = True
-                    except Exception:
-                        rows = []
-            if not used_fts:
-                # LIKE fallback across subject/body/att_text (also covers
-                # short keywords and FTS-syntax-unsafe input). Semantics:
-                # every word must hit in at least one column (word AND,
-                # column OR), matching the FTS path.
-                like_cols = ("subject", "body", "att_text")
-                per_word, like_params = [], []
-                for w in words:
-                    per_word.append("(" + " OR ".join(f"{c} LIKE ?" for c in like_cols) + ")")
-                    like_params += [f"%{w}%"] * len(like_cols)
-                like_cond = " AND ".join(per_word)
-                sql = ("SELECT mid,dir,ts,subject,from_addr,to_json,body,att_text,thread_id"
-                       " FROM emails" + ((" WHERE " + like_cond) if words else "")
-                       + ((" AND " + " AND ".join(where)) if where and words else
-                          (" WHERE " + " AND ".join(where)) if where else "")
-                       + " ORDER BY ts DESC LIMIT ?")
-                rows = db.execute(sql, like_params + params + [limit]).fetchall()
-        except Exception:
-            logger.debug("search_mail db query failed — fallback scan", exc_info=True)
-            rows = []
-        finally:
-            if not rows:
-                # Empty index (feature on, nothing stored yet) vs a real miss.
-                try:
-                    n = db.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
-                    if n == 0:
-                        note = "no local mail index yet — snapshots are saved from now on"
-                except Exception:
-                    pass
-            try:
-                db.close()
-            except Exception:
-                pass
-    if db is None:
-        # No index available: ordered scan over snapshot files (same semantics).
-        rows = _scan_snapshot_files(words, scope, since, until, from_, limit)
-
-    results = []
-    for mid, dir_, ts, subject, from_addr, to_json, body, att_text, thread_id in rows:
-        to_list = []
-        try:
-            import json as _json
-            to_list = _json.loads(to_json or "[]")
-        except Exception:
-            to_list = []
-        if words:
-            subj_hit = subject and all(w in subject.lower() for w in words)
-            body_hit = body and all(w in body.lower() for w in words)
-            att_hit = att_text and all(w in att_text.lower() for w in words)
-            if subj_hit:
-                matched_in, src = "subject", subject
-            elif body_hit:
-                matched_in, src = "body", body
-            elif att_hit:
-                matched_in, src = "attachment", att_text
-            else:
-                matched_in, src = "subject", subject
-            snippet = _make_snippet(src, words)
-        else:
-            matched_in, snippet = "", ""
-        results.append({
-            "mid": mid, "dir": dir_, "ts": ts, "subject": subject,
-            "from": from_addr, "to": to_list,
-            "matched_in": matched_in, "snippet": snippet, "thread_id": thread_id,
-        })
-    out = {"success": True, "count": len(results), "results": results}
-    if note:
-        out["note"] = note
-    return out
+    options = {
+        "query": query or "", "scope": scope or "all", "since": since or "",
+        "until": until or "", "from": from_ or "", "limit": limit,
+    }
+    return json.loads(_ffi.search_mail_json(str(_aimail_dir()), json.dumps(options)))

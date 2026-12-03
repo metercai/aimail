@@ -146,7 +146,6 @@ export {
   indexSnapshotRecord,
   collectAttachmentsMd,
   searchLocalMail,
-  openSearchIndex,
 } from './search.js'
 export {
   sanitizeMessageId,

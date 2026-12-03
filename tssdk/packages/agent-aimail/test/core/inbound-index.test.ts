@@ -72,7 +72,7 @@ async function indexRowCount(email: string): Promise<number> {
   const mod: any = await import('node:sqlite')
   const db = new mod.DatabaseSync(p, { readOnly: true })
   try {
-    const n = (db.prepare('SELECT COUNT(*) AS n FROM emails').get() as { n: number }).n
+    const n = (db.prepare('SELECT COUNT(*) AS n FROM mail').get() as { n: number }).n
     return n
   } finally { db.close() }
 }

@@ -91,6 +91,10 @@ export interface KernelNative {
     gatewayUrl: string,
     token: string,
   ): string
+  /** Index one mail for local search (idempotent on `mid`); returns the row count for that `mid`. */
+  searchIndexRow(mailDir: string, rowJson: string): number
+  /** Search one mailbox; the answer is the contract object (`{success,count,results[],note?}`). */
+  searchMailJson(mailDir: string, optionsJson: string): string
   /** The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`). */
   metaRelPath(messageId: string): string | null
   /** The shared tool spec, byte for byte. */

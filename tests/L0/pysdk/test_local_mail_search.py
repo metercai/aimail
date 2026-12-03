@@ -78,7 +78,7 @@ def _leaf(home) -> Path:
 def _index_rowcount(home) -> int:
     db = sqlite3.connect(str(_leaf(home) / ".search" / "index.db"))
     try:
-        return db.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        return db.execute("SELECT COUNT(*) FROM mail").fetchone()[0]
     finally:
         db.close()
 
@@ -184,11 +184,12 @@ def test_fallback_scan_when_index_missing(home, tmp_path, monkeypatch):
     _store_inbound("in-fb", subject="fallback subject", body="fallback body",
                    att_src=[str(note)])
     _store_outbound("out-fb", subject="outbound too", body="fallback out")
-    # kill the index db → ordered scan of snapshot files must answer
+    # Making the index unopenable (a regular file where its directory belongs) is the real degrade
+    # path: a *deleted* index opens fine and is simply empty, which is a different case.
     idx = _leaf(home) / ".search"
     import shutil
     shutil.rmtree(idx, ignore_errors=True)
-    monkeypatch.setattr(aimail_tools, "_open_search_index", lambda: None)
+    idx.write_text("not a directory", encoding="utf-8")
     assert aimail_tools.search_mail(query="fallback")["count"] == 2
     assert aimail_tools.search_mail(query="launch checklist")["count"] == 1
     assert aimail_tools.search_mail(query="outbound too", scope="outbound")["count"] == 1

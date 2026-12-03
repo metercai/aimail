@@ -86,6 +86,8 @@ pointer_write_json = _core.pointer_write_json
 board_creds_path = _core.board_creds_path
 board_credential_token = _core.board_credential_token
 board_upsert_credential = _core.board_upsert_credential
+search_index_row = _core.search_index_row
+search_mail_json = _core.search_mail_json
 
 
 def abi_version() -> tuple[int, int]:

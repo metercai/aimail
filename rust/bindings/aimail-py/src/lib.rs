@@ -328,6 +328,23 @@ fn board_upsert_credential(
 ///
 /// The suffix stays the caller's constant: it is the same one the reader looks for, and duplicating it in
 /// the kernel would be a second copy of a value that must not drift.
+/// Index one mail for local search (idempotent on `mid`). Returns the row count for that `mid`.
+///
+/// `mail_dir` is the address's own mail directory; the row is `IndexRow` as JSON (snake_case, camelCase
+/// accepted). Both SDKs had their own schema, tokenizer and `DELETE`-then-`INSERT` dance — this is that,
+/// once, with `att_text` and `thread_id` in the index because both SDKs indexed them.
+#[pyfunction]
+fn search_index_row(mail_dir: &str, row_json: &str) -> PyResult<i64> {
+    aimail_store::search::index_row_json(std::path::Path::new(mail_dir), row_json)
+        .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
+}
+
+/// Search one mail directory; the answer is the contract object the SDKs already returned
+/// (`{success, count, results[], note?}` or `{success:false, error_code, error}`), so a caller only parses.
+#[pyfunction]
+fn search_mail_json(mail_dir: &str, options_json: &str) -> String {
+    aimail_store::search::search_json(std::path::Path::new(mail_dir), options_json)
+}
 #[pyfunction]
 fn archived_binding_path(path: &str, suffix: &str) -> String {
     aimail_store::binding::BindingFile::archived_path(std::path::Path::new(path), suffix)
@@ -655,6 +672,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(board_creds_path, m)?)?;
     m.add_function(wrap_pyfunction!(board_credential_token, m)?)?;
     m.add_function(wrap_pyfunction!(board_upsert_credential, m)?)?;
+    m.add_function(wrap_pyfunction!(search_index_row, m)?)?;
+    m.add_function(wrap_pyfunction!(search_mail_json, m)?)?;
     m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_spec_json, m)?)?;

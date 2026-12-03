@@ -31,7 +31,7 @@
 | `<binding file>` | `Store::binding_path`（名字来自 `aimail-contract::naming`，不写字面量） |
 | `<ledger file>` | `Store::ledger_path`（`aimail_store::ledger::LEDGER_FILE`） |
 | `<alias file>` | `Store::alias_path`（`aimail_store::alias::ALIAS_FILE`） |
-| `mail/.search/index.sqlite` | `Store::search_index_path`（索引是缓存，丢了不丢信） |
+| `mail/.search/index.db` | `Store::search_index_path`（= `search::index_path(mail_dir)`；索引是缓存，丢了不丢信，schema 变更即重建） |
 | `mail/<yyyymm>/in-<safe>.json`、`out-…` | `Store::snapshot_dir` / `snapshot_path` |
 | `anchor/<xx>/<sha256(root)>.json` | `Store::thread_edge_path`（两位分片） |
 
@@ -74,7 +74,7 @@ Python 侧唯一入口是 `python/aimail/_ffi.py`（ABI 不匹配在 **import** 
 
 | 线 | 值 / 位置 | 判据 |
 |---|---|---|
-| abi | `1.3`（`aimail-contract`） | 冻结检查比对 major=1/minor=3；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
+| abi | `1.4`（`aimail-contract`） | 冻结检查比对 major=1/minor=4；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
 | 产品版本 | `pyproject.toml` 与 `python/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
 | 协议版本 | **GAP**：`mailproto/anchorproto/httpsigproto/sealed` 的常量尚未落库 | 冻结检查只验协议规范文件存在，不假装有常量 |
 

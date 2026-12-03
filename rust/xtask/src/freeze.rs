@@ -161,7 +161,7 @@ fn layout() -> Finding {
         contract::naming::BINDING_FILE,
         aimail_store::ledger::LEDGER_FILE,
         aimail_store::alias::ALIAS_FILE,
-        "mail/.search/index.sqlite",
+        "mail/.search/index.db",
         "mail/202612",
         "mail/202612/in-00aa@test.local.json",
         "mail/202612/out-00aa@test.local.json",
@@ -282,7 +282,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 28] = [
+const FFI_EXPORTS: [&str; 30] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -305,6 +305,8 @@ const FFI_EXPORTS: [&str; 28] = [
     "preprocess_enrich",
     "route_decide",
     "scan_agent_scope_bindings",
+    "search_index_row",
+    "search_mail_json",
     "sign_v1",
     "thread_root",
     "tool_spec_json",
@@ -508,7 +510,7 @@ fn versions(root: &Path) -> Finding {
     finding.expect("abi major", "1", &major.to_string());
     // S7: the FFI surface grew (pointer + board documents, five exports), which is additive —
     // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
-    finding.expect("abi minor", "3", &minor.to_string());
+    finding.expect("abi minor", "4", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

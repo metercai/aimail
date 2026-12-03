@@ -109,10 +109,16 @@ pub fn safe_mid(mid: &str) -> String {
 }
 
 impl crate::Store {
+    /// `<address>/mail` — the per-address mail directory snapshots, attachment text and the index live in.
+    #[must_use]
+    pub fn mail_dir(&self) -> std::path::PathBuf {
+        self.address_dir().join("mail")
+    }
+
     /// `{address}/mail/{yyyymm}/` for snapshots of the given month.
     #[must_use]
     pub fn snapshot_dir(&self, month: &str) -> std::path::PathBuf {
-        self.address_dir().join("mail").join(month)
+        self.mail_dir().join(month)
     }
 
     /// The snapshot path for a mail: `{yyyymm}/{in,out}-<safe>.json`.

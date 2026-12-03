@@ -264,6 +264,21 @@ pub fn board_upsert_credential(
         .map(|written| written.to_string_lossy().to_string())
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
+
+/// Index one mail for local search (idempotent on `mid`). Returns the row count for that `mid`.
+///
+/// `mailDir` is the address's own mail directory; the row is `IndexRow` as JSON (camelCase accepted).
+#[napi]
+pub fn search_index_row(mail_dir: String, row_json: String) -> napi::Result<i64> {
+    aimail_store::search::index_row_json(std::path::Path::new(&mail_dir), &row_json)
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// Search one mail directory; answers with the contract object the SDK already returned.
+#[napi]
+pub fn search_mail_json(mail_dir: String, options_json: String) -> String {
+    aimail_store::search::search_json(std::path::Path::new(&mail_dir), &options_json)
+}
 /// The sharded relative path of a message's local meta (`meta/<xx>/<key>.json`).
 #[napi]
 pub fn meta_rel_path(message_id: String) -> Option<String> {
