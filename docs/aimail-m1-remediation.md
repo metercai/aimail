@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-03 | v52 | 第 2 步：**E1 直属回复进内核**——`aimail-route` 增 `Direct` 与 `DirectEdge`/`current_anchor`，`LocalRouter` 从本地记录读「父信是 outbound + 它的 session/anchor」；优先级 C16 > E1 > 线程 > 新建；直投**不写线程账本**（与 ts 同形）；`route_decide` 追加三个可选参数；ABI **1.11**。route 单测 7→**11**、transport 89→**91**；L0 PASS |
 | 2026-12-03 | v51 | 第 1 步收尾：入站 **step 14c 三件套**下沉（本地 meta 总写、快照与 FTS 行按绑定里的 `save_raw_snapshots` 门控，先文件后行；失败只进 ledger 行不拖垮投递）；三处照抄细节写进代码（meta 整份重写、thread_id 保留尖括号、入站索引行 thread_id 为空）。transport 单测 87→**89**；`aimail-transport → aimail-tools` 一条注明理由的临时依赖边；**preprocess parity 完整**；无 FFI/ABI 变更；L0 PASS |
 | 2026-12-03 | v50 | 第 1 步中段：入站 **step 10 联系人注入**下沉——新增 `ProfileSource` 端口 + `HttpProfiles`（内核客户端 + 同一套签名头）、`with_profiles` 测试/宿主自有目录接缝；顺序与失败语义照抄宿主实现（发件人排第一、失败不注入但邮件照常交付，两条都有服务级用例）。transport 单测 85→**87**；无 FFI/ABI 变更；L0 PASS |
 | 2026-12-03 | v49 | 第 1 步上半：入站 **步骤 4–9 下沉**（`aimail-preprocess::headers`：头显示名解析 + `recipients`/`sender` + `direct_message`/`mentioned`），修掉内核旧逻辑丢掉头里显示名的偏差；py 三个嵌套 helper 提升为模块级供向量生成，`preprocess_inbound` 改调它们。向量 253→**273**、preprocess 单测 52→**61**、py-core 6969→**6961**；pytest 371、L0 PASS |

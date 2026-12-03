@@ -521,7 +521,9 @@ fn versions(root: &Path) -> Finding {
     // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
     // 10: the Node binding gained the same HTTP pair the Python one had, and `http_request_bytes`
     // answers `(status, bytes)` — both additive, so one more minor.
-    finding.expect("abi minor", "10", &minor.to_string());
+    // 11: `RouteDecision` gained `Direct` (E1) and `RouteInput` the two facts it needs — an added
+    // variant and added inputs, which every consumer already tolerates.
+    finding.expect("abi minor", "11", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

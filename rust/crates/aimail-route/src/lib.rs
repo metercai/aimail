@@ -19,9 +19,10 @@
 //! 4. **followup, session alive** ⇒ `Followup`.
 //! 5. **no edge** ⇒ `New`.
 //!
-//! `Direct` is deliberately absent: it needs the host's "put it in this exact session" capability,
-//! which the M1 host surface does not expose yet. Adding it here without the port would be a
-//! decision the kernel cannot carry out.
+//! **E1 (`Direct`)** joined the table in S7: a reply to one of this mailbox's own mails goes to the
+//! session that sent it. The fact comes from the local record (`direction=outbound` + the session it
+//! was stamped with), so it is a decision the kernel can make and the host can carry out — the
+//! earlier note here said the opposite because the record was not yet the kernel's to read.
 
 #![forbid(unsafe_code)]
 
@@ -47,10 +48,33 @@ pub struct RouteInput {
     pub paused: bool,
     /// Is there an anchor to route within? (`false` for a host that cannot express one.)
     pub has_anchor: bool,
+    /// The anchor this mailbox is routing in today (`""` when the host has none). Recorded edges
+    /// are only reusable inside it.
+    pub current_anchor: String,
+    /// The session the *sender* of this mail recorded for it, when the mail is a direct reply to
+    /// something this mailbox sent (`E1` in the design's table).
+    ///
+    /// It outranks the thread ledger because a reply to a specific outgoing mail belongs with the
+    /// conversation that sent it, not with whatever session the thread most recently used. It is a
+    /// fact the caller reads (local meta + the `In-Reply-To` chain), not a decision.
+    pub direct: Option<DirectEdge>,
     /// What the thread ledger said.
     pub edge: EdgeState,
     /// Did the host confirm the recorded session still exists? (`None` = could not tell.)
     pub session_alive: Option<bool>,
+}
+
+/// A direct reply's recorded session, plus the anchor it belonged to.
+///
+/// `anchor` is the workspace the outgoing mail was sent from, as the record kept it. Empty means the
+/// mailbox recorded none, and then the anchor cannot be judged — the same rule the thread ledger's
+/// edges follow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectEdge {
+    /// The session that sent the mail being answered.
+    pub session_id: String,
+    /// The anchor that session belonged to at send time (`""` when unrecorded).
+    pub anchor: String,
 }
 
 /// What the thread ledger knows about this thread.
@@ -80,6 +104,11 @@ pub enum RouteDecision {
         /// The recorded session id.
         session_id: String,
     },
+    /// A direct reply to a mail this mailbox sent: the session that sent it.
+    Direct {
+        /// The session that sent the mail being answered.
+        session_id: String,
+    },
     /// The recorded session is gone: start a new one, and say which one was lost.
     Gone {
         /// The session that no longer exists.
@@ -104,7 +133,7 @@ impl RouteDecision {
                 abandoned_anchor: Some(_),
             } => Some(Reason::NotVerifiable),
             Self::Gone { .. } => Some(Reason::NotVerifiable),
-            Self::New { .. } | Self::Followup { .. } => None,
+            Self::New { .. } | Self::Followup { .. } | Self::Direct { .. } => None,
         }
     }
 
@@ -117,7 +146,7 @@ impl RouteDecision {
                 abandoned_anchor: Some(_),
             } => Some("anchor-moved"),
             Self::Gone { .. } => Some("session-gone"),
-            Self::New { .. } | Self::Followup { .. } => None,
+            Self::New { .. } | Self::Followup { .. } | Self::Direct { .. } => None,
         }
     }
 }
@@ -216,7 +245,10 @@ impl RouteDecision {
             Self::Gone { previous } => {
                 Some(session_gone_line(previous, rehang.unwrap_or(""), thread))
             }
-            Self::Followup { .. } | Self::New { .. } | Self::Refused { .. } => None,
+            Self::Followup { .. }
+            | Self::Direct { .. }
+            | Self::New { .. }
+            | Self::Refused { .. } => None,
         }
     }
 }
@@ -237,6 +269,27 @@ pub fn decide(input: &RouteInput) -> RouteDecision {
     if !input.has_anchor {
         return RouteDecision::Refused {
             reason: RefusalReason::NoAnchor,
+        };
+    }
+    // E1 first: a reply to one of our own mails belongs with the session that sent it. Its anchor
+    // still has to hold, so a foreign-anchor direct edge is abandoned exactly like a foreign thread
+    // edge — the leak C16 forbids does not care which edge found the session.
+    if let Some(direct) = &input.direct {
+        let foreign = !direct.anchor.is_empty()
+            && !input.current_anchor.is_empty()
+            && direct.anchor != input.current_anchor;
+        if foreign {
+            return RouteDecision::New {
+                abandoned_anchor: Some(direct.anchor.clone()),
+            };
+        }
+        return match input.session_alive {
+            Some(false) => RouteDecision::Gone {
+                previous: direct.session_id.clone(),
+            },
+            Some(true) | None => RouteDecision::Direct {
+                session_id: direct.session_id.clone(),
+            },
         };
     }
     match &input.edge {
@@ -270,9 +323,83 @@ mod tests {
             has_binding: true,
             paused: false,
             has_anchor: true,
+            current_anchor: "ws-a".to_string(),
+            direct: None,
             edge: EdgeState::None,
             session_alive: None,
         }
+    }
+
+    fn direct(session: &str, anchor: &str) -> DirectEdge {
+        DirectEdge {
+            session_id: session.to_string(),
+            anchor: anchor.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_reply_to_our_own_mail_goes_to_the_session_that_sent_it() {
+        let mut input = armed();
+        input.direct = Some(direct("sess-sent", "ws-a"));
+        // The thread ledger would say something else; E1 outranks it because a reply to one mail
+        // belongs with the conversation that wrote it, not with the thread's most recent user.
+        input.edge = EdgeState::Followup {
+            session_id: "sess-thread".to_string(),
+        };
+        assert_eq!(
+            decide(&input),
+            RouteDecision::Direct {
+                session_id: "sess-sent".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_direct_edge_in_another_anchor_is_abandoned_not_used() {
+        let mut input = armed();
+        input.direct = Some(direct("sess-foreign", "ws-b"));
+        assert_eq!(
+            decide(&input),
+            RouteDecision::New {
+                abandoned_anchor: Some("ws-b".to_string())
+            },
+            "C16 does not care which edge found the session"
+        );
+    }
+
+    #[test]
+    fn an_unrecorded_anchor_cannot_be_judged_so_the_direct_edge_is_kept() {
+        let mut input = armed();
+        input.direct = Some(direct("sess-sent", ""));
+        assert_eq!(
+            decide(&input),
+            RouteDecision::Direct {
+                session_id: "sess-sent".to_string()
+            }
+        );
+        // A host with no anchor at all behaves the same way: nothing to compare against.
+        let mut input = armed();
+        input.current_anchor = String::new();
+        input.direct = Some(direct("sess-sent", "ws-b"));
+        assert_eq!(
+            decide(&input),
+            RouteDecision::Direct {
+                session_id: "sess-sent".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_gone_direct_session_is_recorded_as_gone_rather_than_reused() {
+        let mut input = armed();
+        input.direct = Some(direct("sess-sent", "ws-a"));
+        input.session_alive = Some(false);
+        assert_eq!(
+            decide(&input),
+            RouteDecision::Gone {
+                previous: "sess-sent".to_string()
+            }
+        );
     }
 
     #[test]

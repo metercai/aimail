@@ -170,6 +170,7 @@ dependencies = [
  "aimail-host",
  "aimail-ident",
  "aimail-preprocess",
+ "aimail-route",
  "aimail-store",
  "aimail-types",
  "reqwest",

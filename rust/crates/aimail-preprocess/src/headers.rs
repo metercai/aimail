@@ -248,6 +248,48 @@ pub fn aimed(
     }
 }
 
+/// The message this one answers: `in_reply_to` when present, else the **last** `references` entry.
+///
+/// Parity: `runtime/session-router.ts::parentMessageId` and the shipped Python's `_refs[0]`-based
+/// thread root are deliberately different questions — the thread root is the *first* reference, the
+/// parent is the *last*. Only the immediate parent may grant a direct reply: a reply to somebody
+/// else's mail inside our thread is a thread-level fact, not a direct one.
+#[must_use]
+pub fn parent_message_id(payload: &Value, headers: &Value) -> String {
+    let declared = ["in_reply_to"]
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str))
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get("in-reply-to")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let declared = trim_id(&declared);
+    if !declared.is_empty() {
+        return declared;
+    }
+    let references = payload
+        .get("references")
+        .cloned()
+        .or_else(|| headers.get("references").cloned())
+        .unwrap_or(Value::Null);
+    let list = aimail_store::meta::references_of(&references);
+    list.last().map(|id| trim_id(id)).unwrap_or_default()
+}
+
+/// `<a@b>` → `a@b`, trimmed; the ids travel with brackets and every comparison wants them off.
+fn trim_id(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim()
+        .to_string()
+}
+
 /// Steps 4–9 in one call: rewrite the payload's `recipients`/`sender`, add the two facts.
 ///
 /// The payload is the document the model reads, so these land in it rather than beside it — that is

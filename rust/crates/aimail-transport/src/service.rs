@@ -414,6 +414,46 @@ impl Router for LocalRouter {
                 .join(aimail_store::binding::BindingFile::dir_name(&want)),
         );
         let root = envelope.thread_id.clone();
+        // E1 first: a reply to one of our own mails belongs with the session that sent it. Checked
+        // before the thread ledger and, when it answers, without touching it: the thread's recorded
+        // session is not rewritten by a delivery that did not follow the thread edge (the TS shared
+        // router has the same shape).
+        if let Some(direct) = direct_edge(&address_dir_of(&path), &envelope.payload) {
+            let decision = aimail_route::decide(&aimail_route::RouteInput {
+                has_binding: true,
+                paused: false,
+                has_anchor: !self.service.anchor.is_empty(),
+                current_anchor: self.service.anchor.clone(),
+                direct: Some(direct),
+                edge: aimail_route::EdgeState::None,
+                session_alive: None,
+            });
+            match decision {
+                aimail_route::RouteDecision::Direct { session_id } => {
+                    return Ok(DeliveryRoute {
+                        address: want,
+                        binding_path: path.to_string_lossy().to_string(),
+                        thread_root: root,
+                        session_id,
+                        resolution: "direct",
+                        moved_from: None,
+                    });
+                }
+                aimail_route::RouteDecision::New {
+                    abandoned_anchor: Some(from),
+                } => {
+                    return Ok(DeliveryRoute {
+                        address: want,
+                        binding_path: path.to_string_lossy().to_string(),
+                        thread_root: root,
+                        session_id: fresh_session(),
+                        resolution: "anchor-moved",
+                        moved_from: Some(from),
+                    });
+                }
+                _ => {}
+            }
+        }
         let choice = store.resolve_thread(&root, &self.service.anchor, fresh_session);
         let (resolution, moved_from) = match choice.resolution {
             aimail_store::thread_ledger::ThreadResolution::New => ("new", None),
@@ -431,6 +471,52 @@ impl Router for LocalRouter {
             moved_from,
         })
     }
+}
+
+/// The mailbox leaf (`<home>/systems/<sid>/<address>`) a binding file lives in.
+fn address_dir_of(binding_path: &std::path::Path) -> std::path::PathBuf {
+    binding_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+/// The E1 fact: the session that sent the mail this one answers.
+///
+/// Read from the local record of the parent message — `direction=outbound` plus the session (and the
+/// anchor) it was stamped with when it was sent. Both shipped SDKs answer this from the same file;
+/// the difference is that the kernel now does it once for every host.
+///
+/// The parent id comes from the payload's `in_reply_to`, else the last `references` entry. Headers
+/// are not consulted here because by this point the payload has been through the gateway, which
+/// copies both fields into it.
+fn direct_edge(address_dir: &std::path::Path, payload: &Value) -> Option<aimail_route::DirectEdge> {
+    let parent = aimail_preprocess::headers::parent_message_id(payload, &Value::Null);
+    if parent.is_empty() {
+        return None;
+    }
+    let meta = aimail_store::meta::read(address_dir, &parent)?;
+    if meta.get("direction").and_then(Value::as_str) != Some("outbound") {
+        return None;
+    }
+    let session_id = meta
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if session_id.is_empty() {
+        return None;
+    }
+    Some(aimail_route::DirectEdge {
+        session_id,
+        anchor: meta
+            .get("workspace_path")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+    })
 }
 
 /// A router for callers with no local store: everything goes to the configured identity.
@@ -2069,6 +2155,103 @@ mod scenarios {
                 .get(id)
                 .cloned()
                 .ok_or_else(|| format!("no such attachment {id}"))
+        }
+    }
+
+    /// Write the record the sender side leaves behind for a mail it sent.
+    fn write_outbound_meta(
+        address_dir: &std::path::Path,
+        message_id: &str,
+        session_id: &str,
+        anchor: &str,
+    ) {
+        let relative = aimail_store::meta::rel_path(message_id).expect("meta path");
+        let path = address_dir.join(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let document = serde_json::json!({
+            "message_id": message_id,
+            "references": [],
+            "thread_id": message_id,
+            "my_aimail_addr": "a@test.local",
+            "direction": "outbound",
+            "session_id": session_id,
+            "workspace_path": anchor,
+        });
+        std::fs::write(&path, serde_json::to_vec_pretty(&document).expect("json")).expect("write");
+    }
+
+    fn reply_mail(id: u64, parent: &str) -> RawDelivery {
+        let mut raw = mail(id);
+        raw.body = serde_json::json!({
+            "message_id": format!("<m-{id}@test.local>"),
+            "subject": "re: hello",
+            "from": "boss@corp.test",
+            "to": "a@test.local",
+            "in_reply_to": parent,
+            "body": "the answer",
+        });
+        raw
+    }
+
+    fn e1_service(
+        tag: &str,
+        anchor: &str,
+        session: &str,
+        record_anchor: &str,
+        id: u64,
+    ) -> PullService<Script> {
+        let home = temp_home(tag);
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let address_dir = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
+        write_outbound_meta(
+            &address_dir,
+            &format!("out-{id}@test.local"),
+            session,
+            record_anchor,
+        );
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![reply_mail(id, &format!("<out-{id}@test.local>"))],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.anchor = anchor.to_string();
+        config.home = Some(home);
+        PullService::new(config, script)
+    }
+
+    #[test]
+    fn a_reply_to_our_own_mail_is_routed_to_the_session_that_sent_it() {
+        let mut service = e1_service("e1-direct", "ws-a", "sess-sent", "ws-a", 81);
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (_envelope, route) = *delivery;
+                assert_eq!(route.resolution, "direct");
+                assert_eq!(route.session_id, "sess-sent");
+                assert_eq!(route.moved_from, None);
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_direct_reply_whose_record_lives_in_another_anchor_is_abandoned() {
+        let mut service = e1_service("e1-foreign", "ws-a", "sess-other", "ws-b", 82);
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (_envelope, route) = *delivery;
+                assert_eq!(
+                    route.resolution, "anchor-moved",
+                    "C16 outranks E1: a session in another workspace never receives this mail"
+                );
+                assert_eq!(route.moved_from.as_deref(), Some("ws-b"));
+                assert_ne!(route.session_id, "sess-other");
+            }
+            other => panic!("expected a delivery, got {other:?}"),
         }
     }
 
