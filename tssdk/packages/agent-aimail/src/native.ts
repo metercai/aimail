@@ -25,6 +25,18 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** The inbound service handle, as the addon exposes it. */
+export interface KernelPullService {
+  /** The next thing to do: `{step: "deliver" | "idle" | "stop", ...}` as JSON. */
+  advance(): string
+  /** The host's answer for the delivery `advance` returned (plus the session it landed in). */
+  feed(verdictJson: string): void
+  /** Stop at the next safe point. */
+  stop(): void
+  /** Counters, as JSON. */
+  stats(): string
+}
+
 /** The kernel surface the addon exposes today (S6c). Grows with the FFI, never shrinks silently. */
 export interface KernelNative {
   /** `[major, minor]` — callers compare the major (rule F5). */
@@ -121,6 +133,15 @@ export interface KernelNative {
     step(eventJson: string): string
     stop(): string
     state(): string
+  }
+  /**
+   * The inbound service (S7-L3 final shape): config in, `advance`/`feed`/`stop`/`stats` out.
+   *
+   * `scripted` builds the same loop over a scripted link — the only test seam.
+   */
+  PullService: {
+    new (configJson: string): KernelPullService
+    scripted(configJson: string, scriptJson: string): KernelPullService
   }
   /** The SSE frame reader (S7-L3): `feed(Buffer)` → events JSON. */
   SseReader: new () => {

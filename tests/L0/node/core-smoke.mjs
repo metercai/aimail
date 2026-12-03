@@ -91,5 +91,30 @@ if (stop[0]?.effect !== 'stop' || JSON.parse(session.state()).stopped !== true) 
 }
 console.log('  ✓ PullSession: probe → stream → three drops demote → stop')
 
+// The inbound service: five calls, no transport in JavaScript. `scripted` is the only test seam.
+const service = native.PullService.scripted(
+  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', mode: 'poll', interval_ms: 1 }),
+  JSON.stringify({ polls: [{ kind: 'mail', deliveries: [
+    { id: 7, email: 'a@test.local', headers: {}, body: { subject: 'hi', to: 'a@test.local' } },
+  ] }] }),
+)
+const step = JSON.parse(service.advance())
+if (step.step !== 'deliver' || step.deliveryId !== 7) {
+  fail(`PullService.advance() did not deliver: ${JSON.stringify(step)}`)
+}
+if (step.payload?.subject !== 'hi') {
+  fail(`PullService delivered an unprocessed payload: ${JSON.stringify(step)}`)
+}
+service.feed(JSON.stringify({ status: 'accepted' }))
+const after = JSON.parse(service.advance())
+if (after.step !== 'idle' && after.step !== 'stop') {
+  fail(`PullService.advance() after the round: ${JSON.stringify(after)}`)
+}
+const serviceStats = JSON.parse(service.stats())
+if (serviceStats.delivered !== 1 || serviceStats.acked !== 1) {
+  fail(`PullService.stats() = ${JSON.stringify(serviceStats)}`)
+}
+console.log('  ✓ PullService: scripted poll → deliver → feed → ack, five calls, no transport in JS')
+
 rmSync(staging, { recursive: true, force: true })
 console.log('[L0] node smoke: ok')
