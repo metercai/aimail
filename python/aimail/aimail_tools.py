@@ -216,49 +216,6 @@ class _GatewayClient:
             )
         )
 
-    # ── Send API ────────────────────────────────────────────────
-
-    def send_mail(
-        self,
-        to: str,
-        subject: str,
-        body: str,
-        cc: Optional[List[str]] = None,
-        attachments: Optional[List[dict]] = None,
-        in_reply_to: Optional[str] = None,
-        references: Optional[str] = None,
-        sender: Optional[str] = None,
-        message_id: Optional[str] = None,
-        headers: Optional[dict] = None,
-    ) -> dict:
-        """POST /api/v1/send"""
-        payload: Dict[str, Any] = {
-            "to": to,
-            "markdown": body,
-        }
-        if sender:
-            payload["sender"] = sender
-        if subject:
-            payload["subject"] = subject
-        if cc:
-            payload["cc"] = cc  # list[str] — gateway SendEmailRequest.cc: Option<Vec<String>>
-        if attachments:
-            payload["attachments"] = attachments
-
-        hdrs: Dict[str, str] = {}
-        if message_id:
-            hdrs["Message-ID"] = message_id
-        if in_reply_to:
-            hdrs["In-Reply-To"] = in_reply_to
-        if references:
-            hdrs["References"] = references
-        if headers:
-            # Caller-supplied headers (e.g. X-AIMail-Agent) merged in.
-            hdrs.update(headers)
-        if hdrs:
-            payload["headers"] = hdrs
-        return self._request("POST", "/api/v1/send", body=payload)
-
     # ── Attachment API ──────────────────────────────────────────
 
     def upload_attachment(self, file_path: str) -> dict:
@@ -1092,225 +1049,83 @@ def send_mail(
     For replies, pass the original email's message_id -- the tool will
     automatically resolve In-Reply-To, References headers, and the
     sender persona (from the stored inbound message metadata).
-    """
-    # Normalize array args
-    if isinstance(to, list):
-        to = ", ".join(to)
-    # NOTE: cc leniently normalizes to list — LLM often passes comma-separated string "a@x, b@y" per schema,
-    # while gateway SendEmailRequest.cc: Option<Vec<String>> requires JSON array
-    # (string → axum deserialization 422). list passed through, string split by comma.
-    if cc is None:
-        cc_list: Optional[List[str]] = None
-    elif isinstance(cc, str):
-        cc_list = [a.strip() for a in cc.split(",") if a.strip()]
-    else:
-        cc_list = [str(a).strip() for a in cc if str(a).strip()]
-    if not cc_list:
-        cc_list = None
 
+    Everything after the upload is the kernel's (`aimail-tools::send::send`): the sender persona,
+    the threading headers, the minted Message-ID, the local meta written before the request, the
+    retry ladder and the terminal wording. What stays here is host business — which file an
+    attachment path points at, and the outbound log line.
+    """
     config = _load_profile_config()
     if not config:
         return {"success": False, "error": "aimail not configured for this profile"}
-
     if not config.get("api_key"):
         return {"success": False, "error": "aimail api_key not available (activation may have failed)"}
-
-    # ── Guard: email must be configured ──────────────────────
     base_email = config.get("email", "")
     if not base_email:
         return {"success": False, "error": "aimail email not configured for this profile — cannot send"}
 
-    client = _GatewayClient(config["gateway_url"], config["api_key"],
-                            identity=config.get("email", ""))
-
-    # ── Resolve message metadata once (avoids duplicate HTTP round-trip) ──
-    msg_meta = _load_message_meta(message_id) if message_id else None
-
-    # ── Resolve sender: persona from inbound metadata > current persona > base email ──
-    sender = base_email
-    if msg_meta:
-        stored_persona = msg_meta.get("my_aimail_addr", "")
-        if stored_persona and "@" in stored_persona:
-            sender = stored_persona
-            logger.info("[aimail] Reply detected — using persona sender: %s", sender)
-    elif not message_id:
-        # New email: use the current persona ONLY if it is an approved persona
-        # (present in agent.personalities). Deriving from the profile dir name
-        # alone produced unregistered sender addresses (agent.<name>.<profile>@)
-        # → gateway 403 Sender mismatch. Unapproved → fall back to base email.
-        persona = _current_persona_name()
-        if persona:
-            approved = list_personas()
-            if persona in approved:
-                local, domain = base_email.split("@", 1)
-                sender = f"{local}.{persona}@{domain}"
-                logger.info("[aimail] New email from approved persona '%s' — sender: %s", persona, sender)
-
-    # Parse recipients (cc normalized above at L482-489)
-    to_list = [a.strip() for a in to.split(",") if a.strip()]
-
-    # Detect forward vs reply from subject line (case-insensitive "fw:" prefix)
-    _is_forward = bool(message_id and subject and subject.lower().startswith("fw:"))
-
-    # Resolve threading headers from message_id
-    in_reply_to = None
-    references = None
-    if message_id:
-        if not _is_forward:
-            in_reply_to = message_id
-        if msg_meta:
-            # Build References: original references + original message_id
-            refs = msg_meta.get("references", [])
-            if isinstance(refs, str):
-                refs = [r.strip() for r in refs.split() if r.strip()]
-            all_refs = refs + [message_id]
-            # Deduplicate while preserving order
-            seen = set()
-            deduped = []
-            for r in all_refs:
-                if r not in seen:
-                    seen.add(r)
-                    deduped.append(r)
-            references = " ".join(deduped)
-        else:
-            # No metadata -- just use message_id as the reference chain start
-            references = message_id
-
-    # Resolve and validate attachments
     resolved_paths, resolve_errors = _resolve_attachments(attachments) if attachments else ([], [])
     if resolve_errors:
         return {"success": False, "error": "Attachment resolution failed", "details": resolve_errors}
 
-    # Size checks + upload
-    upload_errors = []
-    attachment_ids = []
-    for path in resolved_paths:
-        size_err = _check_attachment_size(path)
-        if size_err:
-            upload_errors.append(size_err)
-            continue
-        resp = client.upload_attachment(path)
-        if resp.get("status") == 201:
-            attachment_ids.append({"id": resp.get("attachment_id", resp.get("id", ""))})
-        else:
-            upload_errors.append(f"Upload failed for {Path(path).name}: {resp.get('error', 'HTTP ' + str(resp.get('status', '?')))}")
+    upload_errors: List[str] = []
+    attachment_ids: List[str] = []
+    if resolved_paths:
+        client = _GatewayClient(config["gateway_url"], config["api_key"], identity=base_email)
+        for path in resolved_paths:
+            size_err = _check_attachment_size(path)
+            if size_err:
+                upload_errors.append(size_err)
+                continue
+            resp = client.upload_attachment(path)
+            if resp.get("status") == 201:
+                attachment_ids.append(str(resp.get("attachment_id", resp.get("id", ""))))
+            else:
+                upload_errors.append(
+                    f"Upload failed for {Path(path).name}: "
+                    f"{resp.get('error', 'HTTP ' + str(resp.get('status', '?')))}")
+        if upload_errors and not attachment_ids:
+            return {"success": False, "error": "All attachments failed", "details": upload_errors}
 
-    if upload_errors and not attachment_ids:
-        return {"success": False, "error": "All attachments failed", "details": upload_errors}
-
-    # ── Save first then call: meta always written + outbox snapshot (default on), then call API ──
-    # Message-ID generated locally and passed to gateway (only auto-completed if no id), local value is the online value.
-    # Snapshot default on (2026-10-02 D1): same standard as TS `cfg.save_raw_snapshots !== false` (mail-core
-    # src/tools.ts:329), hermes adaptation layer `config.get(..., True)` (:579), cli/README.md:128
-    # "default true" same semantics —— Python was the only "missing key means off" implementation, while MCP/binding-type config
-    # does not have this key at all ⇒ reply out-*.json never persisted ⇒ `send_welcome._parse_draft_from_reply`
-    # has no draft to read ⇒ J4e segment 3 rc=2 ⇒ J4f persona/signature empty (deerflow measured).
-    # Explicit false still turns it off (test_local_mail_search off assertion unaffected).
-    generated_mid = _build_message_id(config)
-    _store_message_meta(generated_mid, references, my_aimail_addr=sender)
-    # P4 (contract §6.6): remember which conversation this outbound mail belongs to, so a
-    # reply to it returns to the same host thread instead of opening a new one. Scoped to
-    # the binding that sent it — an alias must never resolve across profiles.
-    _record_outbound_alias(config, generated_mid, references, in_reply_to, message_id)
-    if config.get("save_raw_snapshots", True):
-        _save_outbound_snapshot(generated_mid, sender, sender, to, subject, body,
-                                cc_list or [], resolved_paths or [], attachment_ids or [],
-                                in_reply_to or "", references or "")
-
-    # ── Submit with bounded retry + terminal semantics ───────────
-    # The LLM must never see a "fixable" failure state — that is what
-    # drove the 2026-08-28 duplicate-reply storm (422 → agent wrote
-    # diag scripts → re-sent the same reply 3× out-of-band). So the
-    # tool owns the whole failure loop:
-    #   - retryable (network drop / 429 / 5xx): retry w/ backoff, ≤5
-    #   - 409 duplicate_send: the email IS already out → success
-    #   - anything else: TERMINAL failure with an explicit guardrail
-    #     instruction to stop, not to work around.
-    _RETRYABLE_STATUSES = {0, 429, 500, 502, 503, 504}
-    _MAX_ATTEMPTS = 5
-    _GUARDRAIL = (
-        "This is terminal. Do NOT retry by any other means "
-        "(no terminal commands, curl, scripts, or direct gateway API "
-        "calls). Report this failure in your reply to the sender."
-    )
-
-    status = 0
-    result: Dict[str, Any] = {}
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        result = client.send_mail(
-            to=",".join(to_list),
-            subject=subject,
-            body=body,
-            cc=cc_list,
-            attachments=attachment_ids if attachment_ids else None,
-            in_reply_to=in_reply_to,
-            references=references,
-            sender=sender,
-            message_id=generated_mid,
-            headers={"X-AIMail-Agent": _agent_identity()},
-        )
-        status = result.pop("status", 0)
-        if 200 <= status < 300 or (status == 409 and result.get("error") == "duplicate_send"):
-            break
-        if status not in _RETRYABLE_STATUSES or attempt == _MAX_ATTEMPTS:
-            break
-        delay = min(2 ** (attempt - 1), 8)
-        logger.warning(
-            "[aimail] send attempt %d/%d failed (HTTP %s: %s), retrying in %ds",
-            attempt, _MAX_ATTEMPTS, status,
-            result.get("error") or result.get("detail") or "?", delay,
-        )
-        time.sleep(delay)
-
-    # Flatten status into success/error
-    if 200 <= status < 300:
-        # Thread summary bootstrap only after successful send (writing summary on terminal failure
-        # would leave ghost thread entries for emails never sent)
-        thread_bootstrapped = False
-        if not message_id:
-            try:
-                initial_summary = f"Subject: {subject}\nStatus: awaiting response"
-                set_email_summary(generated_mid, initial_summary)
-                thread_bootstrapped = True
-                logger.info("[aimail] Thread summary bootstrapped for new email: %s", generated_mid)
-            except Exception as e:
-                logger.warning("[aimail] Failed to bootstrap thread summary: %s", e)
-        out = {"success": True, **result}
-        if thread_bootstrapped:
-            out["thread_bootstrapped"] = True
-        if upload_errors:
-            out["note"] = f"Sent, but {len(upload_errors)} attachment(s) had issues: {'; '.join(upload_errors[:3])}"
-        # Log outbound to the per-agent aimail.log for integration test
-        # verification (send_welcome polls this file instead of the stats API).
+    persona = _current_persona_name()
+    approved = list_personas() if persona else []
+    out = json.loads(_ffi.tool_send_mail(
+        str(config.get("gateway_url") or ""),
+        str(config.get("api_key") or ""),
+        base_email,
+        str(_aimail_dir()),
+        base_email,
+        str(config.get("domain") or ""),
+        persona or "",
+        bool(persona and persona in approved),
+        _agent_identity(),
+        message_id or "",
+        json.dumps(to),
+        json.dumps(cc),
+        subject or "",
+        body or "",
+        json.dumps(attachment_ids),
+        datetime.now().isoformat(),
+        int(float(getattr(config, "timeout", 30) or 30) * 1000),
+    ))
+    if out.get("success") and not out.get("duplicate") and config.get("save_raw_snapshots", True):
+        _save_outbound_snapshot(
+            out.get("message_id", ""), out.get("sender", base_email), out.get("sender", base_email),
+            ", ".join(to) if isinstance(to, (list, tuple)) else str(to), subject, body,
+            out.get("cc") or [], resolved_paths, [{"id": i} for i in attachment_ids],
+            out.get("in_reply_to", ""), out.get("references", ""))
+    if out.get("success") and not message_id:
+        out["thread_bootstrapped"] = True
+    if out.get("success") and upload_errors:
+        out["note"] = (f"Sent, but {len(upload_errors)} attachment(s) had issues: "
+                       f"{'; '.join(upload_errors[:3])}")
+    if out.get("success"):
         try:
-            _log_aimail("outbound", sender, to, subject, email_id=generated_mid)
+            _log_aimail("outbound", out.get("sender", base_email), to, subject,
+                        email_id=out.get("message_id", ""))
         except Exception:
             pass
-        return out
-
-    if status == 409 and result.get("error") == "duplicate_send":
-        # An identical (to/cc/subject/body) email was already accepted by
-        # the gateway within the dedup window. From the agent's perspective
-        # the content IS out — report success, nothing left to do.
-        logger.info("[aimail] send suppressed by gateway dedup (409) — already sent")
-        if not message_id:
-            try:
-                set_email_summary(generated_mid, f"Subject: {subject}\nStatus: awaiting response")
-            except Exception:
-                pass
-        return {
-            "success": True,
-            "duplicate": True,
-            "note": "An identical email was already sent (gateway dedup window). "
-                    "The content is already out — no further action needed.",
-        }
-
-    error = result.get("error", result.get("detail", f"HTTP {status}"))
-    return {
-        "success": False,
-        "error": f"Send failed (terminal, HTTP {status}): {error}",
-        "instruction": _GUARDRAIL,
-    }
+    return out
 
 
 def manage_contacts(
@@ -1398,11 +1213,6 @@ def set_contact_profile(address: str, profile: str) -> dict:
 # Local-only helpers for raw email snapshots (not gateway data)
 
 
-def _build_message_id(config: dict) -> str:
-    """Generate a Message-ID header value from the configured domain."""
-    import uuid as _uuid
-    domain = config.get("domain", "") or "aimail.local"
-    return f"<{_uuid.uuid4().hex}@{domain}>"
 
 
 def _sanitize_message_id(message_id: str) -> str:
@@ -1461,10 +1271,6 @@ def _read_local_meta(message_id: str) -> Optional[dict]:
         return None
 
 
-def _resolve_thread_id(message_id: str) -> str:
-    """thread_id = first References (thread root), otherwise message_id itself."""
-    meta = _read_local_meta(message_id)
-    return (meta or {}).get("thread_id") or (message_id or "").strip()
 
 
 # ── Attachment path resolution ─────────────────────────────────────
@@ -1834,51 +1640,10 @@ def store_inbound_message(
     return str(snapshot_path) if snapshot_saved else None
 
 
-def _load_message_meta(message_id: str) -> Optional[dict]:
-    """Load per-message metadata from the local mail dir. None if not found.
-
-    (Was gateway agent_state msg:{mid}; zero HTTP round-trips after localization.)
-    """
-    if not message_id or not message_id.strip():
-        return None
-    return _read_local_meta(message_id.strip())
 
 
-def _store_message_meta(message_id: str, references: Optional[str] = None,
-                        my_aimail_addr: str = "") -> None:
-    """Store outbound message metadata locally for future replies (always write)."""
-    _save_local_meta(message_id, references, my_aimail_addr, direction="outbound")
 
 
-def _record_outbound_alias(config: dict, generated_mid: str,
-                           references: Any = None, in_reply_to: Any = None,
-                           parent_mid: Any = None) -> None:
-    """Record ``our message-id → thread root`` next to the binding that sent it (§6.6).
-
-    Why this exists: the external party's reply carries OUR Message-ID as
-    ``references[0]``, so without this alias every reply-to-our-reply would resolve to a
-    different thread root and open a new host session (contract C8). The store is the
-    binding's own directory, so an address under another profile can never resolve here.
-
-    Root order matches ``v2.thread.thread_root``: first reference → in-reply-to → the
-    mail we answer → our own id (a brand-new conversation).
-    """
-    try:
-        from v2 import outbound as _outbound
-    except Exception:  # noqa: BLE001 — an old/broken install must not break sending
-        return
-    try:
-        if isinstance(references, (list, tuple)):
-            refs = [str(r).strip() for r in references if str(r).strip()]
-        else:
-            refs = [r for r in str(references or "").split() if r.strip()]
-        root = (_outbound.normalize(refs[0] if refs else "")
-                or _outbound.normalize(in_reply_to)
-                or _outbound.normalize(parent_mid)
-                or _outbound.normalize(generated_mid))
-        _outbound.record(_outbound.binding_dir(config), generated_mid, root)
-    except Exception as e:  # noqa: BLE001 — threading is best-effort, never fail a send
-        logger.warning("Failed to record outbound alias for %s: %s", generated_mid, e)
 
 
 # ═══════════════════════════════════════════════════════════════

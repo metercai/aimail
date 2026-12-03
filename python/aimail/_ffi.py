@@ -86,6 +86,7 @@ http_request_bytes = _core.http_request_bytes
 ledger_line = _core.ledger_line
 tool_role_calibrator = _core.tool_role_calibrator
 tool_manage_contacts = _core.tool_manage_contacts
+tool_send_mail = _core.tool_send_mail
 tool_email_summary = _core.tool_email_summary
 tool_set_email_summary = _core.tool_set_email_summary
 pointer_read = _core.pointer_read

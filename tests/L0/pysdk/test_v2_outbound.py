@@ -177,28 +177,17 @@ def test_self_check_reports_only_shape(tmp_path):
 
 # ── tool-side recording (the send path) ─────────────────────────────────────────────
 
-def test_send_path_records_the_alias_from_the_reference_chain(tmp_path):
-    """`send_mail` records ``generated_mid → root`` using the same root order."""
+def test_the_send_path_alias_is_the_kernels_now():
+    """`send_mail` records the alias inside `aimail-tools::send::send`, from the root chase that
+    lives there (`thread_root`). A Python helper doing it again would be a second answer to
+    "which thread is this mail in", so it must not come back.
+
+    The chase itself is covered where it lives (`crates/aimail-tools/src/send.rs`:
+    `a_send_retries_then_succeeds_and_records_the_thread`,
+    `a_reply_reads_its_thread_persona_and_answers_from_it`), and the store's own contract by the
+    cases above, which exercise `v2.outbound` directly.
+    """
     tools = pytest.importorskip("aimail_tools")
-    cfg = _binding(tmp_path)
-    d = outbound.binding_dir(cfg)
-    tools._record_outbound_alias(cfg, "<out-9@aimail.test>",
-                                 references="<root@ext.test> <parent@ext.test>",
-                                 in_reply_to="parent@ext.test", parent_mid="parent@ext.test")
-    assert outbound.lookup(d, "out-9@aimail.test") == "root@ext.test"
-
-
-def test_send_path_falls_back_to_the_parent_then_its_own_id(tmp_path):
-    tools = pytest.importorskip("aimail_tools")
-    cfg = _binding(tmp_path)
-    d = outbound.binding_dir(cfg)
-    tools._record_outbound_alias(cfg, "<out-a@aimail.test>", references=None,
-                                 in_reply_to="parent@ext.test")
-    assert outbound.lookup(d, "out-a@aimail.test") == "parent@ext.test"
-    tools._record_outbound_alias(cfg, "<out-b@aimail.test>")  # a brand-new conversation
-    assert outbound.lookup(d, "out-b@aimail.test") == "out-b@aimail.test"
-
-
-def test_send_path_never_raises_without_a_binding():
-    tools = pytest.importorskip("aimail_tools")
-    tools._record_outbound_alias({}, "<out-x@aimail.test>", references="<r@x>")  # no store, no crash
+    assert not hasattr(tools, "_record_outbound_alias")
+    assert not hasattr(tools, "_build_message_id")
+    assert not hasattr(tools, "_store_message_meta")

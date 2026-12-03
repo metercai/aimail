@@ -75,7 +75,7 @@ Python 侧唯一入口是 `python/aimail/_ffi.py`（ABI 不匹配在 **import** 
 
 | 线 | 值 / 位置 | 判据 |
 |---|---|---|
-| abi | `1.16`（`aimail-contract`） | 冻结检查比对 major=1/minor=16；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
+| abi | `1.17`（`aimail-contract`） | 冻结检查比对 major=1/minor=17；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
 | 产品版本 | `pyproject.toml` 与 `python/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
 | 协议版本 | **GAP**：`mailproto/anchorproto/httpsigproto/sealed` 的常量尚未落库 | 冻结检查只验协议规范文件存在，不假装有常量 |
 

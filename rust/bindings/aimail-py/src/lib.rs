@@ -603,6 +603,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;
+    m.add_function(wrap_pyfunction!(tool_send_mail, m)?)?;
     m.add_function(wrap_pyfunction!(tool_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(tool_set_email_summary, m)?)?;
     m.add_function(wrap_pyfunction!(evidence_line, m)?)?;
@@ -706,6 +707,110 @@ fn tool_manage_contacts(
     let fields = serde_json::Value::Object(reply.fields.clone());
     aimail_tools::contacts::finish(&intent, i64::from(reply.status), &fields, manager_address)
         .to_string()
+}
+
+/// One signed POST, as the tool crate's `Sender` port sees it.
+///
+/// The signing rule is the transport's (`signed_headers_for`), the request is its client, and the
+/// answer is the reply the kernel normalised — this struct exists only because `aimail-tools` must
+/// not depend on a client to say what a send does.
+struct HttpSender {
+    base_url: String,
+    api_key: String,
+    identity: String,
+    timeout_ms: u64,
+}
+
+impl aimail_tools::send::Sender for HttpSender {
+    fn post(&self, path: &str, body: &[u8]) -> aimail_tools::send::Reply {
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            "",
+            "POST",
+            path,
+            body,
+        );
+        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
+            .with_timeout_ms(self.timeout_ms);
+        let reply = aimail_transport::blocking::request(config, "POST", path, Some(body), &headers);
+        aimail_tools::send::Reply {
+            status: i64::from(reply.status),
+            body: serde_json::Value::Object(reply.fields.clone()),
+        }
+    }
+}
+
+/// `send_mail`: the composition the two SDKs used to spell twice.
+///
+/// Everything after the attachments — the sender, the thread headers, the minted id, the local meta,
+/// the retry ladder, the alias — is `aimail_tools::send::send`. The attachments are already uploaded
+/// by the caller, because resolving a bare filename against the workspace is host business.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (base_url, api_key, identity, address_dir, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", now="", timeout_ms=30_000))]
+fn tool_send_mail(
+    py: Python<'_>,
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    address_dir: &str,
+    base_email: &str,
+    domain: &str,
+    persona: &str,
+    persona_approved: bool,
+    agent_header: &str,
+    reply_to: &str,
+    to_json: &str,
+    cc_json: &str,
+    subject: &str,
+    body: &str,
+    attachments_json: &str,
+    now: &str,
+    timeout_ms: u64,
+) -> String {
+    let to: serde_json::Value = serde_json::from_str(to_json).unwrap_or(serde_json::Value::Null);
+    let cc: serde_json::Value = serde_json::from_str(cc_json).unwrap_or(serde_json::Value::Null);
+    let attachments: Vec<String> = serde_json::from_str(attachments_json).unwrap_or_default();
+    let persona = if persona.is_empty() {
+        None
+    } else {
+        Some(persona)
+    };
+    let reply_to = if reply_to.is_empty() {
+        None
+    } else {
+        Some(reply_to)
+    };
+    let sender = HttpSender {
+        base_url: base_url.to_string(),
+        api_key: api_key.to_string(),
+        identity: identity.to_string(),
+        timeout_ms,
+    };
+    let result = py.allow_threads(|| {
+        aimail_tools::send::send(
+            &sender,
+            &aimail_tools::send::Send {
+                address_dir: std::path::Path::new(address_dir),
+                base_email,
+                domain,
+                persona,
+                persona_approved,
+                agent_header,
+                reply_to,
+                to: &to,
+                cc: &cc,
+                subject,
+                body,
+                attachments: &attachments,
+                now,
+                sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+            },
+        )
+    });
+    result.to_string()
 }
 
 /// `email_summary`: the stored summary for the thread a message belongs to.

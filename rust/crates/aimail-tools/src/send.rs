@@ -441,7 +441,14 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             Verdict::Done => {
                 let root = thread_root(req, &message_id, &in_reply_to);
                 bootstrapped(req, &message_id, &root);
-                return accepted(&reply.body, &message_id, &from);
+                return accepted(
+                    req,
+                    &reply.body,
+                    &message_id,
+                    &from,
+                    &in_reply_to,
+                    &references,
+                );
             }
             Verdict::Duplicate => {
                 let root = thread_root(req, &message_id, &in_reply_to);
@@ -485,7 +492,19 @@ fn thread_root(req: &Send, message_id: &str, in_reply_to: &Option<String>) -> St
         .unwrap_or_else(|| message_id.to_string())
 }
 
-fn accepted(body: &Value, message_id: &str, from: &str) -> Value {
+/// The tool result for an accepted mail.
+///
+/// The headers the kernel resolved are returned as well (`in_reply_to`, `references`, `cc`): a host
+/// still writes its own outbound snapshot, and a snapshot that has to guess the thread it belongs to
+/// is a second, drifting answer to a question this function already answered.
+fn accepted(
+    req: &Send,
+    body: &Value,
+    message_id: &str,
+    from: &str,
+    in_reply_to: &Option<String>,
+    references: &Option<String>,
+) -> Value {
     let mut out = match body {
         Value::Object(fields) => fields.clone(),
         _ => serde_json::Map::new(),
@@ -496,6 +515,18 @@ fn accepted(body: &Value, message_id: &str, from: &str) -> Value {
         Value::String(message_id.to_string()),
     );
     out.insert("sender".to_string(), Value::String(from.to_string()));
+    out.insert(
+        "in_reply_to".to_string(),
+        Value::String(in_reply_to.clone().unwrap_or_default()),
+    );
+    out.insert(
+        "references".to_string(),
+        Value::String(references.clone().unwrap_or_default()),
+    );
+    out.insert(
+        "cc".to_string(),
+        serde_json::json!(cc_list(req.cc).unwrap_or_default()),
+    );
     Value::Object(out)
 }
 

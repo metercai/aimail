@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 39] = [
+const FFI_EXPORTS: [&str; 40] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -322,6 +322,7 @@ const FFI_EXPORTS: [&str; 39] = [
     "tool_email_summary",
     "tool_manage_contacts",
     "tool_role_calibrator",
+    "tool_send_mail",
     "tool_set_email_summary",
     "tool_spec_json",
     "write_binding_config_json",
@@ -538,7 +539,9 @@ fn versions(root: &Path) -> Finding {
     // one signing rule and the tool crate's envelope; the host keeps only its config.
     // 16: `manage_contacts` — the crate now also says which request each intent issues and what
     // its answer means (`call_for`/`finish`), so both bindings only move bytes.
-    finding.expect("abi minor", "16", &minor.to_string());
+    // 17: `send_mail` — the last tool to leave the adapters, and the only one whose composition
+    // (retry ladder, terminal wording, meta before request) had to live in one place.
+    finding.expect("abi minor", "17", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

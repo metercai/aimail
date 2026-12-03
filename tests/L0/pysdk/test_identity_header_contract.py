@@ -169,25 +169,29 @@ def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
 
 
 def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
+    """The address-scoped identity still rides on the send — now as an FFI argument.
+
+    The tool itself is `aimail_tools::send`'s; what is left to check here is that the adapter hands
+    the profile's address over as the identity (the L3 S1-12/13/14/19 fix) and that the kernel's
+    answer is the tool result.
+    """
     cfg = _agent_cfg(tmp_path)
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setattr(T, "_load_profile_config", lambda: cfg)
-    calls = []
+    seen = []
 
-    class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append(("init", url, key, kw))
+    def fake(*args):
+        seen.append(args)
+        return '{"success": true, "email_id": "e-2", "message_id": "<m2@a1.local>", "sender": "%s"}' % cfg["email"]
 
-        def send_mail(self, **kw):
-            calls.append(("send_mail", kw))
-            return {"status": 200, "email_id": "e-2", "message_id": "<m2@a1.local>"}
-
-    monkeypatch.setattr(T, "_GatewayClient", _FakeClient)
+    monkeypatch.setattr(T._ffi, "tool_send_mail", fake)
     res = T.send_mail(to="bob@a1.local", subject="hi", body="there")
     assert res["success"] is True
-    init = calls[0]
-    assert init[3].get("identity") == cfg["email"]  # the L3 S1-12/13/14/19 fix
-    assert calls[1][0] == "send_mail"
+    assert res["thread_bootstrapped"] is True
+    base_url, api_key, identity = seen[0][0], seen[0][1], seen[0][2]
+    assert identity == cfg["email"]
+    assert base_url == cfg["gateway_url"] and api_key == cfg["api_key"]
+    assert seen[0][12] == "hi" and seen[0][13] == "there"
 
 
 # ── 3. System-scope call sites must pass identity=system_id ──────────────────

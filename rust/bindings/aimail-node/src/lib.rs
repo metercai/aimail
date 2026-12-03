@@ -645,6 +645,156 @@ impl Task for ManageContacts {
     }
 }
 
+/// One signed POST, as the tool crate's `Sender` port sees it (see the Python binding's twin).
+struct HttpSender {
+    base_url: String,
+    api_key: String,
+    identity: String,
+    timeout_ms: u64,
+}
+
+impl aimail_tools::send::Sender for HttpSender {
+    fn post(&self, path: &str, body: &[u8]) -> aimail_tools::send::Reply {
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            "",
+            "POST",
+            path,
+            body,
+        );
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            "POST",
+            path,
+            Some(body),
+            &headers,
+        );
+        aimail_tools::send::Reply {
+            status: i64::from(reply.status),
+            body: serde_json::Value::Object(reply.fields.clone()),
+        }
+    }
+}
+
+/// `send_mail`: the composition the two SDKs used to spell twice. `AsyncTask`, like every blocking
+/// export here — the retry ladder sleeps, and a synchronous export would hold the event loop for it.
+#[napi(ts_return_type = "Promise<string>")]
+#[allow(clippy::too_many_arguments)]
+pub fn tool_send_mail(
+    base_url: String,
+    api_key: String,
+    identity: String,
+    address_dir: String,
+    base_email: String,
+    domain: String,
+    persona: String,
+    persona_approved: bool,
+    agent_header: String,
+    reply_to: String,
+    to_json: String,
+    cc_json: String,
+    subject: String,
+    body: String,
+    attachments_json: String,
+    now: String,
+    timeout_ms: u32,
+) -> AsyncTask<SendMail> {
+    AsyncTask::new(SendMail {
+        base_url,
+        api_key,
+        identity,
+        address_dir,
+        base_email,
+        domain,
+        persona,
+        persona_approved,
+        agent_header,
+        reply_to,
+        to_json,
+        cc_json,
+        subject,
+        body,
+        attachments_json,
+        now,
+        timeout_ms: u64::from(timeout_ms),
+    })
+}
+
+/// The work `tool_send_mail` hands to libuv's thread pool.
+pub struct SendMail {
+    base_url: String,
+    api_key: String,
+    identity: String,
+    address_dir: String,
+    base_email: String,
+    domain: String,
+    persona: String,
+    persona_approved: bool,
+    agent_header: String,
+    reply_to: String,
+    to_json: String,
+    cc_json: String,
+    subject: String,
+    body: String,
+    attachments_json: String,
+    now: String,
+    timeout_ms: u64,
+}
+
+impl Task for SendMail {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        let to: serde_json::Value =
+            serde_json::from_str(&self.to_json).unwrap_or(serde_json::Value::Null);
+        let cc: serde_json::Value =
+            serde_json::from_str(&self.cc_json).unwrap_or(serde_json::Value::Null);
+        let attachments: Vec<String> =
+            serde_json::from_str(&self.attachments_json).unwrap_or_default();
+        let sender = HttpSender {
+            base_url: self.base_url.clone(),
+            api_key: self.api_key.clone(),
+            identity: self.identity.clone(),
+            timeout_ms: self.timeout_ms,
+        };
+        let result = aimail_tools::send::send(
+            &sender,
+            &aimail_tools::send::Send {
+                address_dir: std::path::Path::new(&self.address_dir),
+                base_email: &self.base_email,
+                domain: &self.domain,
+                persona: if self.persona.is_empty() {
+                    None
+                } else {
+                    Some(self.persona.as_str())
+                },
+                persona_approved: self.persona_approved,
+                agent_header: &self.agent_header,
+                reply_to: if self.reply_to.is_empty() {
+                    None
+                } else {
+                    Some(self.reply_to.as_str())
+                },
+                to: &to,
+                cc: &cc,
+                subject: &self.subject,
+                body: &self.body,
+                attachments: &attachments,
+                now: &self.now,
+                sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+            },
+        );
+        Ok(result.to_string())
+    }
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
+}
+
 /// `email_summary`: the stored summary for the thread a message belongs to.
 #[napi]
 pub fn tool_email_summary(address_dir: String, message_id: String) -> String {
