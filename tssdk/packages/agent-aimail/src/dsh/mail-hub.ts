@@ -19,7 +19,10 @@ import {
   loadAgentConfig,
   type AgentConfig,
   type InboundPayload,
+  startAgentPull,
+  type AgentPullHandle,
   type InboundResult,
+  type PullDeliveryResult,
 } from '../core/index.js'
 import { AIMAIL_HOME } from '../core/config.js'
 import { anchorHeader } from '../core/anchor-id.js'
@@ -46,11 +49,6 @@ export interface Config {
   mode?: string
 }
 
-interface StreamHandle {
-  email: string
-  gatewayUrl: string
-  stop(): void
-}
 
 interface HubService {
   reconcile(): Promise<void>
@@ -59,23 +57,8 @@ interface HubService {
   status(): Promise<Record<string, unknown>>
 }
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve()
-  return new Promise((resolve) => {
-    const t = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    ;(t as { unref?: () => void }).unref?.()
-    function onAbort (): void {
-      clearTimeout(t)
-      resolve()
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
-}
 
-import { kernel, type KernelPullService } from '../native.js'
+import { kernel, type KernelDelivery, type KernelPullService } from '../native.js'
 
 
 
@@ -110,7 +93,7 @@ function authFailureLine(email: string, status: number, detail = ''): string {
 export class MailHub {
   private readonly ctx: Context
   private readonly ctrl = new AbortController()
-  private handles: StreamHandle[] = []
+  private handles: AgentPullHandle[] = []
   private started = false
   private lastEventAt = ''
   private lastError = ''
@@ -223,16 +206,29 @@ export class MailHub {
     }
     for (const [gatewayUrl, members] of v2ByGateway) {
       const rep = members[0]
-      this.handles.push(this.startStream({
-        email: rep.email,
+      // The ONE pull entry — the same code path pi / openclaw / hermes / deerflow run: it owns the
+      // loop, the pacing, the skip/ack verdicts and the ledger lines. This host decides only where a
+      // delivery lands. (The hub used to drive `advance()`/`feed()` itself: a third implementation of
+      // the loop, which is why dsh could be red while the other hosts were green.)
+      const handles = await startAgentPull({
+        systemId: rep.email,
+        agentSystemId,
         gatewayUrl,
         apiKey: rep.api_key,
-        identity: rep.email,
-        agentSystemId,
         // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
         // so a partial claim list is refused exactly like a missing one.
         members,
-      }))
+        serviceFor: () => this.serviceFor(rep, anchorHeader(members)),
+        signal: this.ctrl.signal,
+        onEmail: async (mail: KernelDelivery) =>
+          // Same kernel, same delivery shape: `advance()`'s JSON tag (`step`) is not part of a
+          // delivery, everything the chain reads is.
+          this.handleDelivery(
+            String(mail.email ?? rep.email).toLowerCase(),
+            mail as unknown as KernelStep,
+          ),
+      })
+      this.handles.push(...handles)
     }
     for (const b of legacy) {
       console.error(
@@ -271,10 +267,11 @@ export class MailHub {
     const seen = new Set<string>()
     const gateways: Array<Record<string, unknown>> = []
     for (const h of this.handles) {
-      if (seen.has(h.gatewayUrl)) continue
-      seen.add(h.gatewayUrl)
+      const gw = h.gatewayUrl ?? ''
+      if (seen.has(gw)) continue
+      seen.add(gw)
       gateways.push({
-        gatewayUrl: h.gatewayUrl,
+        gatewayUrl: gw,
         connected,
         lastEventAt: this.lastEventAt,
         lastError: this.lastError,
@@ -314,62 +311,6 @@ export class MailHub {
   }
 
 
-  private startStream(opts: {
-    email: string
-    gatewayUrl: string
-    apiKey: string
-    identity: string
-    agentSystemId?: string
-    /** This group's bindings — their anchor claims ride on every request (contract §7.1). */
-    members?: readonly AgentConfig[]
-  }): StreamHandle {
-    const ctrl = new AbortController()
-    const onAbort = (): void => ctrl.abort()
-    this.ctrl.signal.addEventListener('abort', onAbort, { once: true })
-    // The kernel owns transport, pacing, de-duplication and skip semantics; this loop delivers one mail
-    // at a time and reports the verdict. `home` is set so the kernel resolves binding/pause/session.
-    const service = this.serviceFor({
-      email: opts.email,
-      gateway_url: opts.gatewayUrl,
-      api_key: opts.apiKey,
-      agent_system_id: opts.agentSystemId ?? this.agentSystemId,
-    } as AgentConfig, anchorHeader(opts.members ?? []))
-    const run = async (): Promise<void> => {
-      while (!ctrl.signal.aborted && !this.ctrl.signal.aborted) {
-        const step = JSON.parse(service.advance()) as KernelStep
-        if (step.step === 'stop') {
-          if (step.fatal) {
-            const line = authFailureLine(opts.email, 401)
-            this.lastError = line
-            console.error(line)
-          }
-          break
-        }
-        if (step.step === 'idle') {
-          await sleep(step.ms ?? 0, ctrl.signal)
-          continue
-        }
-        const recipient = String(step.email ?? opts.email).toLowerCase()
-        const verdict = await this.handleDelivery(recipient, step)
-        service.feed(JSON.stringify(verdict))
-      }
-      this.ctrl.signal.removeEventListener('abort', onAbort)
-    }
-    void run().catch((e) => {
-      this.lastError = e instanceof Error ? e.message : String(e)
-    })
-    return {
-      email: opts.email,
-      gatewayUrl: opts.gatewayUrl,
-      stop: () => {
-        service.stop()
-        ctrl.abort()
-        this.ctrl.signal.removeEventListener('abort', onAbort)
-      },
-    }
-  }
-
-  /** Test/one-shot entry: deliver one payload for a binding. */
   private async sessionInWorkspace(sessionId: string, workspacePath: string): Promise<boolean> {
     const cwd = (this.ctx.get('sessions') as { get(id: string): { header?: { cwd?: string } } | undefined } | undefined)
       ?.get(sessionId)?.header?.cwd
@@ -480,22 +421,26 @@ export class MailHub {
    * The kernel already resolved the address, the pause flag and the session, so this only does what a
    * host can: find the binding (its own store), refuse when there is no workspace, deliver, and report.
    */
+  /**
+   * Deliver one mail the kernel routed here and answer in the KERNEL's vocabulary — `accepted`,
+   * `rejected`, or `skip` + reason. The hub used to answer `accepted`/`failed`/`skipped`: the same
+   * words in a different language, which `feed()` cannot read.
+   */
   private async handleDelivery(
     recipient: string,
     step: KernelStep,
-  ): Promise<{ status: string; reason?: string; detail?: string }> {
-    if (!recipient) return { status: 'skipped', reason: 'unknown' }
+  ): Promise<PullDeliveryResult> {
+    if (!recipient) return { status: 'skip', reason: 'unknown' }
     const found = await this.findBinding(recipient)
-    if (!found) return { status: 'skipped', reason: 'unknown' } // another agent's mail: leave pending
-    if (found.cfg.paused) return { status: 'skipped', reason: 'paused' }
+    if (!found) return { status: 'skip', reason: 'unknown' } // another agent's mail: leave pending
+    if (found.cfg.paused) return { status: 'skip', reason: 'paused' }
     const result = await this.deliver(found.cfg, step, recipient)
     if (isAckedInboundResult(result)) {
       this.lastEventAt = new Date().toISOString()
-      await logAimailEvent(recipient, 'ack', { ids: 1, acked: 1, transport: 'dsh-hub' })
       return { status: 'accepted' }
     }
     if (result.detail) this.lastError = `${recipient}: ${result.status}: ${result.detail}`
-    return { status: 'failed', detail: result.detail ?? result.status }
+    return { status: 'rejected', detail: result.detail ?? result.status }
   }
 
   private async writeStatus(): Promise<void> {

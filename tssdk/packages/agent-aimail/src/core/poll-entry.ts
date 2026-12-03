@@ -229,6 +229,7 @@ export async function startAgentSystemGroups(
       started: true,
       reason: 'enabled',
       intervalMs: settings.intervalMs,
+      gatewayUrl: rep.gateway_url,
       limit: settings.limit,
       stop: () => pullHandle.stop(),
       done: pullHandle.done as unknown as Promise<PollStats>,
@@ -356,6 +357,7 @@ export interface AgentPullHandle {
   reason: PullDecisionReason
   intervalMs: number
   limit: number
+  gatewayUrl?: string
   /** Stop the loop (idempotent; resolves `done`). */
   stop(): void
   /** Settles when the loop exits (stats accumulated so far). */
@@ -369,14 +371,8 @@ export interface StartAgentPullEntriesOptions {
   serviceFor?: (cfg: AgentConfig) => import('../native.js').KernelPullService | undefined
   /** System scope: '' ⇒ every system under ~/.aimail/systems. */
   systemId?: string
-  /**
-   * Explicit single-address filter (the host declares itself single-agent).
-   * Undefined/empty ⇒ no filter (a scoped call starts one loop per
-   * agent-scope binding in the system — declared fan-out). Non-empty ⇒
-   * exactly ONE loop for the agent-scope binding whose address matches
-   * (case-insensitive, deduped over copied files); zero matches ⇒ loud log +
-   * NO loop (never a silent fallback to the full scan).
-   */
+  /** Explicit single-address filter (single-agent host): exactly ONE loop for the matching address;
+   * zero matches ⇒ loud log + NO loop (never a silent fallback to the full scan). */
   onlyEmail?: string
   /**
    * Delivery into THIS adapter's existing inbound chain. Receives the
@@ -404,11 +400,9 @@ export type StartAgentPullEntryOptions = Omit<
   'systemId' | 'onlyEmail' | 'pool'
 >
 /**
- * The ONE entry a host calls to receive mail: arm this resolved group (`SystemPullOptions` shape) or
- * what this profile owns (`pool`, else enumerated from `systemId`/`onlyEmail`). Both answer
- * `AgentPullHandle[]`, so a host never has to know which layer ran — three entries is how pi ended up
- * outside a change made one layer up. Every loop knob is an option field, `logEmail`/`serviceFor`
- * included: a bare extra parameter is how a host ends up unable to pass the one that matters.
+ * The ONE entry a host calls to receive mail: arm this resolved group (`SystemPullOptions`) or what
+ * this profile owns (`pool`, else enumerated from `systemId`/`onlyEmail`). Both answer
+ * `AgentPullHandle[]`, so a host never has to know which layer ran.
  */
 export type StartAgentPullOptions = StartAgentPullEntriesOptions | SystemPullOptions
 
@@ -421,6 +415,7 @@ export async function startAgentPull(opts: StartAgentPullOptions): Promise<Agent
       email: `agent:${opts.systemId}`,
       started: true,
       reason: 'enabled',
+      gatewayUrl: opts.gatewayUrl,
       intervalMs: opts.intervalMs ?? DEFAULT_PULL_INTERVAL_MS,
       limit: opts.limit ?? DEFAULT_PULL_LIMIT,
       stop: handle.stop,
