@@ -80,6 +80,22 @@ pub fn markdown_twin_text(name: &str, bytes: &[u8]) -> Option<Value> {
     }))
 }
 
+/// The markdown twin of a *converted* document (`.docx` / `.xlsx` / `.html`), or `None`.
+///
+/// Placeholder, deliberately internal: the converter is a kernel capability, not a host hook, so the
+/// chain asks one function instead of every adapter shelling out to its own tool. Until the extraction
+/// is implemented it answers `None`, which is exactly the shipped "no converter installed" behaviour —
+/// the original file is still saved and still listed, it just has no text twin.
+///
+/// Filling this in must not change the signature: `name` is the stored attachment name, the answer is
+/// the same `{name, text}` shape [`markdown_twin_text`] produces, so a converted document and a textual
+/// one are indistinguishable downstream.
+#[must_use]
+pub fn converted_markdown(name: &str, bytes: &[u8]) -> Option<Value> {
+    let _ = (name, bytes);
+    None
+}
+
 /// One attachment the pipeline should download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedAttachment {

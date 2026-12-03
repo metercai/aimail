@@ -141,6 +141,27 @@ def main() -> int:
         fail("state() still says running after stop()")
     print("  ✓ PullSession: probe → stream → three drops demote → stop, driven from Python")
 
+    # The inbound service: one object, five calls, no transport in Python. The scripted link is the
+    # only test seam — the same loop runs, over a gateway that answers from JSON.
+    service = module.PullService.scripted(
+        '{"base_url":"http://127.0.0.1:9","identity":"a@test.local","mode":"poll","interval_ms":1}',
+        '{"polls":[{"kind":"mail","deliveries":[{"id":7,"email":"a@test.local",'
+        '"headers":{},"body":{"subject":"hi","to":"a@test.local"}}]}]}',
+    )
+    step = json.loads(service.advance())
+    if step.get("step") != "deliver" or step.get("delivery_id") != 7:
+        fail(f"PullService.advance() did not deliver: {step}")
+    if step.get("payload", {}).get("subject") != "hi":
+        fail(f"PullService delivered an unprocessed payload: {step}")
+    service.feed('{"status":"accepted"}')
+    idle = json.loads(service.advance())
+    if idle.get("step") not in {"idle", "stop"}:
+        fail(f"PullService.advance() after the round: {idle}")
+    stats = json.loads(service.stats())
+    if stats.get("delivered") != 1 or stats.get("acked") != 1:
+        fail(f"PullService.stats() = {stats}")
+    print("  ✓ PullService: scripted poll → deliver → feed → ack, five calls, no transport in Python")
+
     print("[L0] core smoke: ok")
     return 0
 

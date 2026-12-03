@@ -384,6 +384,142 @@ impl SseReader {
     }
 }
 
+/// The inbound service: one object, five calls (S7-L3 final shape).
+///
+/// Transport, preprocessing, routing and pacing are inside; the host answers for one mail through
+/// `feed`. `scripted` builds the same service over a scripted link — the only test seam.
+#[napi]
+pub struct PullService {
+    inner: aimail_transport::service::PullService<aimail_transport::service::AnyLink>,
+    last_route: Option<aimail_transport::service::DeliveryRoute>,
+}
+
+#[napi]
+impl PullService {
+    #[napi(constructor)]
+    pub fn new(config_json: String) -> napi::Result<Self> {
+        let config = aimail_transport::service::config_from_json(&config_json)
+            .map_err(napi::Error::from_reason)?;
+        let link = aimail_transport::service::HttpLink::new(config.clone());
+        Ok(Self {
+            inner: aimail_transport::service::PullService::new(
+                config,
+                aimail_transport::service::AnyLink::Http(Box::new(link)),
+            ),
+            last_route: None,
+        })
+    }
+
+    /// A service over a scripted gateway (tests only).
+    #[napi(factory)]
+    pub fn scripted(config_json: String, script_json: String) -> napi::Result<Self> {
+        let config = aimail_transport::service::config_from_json(&config_json)
+            .map_err(napi::Error::from_reason)?;
+        let link = aimail_transport::service::ScriptedLink::from_json(&script_json)
+            .map_err(napi::Error::from_reason)?;
+        Ok(Self {
+            inner: aimail_transport::service::PullService::new(
+                config,
+                aimail_transport::service::AnyLink::Scripted(Box::new(link)),
+            ),
+            last_route: None,
+        })
+    }
+
+    /// The next thing to do, as JSON: `deliver` / `idle` / `stop`.
+    #[napi]
+    pub fn advance(&mut self) -> String {
+        match self.inner.advance() {
+            aimail_transport::service::Step::Deliver { delivery } => {
+                let (envelope, route) = *delivery;
+                self.last_route = Some(route.clone());
+                serde_json::json!({
+                    "step": "deliver",
+                    "deliveryId": envelope.delivery_id,
+                    "messageId": envelope.message_id,
+                    "sessionId": route.session_id,
+                    "resolution": route.resolution,
+                    "threadRoot": route.thread_root,
+                    "payload": envelope.payload,
+                    "recipientsText": envelope.recipients_text,
+                    "ctx": envelope.ctx,
+                    "rolePrompt": envelope.role_prompt,
+                    "attachments": envelope.attachments,
+                    "attachmentsMd": envelope.attachments_md,
+                })
+                .to_string()
+            }
+            aimail_transport::service::Step::Idle { 0: ms } => {
+                serde_json::json!({ "step": "idle", "ms": ms }).to_string()
+            }
+            aimail_transport::service::Step::Stop { reason, fatal } => {
+                serde_json::json!({ "step": "stop", "reason": reason, "fatal": fatal }).to_string()
+            }
+        }
+    }
+
+    /// The host's answer for the delivery `advance` returned, plus the session it landed in.
+    #[napi]
+    pub fn feed(&mut self, verdict_json: String) -> napi::Result<()> {
+        let parsed = parse(&verdict_json, "verdict")?;
+        let text = |key: &str| {
+            parsed
+                .get(key)
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let verdict = match text("status").as_str() {
+            "accepted" => aimail_types::HostVerdict::Accepted {
+                detail: text("detail"),
+            },
+            "unconfirmed" => aimail_types::HostVerdict::Unconfirmed {
+                detail: text("detail"),
+            },
+            "skipped" => aimail_types::HostVerdict::Skipped {
+                reason: text("reason"),
+            },
+            "unsupported" => aimail_types::HostVerdict::Unsupported {
+                detail: text("detail"),
+            },
+            "failed" => aimail_types::HostVerdict::Failed {
+                detail: text("detail"),
+            },
+            other => {
+                return Err(napi::Error::from_reason(format!(
+                    "unknown verdict status {other:?}"
+                )))
+            }
+        };
+        let session = text("sessionId");
+        if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
+            self.inner.record_session(&route, &session);
+        }
+        self.inner.feed(&verdict);
+        Ok(())
+    }
+
+    /// Stop at the next safe point.
+    #[napi]
+    pub fn stop(&mut self) {
+        self.inner.stop();
+    }
+
+    /// Counters, as JSON.
+    #[napi]
+    pub fn stats(&self) -> String {
+        let stats = self.inner.stats();
+        serde_json::json!({
+            "delivered": stats.delivered,
+            "acked": stats.acked,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+            "intercepted": stats.intercepted,
+        })
+        .to_string()
+    }
+}
+
 /// The pull loop as a host-driven handle (S6c): `step(eventJson)` → effects JSON, `stop()`, `state()`.
 #[napi]
 pub struct PullSession {

@@ -728,6 +728,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PullSession>()?;
     m.add_class::<SseReader>()?;
     m.add_class::<StreamHandle>()?;
+    m.add_class::<PullService>()?;
     m.add_function(wrap_pyfunction!(http_request, m)?)?;
     m.add_function(wrap_pyfunction!(http_request_bytes, m)?)?;
     m.add(
@@ -816,6 +817,148 @@ fn http_request_bytes(
         )));
     }
     Ok(bytes)
+}
+
+/// The inbound service: one object, five calls.
+///
+/// The surface is deliberately tiny, because after the consolidation there is nothing left to configure
+/// or step through from Python: the loop owns transport, preprocessing, routing and pacing, and the host
+/// answer for one mail goes back through `feed`. A sixth method would mean the boundary slipped.
+///
+/// `scripted` is the only test seam: it builds the same service over a link that answers from a script,
+/// so a test exercises the real loop without a gateway.
+#[pyclass]
+struct PullService {
+    inner: aimail_transport::service::PullService<aimail_transport::service::AnyLink>,
+    last_route: Option<aimail_transport::service::DeliveryRoute>,
+}
+
+#[pymethods]
+impl PullService {
+    #[new]
+    fn new(config_json: &str) -> PyResult<Self> {
+        let config = aimail_transport::service::config_from_json(config_json)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let link = aimail_transport::service::HttpLink::new(config.clone());
+        Ok(Self {
+            inner: aimail_transport::service::PullService::new(
+                config,
+                aimail_transport::service::AnyLink::Http(Box::new(link)),
+            ),
+            last_route: None,
+        })
+    }
+
+    /// A service over a scripted gateway (tests only).
+    #[staticmethod]
+    fn scripted(config_json: &str, script_json: &str) -> PyResult<Self> {
+        let config = aimail_transport::service::config_from_json(config_json)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let link = aimail_transport::service::ScriptedLink::from_json(script_json)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self {
+            inner: aimail_transport::service::PullService::new(
+                config,
+                aimail_transport::service::AnyLink::Scripted(Box::new(link)),
+            ),
+            last_route: None,
+        })
+    }
+
+    /// The next thing to do, as JSON: `deliver` / `idle` / `stop`.
+    fn advance(&mut self) -> String {
+        match self.inner.advance() {
+            aimail_transport::service::Step::Deliver { delivery } => {
+                let (envelope, route) = *delivery;
+                self.last_route = Some(route.clone());
+                serde_json::json!({
+                    "step": "deliver",
+                    "delivery_id": envelope.delivery_id,
+                    "message_id": envelope.message_id,
+                    "session_id": route.session_id,
+                    "resolution": route.resolution,
+                    "thread_root": route.thread_root,
+                    "payload": envelope.payload,
+                    "recipients_text": envelope.recipients_text,
+                    "ctx": envelope.ctx,
+                    "role_prompt": envelope.role_prompt,
+                    "attachments": envelope.attachments,
+                    "attachments_md": envelope.attachments_md,
+                })
+                .to_string()
+            }
+            aimail_transport::service::Step::Idle { 0: ms } => {
+                serde_json::json!({ "step": "idle", "ms": ms }).to_string()
+            }
+            aimail_transport::service::Step::Stop { reason, fatal } => {
+                serde_json::json!({ "step": "stop", "reason": reason, "fatal": fatal }).to_string()
+            }
+        }
+    }
+
+    /// The host's answer for the delivery `advance` returned, plus the session it landed in.
+    fn feed(&mut self, verdict_json: &str) -> PyResult<()> {
+        let parsed = parse_json(verdict_json, "verdict")?;
+        let text = |key: &str| {
+            parsed
+                .get(key)
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let verdict = match text("status").as_str() {
+            "accepted" => aimail_types::HostVerdict::Accepted {
+                detail: text("detail"),
+            },
+            "unconfirmed" => aimail_types::HostVerdict::Unconfirmed {
+                detail: text("detail"),
+            },
+            "skipped" => aimail_types::HostVerdict::Skipped {
+                reason: text("reason"),
+            },
+            "unsupported" => aimail_types::HostVerdict::Unsupported {
+                detail: text("detail"),
+            },
+            "failed" => aimail_types::HostVerdict::Failed {
+                detail: text("detail"),
+            },
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "unknown verdict status {other:?}"
+                )))
+            }
+        };
+        if let (Some(route), Some(session)) = (self.last_route.clone(), {
+            let session = text("session_id");
+            if session.is_empty() {
+                None
+            } else {
+                Some(session)
+            }
+        }) {
+            self.inner.record_session(&route, &session);
+        }
+        self.inner.feed(&verdict);
+        Ok(())
+    }
+
+    /// Stop at the next safe point.
+    fn stop(&mut self) {
+        self.inner.stop();
+    }
+
+    /// Counters, as JSON.
+    fn stats(&self) -> String {
+        let stats = self.inner.stats();
+        serde_json::json!({
+            "delivered": stats.delivered,
+            "acked": stats.acked,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+            "intercepted": stats.intercepted,
+        })
+        .to_string()
+    }
 }
 
 /// An open SSE stream, as a Python-owned handle (S7-L3b).

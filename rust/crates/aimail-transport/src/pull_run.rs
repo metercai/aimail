@@ -112,7 +112,7 @@ pub enum PollAnswer {
 /// The id alone is not enough: the host needs the mail to hand it to an agent. Carrying the payload
 /// here (rather than leaving it in the transport that parsed it) is what lets the loop be resumable —
 /// a caller can be handed one delivery, answer for it, and come back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct RawDelivery {
     /// The gateway's delivery id (the dedup key and the ack handle).
     pub id: u64,

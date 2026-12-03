@@ -28,8 +28,8 @@
 //! * a skipped delivery is not acked and is re-delivered next round;
 //! * a 401/403 stops the loop for the whole group (the key is dead until re-binding).
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -286,7 +286,7 @@ impl RouteSkip {
 }
 
 /// Resolves one delivery before the host sees it.
-pub trait Router {
+pub trait Router: Send + Sync {
     /// The route, or the reason not to deliver.
     fn route(
         &mut self,
@@ -807,9 +807,17 @@ impl<L: Link> PullService<L> {
                         continue;
                     }
                 };
-                if let Some(twin) =
+                // Textual files are inlined from their bytes; a document goes through the kernel's
+                // converter (a placeholder today) — either way the host never converts anything.
+                let twin =
                     aimail_preprocess::attachments::markdown_twin_text(&item.filename, &bytes)
-                {
+                        .or_else(|| {
+                            aimail_preprocess::attachments::converted_markdown(
+                                &item.filename,
+                                &bytes,
+                            )
+                        });
+                if let Some(twin) = twin {
                     attachments_md.push(twin);
                 }
                 attachments.push(path);
@@ -988,7 +996,21 @@ impl<L: Link> PullService<L> {
             Effect::Ledger { template, fields } => {
                 let borrowed: Vec<(&str, &str)> =
                     fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                self.lines.push(template.render(&borrowed));
+                let line = template.render(&borrowed);
+                // The ledger is the address's own file: written here, so a host cannot drop it and a
+                // test can still read what happened. The in-memory copy is for callers without a home.
+                if let Some(home) = self.config.home.clone() {
+                    let store = aimail_store::Store::at(
+                        home.join("systems").join(&self.config.system_id).join(
+                            aimail_store::binding::BindingFile::dir_name(&self.config.identity),
+                        ),
+                    );
+                    let _ = store.append_ledger(&serde_json::json!({
+                        "ts": wall_clock_ms(),
+                        "line": line,
+                    }));
+                }
+                self.lines.push(line);
                 None
             }
             Effect::Stop { fatal, why } => {
@@ -1031,8 +1053,8 @@ impl<L: Link> PullService<L> {
 /// still signs or parses is an adapter that can disagree with this one.
 pub struct HttpLink {
     config: ServiceConfig,
-    stream: RefCell<Option<StreamResponse>>,
-    reader: RefCell<SseReader>,
+    stream: Mutex<Option<StreamResponse>>,
+    reader: Mutex<SseReader>,
 }
 
 impl HttpLink {
@@ -1041,8 +1063,8 @@ impl HttpLink {
     pub fn new(config: ServiceConfig) -> Self {
         Self {
             config,
-            stream: RefCell::new(None),
-            reader: RefCell::new(SseReader::new()),
+            stream: Mutex::new(None),
+            reader: Mutex::new(SseReader::new()),
         }
     }
 
@@ -1107,8 +1129,16 @@ impl Link for HttpLink {
             self.config.ping_timeout_ms,
         ) {
             Ok(stream) if stream.is_event_stream() => {
-                *self.reader.borrow_mut() = SseReader::new();
-                *self.stream.borrow_mut() = Some(stream);
+                // A poisoned lock means another thread panicked while holding it: answer "refused"
+                // rather than propagate a panic into the pull loop.
+                let (Ok(mut reader), Ok(mut slot)) = (self.reader.lock(), self.stream.lock())
+                else {
+                    return StreamAnswer::Refused {
+                        reason: "stream state is poisoned".to_string(),
+                    };
+                };
+                *reader = SseReader::new();
+                *slot = Some(stream);
                 StreamAnswer::Opened
             }
             Ok(stream) => StreamAnswer::Refused {
@@ -1121,7 +1151,11 @@ impl Link for HttpLink {
     fn next_frame(&self) -> Frame {
         loop {
             let chunk = {
-                let mut slot = self.stream.borrow_mut();
+                let Ok(mut slot) = self.stream.lock() else {
+                    return Frame::Closed {
+                        reason: "stream state is poisoned".to_string(),
+                    };
+                };
                 let Some(stream) = slot.as_mut() else {
                     return Frame::Closed {
                         reason: "no stream".into(),
@@ -1131,7 +1165,14 @@ impl Link for HttpLink {
             };
             match chunk {
                 Chunk::Data(bytes) => {
-                    let events = self.reader.borrow_mut().feed(&bytes);
+                    let events = match self.reader.lock() {
+                        Ok(mut reader) => reader.feed(&bytes),
+                        Err(_) => {
+                            return Frame::Closed {
+                                reason: "stream state is poisoned".to_string(),
+                            }
+                        }
+                    };
                     for event in events {
                         match event {
                             SseEvent::Ping => return Frame::Ping,
@@ -1145,14 +1186,18 @@ impl Link for HttpLink {
                     }
                 }
                 Chunk::Closed => {
-                    *self.stream.borrow_mut() = None;
+                    if let Ok(mut slot) = self.stream.lock() {
+                        *slot = None;
+                    }
                     return Frame::Closed {
                         reason: "server closed".into(),
                     };
                 }
                 Chunk::Stalled => return Frame::PingTimeout,
                 Chunk::Failed(reason) => {
-                    *self.stream.borrow_mut() = None;
+                    if let Ok(mut slot) = self.stream.lock() {
+                        *slot = None;
+                    }
                     return Frame::Closed { reason };
                 }
             }
@@ -1292,6 +1337,292 @@ impl PullService<HttpLink> {
     pub fn http(config: ServiceConfig) -> Self {
         let link = HttpLink::new(config.clone());
         Self::new(config, link)
+    }
+}
+
+// ── the surface the bindings expose ──────────────────────────────────────────────────────────────
+//
+// Two entry points, and deliberately no more: a config document and (for tests) a scripted link. Every
+// behaviour the SDKs need is reached through `advance` / `feed` / `stop` — if an adapter ever needs a
+// fourth call, that is a signal the boundary moved, not that the surface should grow.
+
+/// Build a config from the JSON the bindings pass (one document, so the field names cannot drift
+/// between Python and TypeScript).
+pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
+    let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let text_of = |key: &str| -> String {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let mut config = ServiceConfig::new(text_of("base_url"), text_of("api_key"));
+    config.identity = text_of("identity");
+    config.anchor = text_of("anchor");
+    config.system_id = text_of("system_id");
+    config.system_name = text_of("system_name");
+    if let Some(limit) = value.get("limit").and_then(Value::as_u64) {
+        config.limit = u32::try_from(limit).unwrap_or(config.limit);
+    }
+    if let Some(interval) = value.get("interval_ms").and_then(Value::as_u64) {
+        config.interval_ms = interval;
+    }
+    if let Some(timeout) = value.get("timeout_ms").and_then(Value::as_u64) {
+        config.timeout_ms = timeout;
+    }
+    if let Some(ping) = value.get("ping_timeout_ms").and_then(Value::as_u64) {
+        config.ping_timeout_ms = ping;
+    }
+    config.mode = match text_of("mode").as_str() {
+        "stream" => Mode::Stream,
+        "poll" => Mode::Poll,
+        _ => Mode::Auto,
+    };
+    config.home = value
+        .get("home")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
+    config.month = value
+        .get("month")
+        .and_then(Value::as_str)
+        .filter(|month| !month.is_empty())
+        .map(str::to_string);
+    if let Some(host) = value.get("host").and_then(Value::as_object) {
+        let mut context = aimail_host::HostContext::empty();
+        context.personas_supported = host
+            .get("personas_supported")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        context.model = host
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        context.toolset = host
+            .get("toolset")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        context.skills = host
+            .get("skills")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(soul) = host.get("soul").and_then(Value::as_str) {
+            context
+                .extra
+                .insert("soul".to_string(), Value::String(soul.to_string()));
+        }
+        config.host_context = context;
+    }
+    Ok(config)
+}
+
+/// A link that answers from a script — the one test seam.
+///
+/// The SDK tests used to fake `urllib`/`fetch` and a whole SSE server. Neither is needed once the
+/// transport is here: a script says what the gateway would have said, and the loop runs for real.
+pub struct ScriptedLink {
+    probes: Mutex<std::collections::VecDeque<ProbeAnswer>>,
+    opens: Mutex<std::collections::VecDeque<StreamAnswer>>,
+    frames: Mutex<std::collections::VecDeque<Frame>>,
+    polls: Mutex<std::collections::VecDeque<PollAnswer>>,
+    acked: std::sync::Mutex<Vec<Vec<u64>>>,
+}
+
+impl ScriptedLink {
+    /// Build a link from `{probes, opens, frames, polls}`; every list is optional.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+        let deliveries = |entry: &Value| -> Vec<RawDelivery> {
+            entry
+                .get("deliveries")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|item| serde_json::from_value(item.clone()).ok())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut probes = std::collections::VecDeque::new();
+        for item in value
+            .get("probes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            probes.push_back(match item.as_str().unwrap_or("refused") {
+                "stream" => ProbeAnswer::Stream {
+                    content_type: "text/event-stream".to_string(),
+                },
+                _ => ProbeAnswer::Refused {
+                    reason: "scripted".to_string(),
+                },
+            });
+        }
+        let mut opens = std::collections::VecDeque::new();
+        for item in value
+            .get("opens")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            opens.push_back(match item.as_str().unwrap_or("refused") {
+                "opened" => StreamAnswer::Opened,
+                _ => StreamAnswer::Refused {
+                    reason: "scripted".to_string(),
+                },
+            });
+        }
+        let mut frames = std::collections::VecDeque::new();
+        for item in value
+            .get("frames")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            frames.push_back(
+                match item.get("kind").and_then(Value::as_str).unwrap_or("ping") {
+                    "mail" => Frame::Mail {
+                        deliveries: deliveries(item),
+                    },
+                    "closed" => Frame::Closed {
+                        reason: "scripted".to_string(),
+                    },
+                    "timeout" => Frame::PingTimeout,
+                    _ => Frame::Ping,
+                },
+            );
+        }
+        let mut polls = std::collections::VecDeque::new();
+        for item in value
+            .get("polls")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            polls.push_back(
+                match item.get("kind").and_then(Value::as_str).unwrap_or("empty") {
+                    "mail" => PollAnswer::Mail {
+                        deliveries: deliveries(item),
+                    },
+                    "failed" => PollAnswer::Failed {
+                        reason: item
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("scripted")
+                            .to_string(),
+                        auth: item.get("auth").and_then(Value::as_bool).unwrap_or(false),
+                    },
+                    _ => PollAnswer::Empty,
+                },
+            );
+        }
+        // The script serves from the front; the queues are popped from the back, so reverse them once.
+        probes.make_contiguous().reverse();
+        opens.make_contiguous().reverse();
+        frames.make_contiguous().reverse();
+        polls.make_contiguous().reverse();
+        Ok(Self {
+            probes: Mutex::new(probes),
+            opens: Mutex::new(opens),
+            frames: Mutex::new(frames),
+            polls: Mutex::new(polls),
+            acked: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    /// The ids the loop acked, for a test to assert on.
+    pub fn acked(&self) -> Vec<Vec<u64>> {
+        self.acked.lock().map(|log| log.clone()).unwrap_or_default()
+    }
+}
+
+impl Link for ScriptedLink {
+    fn probe(&self) -> ProbeAnswer {
+        self.probes
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_back())
+            .unwrap_or(ProbeAnswer::Refused {
+                reason: "script exhausted".to_string(),
+            })
+    }
+    fn open_stream(&self) -> StreamAnswer {
+        self.opens
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_back())
+            .unwrap_or(StreamAnswer::Refused {
+                reason: "script exhausted".to_string(),
+            })
+    }
+    fn next_frame(&self) -> Frame {
+        self.frames
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_back())
+            .unwrap_or(Frame::Ping)
+    }
+    fn poll(&self, _limit: u32) -> PollAnswer {
+        self.polls
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_back())
+            .unwrap_or(PollAnswer::Empty)
+    }
+    fn ack(&self, ids: &[u64]) -> Result<u64, String> {
+        if let Ok(mut log) = self.acked.lock() {
+            log.push(ids.to_vec());
+        }
+        Ok(ids.len() as u64)
+    }
+}
+
+/// Either link, so the bindings expose one class rather than two.
+pub enum AnyLink {
+    /// The real gateway.
+    Http(Box<HttpLink>),
+    /// A script (tests).
+    Scripted(Box<ScriptedLink>),
+}
+
+impl Link for AnyLink {
+    fn probe(&self) -> ProbeAnswer {
+        match self {
+            Self::Http(link) => link.probe(),
+            Self::Scripted(link) => link.probe(),
+        }
+    }
+    fn open_stream(&self) -> StreamAnswer {
+        match self {
+            Self::Http(link) => link.open_stream(),
+            Self::Scripted(link) => link.open_stream(),
+        }
+    }
+    fn next_frame(&self) -> Frame {
+        match self {
+            Self::Http(link) => link.next_frame(),
+            Self::Scripted(link) => link.next_frame(),
+        }
+    }
+    fn poll(&self, limit: u32) -> PollAnswer {
+        match self {
+            Self::Http(link) => link.poll(limit),
+            Self::Scripted(link) => link.poll(limit),
+        }
+    }
+    fn ack(&self, ids: &[u64]) -> Result<u64, String> {
+        match self {
+            Self::Http(link) => link.ack(ids),
+            Self::Scripted(link) => link.ack(ids),
+        }
     }
 }
 
