@@ -151,6 +151,73 @@ impl AttachmentSource for HttpAttachments {
     }
 }
 
+/// Fetches the batch contact profiles for one mail (step 10 of the chain).
+///
+/// A port for the same two reasons as [`AttachmentSource`]: the chain stays testable without a
+/// gateway, and a host that keeps its own directory can answer itself. What is *not* a port is the
+/// decision of who to ask about and in what order — that is `aimail_preprocess::contacts`, shared.
+pub trait ProfileSource: Send + Sync {
+    /// The profiles for these addresses (sender first), or why they could not be read.
+    ///
+    /// `Ok(None)` means "asked, nothing worth injecting" (an empty corner of the directory); `Err`
+    /// means the lookup failed, which is non-fatal by contract — a mail without profiles is still a
+    /// mail the model can answer, so the chain proceeds.
+    fn fetch(
+        &self,
+        addresses: &[String],
+    ) -> Result<Option<aimail_preprocess::contacts::Contacts>, String>;
+}
+
+/// The real source: one signed `GET /api/v1/contacts?addresses=…`.
+pub struct HttpProfiles {
+    config: ServiceConfig,
+}
+
+impl HttpProfiles {
+    /// A source for one mailbox.
+    #[must_use]
+    pub fn new(config: ServiceConfig) -> Self {
+        Self { config }
+    }
+}
+
+impl ProfileSource for HttpProfiles {
+    fn fetch(
+        &self,
+        addresses: &[String],
+    ) -> Result<Option<aimail_preprocess::contacts::Contacts>, String> {
+        let Some(path) = aimail_preprocess::contacts::path(addresses) else {
+            return Ok(None);
+        };
+        let http =
+            HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms);
+        let (status, bytes) = blocking::request_bytes(
+            http,
+            "GET",
+            &path,
+            None,
+            &signed_headers(&self.config, "GET", &path, b""),
+        )?;
+        let text = String::from_utf8_lossy(&bytes);
+        let fields = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|value| value.as_object().cloned());
+        Ok(fields.and_then(|fields| aimail_preprocess::contacts::parse(status, &fields)))
+    }
+}
+
+/// A source that fetches nothing (a host without a directory, and the default in tests).
+pub struct NoProfiles;
+
+impl ProfileSource for NoProfiles {
+    fn fetch(
+        &self,
+        _addresses: &[String],
+    ) -> Result<Option<aimail_preprocess::contacts::Contacts>, String> {
+        Ok(None)
+    }
+}
+
 /// A source that fetches nothing (a host without attachments, and the default in tests).
 pub struct NoAttachments;
 
@@ -445,6 +512,7 @@ pub struct PullService<L: Link> {
     link: L,
     router: Box<dyn Router>,
     attachments: Box<dyn AttachmentSource>,
+    profiles: Box<dyn ProfileSource>,
     pending: Vec<Effect>,
     queue: VecDeque<RawDelivery>,
     owed: Option<Owed>,
@@ -476,12 +544,18 @@ impl<L: Link> PullService<L> {
         } else {
             Box::new(NoAttachments)
         };
+        let profiles: Box<dyn ProfileSource> = if config.home.is_some() {
+            Box::new(HttpProfiles::new(config.clone()))
+        } else {
+            Box::new(NoProfiles)
+        };
         Self {
             config,
             machine,
             link,
             router,
             attachments,
+            profiles,
             pending: Vec::new(),
             queue: VecDeque::new(),
             owed: None,
@@ -501,6 +575,13 @@ impl<L: Link> PullService<L> {
     #[must_use]
     pub fn with_attachments(mut self, source: Box<dyn AttachmentSource>) -> Self {
         self.attachments = source;
+        self
+    }
+
+    /// Replace the profile source (a host with its own directory, and tests).
+    #[must_use]
+    pub fn with_profiles(mut self, source: Box<dyn ProfileSource>) -> Self {
+        self.profiles = source;
         self
     }
 
@@ -724,6 +805,16 @@ impl<L: Link> PullService<L> {
             object
                 .entry("my_aimail_addr")
                 .or_insert_with(|| json!(self.config.identity.clone()));
+        }
+
+        // Step 10: the batch contact lookup, before the attachment downloads — the shipped order.
+        // A failure here is non-fatal by contract (a mail without profiles is still answerable), so
+        // the chain keeps going and simply injects nothing.
+        let addresses = aimail_preprocess::contacts::batch_addresses(&payload);
+        if !addresses.is_empty() {
+            if let Ok(Some(contacts)) = self.profiles.fetch(&addresses) {
+                aimail_preprocess::contacts::inject(&mut payload, &contacts);
+            }
         }
 
         // Attachments are the slow half (downloads) and the chain is the fast half; they run at the
@@ -1796,6 +1887,146 @@ mod scenarios {
                 .get(id)
                 .cloned()
                 .ok_or_else(|| format!("no such attachment {id}"))
+        }
+    }
+
+    /// A source that answers from memory and remembers what it was asked.
+    struct ScriptedProfiles {
+        contacts: aimail_preprocess::contacts::Contacts,
+        asked: std::sync::Mutex<Vec<Vec<String>>>,
+        fails: bool,
+    }
+
+    impl ProfileSource for ScriptedProfiles {
+        fn fetch(
+            &self,
+            addresses: &[String],
+        ) -> Result<Option<aimail_preprocess::contacts::Contacts>, String> {
+            self.asked.lock().expect("asked").push(addresses.to_vec());
+            if self.fails {
+                return Err("HTTP 500".to_string());
+            }
+            Ok(Some(self.contacts.clone()))
+        }
+    }
+
+    fn contacts_fixture() -> aimail_preprocess::contacts::Contacts {
+        let mut contacts = aimail_preprocess::contacts::Contacts {
+            my_profile: Some("reviewer".to_string()),
+            ..Default::default()
+        };
+        contacts
+            .sender_profile
+            .insert("boss@corp.test".to_string(), "manager".to_string());
+        contacts
+            .recipients_profile
+            .insert("a@test.local".to_string(), "reviewer".to_string());
+        contacts
+    }
+
+    fn profile_mail(id: u64) -> RawDelivery {
+        let mut raw = mail(id);
+        raw.body = serde_json::json!({
+            "message_id": format!("<m-{id}@test.local>"),
+            "subject": "who am I",
+            "from": "boss@corp.test",
+            "to": "a@test.local",
+            "cc": "peer@corp.test",
+            "body": "hello",
+        });
+        raw
+    }
+
+    #[test]
+    fn step_ten_injects_the_three_profiles_and_asks_sender_first() {
+        let home = temp_home("profiles");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![profile_mail(61)],
+        });
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.home = Some(home);
+        let source = std::sync::Arc::new(ScriptedProfiles {
+            contacts: contacts_fixture(),
+            asked: std::sync::Mutex::new(Vec::new()),
+            fails: false,
+        });
+        struct Shared(std::sync::Arc<ScriptedProfiles>);
+        impl ProfileSource for Shared {
+            fn fetch(
+                &self,
+                addresses: &[String],
+            ) -> Result<Option<aimail_preprocess::contacts::Contacts>, String> {
+                self.0.fetch(addresses)
+            }
+        }
+        let mut service =
+            PullService::new(config, script).with_profiles(Box::new(Shared(source.clone())));
+
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, _route) = *delivery;
+                assert_eq!(
+                    envelope.payload["my_profile"],
+                    serde_json::json!("reviewer")
+                );
+                assert_eq!(
+                    envelope.payload["sender_profile"]["boss@corp.test"],
+                    serde_json::json!("manager")
+                );
+                assert_eq!(
+                    envelope.payload["recipients_profile"]["a@test.local"],
+                    serde_json::json!("reviewer")
+                );
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+        let asked = source.asked.lock().expect("asked").clone();
+        assert_eq!(
+            asked[0],
+            vec![
+                "boss@corp.test".to_string(),
+                "a@test.local".to_string(),
+                "peer@corp.test".to_string()
+            ],
+            "the sender is first: the endpoint answers my_profile for the first address"
+        );
+    }
+
+    #[test]
+    fn a_failed_profile_lookup_costs_the_profiles_and_nothing_else() {
+        let home = temp_home("profiles-fail");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![profile_mail(62)],
+        });
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.home = Some(home);
+        let mut service =
+            PullService::new(config, script).with_profiles(Box::new(ScriptedProfiles {
+                contacts: contacts_fixture(),
+                asked: std::sync::Mutex::new(Vec::new()),
+                fails: true,
+            }));
+
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, _route) = *delivery;
+                assert!(
+                    envelope.payload.get("my_profile").is_none(),
+                    "a lookup failure injects nothing, it does not fake a profile"
+                );
+                assert_eq!(envelope.payload["subject"], serde_json::json!("who am I"));
+            }
+            other => panic!("the mail is still delivered, got {other:?}"),
         }
     }
 
