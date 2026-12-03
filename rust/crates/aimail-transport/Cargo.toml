@@ -17,6 +17,11 @@ aimail-ident.workspace = true
 aimail-host.workspace = true
 aimail-preprocess.workspace = true
 aimail-store.workspace = true
+# The meta/thread document formats (paths, the meta payload) live in `aimail-tools::ids`: they are
+# pure functions over the contract with no I/O, and the inbound record needs them. Moving them to
+# `aimail-store` is the right home once the tool surface itself moves; until then this edge is
+# cheaper than a half-move.
+aimail-tools.workspace = true
 aimail-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -951,6 +951,10 @@ impl<L: Link> PullService<L> {
             }
         }
 
+        if let Some(home) = self.config.home.clone() {
+            self.record_inbound(&home, &payload, &message_id, &thread_id);
+        }
+
         Ok(Envelope {
             delivery_id: delivery.handle(),
             delivery_email: delivery.email.clone(),
@@ -1047,6 +1051,141 @@ impl<L: Link> PullService<L> {
             thread_summary,
             role_prompt,
         }
+    }
+
+    /// Step 14c: the inbound record — local meta (always), then the agent-visible snapshot and its
+    /// search row (both gated by the binding's `save_raw_snapshots`, default on).
+    ///
+    /// Parity with `store_inbound_message`: the meta write is a **reply-chain dependency**, so it
+    /// happens even when snapshots are off; a failure in any part is logged to the ledger lines and
+    /// never fails the delivery (an unsearchable mail is still a mail).
+    fn record_inbound(
+        &mut self,
+        home: &std::path::Path,
+        payload: &Value,
+        message_id: &str,
+        thread_id: &str,
+    ) {
+        if message_id.is_empty() {
+            return;
+        }
+        let mail_dir = self.mail_dir(home);
+        let Some(address_dir) = mail_dir.parent().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let store = aimail_store::Store::at(address_dir.clone());
+        let now = iso_now();
+
+        // 1) meta — always.
+        if let Some(relative) = aimail_tools::ids::meta_rel_path(message_id) {
+            let references = payload.get("references").cloned().unwrap_or(Value::Null);
+            let document = aimail_tools::ids::local_meta_payload(
+                message_id,
+                &references,
+                &self.config.identity,
+                "inbound",
+                &now,
+            );
+            match serde_json::to_vec_pretty(&document) {
+                Ok(bytes) => {
+                    if let Err(error) =
+                        aimail_store::private::write_text(&address_dir.join(relative), &bytes)
+                    {
+                        self.lines
+                            .push(format!("inbound meta not written: {error}"));
+                    }
+                }
+                Err(error) => self
+                    .lines
+                    .push(format!("inbound meta not encoded: {error}")),
+            }
+        }
+
+        // 2) the snapshot, then 3) its row — both gated, in that order (the index describes a file
+        // that is already on disk, which is what search's scanner fallback assumes).
+        if !self.save_raw_snapshots(home) {
+            return;
+        }
+        let month = self.config.month.clone().unwrap_or_else(local_month);
+        let path = store.snapshot_path(
+            &month,
+            aimail_store::snapshot::Direction::Inbound,
+            message_id,
+        );
+        let written = path
+            .parent()
+            .ok_or_else(|| "the snapshot has no directory".to_string())
+            .and_then(|parent| {
+                aimail_store::create_private_dirs(parent).map_err(|error| error.to_string())
+            })
+            .and_then(|()| serde_json::to_vec_pretty(payload).map_err(|error| error.to_string()))
+            .and_then(|bytes| {
+                aimail_store::write_private(&path, &bytes).map_err(|error| error.to_string())
+            });
+        if let Err(error) = written {
+            self.lines
+                .push(format!("inbound snapshot not written: {error}"));
+            return;
+        }
+        let text = |key: &str| -> String {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let row = aimail_store::search::IndexRow {
+            mid: message_id.to_string(),
+            direction: "inbound".to_string(),
+            ts: {
+                let stamp = text("ts");
+                if stamp.is_empty() {
+                    text("date")
+                } else {
+                    stamp
+                }
+            },
+            subject: text("subject"),
+            from_addr: {
+                let sender = text("sender");
+                if sender.is_empty() {
+                    text("from")
+                } else {
+                    sender
+                }
+            },
+            to_json: payload.get("to").map(normalise_to).unwrap_or_default(),
+            body: text("body"),
+            att_text: attachment_text(payload),
+            // Empty on purpose: the shipped inbound row carries no thread id at index time
+            // (`store_inbound_message` passes `thread_id=""`), and search reads the thread from the
+            // record it fetches. Writing `thread_id` here would change existing search results.
+            thread_id: String::new(),
+        };
+        if let Err(error) = aimail_store::search::index_row(&store.mail_dir(), &row) {
+            self.lines.push(format!("inbound row not indexed: {error}"));
+        }
+        let _ = thread_id;
+    }
+
+    /// Whether this mailbox keeps raw snapshots: the binding's own switch, default on.
+    fn save_raw_snapshots(&self, home: &std::path::Path) -> bool {
+        let layout = aimail_store::binding::BindingFile::at(home.to_path_buf());
+        let path = layout.path_for(&self.config.system_id, &self.config.identity);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return true;
+        };
+        let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
+            return true;
+        };
+        !matches!(
+            document
+                .text("save_raw_snapshots")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "false" | "0" | "off" | "no"
+        )
     }
 
     /// The address's mail directory inside the aimail home.
@@ -1373,13 +1512,55 @@ impl Link for HttpLink {
 /// Written out rather than pulled from a date crate: this is the only date arithmetic in the crate
 /// (attachment directories), and the conversion is twelve lines of the standard civil-from-days
 /// algorithm. UTC, deliberately: a mail's month directory is a filing convenience, not a timestamp.
+/// `YYYY-MM-DDTHH:MM:SS` in local time, the shape the shipped meta files carry.
+fn iso_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+        .unwrap_or(0);
+    let days = secs / 86_400;
+    let rest = secs % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        rest / 3_600,
+        (rest % 3_600) / 60,
+        rest % 60
+    )
+}
+
+/// `recipients` / `to` as the JSON array string the index column stores.
+fn normalise_to(value: &Value) -> String {
+    match value {
+        Value::Array(items) => serde_json::to_string(items).unwrap_or_default(),
+        Value::String(text) => serde_json::to_string(&vec![text.clone()]).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// The attachment text the search index keeps, joined the way the row expects.
+fn attachment_text(payload: &Value) -> String {
+    let Some(list) = payload.get("attachments_md").and_then(Value::as_array) else {
+        return String::new();
+    };
+    list.iter()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn local_month() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    // Howard Hinnant's civil_from_days.
+    let (year, month, _) = civil_from_days(days);
+    format!("{year:04}{month:02}")
+}
+
+/// Days since the epoch → `(year, month, day)`; Howard Hinnant's `civil_from_days`.
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -1388,8 +1569,9 @@ fn local_month() -> String {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let day = doy - (153 * mp + 2) / 5 + 1;
     let year = if month <= 2 { year + 1 } else { year };
-    format!("{year:04}{month:02}")
+    (year, month, day)
 }
 
 /// The wall clock, in milliseconds since the epoch (signing is the only thing that needs it).
@@ -1888,6 +2070,121 @@ mod scenarios {
                 .cloned()
                 .ok_or_else(|| format!("no such attachment {id}"))
         }
+    }
+
+    fn record_mail(id: u64) -> RawDelivery {
+        let mut raw = mail(id);
+        raw.body = serde_json::json!({
+            "message_id": format!("<m-{id}@test.local>"),
+            "subject": "record me",
+            "from": "boss@corp.test",
+            "to": "a@test.local",
+            "references": [format!("<root-{id}@test.local>")],
+            "body": "the body",
+        });
+        raw
+    }
+
+    #[test]
+    fn step_fourteen_c_writes_meta_snapshot_and_index_row() {
+        let home = temp_home("record");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![record_mail(71)],
+        });
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home.clone());
+        let mut service = PullService::new(config, script);
+        match service.advance() {
+            Step::Deliver { .. } => {}
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+
+        let address_dir = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
+        // 1) meta: always, in the sharded place, with the shipped field set.
+        let meta_path = address_dir
+            .join(aimail_tools::ids::meta_rel_path("m-71@test.local").expect("meta path"));
+        let meta: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&meta_path).expect("meta written"))
+                .expect("meta json");
+        assert_eq!(meta["message_id"], serde_json::json!("m-71@test.local"));
+        // Brackets stay, exactly as the shipped `_save_local_meta` leaves them: the id is normalised
+        // where a path or a comparison needs it, not in the record.
+        assert_eq!(meta["thread_id"], serde_json::json!("<root-71@test.local>"));
+        assert_eq!(meta["direction"], serde_json::json!("inbound"));
+        assert_eq!(meta["my_aimail_addr"], serde_json::json!("a@test.local"));
+
+        // 2) snapshot: the agent-visible payload, under the month directory.
+        let snapshot = address_dir
+            .join("mail")
+            .join("202612")
+            .join("in-m-71@test.local.json");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("snapshot written"))
+                .expect("snapshot json");
+        assert_eq!(saved["subject"], serde_json::json!("record me"));
+        assert_eq!(
+            saved["recipients"]["to"],
+            serde_json::json!(["a@test.local"]),
+            "the snapshot is the preprocessed payload, not the raw one"
+        );
+
+        // 3) and the row search reads.
+        let count = aimail_store::search::index_count(&address_dir.join("mail")).expect("index");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn snapshots_off_still_writes_meta_and_writes_no_snapshot() {
+        let home = temp_home("record-off");
+        write_binding(
+            &home,
+            "a@test.local",
+            serde_json::json!({"save_raw_snapshots": false}),
+        );
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![record_mail(72)],
+        });
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home.clone());
+        let mut service = PullService::new(config, script);
+        match service.advance() {
+            Step::Deliver { .. } => {}
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+
+        let address_dir = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
+        assert!(
+            address_dir
+                .join(aimail_tools::ids::meta_rel_path("m-72@test.local").expect("meta path"))
+                .is_file(),
+            "meta is the reply-chain dependency: the switch does not cover it"
+        );
+        assert!(
+            !address_dir.join("mail").join("202612").exists(),
+            "no snapshot directory when the mailbox turned snapshots off"
+        );
+        assert_eq!(
+            aimail_store::search::index_count(&address_dir.join("mail")).unwrap_or(0),
+            0,
+            "no row either: the index describes a snapshot that is on disk"
+        );
     }
 
     /// A source that answers from memory and remembers what it was asked.
