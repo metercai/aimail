@@ -204,7 +204,7 @@ export async function startAgentSystemGroups(
         // snapshot — a runtime pause/archive must take effect NOW.
         const { cfg: fresh, skip } = await freshDeliveryTarget(mail.email)
         if (skip) return skip
-        await opts.onEmail(fresh ?? rep, mail)
+        return await opts.onEmail(fresh ?? rep, mail)
       },
     })
     const live: PollStats = { pulled: 0, acked: 0, errors: 0 }

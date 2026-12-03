@@ -10,7 +10,7 @@
   "scripts": {
     "pretest": "node packages/agent-aimail/scripts/gen-tool-spec.mjs",
     "test": "vitest run",
-    "build": "node packages/agent-aimail/scripts/gen-tool-spec.mjs && pnpm exec tsc -b packages/agent-aimail",
+    "build": "pnpm --filter agent-aimail build",
     "publish": "bash ../scripts/publish-npm.sh packages/agent-aimail"
   },
   "devDependencies": {

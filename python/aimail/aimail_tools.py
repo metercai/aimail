@@ -521,9 +521,13 @@ class _GatewayClient:
         """The one document the kernel needs, from what this client already holds."""
         headers = getattr(self, "extra_headers", None) or {}
         anchor = ""
+        agent_system_id = ""
         for name, value in headers.items():
-            if str(name).lower() == "x-aimail-anchor":
+            lowered = str(name).lower()
+            if lowered == "x-aimail-anchor":
                 anchor = str(value)
+            elif lowered == "x-agent-system-id":
+                agent_system_id = str(value)
         chosen = mode
         if chosen is None:
             try:
@@ -536,6 +540,8 @@ class _GatewayClient:
             "api_key": self.api_key,
             "identity": self.identity or "",
             "anchor": anchor,
+            "agent_system_id": agent_system_id,
+            "home": str(__import__("aimail_base").aimail_home()),
             "system_id": "",
             "system_name": "",
             "limit": max(1, min(int(limit or 20), 200)),

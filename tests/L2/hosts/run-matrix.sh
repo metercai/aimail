@@ -93,7 +93,10 @@ PY_SDK_DIR="${SDK_TARBALL_DIR:-}"; PY_SDK_FILE="${SDK_FILE:-}"; PY_SDK_VER="${SD
 # refuses to start instead of reporting that as host failures.
 if [ "$need_ts" = 1 ]; then
   _tgz="$(ls "$TS_SDK_DIR"/*.tgz 2>/dev/null | head -1)"
-  if [ -z "$_tgz" ] || ! tar tzf "$_tgz" 2>/dev/null | grep -qE '/native/aimail_node\..*\.node$'; then
+  # `grep -q` would exit early and SIGPIPE the tar; under `set -o pipefail` that reads as "no
+  # addon" — the exact false GAP this check exists to prevent. Count instead.
+  _native_entries="$(tar tzf "$_tgz" 2>/dev/null | grep -cE '/native/aimail_node\..*\.node$' || true)"
+  if [ -z "$_tgz" ] || [ "${_native_entries:-0}" -lt 1 ]; then
     echo "GAP: the packed tarball carries no addon (dist/native/aimail_node.<triple>.node)."
     echo "     Run \`pnpm build\` in tssdk/packages/agent-aimail (it calls scripts/build-native.mjs),"
     echo "     and make sure a cdylib exists (cargo build -p aimail-node). A Node host without the"

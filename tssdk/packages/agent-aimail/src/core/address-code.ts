@@ -611,14 +611,14 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
     api_key: client.apiKey ?? '',
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
+    agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
+    home: AIMAIL_HOME(),
     limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
     interval_ms: Math.max(0, opts.intervalMs ?? 30_000),
     mode: opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV]),
   })
 }
 // ────────────────────── address lifecycle (bind/pause/resume/unbind) ──────────────────────
-//
-// Parity port of the Python `aimail_address(action=...)` single entry
 // (python/aimail/aimail_tools.py + aimail_base.py lifecycle helpers). Pure local
 // file operations + one direct gateway call for the cloud-activation
 // mode — the file IS the signal a cross-process CLI flips (owner plan

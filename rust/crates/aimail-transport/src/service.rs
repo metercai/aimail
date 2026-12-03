@@ -49,6 +49,17 @@ pub const ACK_PATH: &str = "/api/v1/admin/pending/ack";
 pub const SEND_PATH: &str = "/api/v1/send";
 /// The event-stream endpoint.
 pub const STREAM_PATH: &str = "/api/v1/pull/stream";
+/// The V2 aggregate endpoints: one stream per AgentSystemId, one batch per address.
+///
+/// The gateway retired the per-address/per-system pull endpoints (they answer 410
+/// `pull_scope_retired`), so an address whose binding carries an `AgentSystemId` must pull here, with
+/// that id and its anchor claim on every leg. The `admin` paths above stay for gateways that predate
+/// the retirement — the loop picks by what the binding has, not by a version string.
+pub const AGENT_SYSTEM_PENDING_PATH: &str = "/api/v1/agent-system/pending";
+/// The aggregate ack endpoint.
+pub const AGENT_SYSTEM_ACK_PATH: &str = "/api/v1/agent-system/pending/ack";
+/// The aggregate event-stream endpoint.
+pub const AGENT_SYSTEM_STREAM_PATH: &str = "/api/v1/agent-system/pending/stream";
 /// How long the gateway may hold an empty long-poll (it answers earlier when mail arrives).
 pub const PULL_HOLD_MAX_MS: u64 = 50_000;
 
@@ -63,6 +74,9 @@ pub struct ServiceConfig {
     pub identity: String,
     /// `X-Aimail-Anchor` value, when the binding has an anchor.
     pub anchor: String,
+    /// `X-Agent-System-Id`, when the binding is agent-scope. Non-empty selects the aggregate
+    /// endpoints (the gateway's only pull surface since the retirement) and rides on every leg.
+    pub agent_system_id: String,
     /// Batch limit per round.
     pub limit: u32,
     /// Poll interval in milliseconds.
@@ -96,6 +110,7 @@ impl ServiceConfig {
             api_key: api_key.into(),
             identity: String::new(),
             anchor: String::new(),
+            agent_system_id: String::new(),
             limit: 20,
             interval_ms: 30_000,
             mode: Mode::Auto,
@@ -609,6 +624,8 @@ pub struct PullService<L: Link> {
     owed: Option<Owed>,
     landed: Vec<u64>,
     in_flight: Option<u64>,
+    /// The address the in-flight delivery is for (the ledger line's owner).
+    in_flight_email: Option<String>,
     seen: std::collections::BTreeSet<u64>,
     started: bool,
     tick_after_idle: bool,
@@ -652,6 +669,7 @@ impl<L: Link> PullService<L> {
             owed: None,
             landed: Vec::new(),
             in_flight: None,
+            in_flight_email: None,
             seen: std::collections::BTreeSet::new(),
             started: false,
             tick_after_idle: false,
@@ -749,6 +767,29 @@ impl<L: Link> PullService<L> {
                 match self.router.route(&delivery, &envelope, &mut fresh) {
                     Ok(route) => {
                         self.in_flight = Some(delivery.handle());
+                        self.in_flight_email = Some(envelope.delivery_email.clone());
+                        // Evidence that this mail entered the host's chain. The host-side
+                        // preprocessing chain wrote it until S7 removed that chain; the kernel hands
+                        // the delivery over, so the kernel writes the line that says so.
+                        let payload = &envelope.payload;
+                        let text = |key: &str| {
+                            payload
+                                .get(key)
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default()
+                                .to_string()
+                        };
+                        append_ledger(
+                            &self.config,
+                            &envelope.delivery_email,
+                            serde_json::json!({
+                                "ts": iso_now(),
+                                "event": "inbound",
+                                "from": text("from"),
+                                "to": text("to"),
+                                "subject": text("subject"),
+                            }),
+                        );
                         return Step::Deliver {
                             delivery: Box::new((envelope, route)),
                         };
@@ -827,6 +868,20 @@ impl<L: Link> PullService<L> {
     pub fn feed(&mut self, verdict: &aimail_types::HostVerdict) {
         if verdict.requires_ack() {
             if let Some(id) = self.in_flight.take() {
+                // The ack's evidence line is written here, not by the host: the ledger is the SDK's
+                // record and L2 reads it as the verdict, so its wording cannot live in two loops.
+                if let Some(email) = self.in_flight_email.clone() {
+                    append_ledger(
+                        &self.config,
+                        &email,
+                        serde_json::json!({
+                            "ts": iso_now(),
+                            "event": "ack",
+                            "delivery_id": id,
+                            "acked": 1,
+                        }),
+                    );
+                }
                 self.landed.push(id);
             }
             self.stats.delivered = self.stats.delivered.saturating_add(1);
@@ -1523,7 +1578,47 @@ fn signed_headers(
     if !config.anchor.is_empty() {
         headers.push(("X-Aimail-Anchor".to_string(), config.anchor.clone()));
     }
+    if !config.agent_system_id.is_empty() {
+        // The gateway authorizes the AgentSystemId per request; a leg without it is refused, so it is
+        // added here rather than at each call site (the shipped bug was one endpoint missing it).
+        headers.push((
+            "X-Agent-System-Id".to_string(),
+            config.agent_system_id.clone(),
+        ));
+    }
     headers
+}
+
+impl ServiceConfig {
+    /// The pull surface this binding uses: the aggregate one when it carries an `AgentSystemId`.
+    #[must_use]
+    pub fn pending_path(&self) -> &'static str {
+        if self.agent_system_id.is_empty() {
+            PENDING_PATH
+        } else {
+            AGENT_SYSTEM_PENDING_PATH
+        }
+    }
+
+    /// The ack counterpart of [`Self::pending_path`].
+    #[must_use]
+    pub fn ack_path(&self) -> &'static str {
+        if self.agent_system_id.is_empty() {
+            ACK_PATH
+        } else {
+            AGENT_SYSTEM_ACK_PATH
+        }
+    }
+
+    /// The stream counterpart of [`Self::pending_path`].
+    #[must_use]
+    pub fn stream_path(&self) -> &'static str {
+        if self.agent_system_id.is_empty() {
+            STREAM_PATH
+        } else {
+            AGENT_SYSTEM_STREAM_PATH
+        }
+    }
 }
 
 impl Link for HttpLink {
@@ -1531,8 +1626,8 @@ impl Link for HttpLink {
         // The probe reads the *open*, never the body: a streamless gateway would hold the read forever.
         match blocking::open_stream(
             self.http(),
-            STREAM_PATH,
-            &self.headers("GET", STREAM_PATH, b""),
+            self.config.stream_path(),
+            &self.headers("GET", self.config.stream_path(), b""),
             self.config.ping_timeout_ms,
         ) {
             Ok(stream) if stream.is_event_stream() => ProbeAnswer::Stream {
@@ -1548,8 +1643,8 @@ impl Link for HttpLink {
     fn open_stream(&self) -> StreamAnswer {
         match blocking::open_stream(
             self.http(),
-            STREAM_PATH,
-            &self.headers("GET", STREAM_PATH, b""),
+            self.config.stream_path(),
+            &self.headers("GET", self.config.stream_path(), b""),
             self.config.ping_timeout_ms,
         ) {
             Ok(stream) if stream.is_event_stream() => {
@@ -1634,9 +1729,9 @@ impl Link for HttpLink {
         let reply = blocking::request(
             self.http(),
             "POST",
-            PENDING_PATH,
+            self.config.pending_path(),
             Some(&bytes),
-            &self.headers("POST", PENDING_PATH, &bytes),
+            &self.headers("POST", self.config.pending_path(), &bytes),
         );
         if reply.status != 200 {
             return PollAnswer::Failed {
@@ -1690,9 +1785,9 @@ impl Link for HttpLink {
         let reply = blocking::request(
             self.http(),
             "POST",
-            ACK_PATH,
+            self.config.ack_path(),
             Some(&bytes),
-            &self.headers("POST", ACK_PATH, &bytes),
+            &self.headers("POST", self.config.ack_path(), &bytes),
         );
         if reply.status != 200 {
             return Err(reply
@@ -1710,6 +1805,46 @@ impl Link for HttpLink {
 /// (attachment directories), and the conversion is twelve lines of the standard civil-from-days
 /// algorithm. UTC, deliberately: a mail's month directory is a filing convenience, not a timestamp.
 /// `YYYY-MM-DDTHH:MM:SS` in local time, the shape the shipped meta files carry.
+/// The address directory for one delivery: where its ledger, meta and threads live.
+///
+/// `home` is the aimail root; the address is located by the store's own directory rule, so this
+/// cannot disagree with where the binding, the meta or the snapshot were written.
+fn address_dir_for(config: &ServiceConfig, email: &str) -> Option<std::path::PathBuf> {
+    let home = config.home.as_ref()?;
+    let want = email.trim().to_lowercase();
+    let dir = aimail_store::binding::BindingFile::dir_name(&want);
+    let entries = std::fs::read_dir(home.join("systems")).ok()?;
+    let mut systems: Vec<std::path::PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    systems.sort();
+    for system in systems {
+        let candidate = system.join(&dir);
+        if candidate
+            .join(aimail_contract::naming::BINDING_FILE)
+            .is_file()
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Append one evidence line to the address's ledger.
+///
+/// The ledger is the SDK's own record and L2 reads it as the verdict, so its wording belongs to the
+/// kernel, not to each host's loop: two SDKs spelling `event: ack` slightly differently is the same
+/// class of defect as two SDKs spelling a header differently. Nothing here is fatal — a lost line
+/// makes a delivery unprovable, it does not make it fail.
+fn append_ledger(config: &ServiceConfig, email: &str, entry: serde_json::Value) {
+    let Some(dir) = address_dir_for(config, email) else {
+        return;
+    };
+    let _ = aimail_store::Store::at(dir).append_ledger(&entry);
+}
+
 fn iso_now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1850,6 +1985,9 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
     let mut config = ServiceConfig::new(text_of("base_url"), text_of("api_key"));
     config.identity = text_of("identity");
     config.anchor = text_of("anchor");
+    // The AgentSystemId a V2 binding carries: it selects the aggregate pull surface and rides on
+    // every leg. Absent means a pre-V2 binding, which keeps the admin endpoints.
+    config.agent_system_id = text_of("agent_system_id");
     config.system_id = text_of("system_id");
     config.system_name = text_of("system_name");
     if let Some(limit) = value.get("limit").and_then(Value::as_u64) {
@@ -3221,5 +3359,52 @@ mod scenarios {
         assert_eq!(delivered.len(), 1);
         assert_eq!(delivered[0].delivery_id, 21);
         assert_eq!(service.stats().acked, 1);
+    }
+
+    #[test]
+    fn an_agent_scoped_binding_pulls_the_aggregate_surface() {
+        // The gateway retired the per-address pull endpoints (410 pull_scope_retired): an address whose
+        // binding carries an AgentSystemId must use the aggregate legs, and every leg must carry the
+        // id and the anchor claim — a leg without them is refused, which shows up as a host that
+        // queues mail forever.
+        let config = config_from_json(
+            &serde_json::json!({
+                "base_url": "http://gw.test",
+                "api_key": "k",
+                "identity": "a@test.local",
+                "anchor": "a@test.local;abc",
+                "agent_system_id": "asid_1",
+            })
+            .to_string(),
+        )
+        .expect("config");
+        assert_eq!(config.pending_path(), AGENT_SYSTEM_PENDING_PATH);
+        assert_eq!(config.ack_path(), AGENT_SYSTEM_ACK_PATH);
+        assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
+        let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
+        let named = |name: &str| {
+            headers
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(named("X-Agent-System-Id"), Some("asid_1".to_string()));
+        assert_eq!(
+            named("X-Aimail-Anchor"),
+            Some("a@test.local;abc".to_string())
+        );
+    }
+
+    #[test]
+    fn a_pre_v2_binding_keeps_the_admin_surface() {
+        let config = config_from_json(
+            &serde_json::json!({ "base_url": "http://gw.test", "api_key": "k" }).to_string(),
+        )
+        .expect("config");
+        assert_eq!(config.pending_path(), PENDING_PATH);
+        assert_eq!(config.ack_path(), ACK_PATH);
+        assert_eq!(config.stream_path(), STREAM_PATH);
+        let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
+        assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
     }
 }
