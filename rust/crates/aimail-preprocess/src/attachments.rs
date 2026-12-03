@@ -28,6 +28,58 @@ use serde_json::Value;
 /// pretending a text extraction is faithful.
 pub const MARKDOWN_EXTENSIONS: [&str; 4] = [".docx", ".xlsx", ".html", ".htm"];
 
+/// Extensions whose text is inlined into the prompt (parity: `_TEXT_ATTACH_EXTS` / `TEXT_ATTACH_EXTS`).
+pub const TEXT_EXTENSIONS: [&str; 17] = [
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".eml",
+    ".log",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".xml",
+    ".html",
+    ".py",
+    ".js",
+    ".ts",
+    ".rs",
+    ".sh",
+];
+
+/// The largest textual attachment inlined into the prompt (parity: 512 KiB).
+pub const MAX_INLINE_BYTES: usize = 512 * 1024;
+
+/// The markdown twin of one textual attachment, or `None` when there should not be one.
+///
+/// Three rules, each of which the shipped code learned: only listed extensions (a `.docx` is not text —
+/// it needs a converter, and pretending otherwise corrupts it), only up to [`MAX_INLINE_BYTES`] (a big
+/// file in a prompt is a cost with no benefit), and a fence longer than any run of backticks already in
+/// the text (otherwise the text escapes its own fence and the prompt breaks).
+#[must_use]
+pub fn markdown_twin_text(name: &str, bytes: &[u8]) -> Option<Value> {
+    let lower = name.to_lowercase();
+    let suffix = &lower[lower.rfind('.')?..];
+    if !TEXT_EXTENSIONS.contains(&suffix) {
+        return None;
+    }
+    if bytes.len() > MAX_INLINE_BYTES {
+        return None;
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let mut fence = String::from("```");
+    while text.contains(&fence) {
+        fence.push('`');
+    }
+    let body = text.trim_end();
+    Some(serde_json::json!({
+        "name": name,
+        "text": format!("{fence}{}\n{body}\n{fence}", &suffix[1..]),
+    }))
+}
+
 /// One attachment the pipeline should download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedAttachment {
@@ -294,5 +346,40 @@ mod tests {
             let payload = json!({"message_id": "m1", "attachments": value});
             assert!(plan(&home(), "202612", &payload).is_empty());
         }
+    }
+}
+#[cfg(test)]
+mod markdown_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn a_text_attachment_gets_a_fenced_twin() {
+        let twin = markdown_twin_text("note.md", b"# title\n").expect("twin");
+        assert_eq!(twin["name"], "note.md");
+        assert_eq!(twin["text"], "```md\n# title\n```");
+    }
+
+    #[test]
+    fn the_fence_outgrows_backticks_in_the_text() {
+        let twin = markdown_twin_text("x.txt", b"``` inside").expect("twin");
+        let text = twin["text"].as_str().expect("text");
+        assert!(text.starts_with("````"), "the fence must be longer: {text}");
+        assert!(text.ends_with("````"));
+    }
+
+    #[test]
+    fn a_document_or_a_huge_file_gets_no_twin() {
+        assert!(
+            markdown_twin_text("report.docx", b"PK..").is_none(),
+            "binary needs a converter"
+        );
+        assert!(markdown_twin_text("no-extension", b"x").is_none());
+        let big = vec![b'x'; MAX_INLINE_BYTES + 1];
+        assert!(
+            markdown_twin_text("big.txt", &big).is_none(),
+            "too large to inline"
+        );
     }
 }

@@ -107,6 +107,56 @@ impl ServiceConfig {
     }
 }
 
+/// Fetches attachment bytes for the preprocessing chain.
+///
+/// A port rather than a direct call so the chain is testable without a gateway, and so a host that keeps
+/// its own store can supply its own fetch. The real one signs with the same headers as every other leg.
+pub trait AttachmentSource {
+    /// The bytes of one attachment, or why they are not there.
+    fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String>;
+}
+
+/// The real source: one signed `GET /api/v1/attachments/{id}` through the kernel's client.
+pub struct HttpAttachments {
+    config: ServiceConfig,
+}
+
+impl HttpAttachments {
+    /// A source for one mailbox.
+    #[must_use]
+    pub fn new(config: ServiceConfig) -> Self {
+        Self { config }
+    }
+}
+
+impl AttachmentSource for HttpAttachments {
+    fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String> {
+        let path = format!("/api/v1/attachments/{id}");
+        let http =
+            HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms);
+        let (status, bytes) = blocking::request_bytes(
+            http,
+            "GET",
+            &path,
+            None,
+            &signed_headers(&self.config, "GET", &path, b""),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(format!("HTTP {status}"));
+        }
+        Ok(bytes)
+    }
+}
+
+/// A source that fetches nothing (a host without attachments, and the default in tests).
+pub struct NoAttachments;
+
+impl AttachmentSource for NoAttachments {
+    fn fetch(&mut self, _id: &str) -> Result<Vec<u8>, String> {
+        Err("attachments are not fetched by this service".to_string())
+    }
+}
+
 /// A mail after the preprocessing chain, ready for a session.
 ///
 /// This is what the host receives instead of the gateway's raw envelope: the address/persona are
@@ -138,8 +188,12 @@ pub struct Envelope {
     pub prompt: &'static str,
     /// The role text, already template-filled.
     pub role_prompt: String,
-    /// Where attachments will land, when the mail has any.
+    /// Where the attachments live (empty when the mail had none).
     pub attachment_dir: Option<std::path::PathBuf>,
+    /// The saved files, in payload order.
+    pub attachments: Vec<std::path::PathBuf>,
+    /// The markdown twins that go into the prompt (`{name, text}`), textual attachments only.
+    pub attachments_md: Vec<Value>,
 }
 
 /// A mail the loop consumes instead of delivering.
@@ -370,6 +424,7 @@ pub struct PullService<L: Link> {
     machine: PullMachine,
     link: L,
     router: Box<dyn Router>,
+    attachments: Box<dyn AttachmentSource>,
     pending: Vec<Effect>,
     queue: VecDeque<RawDelivery>,
     owed: Option<Owed>,
@@ -395,11 +450,17 @@ impl<L: Link> PullService<L> {
                 address: config.identity.clone(),
             })
         };
+        let attachments: Box<dyn AttachmentSource> = if config.home.is_some() {
+            Box::new(HttpAttachments::new(config.clone()))
+        } else {
+            Box::new(NoAttachments)
+        };
         Self {
             config,
             machine,
             link,
             router,
+            attachments,
             pending: Vec::new(),
             queue: VecDeque::new(),
             owed: None,
@@ -412,6 +473,13 @@ impl<L: Link> PullService<L> {
             lines: Vec::new(),
             epoch: Instant::now(),
         }
+    }
+
+    /// Replace the attachment source (a host with its own store, and tests).
+    #[must_use]
+    pub fn with_attachments(mut self, source: Box<dyn AttachmentSource>) -> Self {
+        self.attachments = source;
+        self
     }
 
     /// The counters so far.
@@ -688,16 +756,65 @@ impl<L: Link> PullService<L> {
             String::new()
         };
 
-        // 5. where attachments land (the bytes themselves are the caller's next step: they need a
-        //    signed GET and the markdown twin, which is the one piece still outside this chain).
-        let attachment_dir = self.config.home.as_ref().map(|home| {
+        // 5. attachments: plan, fetch, save, inline the textual ones. A failure is per attachment and
+        //    never fatal — a mail whose attachment 500s is still a mail the agent must see.
+        let mut attachment_dir: Option<std::path::PathBuf> = None;
+        let mut attachments: Vec<std::path::PathBuf> = Vec::new();
+        let mut attachments_md: Vec<Value> = Vec::new();
+        if let Some(home) = self.config.home.clone() {
+            let mail_dir = self.mail_dir(&home);
             let month = self.config.month.clone().unwrap_or_else(local_month);
-            aimail_preprocess::attachments::landing_directory(
-                &self.mail_dir(home),
-                &month,
-                &message_id,
-            )
-        });
+            let plan = aimail_preprocess::attachments::plan(&mail_dir, &month, &payload);
+            if !plan.is_empty() {
+                attachment_dir = Some(plan.directory.clone());
+            }
+            for item in &plan.items {
+                let Ok(bytes) = self.attachments.fetch(&item.id) else {
+                    self.lines
+                        .push(format!("attachment {} not fetched", item.filename));
+                    continue;
+                };
+                let path = match aimail_store::attachments::save(
+                    &mail_dir,
+                    &month,
+                    &message_id,
+                    &item.filename,
+                    &bytes,
+                ) {
+                    Ok(path) => path,
+                    Err(error) => {
+                        self.lines
+                            .push(format!("attachment {} not saved: {error}", item.filename));
+                        continue;
+                    }
+                };
+                if let Some(twin) =
+                    aimail_preprocess::attachments::markdown_twin_text(&item.filename, &bytes)
+                {
+                    attachments_md.push(twin);
+                }
+                attachments.push(path);
+            }
+            if let Some(object) = payload.as_object_mut() {
+                if !attachments_md.is_empty() {
+                    object.insert(
+                        "attachments_md".to_string(),
+                        Value::Array(attachments_md.clone()),
+                    );
+                }
+                if !attachments.is_empty() {
+                    object.insert(
+                        "attachments".to_string(),
+                        Value::Array(
+                            attachments
+                                .iter()
+                                .map(|path| json!(path.to_string_lossy()))
+                                .collect(),
+                        ),
+                    );
+                }
+            }
+        }
 
         Ok(Envelope {
             delivery_id: delivery.handle(),
@@ -713,6 +830,8 @@ impl<L: Link> PullService<L> {
             prompt: hit.token(),
             role_prompt,
             attachment_dir,
+            attachments,
+            attachments_md,
         })
     }
 
@@ -833,26 +952,34 @@ impl HttpLink {
         HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms)
     }
 
-    /// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
+    /// The v1 signature plus the identity and anchor headers (the free function, for one rule).
     fn headers(&self, method: &str, path: &str, body: &[u8]) -> Vec<(String, String)> {
-        let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
-        if !self.config.api_key.is_empty() {
-            if !self.config.identity.is_empty() {
-                headers.push(("X-Api-Identity".to_string(), self.config.identity.clone()));
-            }
-            let stamp = i64::try_from(wall_clock_ms()).unwrap_or(i64::MAX);
-            if let Some(signed) =
-                aimail_auth::sign_v1(&self.config.api_key, method, path, body, stamp)
-            {
-                headers.push(("X-Api-Timestamp".to_string(), signed.timestamp));
-                headers.push(("X-Api-Signature".to_string(), signed.signature));
-            }
-        }
-        if !self.config.anchor.is_empty() {
-            headers.push(("X-Aimail-Anchor".to_string(), self.config.anchor.clone()));
-        }
-        headers
+        signed_headers(&self.config, method, path, body)
     }
+}
+
+/// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
+fn signed_headers(
+    config: &ServiceConfig,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Vec<(String, String)> {
+    let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
+    if !config.api_key.is_empty() {
+        if !config.identity.is_empty() {
+            headers.push(("X-Api-Identity".to_string(), config.identity.clone()));
+        }
+        let stamp = i64::try_from(wall_clock_ms()).unwrap_or(i64::MAX);
+        if let Some(signed) = aimail_auth::sign_v1(&config.api_key, method, path, body, stamp) {
+            headers.push(("X-Api-Timestamp".to_string(), signed.timestamp));
+            headers.push(("X-Api-Signature".to_string(), signed.signature));
+        }
+    }
+    if !config.anchor.is_empty() {
+        headers.push(("X-Aimail-Anchor".to_string(), config.anchor.clone()));
+    }
+    headers
 }
 
 impl Link for HttpLink {
@@ -1207,6 +1334,89 @@ mod scenarios {
             serde_json::to_vec_pretty(&doc).expect("json"),
         )
         .expect("write binding");
+    }
+
+    /// A source that answers from memory.
+    struct ScriptedAttachments {
+        bytes: std::collections::BTreeMap<String, Vec<u8>>,
+    }
+
+    impl AttachmentSource for ScriptedAttachments {
+        fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String> {
+            self.bytes
+                .get(id)
+                .cloned()
+                .ok_or_else(|| format!("no such attachment {id}"))
+        }
+    }
+
+    #[test]
+    fn attachments_are_fetched_saved_and_inlined_by_the_chain() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let home = temp_home("attachments");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        let mut raw = mail(51);
+        raw.body = serde_json::json!({
+            "message_id": "<m-51@test.local>",
+            "subject": "with a note",
+            "to": "a@test.local",
+            "body": "see attached",
+            "attachments": [
+                {"attachment_id": "a1", "filename": "note.md"},
+                {"attachment_id": "missing", "filename": "gone.txt"}
+            ],
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+
+        let mut source = ScriptedAttachments {
+            bytes: std::collections::BTreeMap::new(),
+        };
+        source
+            .bytes
+            .insert("a1".to_string(), b"# note\nbody".to_vec());
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home.clone());
+        let mut service = PullService::new(config, script).with_attachments(Box::new(source));
+
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, _route) = *delivery;
+                assert_eq!(
+                    envelope.attachments.len(),
+                    1,
+                    "the missing one is skipped, not fatal"
+                );
+                assert_eq!(envelope.attachments_md.len(), 1);
+                assert_eq!(envelope.attachments_md[0]["name"], "note.md");
+                assert!(envelope.attachments_md[0]["text"]
+                    .as_str()
+                    .expect("text")
+                    .starts_with("```md"));
+                assert_eq!(envelope.payload["attachments_md"][0]["name"], "note.md");
+                let saved = &envelope.attachments[0];
+                assert_eq!(
+                    saved,
+                    &home.join(
+                        "systems/sys-1/a_test.local/mail/202612/attch/m-51_test.local/note.md"
+                    )
+                );
+                assert_eq!(std::fs::read(saved).expect("read"), b"# note\nbody");
+                let mode = std::fs::metadata(saved).expect("stat").permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "an attachment is mail content");
+                assert!(service
+                    .drain_ledger()
+                    .iter()
+                    .any(|line| line.contains("attachment gone.txt not fetched")));
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
     }
 
     #[test]
