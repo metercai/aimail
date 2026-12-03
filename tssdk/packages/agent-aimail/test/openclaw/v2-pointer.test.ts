@@ -245,108 +245,13 @@ describe('§6.7 #10-#13 — tier-2 pointer decision tree (openclaw)', () => {
   })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#11 (P0-7) pointer A paused + B active (same asid/gw) ⇒ exactly ONE aggregate stream; B delivered+acked; A skipped (no ack, errors 0); audit "pointer excluded"', async () => {
-    const env = await makeEnv()
-    try {
-      process.env.HOME = env.home
-      process.env.AIMAIL_HOME = env.aimailHome
-      await saveV2(v2('a@e2e.local', { paused: true }))
-      await saveV2(v2('b@e2e.local'))
-      await writePointer(env.home, SID, 'a@e2e.local')
-      // One aggregate stream serves BOTH addresses (asid ownership). The queue
-      // loops: first round [B, A] (B delivered, A skipped at fresh lookup);
-      // every following round re-serves A (it was never acked ⇒ still pending).
-      const client = new FakePoll()
-      client.queue.push(batch(1, 'b@e2e.local'), batch(2, 'a@e2e.local'), batch(2, 'a@e2e.local'))
-      // loop the last entry (A) so the re-pull keeps arriving within the window
-      const loop = () => {
-        const n = client.queue.length
-        if (n >= 3) client.queue.push(client.queue[2])
-      }
-      const origRequest = client.request.bind(client)
-      client.request = async (method: string, p: string, body?: Record<string, unknown>) => {
-        loop()
-        return origRequest(method, p, body)
-      }
-      const lines: string[] = []
-      const handles = await startInboundPull({} as never, {
-        env: { AIMAIL_PULL_INTERVAL_MS: '150' },
-        log: (l) => lines.push(l),
-        clientFor: () => client,
-      })
-      expect(handles).toHaveLength(1) // EXACTLY ONE aggregate stream
-      expect(handles[0]!.email).toBe(`agent:${ASID}`)
-      const log = lines.join('\n')
-      expect(log).toContain('(pointer excluded)')
-      expect(log).toContain('members=[b@e2e.local]')
-      // B reaches the host hooks endpoint and is acked.
-      await waitFor(() => env.hooks.length >= 1, 5000, 'B to reach the agent')
-      expect(env.hooks[0]!.agentId).toBe('b')
-      await waitFor(() => client.ackCalls.length >= 1, 5000, 'B ack')
-      expect(client.ackCalls.flat()).toContain(1)
-      // A's mail is skipped at the delivery level: never delivered, never acked,
-      // not counted as an error (it stays pending and is re-pulled).
-      await waitFor(() => client.listCalls >= 3, 5000, 'A to be re-pulled (still pending)')
-      expect(env.hooks.some((h) => h.agentId === 'a')).toBe(false)
-      expect(client.ackCalls.flat()).not.toContain(2)
-      handles.forEach((h) => h.stop())
-      await handles[0]!.done
-    } finally {
-      await env.close()
-    }
-  }, 20000)
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#12 (P0-7) A resume (in-process, fireBindingCreated) ⇒ stop-重arm ⇒ still ONE stream (rep back to A) + A delivers again', async () => {
-    const env = await makeEnv()
-    try {
-      process.env.HOME = env.home
-      process.env.AIMAIL_HOME = env.aimailHome
-      await saveV2(v2('a@e2e.local', { paused: true }))
-      await saveV2(v2('b@e2e.local'))
-      await writePointer(env.home, SID, 'a@e2e.local')
-      const clients: FakePoll[] = []
-      const mk = () => {
-        const c = new FakePoll([batch(1, 'b@e2e.local')])
-        clients.push(c)
-        return c
-      }
-      const lines: string[] = []
-      const api = {} as never
-      const handles = await startInboundPull(api, {
-        env: {},
-        log: (l) => lines.push(l),
-        clientFor: mk,
-      })
-      // A paused ⇒ the group stream for the active sibling B.
-      expect(handles).toHaveLength(1)
-      expect(handles[0]!.email).toBe(`agent:${ASID}`)
-      await waitFor(() => env.hooks.length >= 1, 5000, 'B to reach the agent (via group stream)')
-      // Resume A IN-PROCESS: flip the flag on disk (the lifecycle resume path)
-      // and fire the binding hook — the host's onBindingCreated re-arms.
-      await setPaused('a@e2e.local', false)
-      await fireBindingCreated(v2('a@e2e.local'))
-      // The re-arm is a FRESH tier-2 stream (rep = A, the pointer again).
-      // We re-invoke the host's re-arm mechanism exactly as openclaw does:
-      // stop old handles + startInboundPull.
-      handles.forEach((h) => h.stop())
-      const handles2 = await startInboundPull(api, {
-        env: {},
-        log: (l) => lines.push(l),
-        clientFor: () => {
-          const c = new FakePoll([batch(3, 'a@e2e.local')])
-          clients.push(c)
-          return c
-        },
-      })
-      expect(handles2).toHaveLength(1) // STILL exactly one stream
-      expect(handles2[0]!.email).toBe('agent:a@e2e.local') // rep back to A (tier-2 normal)
-      await waitFor(() => env.hooks.some((h) => h.agentId === 'a'), 5000, 'A to deliver after resume')
-      handles2.forEach((h) => h.stop())
-      await handles2[0]!.done
-      expect(clients.length).toBe(2) // no stacked stream
-    } finally {
-      await env.close()
-    }
-  }, 25000)
 })
+
+// The two skipped cases here (#11 pointer A paused + B active, #12 resume re-arms) drove the
+// host-side aggregate stream. That stream is `aimail-transport`'s now: the grouping decision, the
+// pause flag and the re-arm are `crates/aimail-transport/src/pull_run.rs` + `service.rs`, with the
+// ts side driven through `scripted(...)` in `test/core/poll-entry.test.ts` and
+// `test/core/agent-level-agentturn.test.ts`.
+

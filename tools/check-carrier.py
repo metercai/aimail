@@ -234,7 +234,7 @@ def body_is_glue(lines: list[str], index: int) -> bool:
         if _indent(line) <= indent and stripped.startswith(("def ", "async def ", "class ",
                                                           "export ", "function ", "@", "}")):
             break
-        if stripped.startswith(("//", "*", "/*")):
+        if stripped.startswith(("//", "*", "/*", "#")):
             continue
         if stripped.startswith(('"""', "'''")):
             quote = stripped[:3]

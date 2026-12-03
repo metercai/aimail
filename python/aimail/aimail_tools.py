@@ -761,14 +761,12 @@ def aimail_address(
     import aimail_base as _abm
 
     # The two argument refusals (`bad-action`, `missing-email`) are the kernel's too: the tool's
-    # wording is not a host decision.
-    act = str(action or "").strip().lower()
-    addr = str(email or "").strip()
-
+    # wording is not a host decision. What is left here is parameter normalisation, the profile and
+    # the host context.
     ctx = _abm.get_binding_context() or {}
     out = json.loads(_ffi.tool_aimail_address(
-        act,
-        addr.lower(),
+        str(action or "").strip().lower(),
+        str(email or "").strip().lower(),
         str(code or "").strip(),
         str(gateway_url or ""),
         str(_abm.aimail_home()),
@@ -779,22 +777,10 @@ def aimail_address(
         os.environ.get("AIMAIL_GW_URL", ""),
         datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
     ))
-    added = out.pop("added", None)
-    out.pop("removed", None)
-    result = out.get("value") or {}
-    # Hot-add: a binding that just appeared must start receiving in THIS process without a restart.
-    # The kernel says when; firing the hook is the host's business.
-    if added:
-        try:
-            _abm._fire_binding_created(dict(added))
-        except Exception:  # noqa: BLE001 — the file state is already correct
-            pass
-        try:
-            _abm.set_agent_context(addr.split("@")[0],
-                                   str(added.get("system_id") or ""))
-        except Exception:  # noqa: BLE001 — context injection is a convenience path
-            pass
-    return result
+    # The kernel says *when* a binding appeared; what the host does about it is one callback.
+    if out.get("added"):
+        _abm.on_binding_added(out["added"])
+    return out.get("value") or {}
 def activate_address_code(
     code: str,
     address: str,

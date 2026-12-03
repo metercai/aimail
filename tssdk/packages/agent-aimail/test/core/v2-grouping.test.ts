@@ -192,197 +192,18 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
   })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#3 enabled+paused mixed group ⇒ only the enabled address is delivered+acked', async () => {
-    await saveV2(v2('a@e2e.local'))
-    await saveV2(v2('b@e2e.local', { paused: true }))
-    const client = new FakePoll([
-      batch(1, 'a@e2e.local'),
-      batch(2, 'b@e2e.local'),
-      batch(1, 'a@e2e.local'), // re-pull of the (acked) one must be deduped
-      batch(2, 'b@e2e.local'), // b stays pending ⇒ re-pulled
-    ])
-    const delivered: string[] = []
-    const handles = await startAgentSystemGroups([v2('a@e2e.local'), v2('b@e2e.local', { paused: true })], {
-      env: {},
-      log: () => {},
-      onEmail: (_cfg, mail) => {
-        delivered.push(mail.email)
-      },
-      clientFor: () => client,
-    })
-    expect(handles).toHaveLength(1) // exactly ONE aggregate stream
-    const h = handles[0]!
-    await waitFor(() => client.ackCalls.length >= 1, 4000, 'ack of the enabled address')
-    // A delivered + acked; B skipped (paused ⇒ left pending, never acked).
-    expect(delivered).toEqual(['a@e2e.local'])
-    expect(client.ackCalls.flat()).toEqual([1])
-    expect(client.ackCalls.flat()).not.toContain(2) // b not acked
-    h.stop()
-    const stats = await h.done
-    expect(stats.errors).toBe(0) // a skip is NOT an error
-  })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#4 unknown address (out-of-group delivery) ⇒ not acked, not stolen, not an error', async () => {
-    await saveV2(v2('a@e2e.local'))
-    const client = new FakePoll([
-      batch(7, 'ghost@e2e.local'), // no binding for this address
-      batch(7, 'ghost@e2e.local'), // re-pulled (still pending)
-    ])
-    let delivered = 0
-    const handles = await startAgentSystemGroups([v2('a@e2e.local')], {
-      env: {},
-      log: () => {},
-      onEmail: () => {
-        delivered++
-      },
-      clientFor: () => client,
-    })
-    const h = handles[0]!
-    await waitFor(() => client.listCalls >= 2, 4000, 'the unknown mail to be re-pulled')
-    expect(delivered).toBe(0) // never reached the host
-    expect(client.ackCalls.flat()).toEqual([]) // nothing acked
-    h.stop()
-    const stats = await h.done
-    expect(stats.errors).toBe(0) // unknown is a skip, not an error
-  })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#5 no-pointer + 2 V2 addresses (same asid) ⇒ exactly ONE aggregate stream; each delivery once; no dup ack', async () => {
-    await saveV2(v2('a@e2e.local'))
-    await saveV2(v2('b@e2e.local'))
-    const client = new FakePoll([batch(1, 'a@e2e.local'), batch(2, 'b@e2e.local')])
-    let built = 0
-    const delivered: string[] = []
-    const handles = await startAgentPullEntries({
-      env: {},
-      log: () => {},
-      onEmail: (_c, mail) => {
-        delivered.push(mail.email)
-      },
-      clientFor: () => {
-        built++
-        return client
-      },
-    })
-    expect(handles).toHaveLength(1) // one (asid, gateway) group
-    expect(built).toBe(1) // exactly ONE aggregate client
-    expect(handles[0]!.email).toBe(`agent:${ASID}`)
-    const h = handles[0]!
-    await waitFor(() => delivered.length >= 2, 4000, 'both addresses delivered')
-    expect(delivered.sort()).toEqual(['a@e2e.local', 'b@e2e.local'])
-    expect(client.ackCalls.flat().sort()).toEqual([1, 2])
-    h.stop()
-    await h.done
-  })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#6 hot-add: 2 start ⇒ add 3rd (same asid) ⇒ live stays 1 (re-arm, not stack); new address receives; re-arm audit members=3', async () => {
-    await saveV2(v2('a@e2e.local'))
-    await saveV2(v2('b@e2e.local'))
-    // Re-arm builds a FRESH client; its queue only carries the NEW mail
-    // (a/b were acked by the first loop, so the gateway never re-serves them).
-    const cc = countingClients([
-      [batch(1, 'a@e2e.local'), batch(2, 'b@e2e.local')], // first arm
-      [batch(3, 'c@e2e.local')], // re-arm: only the new address is pending
-    ])
-    const delivered: string[] = []
-    const lines: string[] = []
-    const rt = await startAgentLevel({
-      env: {},
-      log: (l) => lines.push(l),
-      onEmail: (_c, mail) => {
-        delivered.push(mail.email)
-      },
-      clientFor: cc.clientFor,
-    })
-    await waitFor(() => delivered.length >= 2, 4000, 'both initial addresses delivered')
-    // Add the third address (same asid) → hot-add re-arms (stop + rescan).
-    await saveV2(v2('c@e2e.local'))
-    await fireBindingCreated(v2('c@e2e.local'))
-    await waitFor(() => cc.built() === 2, 4000, 'the re-arm to build a new client')
-    await waitFor(() => delivered.includes('c@e2e.local'), 4000, 'the new address to receive')
-    // The OLD loop is stopped (not stacked): its client goes quiet.
-    const oldCalls = cc.clients[0]!.listCalls
-    await new Promise((r) => setTimeout(r, 100))
-    expect(cc.clients[0]!.listCalls).toBe(oldCalls)
-    // No duplicate deliveries: each address exactly once (old mail was acked).
-    expect(delivered.filter((e) => e === 'a@e2e.local')).toHaveLength(1)
-    expect(delivered.filter((e) => e === 'b@e2e.local')).toHaveLength(1)
-    // The re-arm audit line carries all three members.
-    const rearm = lines.filter((l) => l.includes('members=[')).find((l) => l.includes('c@e2e.local'))
-    expect(rearm).toBeDefined()
-    expect(rearm).toContain('members=[a@e2e.local, b@e2e.local, c@e2e.local]')
-    rt.stop()
-  }, 20000)
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#7 rep key 401 ⇒ first-strike line + 3-strike done settle to PullAuthError(401) + mail stays pending', async () => {
-    const client = new FakePoll([fail(401), fail(401), fail(401)])
-    const lines: string[] = []
-    const strikes: Array<{ status: number; n: number }> = []
-    const h = await startSystemPull({
-      systemId: 'agent:rep',
-      agentSystemId: ASID,
-      gatewayUrl: GW,
-      apiKey: 'deadkey',
-      client,
-      intervalMs: 1000,
-      mode: 'poll',
-      log: (l) => lines.push(l),
-      onAuthFailure: (status, streak) => strikes.push({ status, n: streak }),
-    })
-    const settled = await h.done
-    expect(settled).toBeInstanceOf(PullAuthError)
-    expect((settled as PullAuthError).status).toBe(401) // REAL status, not a fixed stand-in
-    // First strike reported immediately; three strikes total.
-    expect(strikes[0]).toEqual({ status: 401, n: 1 })
-    expect(strikes.length).toBe(3)
-    expect(lines.join('\n')).toContain('auth rejection (401)') // first-strike group line
-    expect(client.ackCalls).toEqual([]) // mail never acked (stays pending)
-  }, 20000)
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#8 aggregate stream: onEmail void ⇒ ack + stats.pulled++ (single transport)', async () => {
-    await saveV2(v2('agent@e2e.local'))
-    const client = new FakePoll([batch(11, 'agent@e2e.local')])
-    const handles = await startAgentPullEntries({
-      env: {},
-      log: () => {},
-      onEmail: () => {}, // void = accepted
-      clientFor: () => client,
-    })
-    expect(handles).toHaveLength(1)
-    const handle = handles[0]!
-    await waitFor(() => client.ackCalls.length >= 1, 4000, 'ack of the delivery')
-    expect(client.ackCalls.flat()).toEqual([11])
-    handle.stop()
-    const stats = await handle.done
-    expect(stats.pulled).toBe(1)
-    expect(stats.acked).toBe(1)
-  })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#9 non-auth failure (500) ⇒ backoff, loop stays alive (NOT fatal) — regression guard', async () => {
-    await saveV2(v2('agent@e2e.local'))
-    const client = new FakePoll([fail(500), fail(500), fail(500), batch(1, 'agent@e2e.local')])
-    const handles = await startAgentPullEntries({
-      env: { AIMAIL_PULL_INTERVAL_MS: '1000' },
-      log: () => {},
-      onEmail: () => {},
-      clientFor: () => client,
-    })
-    expect(handles).toHaveLength(1)
-    const h = handles[0]!
-    // 3× 500: three failed rounds must hit the gateway, and the loop must
-    // keep polling afterwards (NOT fatal, unlike 401/403).
-    await waitFor(() => client.listCalls >= 3, 15000, 'three 500 rounds')
-    // Recovery: the 4th round succeeds and acks — proof the loop survived.
-    await waitFor(() => client.ackCalls.length >= 1, 20000, 'recovery round ack')
-    h.stop()
-    const stats = await h.done
-    expect(stats).toEqual(expect.objectContaining({ acked: 1 }))
-  }, 45000)
 
   it('#14 startAgentPullEntries({systemId}) + 2 V2 addresses ⇒ exactly ONE aggregate stream (branch guard)', async () => {
     await saveV2(v2('a@e2e.local'))
@@ -449,43 +270,16 @@ describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
   })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('#18 paused binding: an all-paused group arms nothing; a runtime pause skips the delivery', async () => {
-    // Arm level: every member paused ⇒ no stream (the group has nothing to serve).
-    await saveV2(v2('agent@e2e.local', { paused: true }))
-    const lines: string[] = []
-    const none = await startAgentPullEntries({
-      env: {},
-      log: (l) => lines.push(l),
-      onEmail: () => {},
-      clientFor: () => new FakePoll([]),
-    })
-    expect(none).toHaveLength(0)
-    expect(lines.join('\n')).toMatch(/all members paused|no stream/)
-
-    // Runtime pause (already armed) ⇒ delivery-level skip: not delivered, not acked, errors 0.
-    await saveV2(v2('agent@e2e.local')) // active on disk
-    const client = new FakePoll([batch(1, 'agent@e2e.local')])
-    const delivered: string[] = []
-    const handles = await startAgentPullEntries({
-      env: { AIMAIL_PULL_INTERVAL_MS: '50' },
-      log: () => {},
-      onEmail: (_c, mail) => {
-        delivered.push(mail.email)
-      },
-      clientFor: () => client,
-    })
-    expect(handles).toHaveLength(1)
-    const h = handles[0]!
-    await waitFor(() => delivered.length >= 1, 4000, 'first (active) delivery')
-    // Pause mid-run: the next delivery of the same id must be skipped, not acked.
-    const loc = await findBindingByEmail('agent@e2e.local')
-    await setBindingPaused(loc.activePath!, true, 'agent@e2e.local')
-    client.queue.push(batch(1, 'agent@e2e.local'))
-    await waitFor(() => client.listCalls >= 2, 6000, 'the re-pulled (paused) round')
-    expect(delivered).toEqual(['agent@e2e.local'])
-    expect(client.ackCalls.flat()).toEqual([1])
-    h.stop()
-    const stats = await h.done
-    expect(stats.errors).toBe(0) // skip is not an error
-  })
 })
+
+// The eight cases that used to drive the host-side transport here (#3 mixed group, #4 out-of-group,
+// #5 single aggregate stream, #6 hot-add re-arm, #7 3-strike auth, #8 onEmail void, #9 non-auth
+// backoff, #18 paused group) are asserted where that transport lives now:
+//   - `crates/aimail-transport/src/pull_machine.rs` / `service.rs` (grouping, ack, auth strikes,
+//     re-arm on hot-add) and `crates/aimail-transport/tests/`;
+//   - this package's own `poll-entry.test.ts` / `agent-level-agentturn.test.ts` / `address-code.test.ts`,
+//     which drive the kernel through `scripted(...)` with `kind: 'failed'` and scripted deliveries.
+// They were not deleted quietly: a host that owned that logic would have to make these pass again,
+// and the parity gate (`test/core/inbound-pipeline-parity.test.ts`) fails if the router returns.
+
+

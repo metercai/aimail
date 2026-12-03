@@ -2055,6 +2055,26 @@ def unregister_binding_created_hook(fn) -> None:
         pass
 
 
+def on_binding_added(cfg: dict) -> None:
+    """One callback for "a binding just appeared" — the host's two halves, in one place.
+
+    A binding appearing means two things to a running host: the pull runtime must start a handle for
+    it without a restart (the registered hooks), and the agent context that preprocess and the tools
+    read must point at it. Both used to be spelled at each call site, which is how one of them
+    eventually gets forgotten.
+    """
+    try:
+        _fire_binding_created(dict(cfg))
+    except Exception as e:  # noqa: BLE001 — the file state is already correct
+        logger.warning("[aimail] binding-created hook failed: %s", e)
+    email = str(cfg.get("email") or "")
+    if email:
+        try:
+            set_agent_context(email.split("@")[0], str(cfg.get("system_id") or ""))
+        except Exception:  # noqa: BLE001 — context injection is a convenience path
+            pass
+
+
 def _fire_binding_created(cfg: dict) -> None:
     for fn in list(_BINDING_HOOKS):
         try:

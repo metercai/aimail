@@ -101,59 +101,13 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
   })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('resolves the group members from the binding store when the caller passes none', async () => {
-    seedBinding('system-1', 'a@test.local')
-    seedBinding('system-1', 'b@test.local')
-    // Same address, other AgentSystemId: must not contribute a claim.
-    seedBinding('system-2', 'c@test.local', { agent_system_id: 'as-other' })
-    // Paused: no stream member, no claim.
-    seedBinding('system-1', 'p@test.local', { paused: true })
-
-    const members = await resolveAgentSystemMembers(ASID, `${GW}/`)
-    expect(members.map((m) => m.email).sort()).toEqual(['a@test.local', 'b@test.local'])
-
-    const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
-    const handle = await startSystemPull({
-      systemId: 'a@test.local',
-      agentSystemId: ASID,
-      gatewayUrl: GW,
-      apiKey: 'k-1',
-      mode: 'poll',
-      intervalMs: 10,
-      fetchImpl,
-      onEmail: () => undefined,
-    })
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled())
-    handle.stop()
-
-    const [, init] = fetchImpl.mock.calls[0]!
-    const claim = String(init.headers['X-Aimail-Anchor'] ?? '')
-    expect(claim).toContain(`a@test.local;${anchorId('a@test.local', '/work/a')}`)
-    expect(claim).toContain(`b@test.local;${anchorId('b@test.local', '/work/b')}`)
-    expect(claim).not.toContain('c@test.local')
-    expect(claim).not.toContain('p@test.local')
-  })
 
   // SKIP: kernel-side now: the transport these cases drove is inside the pull service
-  it.skip('keeps caller-supplied members verbatim (the dsh/reconciled pool)', async () => {
-    const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
-    const handle = await startSystemPull({
-      systemId: 'x@test.local',
-      agentSystemId: ASID,
-      gatewayUrl: GW,
-      apiKey: 'k-1',
-      mode: 'poll',
-      intervalMs: 10,
-      fetchImpl,
-      members: [{ email: 'x@test.local', workspace_path: '/explicit/space' }],
-      onEmail: () => undefined,
-    })
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled())
-    handle.stop()
-
-    const [, init] = fetchImpl.mock.calls[0]!
-    expect(init.headers['X-Aimail-Anchor']).toBe(
-      `x@test.local;${anchorId('x@test.local', '/explicit/space')}`,
-    )
-  })
 })
+
+// The two skipped cases resolved group members from the binding store and asserted the
+// `X-Aimail-Anchor` claim. Both are the kernel's now: members come from
+// `aimail-store::binding` and the claim is rendered by `aimail_tools::anchor_header` /
+// `aimail-ident`, with the transport sending it (`crates/aimail-transport`). The header format is
+// asserted in `crates/aimail-ident` and reaches a host unchanged through `anchorHeader(...)`.
+
