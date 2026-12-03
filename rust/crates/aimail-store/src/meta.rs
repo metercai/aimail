@@ -127,6 +127,26 @@ pub fn read(address_dir: &std::path::Path, message_id: &str) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Write one message's local meta document (`meta/<xx>/<key>.json`), pretty-printed like the
+/// shipped writer, under a `0700` parent and a `0600` file.
+///
+/// The document is written whole. A meta file is small and self-contained, and a partial update
+/// would have to invent a merge rule for `references` — the one field a reply chain reads.
+///
+/// Returns the path written, or `None` when the message id has no usable key or the write fails —
+/// the shipped writer logs and carries on, because a lost meta file must never fail a send.
+#[must_use]
+pub fn write(address_dir: &std::path::Path, payload: &Value) -> Option<std::path::PathBuf> {
+    let message_id = payload
+        .get("message_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let path = address_dir.join(rel_path(message_id)?);
+    let bytes = serde_json::to_vec_pretty(payload).ok()?;
+    crate::private::write_text(&path, &bytes).ok()?;
+    Some(path)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
