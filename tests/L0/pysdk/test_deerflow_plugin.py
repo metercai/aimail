@@ -10,6 +10,7 @@ behaviour through it. The two measured traps are pinned explicitly:
   * a refused run must RAISE, because the shared client acks every normal return.
 """
 import asyncio
+import json
 import sys
 import types
 
@@ -19,6 +20,7 @@ import aimail_base as base
 from deerflow_plugin import install
 from deerflow_plugin import identity as identity_mod
 from deerflow_plugin import tools as tools_mod
+from deerflow_plugin import runtime
 from deerflow_plugin.runtime import DeerFlowRuntime, render_inbound
 from v2 import binding as binding_mod
 from v2 import thread as thread_mod
@@ -132,6 +134,34 @@ def _seed(tmp_path, monkeypatch, **over):
     cfg.update(over)
     base.save_agent_config("a", cfg, cfg["system_id"])
     return cfg
+
+
+def test_host_api_calls_go_through_the_kernel_client(monkeypatch):
+    """``_post``/``_get`` are policy only: the socket is the kernel's.
+
+    The URL is handed over as an absolute path (empty base) so DeerFlow's own port/route is the
+    caller's, and the answer keeps the host's body verbatim — a status/run_id field in it must not
+    be reinterpreted by an aimail envelope.
+    """
+    seen = []
+
+    def fake_bytes(base_url, method, path, body=None, headers_json="{}", timeout_ms=0):
+        seen.append((base_url, method, path, headers_json, timeout_ms))
+        return 200, b'{"run_id": "run-1", "status": "pending"}'
+
+    monkeypatch.setattr(runtime._ffi, "http_request_bytes", fake_bytes)
+    status, body = runtime._post("http://127.0.0.1:8001/api/threads", {"thread_id": "t1"},
+                                 headers={"Idempotency-Key": "k1"}, timeout=5.0)
+    assert (status, body) == (200, {"run_id": "run-1", "status": "pending"})
+    base_url, method, path, headers_json, timeout_ms = seen[0]
+    assert base_url == "" and method == "POST"
+    assert path == "http://127.0.0.1:8001/api/threads"
+    assert json.loads(headers_json)["Idempotency-Key"] == "k1"
+    assert timeout_ms == 5000
+
+    status, body = runtime._get("http://127.0.0.1:8001/api/threads/t1", timeout=3.0)
+    assert (status, body) == (200, {"run_id": "run-1", "status": "pending"})
+    assert seen[1][1] == "GET" and seen[1][4] == 3000
 
 
 def test_deliver_creates_thread_then_run_with_idempotency_key(home, monkeypatch):

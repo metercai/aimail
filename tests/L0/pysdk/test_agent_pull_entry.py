@@ -382,20 +382,6 @@ def test_entries_plain_system_id_not_started(clean_env, tmp_path, monkeypatch):
     assert any("not-agent-scope" in ln for ln in lines2), lines2
 
 
-def test_entries_agent_scope_without_target_not_started(clean_env, tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    cfg = _agent_scope_cfg(email="agent.demo@example.test")
-    _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo", cfg)
-    lines = []
-    handles = base.start_agent_pull_entries(
-        system_id="", on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=lambda _cfg: {"url": "", "secret": "s", "ok": False,
-                                 "reason": "no-url"},
-        client_for=lambda _cfg: FakePullClient([]))
-    assert handles == []
-    assert any("no local inbound endpoint" in ln and "no-url" in ln for ln in lines), lines
-
-
 def test_entries_disabled_by_env_starts_nothing(clean_env, tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo", _agent_scope_cfg())
@@ -403,8 +389,6 @@ def test_entries_disabled_by_env_starts_nothing(clean_env, tmp_path, monkeypatch
     handles = base.start_agent_pull_entries(
         system_id="", on_email=lambda c, m: {}, env={"AIMAIL_PULL": "0"},
         log=lines.append,
-        target_for=lambda _cfg: {"url": "http://127.0.0.1:1/x", "secret": "s",
-                                 "ok": True, "reason": ""},
         client_for=lambda _cfg: FakePullClient([]))
     assert handles == []
     assert any("disabled-by-config" in ln for ln in lines), lines
@@ -420,8 +404,6 @@ def test_entries_client_build_failure_skips_binding(clean_env, tmp_path, monkeyp
 
     handles = base.start_agent_pull_entries(
         system_id="", on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=lambda _cfg: {"url": "http://127.0.0.1:1/x", "secret": "s",
-                                 "ok": True, "reason": ""},
         client_for=_boom)
     assert handles == []            # never raises, binding skipped
     assert any("client build failed" in ln for ln in lines), lines
@@ -440,8 +422,6 @@ def test_entries_starts_loop_delivers_acks_and_stops(clean_env, tmp_path, monkey
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, env={}, log=lines.append,
         overrides={"interval_ms": "1"},          # clamped up to the 1s floor
-        target_for=lambda _cfg: {"url": "http://127.0.0.1:1/inbound",
-                                 "secret": "s", "ok": True, "reason": ""},
         client_for=lambda _cfg: fake,
         on_email=lambda c, mail: handled.append((c.get("email"), mail["id"])))
     try:
@@ -473,11 +453,6 @@ def test_stop_agent_pull_entries_is_idempotent(clean_env):
 # unambiguous and starts; two or more ⇒ loud refusal, no loop, mail stays
 # pending on the gateway.
 
-def _good_target(_cfg=None):
-    return {"url": "http://127.0.0.1:1/inbound", "secret": "s",
-            "ok": True, "reason": ""}
-
-
 def test_unscoped_missing_pointer_single_binding_starts(clean_env,
                                                        tmp_path, monkeypatch):
     """Exactly one agent-scope binding on disk ⇒ unambiguous ⇒ starts."""
@@ -486,8 +461,7 @@ def test_unscoped_missing_pointer_single_binding_starts(clean_env,
                    _agent_scope_cfg(email="agent.demo@example.test"))
     lines = []
     handles = base.start_agent_pull_entries(
-        system_id="", on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        system_id="", on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert len(handles) == 1
         assert handles[0].email == "agent.demo@example.test"
@@ -510,7 +484,6 @@ def test_unscoped_missing_pointer_two_bindings_refused(clean_env,
     built = []
     handles = base.start_agent_pull_entries(
         system_id="", on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target,
         client_for=lambda cfg: built.append(cfg.get("email"))
         or FakePullClient([]))
     assert handles == [], "refusal must start no loop"
@@ -537,8 +510,7 @@ def test_unscoped_refusal_ignores_push_bindings_in_the_count(clean_env,
                    {"system_id": PLAIN_SID, "api_key": "k", "email": "p2@example.test"})
     lines = []
     handles = base.start_agent_pull_entries(
-        system_id="", on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        system_id="", on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert len(handles) == 1, "one agent-scope binding + push noise ⇒ starts"
     finally:
@@ -558,7 +530,7 @@ def test_scoped_call_keeps_full_fanout(clean_env, tmp_path, monkeypatch):
     lines = []
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, on_email=lambda c, m: {}, env={},
-        log=lines.append, target_for=_good_target,
+        log=lines.append,
         client_for=lambda _cfg: FakePullClient([]))
     try:
         assert sorted(h.email for h in handles) == ["a@example.test", "b@example.test"]
@@ -586,8 +558,7 @@ def test_scoped_only_email_starts_exactly_one_loop(clean_env, tmp_path, monkeypa
     lines = []
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, only_email="a@example.test",
-        on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert [h.email for h in handles] == ["a@example.test"], lines
         assert any("pull scope: system=%s email=%s fanout=false"
@@ -609,7 +580,7 @@ def test_scoped_only_email_omitted_keeps_fanout(clean_env, tmp_path, monkeypatch
     lines = []
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, on_email=lambda c, m: {}, env={},
-        log=lines.append, target_for=_good_target,
+        log=lines.append,
         client_for=lambda _cfg: FakePullClient([]))
     try:
         assert sorted(h.email for h in handles) == ["a@example.test", "b@example.test"]
@@ -634,7 +605,6 @@ def test_scoped_only_email_no_match_starts_nothing(clean_env, tmp_path, monkeypa
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, only_email="ghost@example.test",
         on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target,
         client_for=lambda cfg: built.append(cfg.get("email"))
         or FakePullClient([]))
     assert handles == []
@@ -657,8 +627,7 @@ def test_unscoped_only_email_pins_to_the_match(clean_env, tmp_path, monkeypatch)
     lines = []
     handles = base.start_agent_pull_entries(
         system_id="", only_email="b@example.test",
-        on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert [h.email for h in handles] == ["b@example.test"]
         assert any("pull scope: system= email=b@example.test fanout=false"
@@ -679,8 +648,7 @@ def test_only_email_match_is_case_insensitive(clean_env, tmp_path, monkeypatch):
     lines = []
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, only_email="A@EXAMPLE.TEST",
-        on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert [h.email for h in handles] == ["a@example.test"]
     finally:
@@ -699,8 +667,7 @@ def test_only_email_dedupes_copied_binding_files(clean_env, tmp_path, monkeypatc
     lines = []
     handles = base.start_agent_pull_entries(
         system_id=AGENT_SCOPE_SID, only_email="a@example.test",
-        on_email=lambda c, m: {}, env={}, log=lines.append,
-        target_for=_good_target, client_for=lambda _cfg: FakePullClient([]))
+        on_email=lambda c, m: {}, env={}, log=lines.append, client_for=lambda _cfg: FakePullClient([]))
     try:
         assert [h.email for h in handles] == ["a@example.test"]
         assert sum(1 for ln in lines if "fanout=false" in ln) == 1, lines
@@ -720,162 +687,6 @@ def test_list_agent_scope_bindings_filters_the_filesystem(clean_env, tmp_path, m
     assert [c["email"] for c in base.list_agent_scope_bindings(AGENT_SCOPE_SID)] == \
         ["agent.demo@example.test"]
     assert base.list_agent_scope_bindings(PLAIN_SID) == []
-
-
-# ── 6. local secret self-provision (defect #7 fix A) ──────────────────────
-#
-# A pure address-level binding (address-code activation, no system install) had
-# no `webhook_secret`; a replay needs url+secret as a PAIR, and only the url had
-# a fallback ⇒ every such binding was skipped with reason `no-secret` and the
-# pull loop never started. These tests pin the fix: the secret is generated
-# locally (same mechanism/format as the install chain), landed in the existing
-# binding format/0600, reused when already present, and the old `no-secret`
-# skip is gone for provisionable bindings.
-
-def _mode(p: Path) -> int:
-    import stat
-    return stat.S_IMODE(p.stat().st_mode)
-
-
-DEFAULT_INBOUND_URL = V1_INBOUND_URL
-
-
-def test_provision_lands_secret_in_the_shared_binding_format(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    p = _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo",
-                       {"agent_id": "agent.demo", "email": "agent.demo@example.test",
-                        "gateway_url": "http://127.0.0.1:1", "domain": "example.test",
-                        "system_id": AGENT_SCOPE_SID, "api_key": "raw-agent-key"})
-    cfg = base.iter_agentmail_configs(AGENT_SCOPE_SID)[0]
-
-    out = base.ensure_binding_webhook_secret(cfg)
-
-    assert out["changed"] is True and out["reason"] == "provisioned", out
-    assert out["path"] == str(p)
-    assert len(out["secret"]) == base.WEBHOOK_SECRET_HEX_BYTES * 2
-    assert _mode(p) == 0o600, oct(_mode(p))
-    on_disk = json.loads(p.read_text())
-    assert on_disk["webhook_secret"] == out["secret"]
-    # field order/format follow the existing binding format (parity with the
-    # register chain + TS saveBinding): secret right after api_key, indent=2,
-    # trailing newline, internal `_`-prefixed fields never landed.
-    keys = list(on_disk)
-    assert keys.index("webhook_secret") == keys.index("api_key") + 1, keys
-    assert all(not k.startswith("_") for k in keys), keys
-    assert p.read_text() == json.dumps(on_disk, indent=2, ensure_ascii=False) + "\n"
-
-
-def test_provision_is_idempotent_and_never_overwrites_an_existing_secret(
-        tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    existing = "e" * (base.WEBHOOK_SECRET_HEX_BYTES * 2)
-    p = _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo",
-                       _agent_scope_cfg(webhook_secret=existing))
-    before = p.read_bytes()
-    cfg = base.iter_agentmail_configs(AGENT_SCOPE_SID)[0]
-
-    out = base.ensure_binding_webhook_secret(cfg)
-
-    assert out == {"changed": False, "secret": existing, "path": str(p),
-                   "reason": "exists", "detail": ""}, out
-    assert p.read_bytes() == before          # byte-identical: nothing rewritten
-    # a second call (already provisioned) stays a no-op too
-    assert base.ensure_binding_webhook_secret(cfg)["changed"] is False
-
-
-def test_provision_without_a_landing_path_does_not_pretend_success():
-    """In-memory cfg (no `_config_path`) ⇒ reason `no-path`, no fake secret."""
-    cfg = _agent_scope_cfg()
-    out = base.ensure_binding_webhook_secret(cfg)
-    assert out["changed"] is False and out["reason"] == "no-path", out
-    assert out["secret"] == "" and "webhook_secret" not in cfg, out
-
-
-def test_entries_provisions_before_starting_and_the_no_secret_skip_is_gone(
-        tmp_path, monkeypatch):
-    """Legacy binding (landed before this fix, no secret) now really polls.
-
-    Uses the REAL resolver (deer-flow shape: url falls back to the contract
-    port+path, secret has no fallback) — so a green here means the loop started
-    because the secret was self-provisioned, not because a stub said `ok`.
-    """
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    p = _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo", _agent_scope_cfg())
-    assert "webhook_secret" not in json.loads(p.read_text())      # the legacy shape
-
-    fake = FakePullClient([[{"body": {"subject": "pulled"},
-                             "deliveries": [{"id": 7,
-                                             "email": "agent.demo@example.test"}]}]])
-    lines, handled = [], []
-    handles = base.start_agent_pull_entries(
-        system_id=AGENT_SCOPE_SID, env={}, log=lines.append,
-        overrides={"interval_ms": "1"},
-        target_for=lambda c: base.resolve_inbound_replay_target(
-            c, default_url=DEFAULT_INBOUND_URL),
-        client_for=lambda _c: fake,
-        on_email=lambda c, mail: handled.append(mail["id"]))
-    try:
-        assert len(handles) == 1, lines        # used to be 0 (no-secret skip)
-        assert any("provisioned one into" in ln for ln in lines), lines
-        assert not any("no local inbound endpoint (no-secret)" in ln
-                       for ln in lines), lines
-        assert _wait_for(lambda: fake.transport.stats()["acked"] == 1), "loop must poll+ack"
-        assert handled == [7]
-        assert fake.transport.stats()["acked"] == 1
-        landed = json.loads(p.read_text())
-        assert len(landed["webhook_secret"]) == base.WEBHOOK_SECRET_HEX_BYTES * 2
-        assert _mode(p) == 0o600, oct(_mode(p))
-    finally:
-        base.stop_agent_pull_entries(handles)
-
-
-def test_entries_leaves_a_binding_that_already_has_a_secret_byte_identical(
-        tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    p = _write_binding(tmp_path, AGENT_SCOPE_SID, "agent.demo",
-                       _agent_scope_cfg(webhook_secret="s" * 64))
-    before = p.read_bytes()
-    lines = []
-    handles = base.start_agent_pull_entries(
-        system_id=AGENT_SCOPE_SID, env={}, log=lines.append,
-        overrides={"interval_ms": "1"},
-        target_for=lambda c: base.resolve_inbound_replay_target(
-            c, default_url=DEFAULT_INBOUND_URL),
-        client_for=lambda _c: FakePullClient([]),
-        on_email=lambda c, mail: None)
-    try:
-        assert len(handles) == 1, lines
-        assert not any("provisioned one into" in ln for ln in lines), lines
-        assert p.read_bytes() == before
-    finally:
-        base.stop_agent_pull_entries(handles)
-
-
-def test_replay_target_prefers_the_live_route_secret_when_the_host_verifies_out_of_process():
-    """Why the switch exists: hermes verifies inbound in the HOST webhook
-    platform (route table is the live verifier), deer-flow reads the binding."""
-    binding_secret, route_secret = "b" * 64, "r" * 64
-    cfg = _agent_scope_cfg(webhook_secret=binding_secret)
-
-    # default (deer-flow shape): the binding is the truth
-    d = base.resolve_inbound_replay_target(cfg, default_url=DEFAULT_INBOUND_URL,
-                                           route_secret=route_secret)
-    assert d["ok"] is True and d["secret"] == binding_secret
-    # hermes shape: the live route secret wins
-    h = base.resolve_inbound_replay_target(cfg, default_url=DEFAULT_INBOUND_URL,
-                                           route_secret=route_secret,
-                                           prefer_route_secret=True)
-    assert h["ok"] is True and h["secret"] == route_secret
-    # ...but with no route secret it still falls back to the binding's
-    h2 = base.resolve_inbound_replay_target(cfg, default_url=DEFAULT_INBOUND_URL,
-                                            route_secret="",
-                                            prefer_route_secret=True)
-    assert h2["secret"] == binding_secret
-
-
-# The v1 adapter's `_pull_replay_target(prefer_route_secret=True)` wiring pin left with the adapter
-# (retired 2026-11-25). The v2 plugin resolves the secret through python/aimail/v2/binding.py, and that
-# precedence is covered there (tests/L0/python/aimail/test_v2_binding_and_identity.py).
 
 
 # ── 7. adapter seam ────────────────────────────────────────────────────────

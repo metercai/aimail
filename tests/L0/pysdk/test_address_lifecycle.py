@@ -356,7 +356,7 @@ def test_file_as_signal_stops_the_loop_on_pause(env_home):
 
     client = _Client()
     handle = base.start_agent_pull_entry(
-        cfg, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
+        cfg, on_email=lambda _c, _m: None, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
         client_for=lambda _c: client)
     assert handle is not None
     # let it run a couple of beats
@@ -401,7 +401,7 @@ def test_file_as_signal_stops_the_loop_on_archive(env_home):
 
     client = _Client()
     handle = base.start_agent_pull_entry(
-        cfg, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
+        cfg, on_email=lambda _c, _m: None, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
         client_for=lambda _c: client)
     assert handle is not None
     for _ in range(30):

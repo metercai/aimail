@@ -8,7 +8,6 @@ import os
 import re
 import secrets
 import time
-import hmac
 import hashlib
 import threading
 from pathlib import Path
@@ -35,8 +34,9 @@ _TOOLSET = "agentmail"
 # ═══════════════════════════════════════════════════════════════
 
 # S7-L1: the v1 signature is the kernel's (`aimail-auth::sign_v1`), not this module's. The name stays
-# so ~40 call sites do not change; what goes away is the only implementation — `hashlib`/`hmac` no
-# longer appear here, which is exactly what the carrier gate's `hmac-sign` family checks.
+# so ~40 call sites do not change; what goes away is the only implementation — no `hmac` import is
+# left here at all, which is exactly what the carrier gate's `hmac-sign` family checks. (`hashlib`
+# stays for the board-id derivation, which is a hash the contract names, not a signature.)
 #
 # Shape note: the kernel returns the header dict verbatim (`{"X-Api-Timestamp": …, "X-Api-Signature":
 # …}`), so nothing is rebuilt on this side. `None` for an empty key is the shipped behaviour: a caller
@@ -1704,16 +1704,6 @@ def iter_agentmail_configs(system_id: str = "") -> list:
 #   - **Stoppable / configurable interval**: one loop per binding, stop() is idempotent; interval/batch/master switch via
 #     env (names same as TS: AIMAIL_PULL / AIMAIL_PULL_INTERVAL_MS / AIMAIL_PULL_LIMIT)
 #     or explicit override; thread daemon ⇒ stops on process exit (does not delay exit).
-#   - **pull and push share the same inbound chain**: delivery is bounced back to the host's own inbound as the original push request
-#     endpoint (same path + same HMAC header) ⇒ enrichment/persona/attachments/6-step reply protocol all take effect.
-#   - **Local secret self-supplied** (2026-09-27 defect 7 fix A): "replay" requires (url, secret) pair
-#     —— url has a fallback if missing (host constructs it per contract constants), secret originally **had no** fallback ⇒ address-level activation
-#     resulting bindings (not containing the two webhook fields) are all skipped as `no-secret`, the pull loop simply does not start.
-#     Now both legs are covered: ① address-level activation persists with the local secret
-#     (aimail_tools.activate_address_code_persist); ② old bindings persisted before the upgrade are
-#     **self-provisioned in place** (``ensure_binding_webhook_secret``, idempotent: existing ⇒ no overwrite).
-#     Semantic boundary: this secret is only used for the signature of the local hop where the "agent replays pulled mail to **its own** local inbound endpoint"
-#     This local hop's signature is neither issued by nor needs to be known to the cloud ⇒ **no gateway request, no cloud contract change**.
 
 #: System id prefix for address-level activation artifacts (gateway-side fact, see above).
 AGENT_SCOPE_SYSTEM_PREFIX = "shared_addr_"
@@ -1923,39 +1913,6 @@ list_agent_scope_bindings = lambda system_id="": json.loads(  # noqa: E731
     _ffi.scan_agent_scope_bindings(str(aimail_home()), str(system_id or "")))
 
 
-def resolve_inbound_replay_target(cfg, default_url: str = "",
-                                  route_secret: str = "",
-                                  prefer_route_secret: bool = False) -> dict:
-    """Resolve the (url, secret) needed to "bounce this pulled delivery back to the host inbound endpoint".
-
-    - url: The binding's own ``webhook_url`` (local receiving endpoint persisted by the registration chain = single source of truth) takes priority;
-      missing ⇒ ``default_url`` (host's current inbound endpoint, constructed by the adapter from contract constants).
-    - secret: The binding's own ``webhook_secret`` (same source as registration chain and webhook routing) takes priority,
-      fallback to ``route_secret`` (same-named secret in the host routing table).
-    - ``prefer_route_secret=True``: For platforms where the host performs **out-of-process signature verification** (hermes inbound is verified by the host
-      the webhook platform verifies with the secret in ``webhook_subscriptions.json``) — the **route table** is authoritative
-      — it is the live signature truth; the same-named field in the binding is only a registration-time copy (no difference when both share a source).
-      Consequence of not doing this: address-level activation self-provisions a new secret for the binding while the host routing still has the old value ⇒
-      replay signature and verifier mismatch ⇒ 401 and never ack (mail stuck at gateway). deer-flow is the opposite:
-      inbound handler **reads the binding itself** to verify signature (aimail_inbound.py) ⇒ binding is the truth, keep default.
-
-    Returns ``{"url", "secret", "ok", "reason"}``; when ``ok=False``, reason ∈
-    {no-url, no-secret} —— the caller uses this to **not start** the binding (does not pretend it can deliver).
-    """
-    cfg = cfg if isinstance(cfg, dict) else {}
-    url = str(cfg.get("webhook_url") or "").strip() or str(default_url or "").strip()
-    binding_secret = str(cfg.get("webhook_secret") or "").strip()
-    live_route_secret = str(route_secret or "").strip()
-    if prefer_route_secret and live_route_secret:
-        secret = live_route_secret
-    else:
-        secret = binding_secret or live_route_secret
-    if not url:
-        return {"url": "", "secret": secret, "ok": False, "reason": "no-url"}
-    if not secret:
-        return {"url": url, "secret": "", "ok": False, "reason": "no-secret"}
-    return {"url": url, "secret": secret, "ok": True, "reason": ""}
-
 
 # ── Local inbound secret self-provisioning (address-level activation + old bindings)─────────────────────────
  #: bytes used for generation — **same mechanism / same format** as the system-level install chain:
@@ -2002,39 +1959,6 @@ def _write_binding_config(path, cfg) -> None:
 
 write_binding_config = _write_binding_config
 
-
-def ensure_binding_webhook_secret(cfg) -> dict:
-    """**Self-provision** a local webhook secret for a binding in-place and persist it (idempotent: if exists ⇒ do not overwrite).
-
-    purpose = "pure address-level (no system-level installation)" pull loop pre-start **defensive correction**: dropped before upgrade
-    before the upgrade lack webhook_secret, while replay requires (url, secret) pairs ⇒ provision a local secret in-place
-    and write it back to the binding, allowing the loop to actually start (instead of being permanently skipped by ``no-secret``).
-
-    Does not request the gateway or change the cloud contract: this secret only signs the hop "back to its own local inbound endpoint".
-
-    Returns ``{"changed", "secret", "path", "reason", "detail"}``, where reason ∈
-    {exists (already present, untouched), provisioned (generated and persisted this time), no-path (binding has no persistence location,
-    e.g. memory-constructed cfg —— not pretending success), write-failed}.
-    """
-    src = cfg if isinstance(cfg, dict) else {}
-    p = binding_config_path(src)
-    existing = str(src.get("webhook_secret") or "").strip()
-    if existing:
-        return {"changed": False, "secret": existing,
-                "path": str(p or ""), "reason": "exists", "detail": ""}
-    if p is None:
-        return {"changed": False, "secret": "", "path": "",
-                "reason": "no-path", "detail": ""}
-    secret = new_webhook_secret()
-    src["webhook_secret"] = secret          # In-place update: immediately visible to target_for in the same round
-    try:
-        write_binding_config(p, src)
-    except Exception as e:  # noqa: BLE001 — self-provisioning failure just reverts to "not provisioned", no exception raised
-        src.pop("webhook_secret", None)     # Do not leave a fake value in memory that was not persisted
-        return {"changed": False, "secret": "", "path": str(p),
-                "reason": "write-failed", "detail": e.__class__.__name__}
-    return {"changed": True, "secret": secret, "path": str(p),
-            "reason": "provisioned", "detail": ""}
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -2304,52 +2228,6 @@ def find_binding_by_email(email: str) -> dict:
 
 
 
-def replay_inbound_delivery(cfg, mail: dict, url: str, secret: str,
-                            timeout: float = 15.0) -> dict:
-    """Send a pulled delivery back to the host inbound endpoint as the **original push request** (same chain).
-
-    Byte-for-byte identical to requests pushed by bridge/gateway: body = envelope JSON (as-is), headers
-    ``X-AIMail-Email`` + ``X-Webhook-Signature = hex(HMAC-SHA256(body, secret))``
-    (same as gateway webhook.rs sign_payload).
-
-    Failure semantics (caller uses this to **not ack** ⇒ re-pull next round, no loss): non-2xx / chain exception /
-    endpoint explicitly returns "no binding for this address" (``no_agent`` / ``no_local_config``) ⇒ raise exception.
-    Endpoint returns ``intercepted`` (ping/pong already consumed by shared chain and pong sent) / ``ignored`` /
-    ``delivered`` / ``duplicate`` ⇒ treat as **delivered** (should ack).
-    """
-    payload = mail.get("body")
-    if not isinstance(payload, (dict, list)):
-        raise RuntimeError(
-            "pulled delivery %r carries no JSON payload — not acking"
-            % (mail.get("id"),))
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    # This signs the *host's* own inbound webhook (the host verifies it with its own secret); the
-    # gateway never sees it, so it is host wiring, not contract transport. The gateway-facing v1
-    # signature is the kernel's (`_ffi.compute_api_signature`).
-    sig = hmac.new(str(secret).encode(), body, hashlib.sha256).hexdigest()  # carrier-allowed: host webhook, not gateway
-    try:
-        code, raw = _ffi.http_request_bytes(
-            "", "POST", url, body,
-            json.dumps({"Content-Type": "application/json; charset=utf-8",
-                        "X-AIMail-Email": str(mail.get("email", "")),
-                        "X-Webhook-Signature": sig}),
-            int(float(timeout or 15.0) * 1000))
-    except Exception as e:  # noqa: PERF203 — explicit classification, do not swallow diagnostics
-        raise RuntimeError("inbound replay failed (%s: %s)" % (e.__class__.__name__, e)) from e
-    text = raw.decode("utf-8", "replace")
-    try:
-        data = json.loads(text)
-    except Exception:
-        data = {}
-    status = data.get("status") if isinstance(data, dict) else ""
-    if code >= 300:
-        raise RuntimeError("inbound replay rejected: HTTP %d %s" % (code, text[:200]))
-    if status in ("no_agent", "no_local_config"):
-        raise RuntimeError("inbound replay not delivered: status=%s %s"
-                           % (status, text[:200]))
-    return {"status": code, "remote": data}
-
-
 class AgentPullHandle:
     """Polling handle for a single binding (same shape as TS AgentPullHandle: stats queryable / stoppable / awaitable for exit)."""
 
@@ -2447,10 +2325,15 @@ class _BindingWatchedStop:
         self._base.set()
 
 
-def start_agent_pull_entry(cfg: dict, on_email=None, env=None, overrides=None,
-                           log=None, client_for=None, target_for=None,
+def start_agent_pull_entry(cfg: dict, on_email, env=None, overrides=None,
+                           log=None, client_for=None,
                            timeout: float = PULL_HTTP_TIMEOUT_S):
     """Start a polling loop for **one** agent-scope binding — the minimal unit for hot-add.
+
+    ``on_email(cfg, mail)`` is the host's delivery step and is **required**: there is no second
+    delivery route in this SDK. The old default replayed the pulled delivery back to a local
+    webhook endpoint of the host, which existed because the gateway used to *push*; the kernel's
+    service hands the mail to this callback now, so a replay would be a second, weaker path.
 
     Address code activation occurs after the host process starts, while ``start_agent_pull_entries`` only
     enumerates bindings once at startup ⇒ new bindings will not be picked up by already-running loops. ``start_agent_level`` calls
@@ -2466,30 +2349,10 @@ def start_agent_pull_entry(cfg: dict, on_email=None, env=None, overrides=None,
         log("[aimail-pull] %s: not polling (%s) — push/system binding unchanged"
             % (email, settings["reason"]))
         return None
-    target = None
-    if target_for is not None:
-        target = target_for(cfg)
-        if (target and not target.get("ok")
-                and target.get("reason") == "no-secret"):
-            # Defensive self-provisioning (idempotent): bindings created before upgrade lack local secret ⇒ add one in place and write back
-            # the binding, then **re-parse once**. Bindings with existing secrets will not reach here (never overwrite).
-            prov = ensure_binding_webhook_secret(cfg)
-            if prov.get("changed"):
-                log("[aimail-pull] %s: binding had no local webhook secret — "
-                    "provisioned one into %s and re-resolved the replay target"
-                    % (email, prov["path"]))
-                target = target_for(cfg)
-            else:
-                log("[aimail-pull] %s: local webhook secret could not be "
-                    "self-provisioned (%s%s)"
-                    % (email, prov.get("reason", ""),
-                       (": " + str(prov.get("detail"))) if prov.get("detail") else ""))
-        if not target or not target.get("ok"):
-            reason = (target or {}).get("reason", "no-target")
-            log("[aimail-pull] %s: agent-scope binding but no local inbound "
-                "endpoint (%s) — polling not started; the mail stays pending "
-                "on the gateway until the endpoint+secret exist" % (email, reason))
-            return None
+    if on_email is None:
+        raise ValueError(
+            "on_email is required: this SDK has one delivery route (the host's own callback), "
+            "and the webhook replay it used to fall back to is gone")
     try:
         if client_for is not None:
             client = client_for(cfg)
@@ -2503,14 +2366,6 @@ def start_agent_pull_entry(cfg: dict, on_email=None, env=None, overrides=None,
             % (email, e))
         return None
 
-    if on_email is None:
-        def _cb(c, mail, _t=target):
-            return replay_inbound_delivery(
-                c, mail, url=_t["url"], secret=_t["secret"], timeout=timeout)
-        cb = _cb
-    else:
-        cb = on_email
-
     stop_event = threading.Event()
     handle = AgentPullHandle(email, str(cfg.get("system_id") or ""),
                              settings, None, stop_event)
@@ -2520,7 +2375,7 @@ def start_agent_pull_entry(cfg: dict, on_email=None, env=None, overrides=None,
     # proxy marks the handle when it is the file that stops the loop.
     watched_stop = _BindingWatchedStop(stop_event, cfg, handle)
 
-    def _live(_c, mail, _h=handle, _cb=cb):  # real-time count (failures still raise ⇒ no ack)
+    def _live(_c, mail, _h=handle, _cb=on_email):  # real-time count (failures still raise ⇒ no ack)
         _h._stats["pulled"] += 1
         return _cb(_c, mail)
 
@@ -2543,12 +2398,11 @@ def start_agent_pull_entry(cfg: dict, on_email=None, env=None, overrides=None,
 
 def start_agent_pull_entries(system_id: str = "", on_email=None, env=None,
                              overrides=None, log=None, client_for=None,
-                             target_for=None, timeout: float = PULL_HTTP_TIMEOUT_S,
+                             timeout: float = PULL_HTTP_TIMEOUT_S,
                              only_email=None) -> list:
     """Start a real polling loop for agent-scope bindings, delivering to the caller's inbound chain.
 
-    - ``on_email(cfg, mail)``: the adapter's own inbound entry point (pull and push must share the same chain).
-    - ``target_for``: target resolver for pre-check + built-in callbacks. Bindings with ok=False are **not started**.
+    - ``on_email(cfg, mail)``: the adapter's own inbound entry point — the one delivery route (required).
     - ``client_for``: test seam — create a request client for the binding (default _GatewayClient).
     - Returns list of handles (empty = no agent-scope bindings to poll); disabled scenarios **do not raise**.
     - ``only_email``: explicit single-address filter (the host declares itself
@@ -2578,7 +2432,7 @@ def start_agent_pull_entries(system_id: str = "", on_email=None, env=None,
     def _start_one(cfg):
         return start_agent_pull_entry(
             cfg, on_email=on_email, env=env, overrides=overrides, log=log,
-            client_for=client_for, target_for=target_for, timeout=timeout)
+            client_for=client_for, timeout=timeout)
 
     def _targeted(pool):
         # Agent-scope bindings in ``pool`` whose address matches ``only``,

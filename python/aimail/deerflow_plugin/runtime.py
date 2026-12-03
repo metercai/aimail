@@ -21,9 +21,12 @@ import json
 import logging
 import os
 import time
-import urllib.error
-import urllib.request  # carrier-allowed: host-local deerflow run API, not contract transport
 from typing import Any, Callable, Dict, Optional
+
+try:  # the kernel entry points (F5: one module imports the extension)
+    from .. import _ffi
+except ImportError:  # py plugin loaded flat, next to aimail's modules
+    import _ffi
 
 import aimail_base as _base
 from v2 import binding as _binding
@@ -55,35 +58,36 @@ def render_inbound(enriched: Dict[str, Any]) -> str:
 
 def _post(url: str, payload: dict, *, headers: Optional[dict] = None,
           timeout: float = 60.0) -> tuple:
-    data = json.dumps(payload).encode()
     hdrs = {"content-type": "application/json", "accept": "application/json"}
     hdrs.update(headers or {})
-    req = urllib.request.Request(url, data=data, method="POST", headers=hdrs)  # carrier-allowed: host-local run API
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # carrier-allowed: host-local run API
-            return resp.status, json.loads(resp.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        try:
-            return e.code, json.loads(e.read() or b"{}")
-        except Exception:  # noqa: BLE001
-            return e.code, {}
-    except Exception as e:  # noqa: BLE001 — transport failure is the caller's signal
-        return 0, {"error": "%s: %s" % (type(e).__name__, e)}
+    return _call("POST", url, json.dumps(payload).encode(), hdrs, timeout)
 
 
 def _get(url: str, *, timeout: float = 30.0) -> tuple:
     """GET one host resource. Same envelope as ``_post`` (status, parsed body)."""
-    req = urllib.request.Request(url, method="GET", headers={"accept": "application/json"})  # carrier-allowed: host-local
+    return _call("GET", url, None, {"accept": "application/json"}, timeout)
+
+
+def _call(method: str, url: str, body: Optional[bytes], headers: dict,
+          timeout: float) -> tuple:
+    """One call to DeerFlow's own HTTP API, over the kernel's client.
+
+    The socket is the kernel's (`aimail-transport::http`), like every other request in this SDK —
+    but the *policy* is DeerFlow's and stays here: the URL and its auth headers, the idempotency
+    key, the "wait out uvicorn's startup window" retry, and the reading of a non-2xx body (a 404
+    naming the thread is `gone`, a 401 on read-back is "accept on admission"). `http_request_bytes`
+    is the raw form on purpose: the status and the bytes come back verbatim, because DeerFlow's
+    payloads carry their own `status`/`run_id` fields that an aimail envelope would reinterpret.
+    """
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # carrier-allowed: host-local run API
-            return resp.status, json.loads(resp.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        try:
-            return e.code, json.loads(e.read() or b"{}")
-        except Exception:  # noqa: BLE001
-            return e.code, {}
+        status, raw = _ffi.http_request_bytes(
+            "", method, url, body, json.dumps(headers), int(float(timeout) * 1000))
     except Exception as e:  # noqa: BLE001 — transport failure is the caller's signal
         return 0, {"error": "%s: %s" % (type(e).__name__, e)}
+    try:
+        return status, json.loads(raw or b"{}")
+    except Exception:  # noqa: BLE001 — a body that is not JSON is still an answer
+        return status, {}
 
 
 def _landing_verification_enabled() -> bool:
