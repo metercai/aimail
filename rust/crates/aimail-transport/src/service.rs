@@ -111,9 +111,12 @@ impl ServiceConfig {
 ///
 /// A port rather than a direct call so the chain is testable without a gateway, and so a host that keeps
 /// its own store can supply its own fetch. The real one signs with the same headers as every other leg.
-pub trait AttachmentSource {
+pub trait AttachmentSource: Send + Sync {
     /// The bytes of one attachment, or why they are not there.
-    fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String>;
+    ///
+    /// `&self` on purpose: the chain fetches several attachments at once, so the source is shared across
+    /// worker threads. An implementation that needs state keeps it behind its own lock.
+    fn fetch(&self, id: &str) -> Result<Vec<u8>, String>;
 }
 
 /// The real source: one signed `GET /api/v1/attachments/{id}` through the kernel's client.
@@ -130,7 +133,7 @@ impl HttpAttachments {
 }
 
 impl AttachmentSource for HttpAttachments {
-    fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String> {
+    fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
         let path = format!("/api/v1/attachments/{id}");
         let http =
             HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms);
@@ -152,9 +155,21 @@ impl AttachmentSource for HttpAttachments {
 pub struct NoAttachments;
 
 impl AttachmentSource for NoAttachments {
-    fn fetch(&mut self, _id: &str) -> Result<Vec<u8>, String> {
+    fn fetch(&self, _id: &str) -> Result<Vec<u8>, String> {
         Err("attachments are not fetched by this service".to_string())
     }
+}
+
+/// What the CPU half of the chain produced (kept together so it can be computed ahead of the join).
+#[derive(Debug, Default)]
+struct ChainOut {
+    address: aimail_preprocess::enrich::Address,
+    recipients_text: String,
+    ctx: std::collections::BTreeMap<String, String>,
+    hit_token: &'static str,
+    thread_id: String,
+    thread_summary: Option<String>,
+    role_prompt: String,
 }
 
 /// A mail after the preprocessing chain, ready for a session.
@@ -694,89 +709,93 @@ impl<L: Link> PullService<L> {
                 .or_insert_with(|| json!(self.config.identity.clone()));
         }
 
-        // 2. address + persona: a host without personas normalises to the base address.
-        let to = text(&payload, "to");
-        let mut address = aimail_preprocess::enrich::parse_address(&to, &self.config.system_name);
-        if !self.config.host_context.personas_supported {
-            address.persona.clear();
-        }
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("persona".to_string(), json!(address.persona));
-            object.insert("sys_name".to_string(), json!(address.sys_name));
-        }
-        // Steps 4–6: the gateway's flat `to`/`cc` strings become the `recipients` object the renderer
-        // reads. Done once here — both SDKs used to normalise this per host.
-        if payload.get("recipients").is_none() {
-            let list = |key: &str| -> Vec<Value> {
-                text(&payload, key)
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|part| !part.is_empty())
-                    .map(|part| json!(part))
-                    .collect()
-            };
-            let recipients = json!({ "to": list("to"), "cc": list("cc") });
-            if let Some(object) = payload.as_object_mut() {
-                object.insert("recipients".to_string(), recipients);
-            }
-        }
-        let recipients_text = aimail_preprocess::enrich::recipients_text(&payload);
-
-        // 3. thread: the summary belongs to the payload, the id to the route.
-        let mut thread_summary = None;
-        let mut thread_id = String::new();
-        if let Some(home) = self.config.home.clone() {
+        // Attachments are the slow half (downloads) and the chain is the fast half; they run at the
+        // same time rather than one after the other. Everything below is ordered so a mail with N
+        // attachments costs one round-trip wall-clock, not N.
+        let target = self.config.home.clone().map(|home| {
             let mail_dir = self.mail_dir(&home);
-            aimail_preprocess::thread::preload(&mut payload, &mail_dir);
-            thread_summary = payload
-                .get("thread_summary")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            // The ledger keys a thread by the *bare* root (`root@x`), while a `References` header keeps
-            // its angle brackets: normalise here, or every recorded thread looks new.
-            thread_id = aimail_ident::thread_root(&payload, &headers);
-            if thread_id.is_empty() {
-                thread_id = aimail_preprocess::thread::thread_id(&payload);
-            }
-        }
+            let month = self.config.month.clone().unwrap_or_else(local_month);
+            (mail_dir, month)
+        });
+        let plan = target.as_ref().map(|(mail_dir, month)| {
+            aimail_preprocess::attachments::plan(mail_dir, month, &payload)
+        });
 
-        // 4. template context and the role prompt.
-        let ctx = aimail_preprocess::enrich::build_ctx(&payload, &self.config.host_context);
-        let hit = aimail_preprocess::prompt_chain::classify(&payload, &headers);
-        let role_prompt = if let Some(home) = self.config.home.clone() {
-            let lookup = aimail_preprocess::roles::read_role(
-                &home,
-                &self.config.system_id,
-                &address.persona,
-                hit.token(),
-                hit.allows_common(),
-            );
-            aimail_preprocess::enrich::fill_template(&lookup.text, &ctx)
-        } else {
-            String::new()
+        let mut chain = ChainOut::default();
+        let fetched: Vec<Result<Vec<u8>, String>> = match plan.as_ref() {
+            Some(plan) if !plan.items.is_empty() => std::thread::scope(|scope| {
+                let source = &*self.attachments;
+                let items = &plan.items;
+                let workers = items.len().min(4);
+                let handles: Vec<_> = (0..workers)
+                    .map(|worker| {
+                        scope.spawn(move || {
+                            items
+                                .iter()
+                                .enumerate()
+                                .skip(worker)
+                                .step_by(workers)
+                                .map(|(index, item)| (index, source.fetch(&item.id)))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                // The rest of the chain runs on this thread while the workers download.
+                chain = self.chain(
+                    &mut payload,
+                    &headers,
+                    target.as_ref().map(|(dir, _)| dir.as_path()),
+                );
+                let mut out: Vec<Result<Vec<u8>, String>> = (0..items.len())
+                    .map(|_| Err("attachment was never fetched".to_string()))
+                    .collect();
+                for handle in handles {
+                    if let Ok(chunk) = handle.join() {
+                        for (index, result) in chunk {
+                            out[index] = result;
+                        }
+                    }
+                }
+                out
+            }),
+            _ => {
+                chain = self.chain(
+                    &mut payload,
+                    &headers,
+                    target.as_ref().map(|(dir, _)| dir.as_path()),
+                );
+                Vec::new()
+            }
         };
 
-        // 5. attachments: plan, fetch, save, inline the textual ones. A failure is per attachment and
-        //    never fatal — a mail whose attachment 500s is still a mail the agent must see.
+        let ChainOut {
+            address,
+            recipients_text,
+            ctx,
+            hit_token,
+            thread_id,
+            thread_summary,
+            role_prompt,
+        } = chain;
+
         let mut attachment_dir: Option<std::path::PathBuf> = None;
         let mut attachments: Vec<std::path::PathBuf> = Vec::new();
         let mut attachments_md: Vec<Value> = Vec::new();
-        if let Some(home) = self.config.home.clone() {
-            let mail_dir = self.mail_dir(&home);
-            let month = self.config.month.clone().unwrap_or_else(local_month);
-            let plan = aimail_preprocess::attachments::plan(&mail_dir, &month, &payload);
+        if let (Some((mail_dir, month)), Some(plan)) = (target.as_ref(), plan.as_ref()) {
             if !plan.is_empty() {
                 attachment_dir = Some(plan.directory.clone());
             }
-            for item in &plan.items {
-                let Ok(bytes) = self.attachments.fetch(&item.id) else {
+            // Saving and the markdown twin are serial on purpose: they are local, and they must keep the
+            // payload's order. Only the downloads were worth overlapping.
+            for (item, result) in plan.items.iter().zip(fetched) {
+                let Ok(bytes) = result else {
                     self.lines
                         .push(format!("attachment {} not fetched", item.filename));
                     continue;
                 };
                 let path = match aimail_store::attachments::save(
-                    &mail_dir,
-                    &month,
+                    mail_dir,
+                    month,
                     &message_id,
                     &item.filename,
                     &bytes,
@@ -827,12 +846,91 @@ impl<L: Link> PullService<L> {
             ctx,
             thread_id,
             thread_summary,
-            prompt: hit.token(),
+            prompt: hit_token,
             role_prompt,
             attachment_dir,
             attachments,
             attachments_md,
         })
+    }
+
+    /// The CPU half of the chain: persona, recipients, thread, context, role prompt.
+    ///
+    /// Split out so it can run while the attachment downloads are in flight — it touches only the
+    /// payload, the headers and the store, never the network.
+    fn chain(
+        &self,
+        payload: &mut Value,
+        headers: &Value,
+        mail_dir: Option<&std::path::Path>,
+    ) -> ChainOut {
+        let text = |payload: &Value, key: &str| -> String {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let to = text(payload, "to");
+        let mut address = aimail_preprocess::enrich::parse_address(&to, &self.config.system_name);
+        if !self.config.host_context.personas_supported {
+            address.persona.clear();
+        }
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("persona".to_string(), json!(address.persona));
+            object.insert("sys_name".to_string(), json!(address.sys_name));
+            if object.get("recipients").is_none() {
+                let list = |key: &str| -> Vec<Value> {
+                    text(&Value::Object(object.clone()), key)
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|part| !part.is_empty())
+                        .map(|part| json!(part))
+                        .collect()
+                };
+                let recipients = json!({ "to": list("to"), "cc": list("cc") });
+                object.insert("recipients".to_string(), recipients);
+            }
+        }
+        let recipients_text = aimail_preprocess::enrich::recipients_text(payload);
+
+        let mut thread_summary = None;
+        let mut thread_id = String::new();
+        if let Some(dir) = mail_dir {
+            aimail_preprocess::thread::preload(payload, dir);
+            thread_summary = payload
+                .get("thread_summary")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            thread_id = aimail_ident::thread_root(payload, headers);
+            if thread_id.is_empty() {
+                thread_id = aimail_preprocess::thread::thread_id(payload);
+            }
+        }
+
+        let ctx = aimail_preprocess::enrich::build_ctx(payload, &self.config.host_context);
+        let hit = aimail_preprocess::prompt_chain::classify(payload, headers);
+        let role_prompt = if let Some(home) = self.config.home.clone() {
+            let lookup = aimail_preprocess::roles::read_role(
+                &home,
+                &self.config.system_id,
+                &address.persona,
+                hit.token(),
+                hit.allows_common(),
+            );
+            aimail_preprocess::enrich::fill_template(&lookup.text, &ctx)
+        } else {
+            String::new()
+        };
+        ChainOut {
+            address,
+            recipients_text,
+            ctx,
+            hit_token: hit.token(),
+            thread_id,
+            thread_summary,
+            role_prompt,
+        }
     }
 
     /// The address's mail directory inside the aimail home.
@@ -1342,7 +1440,7 @@ mod scenarios {
     }
 
     impl AttachmentSource for ScriptedAttachments {
-        fn fetch(&mut self, id: &str) -> Result<Vec<u8>, String> {
+        fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
             self.bytes
                 .get(id)
                 .cloned()
@@ -1417,6 +1515,74 @@ mod scenarios {
             }
             other => panic!("expected a delivery, got {other:?}"),
         }
+    }
+
+    /// A source that remembers which threads served it.
+    struct ThreadedAttachments {
+        threads: std::sync::Mutex<Vec<std::thread::ThreadId>>,
+    }
+
+    impl AttachmentSource for ThreadedAttachments {
+        fn fetch(&self, _id: &str) -> Result<Vec<u8>, String> {
+            self.threads
+                .lock()
+                .expect("lock")
+                .push(std::thread::current().id());
+            Ok(b"x".to_vec())
+        }
+    }
+
+    #[test]
+    fn attachment_downloads_run_on_worker_threads() {
+        let home = temp_home("parallel");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        let mut raw = mail(61);
+        raw.body = serde_json::json!({
+            "message_id": "m-61",
+            "subject": "two attachments",
+            "to": "a@test.local",
+            "attachments": [
+                {"attachment_id": "a1", "filename": "one.txt"},
+                {"attachment_id": "a2", "filename": "two.txt"}
+            ],
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+
+        let source = std::sync::Arc::new(ThreadedAttachments {
+            threads: std::sync::Mutex::new(Vec::new()),
+        });
+        struct Shared(std::sync::Arc<ThreadedAttachments>);
+        impl AttachmentSource for Shared {
+            fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
+                self.0.fetch(id)
+            }
+        }
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home);
+        let mut service =
+            PullService::new(config, script).with_attachments(Box::new(Shared(source.clone())));
+
+        let delivered = run_rounds(
+            &mut service,
+            HostVerdict::Accepted {
+                detail: String::new(),
+            },
+            2,
+        );
+        assert_eq!(delivered.len(), 1);
+        let threads = source.threads.lock().expect("lock").clone();
+        assert_eq!(threads.len(), 2, "both attachments were fetched");
+        assert_ne!(
+            threads[0], threads[1],
+            "the downloads must overlap, not queue behind each other"
+        );
     }
 
     #[test]
