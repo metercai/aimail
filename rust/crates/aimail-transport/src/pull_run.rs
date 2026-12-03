@@ -40,6 +40,18 @@ pub trait Link {
     fn poll(&self, limit: u32) -> PollAnswer;
     /// Ack ids; the count the gateway acknowledged.
     fn ack(&self, ids: &[u64]) -> Result<u64, String>;
+
+    /// Send one control mail (the pong answering a gateway ping).
+    ///
+    /// On the link rather than on a host port because it is the *reply* half of the keepalive the
+    /// loop already consumes: the ping is intercepted inside the kernel, so no host ever sees it and
+    /// none can answer it. `reply_to` is the address that pinged us.
+    fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String>;
+
+    /// What was sent through this link (a scripted link keeps the log; a real one has none).
+    fn sends(&self) -> Vec<(String, String, String)> {
+        Vec::new()
+    }
 }
 
 /// What a probe found.
@@ -416,6 +428,10 @@ mod tests {
         fn poll(&self, _limit: u32) -> PollAnswer {
             self.polls.borrow_mut().pop().unwrap_or(PollAnswer::Empty)
         }
+        fn send(&self, _reply_to: &str, _subject: &str, _body: &str) -> Result<(), String> {
+            Ok(())
+        }
+
         fn ack(&self, ids: &[u64]) -> Result<u64, String> {
             self.acks.borrow_mut().push(ids.to_vec());
             Ok(ids.len() as u64)

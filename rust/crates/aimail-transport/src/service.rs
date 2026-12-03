@@ -44,6 +44,9 @@ use crate::sse::{SseEvent, SseReader};
 pub const PENDING_PATH: &str = "/api/v1/admin/pending";
 /// The ack endpoint.
 pub const ACK_PATH: &str = "/api/v1/admin/pending/ack";
+/// Where a pong goes: the ordinary send endpoint (the gateway's interception routes a
+/// `__aimail_pong__:` subject back to the ping instead of out to a recipient).
+pub const SEND_PATH: &str = "/api/v1/send";
 /// The event-stream endpoint.
 pub const STREAM_PATH: &str = "/api/v1/pull/stream";
 /// How long the gateway may hold an empty long-poll (it answers earlier when mail arrives).
@@ -284,10 +287,12 @@ pub struct Envelope {
 /// A mail the loop consumes instead of delivering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intercepted {
-    /// A keepalive ping: the reply is the gateway's business, the agent must not run.
+    /// A keepalive ping: the agent must not run, and the loop answers it itself.
     Ping {
         /// The ping id the reply must carry.
         id: String,
+        /// Who pinged us — the address the pong goes back to.
+        reply_to: String,
     },
     /// A pong for a ping we sent: record it, do not run the agent.
     Pong {
@@ -671,6 +676,12 @@ impl<L: Link> PullService<L> {
         self
     }
 
+    /// What this service sent through the link (tests read the scripted log).
+    #[must_use]
+    pub fn link_sends(&self) -> Vec<(String, String, String)> {
+        self.link.sends()
+    }
+
     /// The counters so far.
     #[must_use]
     pub fn stats(&self) -> ServiceStats {
@@ -713,12 +724,24 @@ impl<L: Link> PullService<L> {
                 let envelope = match self.preprocess(&delivery) {
                     Ok(envelope) => envelope,
                     Err(intercepted) => {
-                        // Control mail: consumed (acked) but never handed to an agent. No session, no
-                        // preprocessing side effects, nothing for the host to do.
+                        // Control mail: consumed (acked) but never handed to an agent. A ping is
+                        // answered HERE, because there is no host in the loop for it any more — the
+                        // gateway's keepalive expects a pong and would report the agent dead without
+                        // one. A pong is simply recorded.
                         self.stats.intercepted = self.stats.intercepted.saturating_add(1);
                         self.landed.push(delivery.handle());
-                        self.lines
-                            .push(format!("intercept {}", intercepted.token()));
+                        if let Intercepted::Ping { id, reply_to } = &intercepted {
+                            let subject = format!("{PONG_PREFIX}{id}");
+                            match self.link.send(reply_to, &subject, "") {
+                                Ok(()) => self.lines.push("intercept ping (pong sent)".to_string()),
+                                Err(error) => self
+                                    .lines
+                                    .push(format!("intercept ping (pong failed: {error})")),
+                            }
+                        } else {
+                            self.lines
+                                .push(format!("intercept {}", intercepted.token()));
+                        }
                         continue;
                     }
                 };
@@ -849,6 +872,7 @@ impl<L: Link> PullService<L> {
         if let Some(id) = subject.trim().strip_prefix(PING_PREFIX) {
             return Err(Intercepted::Ping {
                 id: id.trim().to_string(),
+                reply_to: text(&payload, "from"),
             });
         }
         if let Some(id) = subject.trim().strip_prefix(PONG_PREFIX) {
@@ -1581,6 +1605,29 @@ impl Link for HttpLink {
         }
     }
 
+    fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String> {
+        let payload = json!({
+            "to": reply_to,
+            "subject": subject,
+            "markdown": body,
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
+        let reply = blocking::request(
+            self.http(),
+            "POST",
+            SEND_PATH,
+            Some(&bytes),
+            &self.headers("POST", SEND_PATH, &bytes),
+        );
+        if !(200..300).contains(&reply.status) {
+            return Err(reply
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("HTTP {}", reply.status)));
+        }
+        Ok(())
+    }
+
     fn ack(&self, ids: &[u64]) -> Result<u64, String> {
         let body = json!({"ids": ids});
         let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
@@ -1820,6 +1867,7 @@ pub struct ScriptedLink {
     frames: Mutex<std::collections::VecDeque<Frame>>,
     polls: Mutex<std::collections::VecDeque<PollAnswer>>,
     acked: std::sync::Mutex<Vec<Vec<u64>>>,
+    sends: std::sync::Mutex<Vec<(String, String, String)>>,
 }
 
 impl ScriptedLink {
@@ -1922,6 +1970,7 @@ impl ScriptedLink {
             frames: Mutex::new(frames),
             polls: Mutex::new(polls),
             acked: std::sync::Mutex::new(Vec::new()),
+            sends: Mutex::new(Vec::new()),
         })
     }
 
@@ -1932,6 +1981,15 @@ impl ScriptedLink {
 }
 
 impl Link for ScriptedLink {
+    fn sends(&self) -> Vec<(String, String, String)> {
+        self.sends.lock().map(|log| log.clone()).unwrap_or_default()
+    }
+    fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String> {
+        if let Ok(mut log) = self.sends.lock() {
+            log.push((reply_to.to_string(), subject.to_string(), body.to_string()));
+        }
+        Ok(())
+    }
     fn probe(&self) -> ProbeAnswer {
         self.probes
             .lock()
@@ -1981,6 +2039,12 @@ pub enum AnyLink {
 }
 
 impl Link for AnyLink {
+    fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String> {
+        match self {
+            Self::Http(link) => link.send(reply_to, subject, body),
+            Self::Scripted(link) => link.send(reply_to, subject, body),
+        }
+    }
     fn probe(&self) -> ProbeAnswer {
         match self {
             Self::Http(link) => link.probe(),
@@ -2030,6 +2094,7 @@ mod scenarios {
         frames: RefCell<Vec<Frame>>,
         polls: RefCell<Vec<PollAnswer>>,
         acks: RefCell<Vec<Vec<u64>>>,
+        sends: RefCell<Vec<(String, String, String)>>,
     }
 
     impl Script {
@@ -2040,11 +2105,23 @@ mod scenarios {
                 frames: RefCell::new(Vec::new()),
                 polls: RefCell::new(Vec::new()),
                 acks: RefCell::new(Vec::new()),
+                sends: RefCell::new(Vec::new()),
             }
         }
     }
 
     impl Link for Script {
+        fn sends(&self) -> Vec<(String, String, String)> {
+            self.sends.borrow().clone()
+        }
+        fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String> {
+            self.sends.borrow_mut().push((
+                reply_to.to_string(),
+                subject.to_string(),
+                body.to_string(),
+            ));
+            Ok(())
+        }
         fn probe(&self) -> ProbeAnswer {
             self.probes
                 .borrow_mut()
@@ -2261,6 +2338,56 @@ mod scenarios {
             }
             other => panic!("expected a delivery, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_ping_is_answered_by_the_loop_because_no_host_sees_it() {
+        let home = temp_home("ping");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        let mut raw = mail(91);
+        raw.body = serde_json::json!({
+            "message_id": "<ping-91@test.local>",
+            "subject": "__aimail_ping__:keepalive-91",
+            "from": "probe@aimail.test",
+            "to": "a@test.local",
+            "body": "",
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.home = Some(home);
+        let mut service = PullService::new(config, script);
+
+        // The ping is consumed, never delivered. The loop paces itself, so step until it has polled.
+        for _ in 0..8 {
+            match service.advance() {
+                Step::Deliver { .. } => panic!("a keepalive must not reach a host"),
+                Step::Idle(_) => {
+                    if service.stats().intercepted > 0 {
+                        break;
+                    }
+                }
+                Step::Stop { .. } => break,
+            }
+        }
+        assert_eq!(service.stats().intercepted, 1);
+        // …and the pong went out from the loop itself, addressed to the prober.
+        let sends = service.link_sends();
+        assert_eq!(sends.len(), 1, "one ping ⇒ one pong");
+        assert_eq!(sends[0].0, "probe@aimail.test");
+        assert_eq!(sends[0].1, "__aimail_pong__:keepalive-91");
+        assert!(
+            service
+                .drain_ledger()
+                .iter()
+                .any(|line| line.contains("pong sent")),
+            "the ledger says the pong left"
+        );
     }
 
     fn record_mail(id: u64) -> RawDelivery {

@@ -352,6 +352,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-03 | v55 | 修一个静默回归：**内核吞掉 ping 之后没人回 pong**（py 的 `send_pong` 只在被删的链里、ts 一直没有）。`Link` 增加 `send`（keepalive 的回复半边，宿主看不见这封信，只能由内核回）、`Intercepted::Ping` 带 `reply_to`、`HttpLink` 走签名的 `POST /api/v1/send`，脚本 link 记录并可用 `link_sends()` 断言；新增用例（永不 Deliver + intercepted=1 + pong 主题/收件人 + ledger）。transport 91→**92**；无 FFI/ABI 变更；L0 PASS |
 | 2026-12-03 | v54 | 第 3 步收尾：**三个宿主都只做映射+投递**——openclaw 的 `session_key` 归属定案（宿主选、内核记；`PullDeliveryResult.accepted.session_id` 回传实际用的 key）、pi 只 `sendUserMessage`；**删宿主两套链**：`processInboundMail` 及专属 helper、`runtime/routing.ts`、`runtime/session-router.ts` 与其用例，`threadRoot` 改调内核。ts-core 7001→**6433**、ts-runtime 473→209、ts-hosts 4482→4409、L4 45→**41**；vitest 383+14；L0 PASS |
 | 2026-12-03 | v53 | 第 3 步上段：**dsh 只做映射+投递**（删 `processInboundMail`/`decideInboundDelivery` 调用，消费 `step.session_id/resolution/thread_root`；`_role_prompt` 由内核写进 payload）；顺带修掉**两个绑定 key 拼写不同**的契约裂缝（napi 输出 camelCase、pyo3 snake_case ⇒ ts 侧每处强转都读到 `undefined`，id 变 0、会话 id 从不回传）——统一为 snake_case，新增 `parseStep` 与一条防回归用例。ts-core 7042→**7001**、ts-hosts 4488→4482、L4 47→**45**；pi/openclaw 留案（会话模型不同，见证据） |
 | 2026-12-03 | v52 | 第 2 步：**E1 直属回复进内核**——`aimail-route` 增 `Direct` 与 `DirectEdge`/`current_anchor`，`LocalRouter` 从本地记录读「父信是 outbound + 它的 session/anchor」；优先级 C16 > E1 > 线程 > 新建；直投**不写线程账本**（与 ts 同形）；`route_decide` 追加三个可选参数；ABI **1.11**。route 单测 7→**11**、transport 89→**91**；L0 PASS |
