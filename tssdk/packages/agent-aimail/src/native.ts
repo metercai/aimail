@@ -138,6 +138,31 @@ export interface KernelNative {
    * the JSON-encoded value so the crate — not a coerced string — decides what a bad type means. */
   toolSetEmailSummary(addressDir: string, messageId: string, summaryJson: string, at: string): string
   /**
+   * `send_mail`: compose, retry and record one outbound mail, answered as the tool result.
+   *
+   * A Promise because the addon makes the request (and waits out the backoff) on a worker thread.
+   * The attachments are ids the caller already uploaded — resolving a bare filename is host business.
+   */
+  toolSendMail(
+    baseUrl: string,
+    apiKey: string,
+    identity: string,
+    addressDir: string,
+    baseEmail: string,
+    domain: string,
+    persona: string,
+    personaApproved: boolean,
+    agentHeader: string,
+    replyTo: string,
+    toJson: string,
+    ccJson: string,
+    subject: string,
+    body: string,
+    attachmentsJson: string,
+    now: string,
+    timeoutMs: number,
+  ): Promise<string>
+  /**
    * `manage_contacts`: the whitelist tool, answered as JSON.
    *
    * A Promise because the addon makes the request on a worker thread. The crate decides what is

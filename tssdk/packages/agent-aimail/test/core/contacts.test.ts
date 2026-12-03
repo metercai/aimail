@@ -59,17 +59,23 @@ afterAll(async () => {
 
 const ctx = { systemId: SYSTEM_ID, email: EMAIL }
 
-describe('D4: X-AIMail-Agent header (new name)', () => {
-  it('sendMail sends X-AIMail-Agent (not X-Aimail-Agent)', async () => {
-    const { calls, restore } = stubFetch({
-      '/api/v1/send': [200, { email_id: 'e1', status: 200 }],
+describe('D4: the send carries the host identity', () => {
+  // The header itself is the kernel's now (`aimail-tools::send::Envelope`: `X-AIMail-Agent`, never
+  // the older `X-Aimail-Agent`), and `sendmail.test.ts` sees it on the wire because a gateway runs in
+  // this process. What is left here is that the adapter hands its identity over.
+  it('sendMail passes X-AIMail-Agent as an argument to the kernel', async () => {
+    const seen: unknown[][] = []
+    const real = kernel()
+    setKernelForTests({
+      ...real,
+      toolSendMail: async (...args: unknown[]) => {
+        seen.push(args)
+        return JSON.stringify({ success: true, message_id: '<m@token.tm>', sender: EMAIL })
+      },
     })
     await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
-    restore()
-    const send = calls.find(c => c.url.includes('/api/v1/send'))!
-    const hdrs = send!.body!.headers as Record<string, string>
-    expect(hdrs['X-AIMail-Agent']).toBe('dsh/9.9.9')
-    expect(hdrs['X-Aimail-Agent']).toBeUndefined()
+    setKernelForTests(undefined)
+    expect(seen[0]![8]).toBe('dsh/9.9.9')
   })
 })
 

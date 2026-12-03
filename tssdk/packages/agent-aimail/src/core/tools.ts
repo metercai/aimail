@@ -5,14 +5,13 @@
  * names/descriptions/params identical). No MCP service is involved on the
  * TS side — tools are embedded natively.
  */
-import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, loadAgentConfig } from './config.js'
-import { agentMailDir, readLocalMeta, saveLocalMeta, saveOutboundSnapshot, stampSessionMeta } from './meta.js'
+import { agentMailDir, saveOutboundSnapshot, stampSessionMeta } from './meta.js'
 import { kernel } from '../native.js'
 import { logAimailOutbound } from './log.js'
 import type { AgentConfig } from './types.js'
@@ -240,15 +239,9 @@ export interface ToolCtx {
 
 // ── message id helpers (mirror _build_message_id / _sanitize_message_id) ──
 
-function buildMessageId(cfg: AgentConfig): string {
-  const domain = cfg.domain || 'aimail.local'
-  return `<${randomUUID().replace(/-/g, '')}@${domain}>`
-}
-
 // sanitizeMessageId is canonicalized in meta.ts (shared with the local meta
 // layer); re-exported here so existing importers (preprocess, index) keep working.
 export { sanitizeMessageId } from './meta.js'
-import type { LocalMeta } from './meta.js'
 
 /**
  * Normalize a message_id at the tool boundary (2026-11-02 L3 defect E).
@@ -268,20 +261,6 @@ export function normalizeMessageId(mid: string): string {
 // ── message meta (LOCAL meta/{xx}/{mid}.json, always written) ─────
 // Replaces the former gateway agent_state msg:{mid} key (removed gateway-side
 // in the 2026-08-24 localization refactor). Zero HTTP round-trips.
-
-async function loadMessageMeta(email: string, messageId: string): Promise<LocalMeta | undefined> {
-  return readLocalMeta(email, messageId)
-}
-
-async function storeMessageMeta(
-  email: string,
-  messageId: string,
-  references?: string,
-  myAimailAddr = '',
-  direction = 'outbound',
-): Promise<void> {
-  await saveLocalMeta(email, messageId, references, myAimailAddr, direction)
-}
 
 // ── attachment resolution (mirror _resolve_attachments) ────────
 
@@ -369,45 +348,15 @@ export interface SendMailArgs {
 export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolResult> {
   const cfg = await requireConfig(ctx.systemId, ctx.email)
   const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
-  // 2026-11-02 L3 defect E: some model routes HTML-escape the copied id;
-  // normalize once so threading/reply references match the stored raw id.
-  // 2026-11-03: host (dsh) passes args as a FROZEN object — never write back
-  // into args; carry the normalized value in a local (QA regression).
+  // 2026-11-02 L3 defect E: some model routes HTML-escape the copied id; normalize once so
+  // threading matches the stored raw id. Never write back into `args` (dsh freezes it).
   const messageId = args.message_id !== undefined ? normalizeMessageId(args.message_id) : undefined
 
-  // Recipients kept as lists end-to-end (no join→split round-trip); joined
-  // with ',' only at send time (mirrors Python to_list/cc_list).
-  const toList = (Array.isArray(args.to) ? args.to : String(args.to).split(','))
-    .map(s => s.trim()).filter(Boolean)
-  const ccList = args.cc == null ? undefined
-    : (Array.isArray(args.cc) ? args.cc : String(args.cc).split(',')).map(s => s.trim()).filter(Boolean)
-
-  // Resolve message meta once (threading + persona sender)
-  const msgMeta = messageId ? await loadMessageMeta(cfg.email, messageId) : undefined
-
-  // sender: dsh has no persona — base email (persona normalization contract)
-  let sender = cfg.email
-  if (msgMeta?.my_aimail_addr && typeof msgMeta.my_aimail_addr === 'string' && msgMeta.my_aimail_addr.includes('@')) {
-    sender = msgMeta.my_aimail_addr
-  }
-
-  const isForward = Boolean(messageId && args.subject && args.subject.toLowerCase().startsWith('fw:'))
-
-  let inReplyTo: string | undefined
-  let references: string | undefined
-  if (messageId) {
-    if (!isForward) inReplyTo = messageId
-    if (msgMeta) {
-      const refs = [...(msgMeta.references ?? []), messageId]
-      references = [...new Set(refs)].join(' ')
-    } else {
-      references = messageId
-    }
-  }
-
-  // attachments: resolve → size check → upload
+  // Attachments stay host-side: which file a bare filename means is a question about this
+  // workspace, not about the mail. Resolution, the size guard and the upload are the same call
+  // the upload endpoint has always been given.
   const uploadErrors: string[] = []
-  const attachmentIds: Array<{ id: string }> = []
+  const attachmentIds: string[] = []
   let resolvedPaths: string[] = []
   if (args.attachments?.length) {
     const r = await resolveAttachments(args.attachments)
@@ -423,7 +372,7 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
         const resp = await client.uploadAttachment(p)
         if (resp.status === 201) {
           const id = (resp.attachment_id as string) || (resp.id as string) || ''
-          if (id) attachmentIds.push({ id })
+          if (id) attachmentIds.push(id)
         } else {
           uploadErrors.push(`Upload failed for ${path.basename(p)}: ${resp.error ?? `HTTP ${resp.status}`}`)
         }
@@ -436,107 +385,63 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
     return { success: false, error: 'All attachments failed', details: uploadErrors }
   }
 
-  // ── Save first, then call: meta always written + outbox snapshot per switch, then call API ──
-  // Message-ID generated locally and passed to gateway, local value is the online value (no longer backfilling API return value).
-  const generatedMid = buildMessageId(cfg)
-  await storeMessageMeta(cfg.email, generatedMid, references, sender, 'outbound')
+  // Everything after the upload is `aimail-tools::send`'s: the sender, the threading headers, the
+  // minted Message-ID, the local meta written before the request, the retry ladder and the terminal
+  // wording. The dsh host has no persona, so the current persona is empty and no address is derived.
+  const out = JSON.parse(
+    await kernel().toolSendMail(
+      cfg.gateway_url,
+      cfg.api_key,
+      cfg.email,
+      agentMailDir(cfg.email),
+      cfg.email,
+      cfg.domain ?? '',
+      '',
+      false,
+      agentIdentity(),
+      messageId ?? '',
+      JSON.stringify(args.to),
+      JSON.stringify(args.cc ?? null),
+      args.subject ?? '',
+      args.body ?? '',
+      JSON.stringify(attachmentIds),
+      new Date().toISOString(),
+      30_000,
+    ),
+  ) as ToolResult
+
+  if (out.success !== true) return out
+
+  const mid = String(out.message_id ?? '')
+  // Session provenance rides on the same meta document the kernel wrote, so a reply to this mail
+  // returns to the thread that sent it.
   if (ctx.sessionId || ctx.sessionKey || ctx.workspacePath) {
-    await stampSessionMeta(cfg.email, generatedMid, {
+    await stampSessionMeta(cfg.email, mid, {
       ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
       ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
       ...(ctx.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
     })
   }
-  if (cfg.save_raw_snapshots !== false) {
-    await saveOutboundSnapshot(cfg.email, generatedMid, sender, toList.join(','), args.subject, args.body,
-      ccList ?? [], resolvedPaths, attachmentIds, inReplyTo ?? '', references ?? '')
+  if (cfg.save_raw_snapshots !== false && out.duplicate !== true && mid) {
+    await saveOutboundSnapshot(
+      cfg.email, mid, String(out.sender ?? cfg.email),
+      Array.isArray(args.to) ? args.to.join(',') : String(args.to),
+      args.subject, args.body,
+      Array.isArray(out.cc) ? (out.cc as string[]) : [],
+      resolvedPaths, attachmentIds.map(id => ({ id })),
+      String(out.in_reply_to ?? ''), String(out.references ?? ''),
+    )
   }
-
-  const sendOpts: {
-    to: string
-    subject: string
-    body: string
-    cc?: string[]
-    attachments?: Array<{ id: string }>
-    inReplyTo?: string
-    references?: string
-    sender: string
-    messageId: string
-    headers: Record<string, string>
-  } = {
-    to: toList.join(','),
-    subject: args.subject,
-    body: args.body,
-    sender,
-    messageId: generatedMid,
-    headers: { 'X-AIMail-Agent': agentIdentity() },
+  if (out.duplicate !== true) {
+    // Outbound line to the per-agent agentmail.log (Python parity: the welcome CLI polls it).
+    await logAimailOutbound(cfg.email, String(out.sender ?? cfg.email),
+      Array.isArray(args.to) ? args.to.join(',') : String(args.to), args.subject, mid)
+    if (!messageId) out.thread_bootstrapped = true
   }
-  // cc pass-through array — gateway SendEmailRequest.cc: Option<Vec<String>>, join(',') will 422
-  if (ccList?.length) sendOpts.cc = ccList
-  if (attachmentIds.length) sendOpts.attachments = attachmentIds
-  if (inReplyTo) sendOpts.inReplyTo = inReplyTo
-  if (references) sendOpts.references = references
-
-  // ── Submit with bounded retry + terminal semantics (mirrors Python) ──
-  // The LLM must never see a "fixable" failure state — that is what drove
-  // the 2026-08-28 duplicate-reply storm (422 → agent wrote diag scripts →
-  // re-sent the same reply 3× out-of-band). The tool owns the failure loop:
-  //   - retryable (network drop / 429 / 5xx): retry w/ backoff, ≤5
-  //   - 409 duplicate_send: the email IS already out → success
-  //   - anything else: TERMINAL failure with an explicit guardrail
-  const RETRYABLE = new Set([0, 429, 500, 502, 503, 504])
-  const MAX_ATTEMPTS = 5
-  const GUARDRAIL =
-    'This is terminal. Do NOT retry by any other means ' +
-    '(no terminal commands, curl, scripts, or direct gateway API calls). ' +
-    'Report this failure in your reply to the sender.'
-  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-
-  let result = await client.sendMail(sendOpts)
-  for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
-    const ok = result.status >= 200 && result.status < 300
-    const dup = result.status === 409 && result.error === 'duplicate_send'
-    if (ok || dup) break
-    if (!RETRYABLE.has(result.status)) break
-    const delay = Math.min(2 ** (attempt - 1), 8) * 1000
-    console.warn(`[mail-core] send attempt ${attempt}/${MAX_ATTEMPTS} failed (HTTP ${result.status}: ${(result.error as string) || '?'}), retrying in ${delay}ms`)
-    await sleep(delay)
-    result = await client.sendMail(sendOpts)
+  if (uploadErrors.length) {
+    out.note = `Sent, but ${uploadErrors.length} attachment(s) had issues: ${uploadErrors.slice(0, 3).join('; ')}`
   }
-
-  // auto-bootstrap thread summary for new (non-reply) emails — keyed on the
-  // local generated mid (mirrors Python: `if not message_id:`)
-  let threadBootstrapped = false
-  if (!messageId) {
-    try {
-      await setEmailSummary(ctx, { message_id: generatedMid, summary: `Subject: ${args.subject}\nStatus: awaiting response` })
-      threadBootstrapped = true
-    } catch {
-      /* non-fatal */
-    }
-  }
-
-  if (result.status >= 200 && result.status < 300) {
-    // Outbound line to the per-agent agentmail.log (Python parity: _log_aimail
-    // "outbound" on the success branch) — the welcome CLI polls this file to
-    // detect the agent's reply; TS used to skip it, breaking that poll.
-    await logAimailOutbound(cfg.email, sender, toList.join(','), args.subject, generatedMid)
-    const out: ToolResult = { success: true, ...result }
-    if (threadBootstrapped) out.thread_bootstrapped = true
-    if (uploadErrors.length) out.note = `Sent, but ${uploadErrors.length} attachment(s) had issues: ${uploadErrors.slice(0, 3).join('; ')}`
-    return out
-  }
-  if (result.status === 409 && result.error === 'duplicate_send') {
-    // An identical (to/cc/subject/body) email was already accepted by the
-    // gateway within the dedup window — the content IS out.
-    return {
-      success: true,
-      duplicate: true,
-      note: 'An identical email was already sent (gateway dedup window). The content is already out — no further action needed.',
-    }
-  }
-  const err = (result.error as string) || (result.detail as string) || `HTTP ${result.status}`
-  return { success: false, error: `Send failed (terminal, HTTP ${result.status}): ${err}`, instruction: GUARDRAIL }
+  return out
 }
 
 // ── manage_contacts ────────────────────────────────────────────
