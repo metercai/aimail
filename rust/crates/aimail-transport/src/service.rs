@@ -727,6 +727,16 @@ impl<L: Link> PullService<L> {
             if let Some((reason, fatal)) = self.stopped {
                 return Step::Stop { reason, fatal };
             }
+            if self.config.agent_system_id.is_empty() && !self.started {
+                // The aggregate surface is the ONLY pull leg (the per-address one answers 410), and it
+                // is addressed by AgentSystemId. Without one every leg is a permanent 400 the host can
+                // only see in the gateway log, so say it once as a configuration stop.
+                self.stopped = Some(("no-agent-system-id", true));
+                return Step::Stop {
+                    reason: "no-agent-system-id",
+                    fatal: true,
+                };
+            }
             // Tick on EVERY step, not only after a Sleep: while a stream is open there is no Sleep
             // effect, so an idle-driven tick never fired and the stream was never rotated. A delivery
             // inserted after the stream opened was then invisible until the gateway's own life ran
@@ -773,6 +783,16 @@ impl<L: Link> PullService<L> {
                     }
                 };
                 let mut fresh = || String::new();
+                if self.in_flight.is_some() {
+                    // One delivery at a time. Offering a second before the host has answered the first
+                    // overwrote `in_flight`, so the first verdict was lost: the delivery was never
+                    // acked and `seen` kept it out of every later round (a ghost). Idle(0) tells the
+                    // host "call me back after feeding".
+                    self.queue.push_front(delivery);
+                    // 1 ms, not 0: a host that keeps calling advance() without feeding must not spin
+                    // the CPU — the delivery is waiting for ITS verdict, not for more work.
+                    return Step::Idle(1);
+                }
                 match self.router.route(&delivery, &envelope, &mut fresh) {
                     Ok(route) => {
                         self.in_flight = Some(delivery.handle());
@@ -2408,6 +2428,7 @@ mod scenarios {
 
     fn poll_config() -> ServiceConfig {
         let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
         config
@@ -3377,6 +3398,7 @@ mod scenarios {
             deliveries: vec![mail(11)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Auto;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
@@ -3407,6 +3429,7 @@ mod scenarios {
             deliveries: vec![mail(21)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Stream;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
