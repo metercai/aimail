@@ -384,7 +384,11 @@ export async function deliverInbound(
     ok: out.status === 'delivered',
     // The kernel writes the thread edge from THIS field (bindings: `text("session_id")`), and only
     // `mail/meta` carried it before — the two paths do not merge, so S8 saw moved:false / edge:''.
-    ...(out.status === 'delivered' && sessionKey ? { session_id: sessionKey } : {}),
+    // Gated on the host ACCEPTING the dispatch, not on the literal 'delivered': this host answers
+    // 'queued' (admission-only, contract 附 E), which excluded the id and kept the edge empty.
+    ...(sessionKey && out.status !== 'failed' && out.status !== 'rejected'
+      ? { session_id: sessionKey }
+      : {}),
   }
 }
 
