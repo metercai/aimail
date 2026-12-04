@@ -893,10 +893,14 @@ impl<L: Link> PullService<L> {
     /// The thread root and the anchor come from the route, so a caller cannot record an edge under a
     /// different anchor than the one it was routed with.
     pub fn record_session(&self, route: &DeliveryRoute, session_id: &str) -> bool {
-        let (Some(home), false) = (self.config.home.clone(), route.thread_root.is_empty()) else {
+        let (false, false) = (route.thread_root.is_empty(), route.binding_path.is_empty()) else {
             return false;
         };
-        let store = aimail_store::Store::at(home);
+        // Same base the router reads from (`systems/<sid>/<addr>`): writing under `home` put the edge
+        // at `<home>/anchor/…`, so every later delivery read None and no re-rank could be recorded
+        // (measured 2026-12-04: the S8 probe found 0 `anchor/*/*.json` while deliveries were acked).
+        let store =
+            aimail_store::Store::at(address_dir_of(std::path::Path::new(&route.binding_path)));
         let edge = aimail_store::thread_ledger::ThreadEdge {
             root: route.thread_root.clone(),
             anchor: self.config.anchor.clone(),
