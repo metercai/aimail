@@ -1,22 +1,10 @@
 /**
  * dsh delivery core — the ONE inbound delivery implementation for this host (SSE pull only).
  *
- * There is no HTTP listener and no HMAC path any more (SSE-V2, owner ruling 2026-11-25): mail arrives
- * because `mail-hub` pulls the gateway stream, and every pulled mail enters `deliverInbound()` below.
- *
- * Why this file exists separately from `mail-hub`: the hub owns *streams/bindings* (which address is
- * armed, pause/resume, status), while delivery owns *routing + session placement* (contract §9):
- *
- *   E1 direct reply → the session that sent the parent mail (hard, inside its anchor)
- *   E2 thread      → the session this thread was last delivered to (same anchor)
- *   E3 otherwise   → a fresh session in the bound workspace
- *
- * C16 (anchor isolation) and C17 (the redirect) are decided by the kernel and recorded on the
- * dispatch line, so ops can see why a mail did — or did not — go to its session.
- *
- * Before this refactor the shipped path used a second, weaker router (`routeThread`: thread-level
- * only, no E1, no dispatch line) while this module — the one the fixtures tested — was not mounted.
- * One path, one decision, one log now.
+ * `mail-hub` pulls the gateway stream and every pulled mail enters `deliverInbound()` here, exactly
+ * like pushed mail used to. The workspace and the agents service are resolved in this layer (the
+ * anchor has one source of truth), and the session placement — E1/E2, C16 (anchor moved) and C17
+ * (session gone) — is the kernel's decision, which this layer only carries out and records.
  */
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
@@ -147,6 +135,10 @@ export interface KernelDelivery {
   threadRoot: string
   /** The delivery id, for the dispatch log. */
   deliveryId?: number
+  /** The foreign anchor that was abandoned (`resolution: 'anchor-moved'`), for C16's marker. */
+  movedFrom?: string
+  /** Which edge was abandoned (`direct` / `thread`) — the kernel decides it, the host records it. */
+  movedFromEdge?: string
   /** The address the gateway delivered to. */
   email?: string
 }
@@ -259,7 +251,10 @@ export async function deliverInbound(
         workspacePath: workspace.path,
         // C16's abandonment is the kernel's decision now (`resolution`); the dispatch line keeps
         // naming it because that field is what the s7/s8 evidence greps for.
-        ...(delivery.resolution === 'anchor-moved' ? { anchor: 'anchor-moved' } : {}),
+        // C16 wants the abandonment NAMED (edge + anchor), not just flagged.
+        ...(delivery.resolution === 'anchor-moved'
+          ? { anchor: 'anchor-moved', anchorMovedEdge: delivery.movedFromEdge, anchorMovedFrom: delivery.movedFrom }
+          : {}),
       })
     } catch (e) {
       // Never fail a delivery because bookkeeping failed — but never hide it either: the s7/s8

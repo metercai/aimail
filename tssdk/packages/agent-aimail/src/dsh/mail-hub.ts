@@ -35,6 +35,8 @@ interface KernelStep {
   resolution?: string
   thread_root?: string
   delivery_id?: number
+  moved_from?: string
+  moved_from_edge?: string
 }
 
 export interface Config {
@@ -229,6 +231,8 @@ export class MailHub {
             resolution: mail.resolution,
             thread_root: mail.threadRoot,
             delivery_id: mail.id,
+            moved_from: mail.movedFrom,
+            moved_from_edge: mail.movedFromEdge,
           }),
       })
       this.handles.push(...handles)
@@ -258,11 +262,7 @@ export class MailHub {
     await this.reconcile()
   }
 
-  /**
-   * Contract §8.4 status shape: mode/agentSystemId/gateways[]. The legacy
-   * `streams` list stays for existing evidence readers; it contains only
-   * addresses (no key/code/body).
-   */
+  /** Contract §8.4: mode/agentSystemId/gateways[]; `streams` lists addresses only (no key/body). */
   private statusBody(): Record<string, unknown> {
     const connected = this.handles.length > 0 && !this.ctrl.signal.aborted
     const seen = new Set<string>()
@@ -368,6 +368,8 @@ export class MailHub {
         resolution: step.resolution ?? 'new',
         threadRoot: step.thread_root ?? '',
         ...(step.delivery_id === undefined ? {} : { deliveryId: step.delivery_id }),
+        movedFrom: step.moved_from ?? '',
+        movedFromEdge: step.moved_from_edge ?? '',
       },
       {
         workspace: { id: workspace.id, path: workspace.path },
@@ -410,9 +412,8 @@ export class MailHub {
   }
 
   private async writeStatus(): Promise<void> {
-    // The kernel owns the atomic write now (unique temp, 0600 at creation, 0700 parent). It has to be
-    // unique per writer: a restart overlaps the old hub's last write with the new hub's first, and a
-    // shared `${p}.tmp` made the loser's rename fail with ENOENT — CI only, since local runs do not overlap.
+    // The kernel owns the atomic write (unique temp, 0600, 0700 parent); a shared `${p}.tmp` made the
+    // loser's rename fail with ENOENT when a restart overlapped two writers.
     kernel().writePrivateText(statusPath(), JSON.stringify(this.statusBody(), null, 2) + '\n', true)
   }
 }
