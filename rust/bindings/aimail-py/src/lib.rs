@@ -1046,15 +1046,26 @@ fn http_request(
 #[pyfunction]
 fn ledger_line(name: &str, fields_json: &str) -> PyResult<String> {
     let fields = parse_json(fields_json, "fields")?;
-    let pairs: Vec<(&str, &str)> = fields
+    // Numbers and booleans count too: `{streams}`/`{bindings}` are numbers, and dropping them left the
+    // placeholders in the shipped line (`SSE reconcile: {streams} …`) on both SDKs.
+    let owned: Vec<(String, String)> = fields
         .as_object()
         .map(|object| {
             object
                 .iter()
-                .filter_map(|(key, value)| value.as_str().map(|text| (key.as_str(), text)))
+                .filter_map(|(key, value)| match value {
+                    serde_json::Value::String(text) => Some((key.clone(), text.clone())),
+                    serde_json::Value::Number(number) => Some((key.clone(), number.to_string())),
+                    serde_json::Value::Bool(flag) => Some((key.clone(), flag.to_string())),
+                    _ => None,
+                })
                 .collect()
         })
         .unwrap_or_default();
+    let pairs: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
     let template = match name {
         "pull.reconcile" => aimail_contract::ledger::PULL_RECONCILE,
         "pull.group" => aimail_contract::ledger::PULL_GROUP,

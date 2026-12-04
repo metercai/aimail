@@ -215,6 +215,7 @@ export class MailHub {
         // so a partial claim list is refused exactly like a missing one.
         members,
         signal: this.ctrl.signal,
+        log: (line: string) => console.error(line), // or a dead loop looks like an idle mailbox
         // A rejected key must be visible: `done` swallows the auth fatal, so without this the stream
         // dies with no line at all (the deleted `startStream` printed one).
         onAuthFailure: (status: number) => {
@@ -257,8 +258,6 @@ export class MailHub {
     const found = await this.findBinding(email)
     if (!found) return
     await import('../core/index.js').then((m) => m.updateAgentConfig(found.sid, email, { paused: false }))
-    // The shared loop fetches pending mail itself; a one-shot drain beside it was a second pacing
-    // path for the same fact (deleted: it re-implemented `advance()` rounds).
     await this.reconcile()
   }
 

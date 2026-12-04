@@ -1005,15 +1005,27 @@ pub fn tool_set_email_summary(
 #[napi]
 pub fn ledger_line(name: String, fields_json: String) -> napi::Result<String> {
     let fields = parse(&fields_json, "fields")?;
-    let pairs: Vec<(&str, &str)> = fields
+    // Numbers and booleans count: `{streams}`/`{bindings}` are numbers, and dropping them left the
+    // placeholders in the shipped line (`SSE reconcile: {streams} gateway stream(s) …`) — visible in
+    // the L2 dsh evidence as a reconcile line that never named a count.
+    let owned: Vec<(String, String)> = fields
         .as_object()
         .map(|object| {
             object
                 .iter()
-                .filter_map(|(key, value)| value.as_str().map(|text| (key.as_str(), text)))
+                .filter_map(|(key, value)| match value {
+                    serde_json::Value::String(text) => Some((key.clone(), text.clone())),
+                    serde_json::Value::Number(number) => Some((key.clone(), number.to_string())),
+                    serde_json::Value::Bool(flag) => Some((key.clone(), flag.to_string())),
+                    _ => None,
+                })
                 .collect()
         })
         .unwrap_or_default();
+    let pairs: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
     let template = match name.as_str() {
         "pull.reconcile" => aimail_contract::ledger::PULL_RECONCILE,
         "pull.group" => aimail_contract::ledger::PULL_GROUP,
