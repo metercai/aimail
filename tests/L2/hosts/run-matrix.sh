@@ -242,6 +242,11 @@ except Exception: print("")' 2>/dev/null)"
   # The product ledger the S2/S3 verdicts are read from: archived with the run, otherwise the
   # judgement is unreviewable after the fact (`event=ack` is the evidence, not a DB snapshot).
   [ -f "$out/audit.log" ] && cp "$out/audit.log" "$EV_DIR/audit.log" 2>/dev/null
+  # The scenario evidence is what makes a RED reviewable afterwards: without it "no anchor-moved
+  # marker" is untraceable once the container is gone (measured 2026-12-04).
+  for _f in s8_anchor.json s8_drive.log s7_gone.json s6.json; do
+    [ -f "$out/$_f" ] && cp "$out/$_f" "$EV_DIR/$_f" 2>/dev/null
+  done
   ev_binding "$out/binding.json"
   host_stop || true
   return 0
