@@ -84,7 +84,7 @@ def _service_for(batches):
             for d in batch.get("deliveries", [])]})
     import _ffi, json as _json
     return _ffi.PullService.scripted(_json.dumps({
-        "base_url": "http://127.0.0.1:1", "api_key": "", "identity": "a@test.local",
+        "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "api_key": "", "identity": "a@test.local",
         "mode": "poll", "interval_ms": 1,
     }), _json.dumps({"polls": polls}))
 

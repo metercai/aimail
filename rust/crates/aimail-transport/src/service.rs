@@ -727,16 +727,6 @@ impl<L: Link> PullService<L> {
             if let Some((reason, fatal)) = self.stopped {
                 return Step::Stop { reason, fatal };
             }
-            if self.config.agent_system_id.is_empty() && !self.started {
-                // The aggregate surface is the ONLY pull leg (the per-address one answers 410), and it
-                // is addressed by AgentSystemId. Without one every leg is a permanent 400 the host can
-                // only see in the gateway log, so say it once as a configuration stop.
-                self.stopped = Some(("no-agent-system-id", true));
-                return Step::Stop {
-                    reason: "no-agent-system-id",
-                    fatal: true,
-                };
-            }
             // Tick on EVERY step, not only after a Sleep: while a stream is open there is no Sleep
             // effect, so an idle-driven tick never fired and the stream was never rotated. A delivery
             // inserted after the stream opened was then invisible until the gateway's own life ran
@@ -3434,12 +3424,13 @@ mod scenarios {
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
 
+        // The open now also spends one round on the catch-up poll, so the budget is 5, not 3.
         let delivered = run_rounds(
             &mut service,
             HostVerdict::Accepted {
                 detail: String::new(),
             },
-            3,
+            5,
         );
         assert_eq!(delivered.len(), 1);
         assert_eq!(delivered[0].delivery_id, 21);

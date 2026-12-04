@@ -291,7 +291,9 @@ impl PullMachine {
         self.state.mode = Mode::Stream;
         self.state.stream_failures = 0;
         self.state.stream_opened_at = Some(now_ms);
-        vec![Effect::OpenStream]
+        // Open, then catch up once through the pending leg: a delivery inserted before this stream
+        // existed is never replayed into it (the gateway hands a mail to the stream it arrived on).
+        vec![Effect::OpenStream, Effect::Poll { limit: self.limit }]
     }
 
     fn probe_rejected(&mut self, reason: &str, now_ms: u64) -> Vec<Effect> {
@@ -304,7 +306,8 @@ impl PullMachine {
     fn stream_accepted(&mut self, now_ms: u64) -> Vec<Effect> {
         self.state.mode = Mode::Stream;
         self.state.stream_opened_at = Some(now_ms);
-        Vec::new()
+        // Same catch-up as the probe path: a reconnect must not lose what arrived in the gap.
+        vec![Effect::Poll { limit: self.limit }]
     }
 
     fn stream_frame(&mut self, mails: usize) -> Vec<Effect> {
@@ -386,6 +389,12 @@ impl PullMachine {
         if mails > 0 {
             // A busy mailbox must not be throttled by its own interval.
             return vec![Effect::Poll { limit: self.limit }];
+        }
+        if self.state.mode == Mode::Stream {
+            // A catch-up poll that found nothing must NOT schedule another poll: in stream mode the
+            // next useful action is reading the stream, and a self-feeding poll chain would starve
+            // the frame read (an always-non-empty effect queue is never idle).
+            return Vec::new();
         }
         // Keep the re-probe cadence honest even when no tick arrives.
         if let Some(probed) = self.state.last_probe_at {

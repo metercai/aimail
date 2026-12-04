@@ -74,7 +74,7 @@ console.log('  ✓ signV1() matches the hmac_v1 vector')
 // The pull handle: decisions only, driven by the host (no pending handle ⇒ the process can exit).
 // The inbound service: five calls, no transport in JavaScript. `scripted` is the only test seam.
 const service = native.PullService.scripted(
-  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', mode: 'poll', interval_ms: 1 }),
+  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', agent_system_id: 'asid_smoke', mode: 'poll', interval_ms: 1 }),
   JSON.stringify({ polls: [{ kind: 'mail', deliveries: [
     { id: 7, email: 'a@test.local', headers: {}, body: { subject: 'hi', to: 'a@test.local' } },
   ] }] }),

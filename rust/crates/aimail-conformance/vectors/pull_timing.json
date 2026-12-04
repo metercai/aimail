@@ -25,7 +25,8 @@
           "at_ms": 0,
           "expect": {
             "effects": [
-              "open-stream"
+              "open-stream",
+              "poll"
             ]
           }
         }
@@ -393,7 +394,8 @@
           "at_ms": 0,
           "expect": {
             "effects": [
-              "open-stream"
+              "open-stream",
+              "poll"
             ]
           }
         },
@@ -401,7 +403,9 @@
           "kind": "stream_accepted",
           "at_ms": 0,
           "expect": {
-            "effects": []
+            "effects": [
+              "poll"
+            ]
           }
         },
         {

@@ -93,7 +93,7 @@ def test_delivery_path_writes_dispatch_and_ack(home):
     client = tools._GatewayClient("http://127.0.0.1:1", "", identity="agent@test.local")
     service = _ffi.PullService.scripted(
         _json.dumps({
-            "base_url": "http://127.0.0.1:1", "api_key": "", "identity": "agent@test.local",
+            "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "api_key": "", "identity": "agent@test.local",
             "mode": "poll", "interval_ms": 1,
         }),
         _json.dumps({"polls": [{"kind": "mail", "deliveries": [
