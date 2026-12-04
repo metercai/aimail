@@ -367,6 +367,17 @@ except Exception: print("")' 2>/dev/null)"
     _b_before="$(_keys_for "$_s8_prof")"
     _mux_a=0; _mux_b=0
     if [ "$_bound2" = 1 ]; then
+      # A mail whose sender is not whitelisted FOR THAT RECIPIENT is deferred at ingress ("Sender not in
+      # recipient's from whitelist — deferred to data_end", measured 2026-12-04): the mux probe never
+      # reached pending, so profile B looked unreachable while the multiplex itself was fine. Whitelist
+      # both probe senders for BOTH addresses first (idempotent; the default sender is already listed).
+      for _paddr in "$addr" "$_mailbox2"; do
+        for _snd in s8-mux-a@example.com s8-mux-b@example.com; do
+          python3 "$V2_ROOT/lib/gw.py" wl --gateway "$GW_URL" --key "$GW_ADMIN" \
+            --identity "$GW_SID" --system "$GW_SID" --addr "$_paddr" --sender "$_snd" \
+            >>"$out/s8_mux_whitelist.log" 2>&1 || true
+        done
+      done
       _inject "$addr" "<s8-mux-a@example.com>" "" "" "multiplex probe for the default profile" >/dev/null 2>&1
       _inject "$_mailbox2" "<s8-mux-b@example.com>" "" "" "multiplex probe for profile l2b" >/dev/null 2>&1
       # Poll both sides each round: `break 2` on the first hit left the outer loop before the other
