@@ -23,14 +23,14 @@ HOST_CAN_ALLOCATE_SESSION=0  # 附 E/C8 证明范围: CLI 决定会话，插件�
 PI_IMAGE="${PI_IMAGE:-aimail-host-pi:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-_pi_run() {  # _pi_run <out> <prompt>
-  local out="$1" prompt="$2"
+_pi_run() {  # _pi_run <out> <prompt> [<want>]   want: more|fewer|paused|answered (the effect of the turn)
+  local out="$1" prompt="$2" want="${3:-more}"
   local hdir="$out/home${PI_HOME_SUFFIX:+_$PI_HOME_SUFFIX}"
   mkdir -p "$hdir"
   # persistent HOME: pi keeps the binding under /root/.aimail — a fresh container
   # per turn would lose it, so the journey shares one state directory.
   docker run --rm --network host -v "$hdir:/root" \
-    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" \
+    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" -e "WANT=$want" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
@@ -62,15 +62,38 @@ PY
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
-      timeout 420 pi -p "$PROMPT" >/tmp/pi.log 2>&1 || true
+      . /opt/v2lib/turnlib.sh
+      TURN_CEILING=420
+      _bcount() { ls -d /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l; }  # contract-allowed: in-container fixture glob
+      # The effect a turn is expected to have, read from the shared binding directory.
+      _when() {
+        case "$1" in
+          more) [ "$(_bcount)" -gt "${_C0:-0}" ] ;;
+          fewer) [ "$(_bcount)" -lt "${_C0:-0}" ] ;;
+          paused) grep -lqE "\"paused\"[[:space:]]*:[[:space:]]*true" /root/.aimail/systems/*/*/*.json 2>/dev/null ;;
+          *) return 1 ;;
+        esac
+      }
+      # _turn <prompt> <want>: ends on the effect, on the tool result in the log, or on silence (lib/turnlib.sh).
+      _turn() {
+        local _cond
+        case "${2:-more}" in
+          more|fewer|paused) _cond="_when ${2:-more}" ;;
+          *) _cond="${2:-more}" ;;
+        esac
+        _C0="$(_bcount)"; ph turn_start "$(echo "$1" | cut -c1-32 | tr " " "_")"
+        turn_run /tmp/pi.log "$_cond" -- pi -p "$1"
+      }
+      : > /tmp/pi.log
+      _turn "$PROMPT" "${WANT:-more}"
       python3 /opt/v2lib/dsh_state.py /root/.aimail count > /out/bindings_seen 2>/dev/null || echo 0 > /out/bindings_seen
       B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: fixture globs the SDK binding file; the repo contract is not mounted inside the host image
       # A live model sometimes answers without dispatching the tool (measured 2026-11-27: S5 saw
       # 0 frames, and two full runs lost the whole host to a single such turn). A real user simply
-      # asks again, so the fixture retries ONCE -- bounded, and the retry is recorded in the log.
-      if [ -z "$B" ]; then
-        echo "RETRY: no binding after the first turn, asking once more" >> /tmp/pi.log
-        timeout 420 pi -p "$PROMPT" >> /tmp/pi.log 2>&1 || true
+      # asks again, so the fixture retries ONCE -- but only a turn that produced output already had its
+      # say: retrying a refusal cannot change it, and that retry cost a full ceiling.
+      if [ -z "$B" ] && [ "${TURN_OUT:-0}" = 0 ]; then
+        _turn "$PROMPT The previous attempt produced no tool call at all (no aimail_address line in the host log); call it now." "${WANT:-more}"
         B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
       fi
       if [ -n "$B" ]; then install -m 644 "$B" /out/binding.json; stat -c %a "$B" > /out/mode; fi
@@ -255,7 +278,7 @@ host_journey() {
     _a=0
     while [ "$_a" -lt 3 ]; do
       _a=$((_a+1))
-      _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"pause\",\"email\":\"$addr\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
+      _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"pause\",\"email\":\"$addr\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result." paused
       paused="$(cat "$out/paused_seen" 2>/dev/null || echo False)"
       [ "$paused" = "True" ] && break
       echo "RETRY $_a: pause did not take effect (paused=$paused)" >> "$out/inject.log"
@@ -263,7 +286,7 @@ host_journey() {
     _a=0
     while [ "$_a" -lt 3 ]; do
       _a=$((_a+1))
-      _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$addr\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
+      _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$addr\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result." fewer
       _now="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
       [ "${_now:-0}" -lt "${maxb:-0}" ] && break
       echo "RETRY $_a: unbind did not remove a binding (still $_now)" >> "$out/inject.log"
@@ -408,7 +431,7 @@ host_stop() { :; }
 
 host_negative() {
   local out="$1" addr="$2"
-  PI_HOME_SUFFIX=neg _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
+  PI_HOME_SUFFIX=neg _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result." answered
   cp "$out/bindings_seen" "$out/bindings_count" 2>/dev/null || echo 0 > "$out/bindings_count"
   cp "$out/last.log" "$out/act.log" 2>/dev/null || true
   return 0

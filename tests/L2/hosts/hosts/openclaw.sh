@@ -75,71 +75,76 @@ PY
       fi
       _ph plugin_installed
       pkill -f "openclaw gateway" 2>/dev/null; sleep 2
+      . /opt/v2lib/turnlib.sh
+      TURN_CEILING=240
       echo "boot: embedded agent mode (no gateway during turns)" >/tmp/gw.log
-      # _turn <message> [<done-condition>]
+      # _oc_calls: the aimail_address calls this host recorded in its transcript. A REFUSED call is a
+      # completed turn too, so it must count as progress — otherwise a refusal can only end at the ceiling.
+      _oc_calls() {
+        python3 - <<'PY' 2>/dev/null || echo 0
+import sqlite3
+db = "/app/.openclaw/agents/main/agent/openclaw-agent.sqlite"
+c = sqlite3.connect("file:" + db + "?mode=ro", uri=True)
+q = "select count(*) from transcript_events where event_json like ?"
+print(c.execute(q, ("%aimail_address%",)).fetchone()[0])
+PY
+      }
+      # _turn <message> [<effect-cmd>]
       #
-      # A turn is judged by the effect it produces (a binding lands, the address pauses, the binding
-      # goes away) — not the CLI exiting. `openclaw agent --local` does NOT exit after the tool call:
-      # measured 2026-11-29, the bind turn ran until `timeout 420` killed it (422 s of a 488 s cell)
-      # while the binding had appeared long before. So the turn runs in the background and is killed
-      # the moment its effect is observable — the timeout is an UPPER BOUND, not a wait. 90 s was
-      # measured to cut a turn that was still working (turn_done ms=95000, binding missing); 420 s
-      # made a genuinely stuck turn cost 7 minutes. 240 s is the compromise.
+      # A turn ends on what it produced, never on the CLI exiting: `openclaw agent --local` does not
+      # exit after its tool call (measured 2026-11-29: binding visible at 34 s, process still running
+      # at 244 s). The wait is lib/turnlib.sh; the progress token adds the recorded tool calls above.
       _turn() {
         local _msg="$1" _when="${2:-}"
         _ph turn_start "$(echo "$_msg" | cut -c1-40 | tr " " "_")"
-        local _ts; _ts=$(date +%s)
         pkill -f "openclaw gateway" 2>/dev/null; sleep 2
-        timeout 240 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
-        local _pid=$! _i=0
-        if [ -n "$_when" ]; then
-          while [ "$_i" -lt 210 ]; do
-            if eval "$_when" >/dev/null 2>&1; then
-              kill -TERM "$_pid" 2>/dev/null
-              _ph turn_effect_seen "ms=$(( ($(date +%s) - _ts) * 1000 ))"
-              break
-            fi
-            kill -0 "$_pid" 2>/dev/null || break
-            sleep 1; _i=$((_i+1))
-          done
-        fi
-        wait "$_pid" 2>/dev/null || true
-        _ph turn_done "ms=$(( ($(date +%s) - _ts) * 1000 ))"
+        : > /tmp/turn.log
+        TURN_EXTRA=_oc_calls turn_run /tmp/turn.log "$_when" -- \
+          openclaw agent --local --message "$_msg"
         cat /tmp/turn.log >> /tmp/turns.log 2>/dev/null || true
         echo "turn: $(tail -3 /tmp/turn.log | tr "\n" " " | cut -c1-200)"
       }
-      # openclaw exposes plugin tools through the meta-tool surface: the model must
-      # dispatch by id (dispatch_action), not call aimail_address directly.
-      _bind() {  # _bind <addr> <code> <want-count>
-        # Three bounded attempts. Measured 2026-11-27: with one retry the host still lost the turn
-        # (the model answered without dispatching at all -- aimail-logs stayed empty, so there was
-        # not even a wrong code to compare). Each attempt is recorded; nothing is silent.
-        #
-        # The effect watched is the BINDING COUNT reaching <want-count>, not "a binding file exists":
-        # with the old watch the second bind returned immediately because the first address already
-        # satisfied it, and S4 reported "only 1 binding(s) after the second activation".
-        local _a=0
+      # _bind <addr> <code> <want-count>
+      #
+      # The effect watched is the BINDING COUNT reaching <want-count>, not "a binding file exists":
+      # with the old watch the second bind returned immediately because the first address already
+      # satisfied it, and S4 reported "only 1 binding(s) after the second activation".
+      #
+      # Attempts are bounded by evidence, not by time: 2 turns at most, and the second one carries
+      # what the first left behind. A recorded call that moved nothing may be a mangled code (worth
+      # the literal retry); two turns without a recorded call at all means the host never dispatched.
+      _bind() {
+        local _a=0 _bad=0 _hint="" _c0 _s
         while [ "$_a" -lt 3 ]; do
           _a=$((_a+1))
           local _watch="test \"\$(ls -d /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l)\" -ge ${3:-1}"   # contract-allowed: in-container fixture counts the SDK binding files
-          if [ "$_a" = 1 ]; then
-            _turn "Dispatch exactly this tool call and nothing else -- tool id aimail_address, args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. The code has five dash-separated groups; copy it character by character. Report only the tool result." "$_watch"
-          else
-            echo "RETRY $_a: still no binding, asking again with the literal call" >> /tmp/turns.log
-            _turn "You did not dispatch it. Use dispatch_action now with id aimail_address and args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. Copy the code character by character. Do not explain, just dispatch and report the raw result." "$_watch"
-          fi
+          _c0="$(_oc_calls)"
+          _turn "Dispatch exactly this tool call and nothing else -- tool id aimail_address, args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}.$_hint The code has five dash-separated groups; copy it character by character. Report only the tool result." "$_watch"
           # The turn is killed the moment its effect is observable, but the file write can land a beat
           # later (measured: 0 bindings at the check, 1 one second after) — settle before judging,
           # otherwise a turn that DID work is retried and the cell reports "no dispatch".
-          local _s=0
+          _s=0
           while [ "$_s" -lt 10 ]; do
             eval "$_watch" >/dev/null 2>&1 && return 0
             _s=$((_s+1)); sleep 1
           done
+          if [ "$(_oc_calls)" -gt "$_c0" ]; then
+            _bad=$((_bad+1))
+            echo "REFUSED $_a: the tool call completed and the binding count did not move" >> /tmp/turns.log
+            _ph bind_refused "want=${3:-1} attempt=$_a"
+            _hint=" The previous attempt ran the tool and the binding count did not move: dispatch_action with id aimail_address, and copy the code character by character."
+          elif [ "${TURN_HOW:-}" = dead ]; then
+            _bad=$((_bad+1))
+            echo "NODISPATCH $_a: no tool call and no output for ${TURN_ABSENCE}s (ms=${TURN_MS})" >> /tmp/turns.log
+            _hint=" The previous attempt dispatched nothing (the host transcript has no aimail_address call): use dispatch_action with id aimail_address."
+          fi
+          [ "$_bad" -ge 2 ] && break
         done
         echo "RETRY: $((_a-1)) retries exhausted without a binding" >> /tmp/turns.log
         return 1
       }
+      # openclaw exposes plugin tools through the meta-tool surface: the model must
+      # dispatch by id (dispatch_action), not call aimail_address directly.
       _bind "$AH" "$AC" 1
       _ph bind_done
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b1 2>/dev/null || echo 0 > /out/b1

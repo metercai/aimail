@@ -128,11 +128,25 @@ PYCFG
     fi
 
     AP="$(cat /out/api_port 2>/dev/null || echo "$DF_PORT")"
-    _turn() {  # _turn <name> <thread> <text>
-      python3 /opt/v2lib/deerflow_drive.py --url "http://127.0.0.1:$AP" \
-        turn --thread "$2" --text "$3" --wait 300 --tail 1500 >"/out/turn_$1.log" 2>&1 || true
-    }
     bindings() { ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null; }  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
+    . /opt/v2lib/turnlib.sh
+    TURN_CEILING=300
+    _bcount() { bindings | wc -l; }
+    # The effect a turn is expected to have: one more/fewer binding, or the address paused.
+    _when() {
+      case "$1" in
+        more) [ "$(_bcount)" -gt "${_C0:-0}" ] ;;
+        fewer) [ "$(_bcount)" -lt "${_C0:-0}" ] ;;
+        paused) bindings | head -1 | xargs -r grep -lE "\"paused\"[[:space:]]*:[[:space:]]*true" 2>/dev/null | head -1 | grep -q . ;;
+        *) return 1 ;;
+      esac
+    }
+    # _turn <name> <thread> <text> [<want>]: the host turn ends on its effect or on 60 s of silence.
+    _turn() {
+      _C0="$(_bcount)"; ph turn_start "$1"
+      turn_run "/out/turn_$1.log" "_when ${4:-more}" -- python3 /opt/v2lib/deerflow_drive.py \
+        --url "http://127.0.0.1:$AP" turn --thread "$2" --text "$3" --wait 300 --tail 1500
+    }
 
     echo s1_bind > /out/step
     _turn bind "aimail-bind-$$" "Use the AIMail mailbox tool whose purpose is to bind an AIMail address, with this JSON: {\"action\":\"bind\",\"code\":\"$AC\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it once, do not retry, then report the result verbatim."
@@ -149,18 +163,18 @@ PYCFG
 
     if [ -n "${AH2:-}" ] && [ -n "${AC2:-}" ]; then
       echo s4_bind2 > /out/step
-      _turn bind2 "aimail-bind2-$$" "Use the AIMail mailbox bind tool with this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it once, then report the result verbatim."
+      _turn bind2 "aimail-bind2-$$" "Use the AIMail mailbox bind tool with this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it once, then report the result verbatim." more
       sleep 5
       bindings | wc -l > /out/bindings_count_after2
     fi
 
     if [ "${LIFECYCLE:-0}" = "1" ]; then
       echo s5_pause > /out/step
-      _turn pause "aimail-pause-$$" "Use the AIMail mailbox tool to pause the mailbox $AH. Call it once, then report the result verbatim."
+      _turn pause "aimail-pause-$$" "Use the AIMail mailbox tool to pause the mailbox $AH. Call it once, then report the result verbatim." paused
       B="$(bindings | head -1)"
       if [ -n "$B" ]; then "$VPY" -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"paused\"))" "$B" > /out/paused 2>/dev/null || echo None > /out/paused; else echo None > /out/paused; fi
       echo s5_unbind > /out/step
-      _turn unbind "aimail-unbind-$$" "Use the AIMail mailbox tool to unbind the mailbox $AH. Call it once, then report the result verbatim."
+      _turn unbind "aimail-unbind-$$" "Use the AIMail mailbox tool to unbind the mailbox $AH. Call it once, then report the result verbatim." fewer
       sleep 5
       bindings | wc -l > /out/bindings_count_final
     fi
@@ -549,9 +563,10 @@ PYCFG
         python3 -c "import urllib.request;urllib.request.urlopen(\"http://127.0.0.1:$DF_PORT/openapi.json\", timeout=2)" 2>/dev/null && break
         i=$((i+1)); sleep 2
       done
-      python3 /opt/v2lib/deerflow_drive.py --url "http://127.0.0.1:$DF_PORT" turn --thread "aimail-neg-$$" \
+      . /opt/v2lib/turnlib.sh
+      turn_run /opt/act.log answered -- python3 /opt/v2lib/deerflow_drive.py --url "http://127.0.0.1:$DF_PORT" turn --thread "aimail-neg-$$" \
         --text "Use the AIMail mailbox bind tool with this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it once, then report the result verbatim." \
-        --wait 300 --tail 800 > /opt/act.log 2>&1 || true
+        --wait 300 --tail 800
       sleep 3
       ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
       tail -n 150 /opt/act.log > /out/act.log 2>/dev/null || true

@@ -817,7 +817,16 @@ impl<L: Link> PullService<L> {
                         self.seen.remove(&delivery.handle());
                         self.stats.skipped = self.stats.skipped.saturating_add(1);
                         self.lines.push(format!("skip {}", skip.token()));
-                        continue;
+                        // The mail stays pending server-side (a skip is never acked, §8.3) and the
+                        // link re-offers it on the next frame or poll — that is "next round".
+                        // Re-offering it inside THIS call made `advance()` spin on the same row
+                        // forever: the host never got a step back, so it could not pace, log or stop,
+                        // and every later mail stayed invisible behind the skipped one (measured
+                        // 2026-12-04: an address the router could not resolve hung the whole pull for
+                        // 15 min while the gateway re-sent that mail on every stream rotation). One
+                        // Idle per skipped delivery hands the round back to the host, which owns the
+                        // clock; `seen` was cleared above, so the re-offer is not suppressed.
+                        return Step::Idle(self.config.interval_ms.max(1_000));
                     }
                 }
             }
@@ -2394,8 +2403,12 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
             if email.is_empty() || anchor.is_empty() {
                 continue;
             }
-            let id = aimail_ident::anchor_id(&email, &anchor);
-            claims.push((email, id));
+            // The ANCHOR goes into the header, not its hash: `anchor_header` applies `anchor_id`
+            // itself, so hashing here hashed twice — the claim we sent was
+            // sha256(email+NUL+sha256(email+NUL+workspace)) and the gateway answered
+            // `403 anchor_mismatch` on every leg, forever (measured 2026-12-04: deerflow/hermes
+            // claimed cf6cbb65/7c892c22 while their bindings registered 39e2b0fc/f0818e73).
+            claims.push((email, anchor));
         }
     }
     if claims.is_empty() {

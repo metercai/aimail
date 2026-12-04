@@ -616,9 +616,9 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
-    // The home the binding lookup uses: the kernel writes snapshots, the thread edge (C16/C17) and the
-    // ledger there — following `~/.aimail` instead makes it record nothing.
-    home: lifecycleProfileDir() || AIMAIL_HOME(),
+    // The kernel resolves the binding, ledger and thread edge under `home`; the per-profile dir has no
+    // `systems/`, which made every delivery skip (measured 2026-12-04: zero inbound, zero ack).
+    home: AIMAIL_HOME(),
     limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
     interval_ms: Math.max(0, opts.intervalMs ?? 30_000),
     mode: opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV]),

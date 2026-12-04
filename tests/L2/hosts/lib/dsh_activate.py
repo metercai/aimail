@@ -7,6 +7,31 @@ import http.client
 import http.cookiejar
 
 
+def _ph(name: str, detail: str = "") -> None:
+    """Phase mark, same shape as the shell adapters write: a kill must name its reason."""
+    import os
+    import time
+    try:
+        d = os.environ.get("DSH_STATE_DIR") or "/out"
+        with open(os.path.join(d, "phases.txt"), "a", encoding="utf-8") as fh:
+            fh.write(f"t={int(time.time())} phase={name} {detail}\n")
+    except Exception:
+        pass
+
+
+def _turn_end_frames() -> int:
+    """Completed turns the mux reader has printed so far (-1 when its log is unreadable).
+
+    A tool result is a frame too, so a turn that ended — refused or not — is observable here
+    instead of being waited out to the ceiling."""
+    import os
+    try:
+        with open(os.environ.get("DSH_ACT_LOG", "/tmp/act.log"), encoding="utf-8", errors="replace") as fh:
+            return sum(1 for ln in fh if "turn/end" in ln)
+    except Exception:
+        return -1
+
+
 def _prompts(text):
     """A path means: sequential mode (one prompt per line, same session)."""
     import os
@@ -123,15 +148,31 @@ def main() -> int:
                                                       "content": [{"type": "text", "text": _text}]}})
         print(json.dumps({"ok": True, "turn": _i, "sessionId": sid,
                           "prompt": prompted.get("result")})[:400], flush=True)
-        # wait for the effect of THIS turn (state change) instead of a blind sleep
+        _ph("turn_start", f"turn={_i}")
+        # wait for the effect of THIS turn (state change) instead of a blind sleep; a turn that
+        # ended (mux frame) or went silent for TURN_ABSENCE seconds ends the wait early — no
+        # effect can appear for a refusal, so waiting for one can only burn the ceiling.
         import time as _t
-        deadline = _t.time() + float(__import__("os").environ.get("DSH_TURN_WAIT_SECS", "120"))
+        _turn_t0 = _t.time()
+        absence = float(__import__("os").environ.get("TURN_ABSENCE", "120"))
         now = before
+        _frames = _turn_end_frames()
+        _last = _t.time()
+        deadline = _turn_t0 + float(__import__("os").environ.get("TURN_CEILING", "240"))
         while _t.time() < deadline:
             _t.sleep(3)
             now = _snapshot()
             if now != before:
+                _ph("turn_effect_seen", f"turn={_i}")
                 break
+            _f = _turn_end_frames()
+            if _f != _frames:
+                _frames = _f
+                _last = _t.time()
+            if _t.time() - _last >= absence:
+                _ph("turn_no_dispatch", f"turn={_i} ms={int((_t.time() - _last) * 1000)}")
+                break
+        _ph("turn_end", f"turn={_i} bindings={now[0]} ms={int((_t.time() - _turn_t0) * 1000)}")
         try:
             import json as _j, os as _o
             _outdir = _o.environ.get("DSH_STATE_DIR", "")

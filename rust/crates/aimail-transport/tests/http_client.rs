@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use aimail_transport::http::{
-    normalise, HttpClient, HttpConfig, CLIENT_ID_HEADER, POLL_TIMEOUT_MS,
+    normalise, HttpClient, HttpConfig, CLIENT_ID_HEADER, POLL_TIMEOUT_MS, STREAM_LIFE_MS,
 };
 
 /// One-shot server: answers the first request with `body` after `delay`.
@@ -167,4 +167,19 @@ fn the_normaliser_is_shared_with_the_vectors() {
     let reply = normalise(200, r#"{"status": 200, "mails": []}"#);
     assert_eq!(reply.status, 200);
     assert!(reply.mails().is_empty());
+}
+
+#[test]
+fn the_client_never_rotates_before_the_gateway_closes_the_stream() {
+    // The gateway pushes a delivery onto an already-open aggregate stream (`pending_notifier`), so a
+    // long-lived connection is the protocol; its own `life_s` is 300 s. The client bound must OUTLIVE
+    // it, so the close always comes from the gateway and the client merely reconnects. A client-side
+    // rotation (measured 2026-12-04: every 20 s, twelve reconnects a minute, each one a window in
+    // which newly inserted mail was not subscribed) is exactly what this pins out.
+    let bound_ms: u64 = STREAM_LIFE_MS;
+    let gateway_life_ms: u64 = 300_000;
+    assert!(
+        bound_ms > gateway_life_ms,
+        "client stream bound {bound_ms} ms must outlive the gateway's 300 s life"
+    );
 }

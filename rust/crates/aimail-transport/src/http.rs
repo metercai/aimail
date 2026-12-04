@@ -44,10 +44,11 @@ pub const STREAM_READ_TIMEOUT_MS: u64 = 90_000;
 
 /// How long one SSE connection may live, heartbeats included.
 ///
-/// Deliberately under the gateway's `life_s` (300 s) and matched to the pull machine's rotation: the
-/// gateway never pushes a delivery that was inserted after the stream was opened, so a fresh
-/// connection is the only way to see new mail.
-pub const STREAM_LIFE_MS: u64 = 20_000;
+/// The gateway pushes a delivery onto an already-open aggregate stream (its `pending_notifier`
+/// wakes `NotifyKey::AgentSystem`), so a long-lived connection sees new mail without reconnecting.
+/// This bound therefore only outlives the gateway's own `life_s=300` as a safety net: the gateway
+/// closes first, the read returns `End`, and the caller reconnects immediately — no client rotation.
+pub const STREAM_LIFE_MS: u64 = 330_000;
 
 /// One read from an open stream. `Expired` exists so a healthy rotation is not mistaken for a broken
 /// link: the caller reconnects without counting a failure.
@@ -391,9 +392,9 @@ impl HttpClient {
 #[derive(Debug)]
 pub struct StreamResponse {
     response: reqwest::Response,
-    /// Absolute end of this connection's life. A heartbeat resets every *idle* timer, so without an
-    /// absolute bound a stream could stay open forever while new deliveries (the gateway does not push
-    /// to an already-open aggregate stream) were never seen.
+    /// Absolute end of this connection's life. A heartbeat resets every *idle* timer, so an absolute
+    /// bound keeps a wedged connection from living forever; the gateway's own `life_s` is shorter, so
+    /// this is only a safety net — the gateway closes first and the caller reconnects at once.
     deadline: std::time::Instant,
 }
 

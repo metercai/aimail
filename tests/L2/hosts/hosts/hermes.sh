@@ -111,14 +111,29 @@ host_journey() {
     echo "mail tools: $(grep -o "registrations: [0-9][0-9]*" /out/plugin_doctor | head -1 | tr -dc "0-9")" >> /out/host.log
     echo "plugin source: $(grep -oE "entrypoint|directory|git" /out/plugin_list | head -1)" >> /out/host.log
 
+    . /opt/v2lib/turnlib.sh
+    TURN_CEILING=420
     step() { echo "$1" > /out/step; }
-    turn() { timeout 420 /opt/hermes/bin/hermes --yolo -z "$2" >"/out/turn_$1.log" 2>&1 || echo "turn_timeout_$1=1" >> "/out/turn_$1.log"; }
     bindings() {
       ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
       ls /opt/data/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
     }
+    _bcount() { bindings | wc -l; }
     wait_binding() { local i=0; while [ $i -lt "$1" ]; do bindings | head -1 | grep -q . && return 0; i=$((i+1)); sleep 2; done; return 1; }
-
+    # The effect a turn is expected to have: one more/fewer binding, or the address paused.
+    _when() {
+      case "$1" in
+        more) [ "$(_bcount)" -gt "${_C0:-0}" ] ;;
+        fewer) [ "$(_bcount)" -lt "${_C0:-0}" ] ;;
+        paused) bindings | head -1 | xargs -r grep -lE "\"paused\"[[:space:]]*:[[:space:]]*true" 2>/dev/null | head -1 | grep -q . ;;
+        *) return 1 ;;
+      esac
+    }
+    # turn <name> <prompt> [<want>]: one CLI turn, ended by its effect or by 60 s of silence (lib/turnlib.sh).
+    turn() {
+      _C0="$(_bcount)"; ph turn_start "$1"
+      turn_run "/out/turn_$1.log" "_when ${3:-more}" -- /opt/hermes/bin/hermes --yolo -z "$2"
+    }
     step s1_bind
     turn bind "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$AC\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry, do not ask questions; then report the tool result verbatim and stop."
     wait_binding 90 || true
@@ -134,19 +149,18 @@ host_journey() {
 
     if [ -n "${AH2:-}" ] && [ -n "${AC2:-}" ]; then
       step s4_bind2
-      turn bind2 "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry, do not ask questions; then report the tool result verbatim and stop."
+      turn bind2 "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry, do not ask questions; then report the tool result verbatim and stop." more
       sleep 5
       bindings | wc -l > /out/bindings_count_after2
     fi
 
     if [ "${LIFECYCLE:-0}" = "1" ]; then
       step s5_pause
-      turn pause "Call the aimail_address tool now with exactly this JSON: {\"action\":\"pause\",\"email\":\"$AH\"}. Call it exactly once, do not retry; report the result verbatim."
+      turn pause "Call the aimail_address tool now with exactly this JSON: {\"action\":\"pause\",\"email\":\"$AH\"}. Call it exactly once, do not retry; report the result verbatim." paused
       B="$(bindings | head -1)"
       if [ -n "$B" ]; then "$PY" -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"paused\"))" "$B" > /out/paused 2>/dev/null || echo None > /out/paused; else echo None > /out/paused; fi
       step s5_unbind
-      turn unbind "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$AH\"}. Call it exactly once, do not retry; report the result verbatim."
-      sleep 5
+      turn unbind "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"$AH\"}. Call it exactly once, do not retry; report the result verbatim." fewer
       bindings | wc -l > /out/bindings_count_final
     fi
     echo phase1_done > /out/phase1
@@ -215,7 +229,7 @@ PYINJ
       local prof="$1"; shift
       local flag=""
       [ "$prof" = "-" ] || flag="-p $prof"
-      docker exec "$name" bash -lc "export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; timeout ${_HERMES_TIMEOUT:-240} /opt/hermes/bin/hermes $flag $*" 2>&1
+      docker exec "$name" bash -lc "export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; timeout -k 10 ${_HERMES_TIMEOUT:-240} /opt/hermes/bin/hermes $flag $*" 2>&1
     }
     _routes() {  # _routes <python-literal of [(address, profile)]> — rewrite gateway.profile_routes
       # The literal is written INTO the script (no argv, no quoting): a python expression passed
@@ -759,7 +773,8 @@ host_negative() {
       printf "plugins:\n  enabled:\n  - aimail\n" >> "$H/config.yaml"
       chown -R 10000:10000 "$H"
       export HERMES_HOME="$H" AIMAIL_HOME=/opt/data/.aimail
-      timeout 420 /opt/hermes/bin/hermes --yolo -z "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry; report the tool result verbatim and stop." > /opt/act.log 2>&1 || true
+      . /opt/v2lib/turnlib.sh
+      turn_run /opt/act.log answered -- /opt/hermes/bin/hermes --yolo -z "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry; report the tool result verbatim and stop."
       sleep 3
       ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
       tail -n 150 /opt/act.log > /out/act.log 2>/dev/null || true
