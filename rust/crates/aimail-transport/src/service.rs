@@ -1209,7 +1209,11 @@ impl<L: Link> PullService<L> {
                 &home,
                 &self.config.system_id,
                 &address.persona,
-                hit.token(),
+                // The FILE name, not the ledger token: the tokens are `role-calibrator`/`board`/
+                // `gateway-header` while the files are `role_calibrator.md`/`<board_role>.md`/
+                // `<role>.md`, so passing the token silently loaded nothing (a miss is deliberately
+                // empty), which is why a persona calibration turn never saw its prompt.
+                hit.role_file().unwrap_or(""),
                 hit.allows_common(),
             );
             aimail_preprocess::enrich::fill_template(&lookup.text, &ctx)
@@ -1461,8 +1465,26 @@ impl<L: Link> PullService<L> {
                     Ok(count) => {
                         self.stats.acked = self.stats.acked.saturating_add(count);
                         self.lines.push(format!("ack {count} id(s)"));
+                        // The gateway may acknowledge fewer rows than asked (§8.3: out-of-scope ids
+                        // are silently 0). The un-acked tail must be re-offered, not forgotten.
+                        for id in chunk
+                            .iter()
+                            .skip(usize::try_from(count).unwrap_or(usize::MAX))
+                        {
+                            self.forget(*id);
+                        }
                     }
-                    Err(detail) => self.lines.push(format!("ack failed: {detail}")),
+                    Err(detail) => {
+                        self.lines.push(format!("ack failed: {detail}"));
+                        // A failed ack leg (403 anchor_*, timeout) leaves the mail pending on the
+                        // gateway. Keeping these ids in `seen` ghosted the delivery for the life of
+                        // the process — the delivery was never acked, never re-offered, and the
+                        // gateway kept it forever. At-least-once is the contract (§8.3, idempotency
+                        // §9.1), so the next round must offer them again.
+                        for id in chunk {
+                            self.forget(*id);
+                        }
+                    }
                 }
             }
         }
@@ -1472,6 +1494,11 @@ impl<L: Link> PullService<L> {
         };
         let now = self.now_ms();
         self.pending.extend(self.machine.on(event, now));
+    }
+
+    /// Forget an offered delivery so the next round may offer it again (an ack that did not land).
+    fn forget(&mut self, id: u64) {
+        self.seen.remove(&id);
     }
 
     fn now_ms(&self) -> u64 {
