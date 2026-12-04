@@ -31,6 +31,7 @@ from aimail_base import (
 )
 
 ADDR = "agent.demo@example.test"
+ASID = "asid_lifecycle_0001"
 SID = "shared_addr_example.test"
 
 
@@ -87,6 +88,10 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "domain": "example.test",
         "system_id": SID,
         "api_key": key,
+        # V2 shape: the one pull entry groups by AgentSystemId and refuses an unstamped binding.
+        "agent_system_id": ASID,
+        "binding_source": "activate-address-code",
+        "activated_at": "2026-12-04T00:00:00Z",
     }
     if paused:
         cfg["paused"] = True
@@ -329,94 +334,91 @@ def test_bind_no_activation_context_writes_nothing(env_home):
     assert list(Path(env_home["a"]).rglob("*")) == []
 
 
-def test_file_as_signal_stops_the_loop_on_pause(env_home):
-    """The running loop re-checks its own binding file on every natural
-    beat: pausing the binding stops the loop within one interval (no
-    cross-process hook)."""
-    from aimail_tools import aimail_address
+def test_one_entry_arms_one_stream_for_the_bound_addresses(env_home):
+    """The single poll entry, end to end (contract §5/§9).
 
-    class _Client:
-        def __init__(self):
-            self.rounds = 0
-
-        def start_polling(self, on_email, interval, limit, max_rounds=None,
-                          stop_event=None, mode=None):
-            while True:
-                if stop_event is not None and stop_event.is_set():
-                    break
-                self.rounds += 1
-                stop_event.wait(0.02)
-            return {"pulled": 0, "acked": 0, "errors": 0}
-
+    The entry tells the kernel WHERE to pull (`gw_url`) and WHICH addresses this profile holds (the
+    bound address set); the kernel pulls, preprocesses, and hands the processed payload back; the host
+    delivers it into that address's session. One stream serves the whole set — never one per address.
+    """
     home = env_home["aimail"]
     p = _write_binding(home)
     cfg = json.loads(p.read_text())
-    cfg["_config_path"] = str(p)
 
-    client = _Client()
-    handle = base.start_agent_pull_entry(
-        cfg, on_email=lambda _c, _m: None, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
-        client_for=lambda _c: client)
-    assert handle is not None
-    # let it run a couple of beats
-    for _ in range(30):
-        if client.rounds >= 2:
-            break
-        time.sleep(0.01)
-    assert client.rounds >= 2, "loop must be running"
+    started: list = []
+    delivered: list = []
 
-    r = aimail_address("pause", email=ADDR)
-    assert r["success"] is True
+    class _GroupClient:
+        def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None, mode=None):
+            started.append({"interval": interval, "limit": limit})
+            # The kernel handed a processed payload for THIS address; the host delivers it.
+            on_email({"id": 1, "email": ADDR, "body": {"subject": "hi"}, "headers": {}})
+            return {"pulled": 1, "acked": 1, "errors": 0}
 
-    # within a bounded number of beats the loop must notice the pause
-    deadline = time.time() + 2.0
-    while handle.alive() and time.time() < deadline:
-        time.sleep(0.02)
-    assert not handle.alive(), "paused binding must stop the loop ≤1 beat"
-    # the handle records WHY it stopped (file-signal ⇒ re-armable on resume)
-    assert handle._stop_reason == "file"
+    from v2 import system_pull as _sp
+    handles = _sp.start_reconcile(
+        agent_system_id=ASID, on_email=lambda _c, m: delivered.append(m),
+        client_for=lambda _c: _GroupClient(), log=lambda _l: None)
+    try:
+        assert len(handles) == 1, "one stream per (AgentSystemId, Gateway), not one per address"
+        for _ in range(200):
+            if delivered:
+                break
+            time.sleep(0.01)
+        assert started, "the entry must hand the kernel a client (gw_url + address set)"
+        assert [m["email"] for m in delivered] == [ADDR], "the processed mail reaches the host"
+    finally:
+        _sp.stop_all(handles)
 
 
-def test_file_as_signal_stops_the_loop_on_archive(env_home):
-    from aimail_tools import aimail_address
+def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
+    """A pause removes one address from delivery — it must NOT tear down the group's stream.
 
-    class _Client:
-        def __init__(self):
-            self.rounds = 0
-
-        def start_polling(self, on_email, interval, limit, max_rounds=None,
-                          stop_event=None, mode=None):
-            while True:
-                if stop_event is not None and stop_event.is_set():
-                    break
-                self.rounds += 1
-                stop_event.wait(0.02)
-            return {"pulled": 0, "acked": 0, "errors": 0}
-
+    The retired per-address entry watched its own binding file and killed its loop. One stream now
+    serves a whole (AgentSystemId, Gateway); stopping it because one address paused would strand every
+    other address in the group, so the skip happens per delivery instead: the paused address's mail
+    comes back as `skip` (left pending), the live sibling still gets its mail.
+    """
     home = env_home["aimail"]
-    p = _write_binding(home)
-    cfg = json.loads(p.read_text())
-    cfg["_config_path"] = str(p)
+    _write_binding(home)  # ADDR: active
+    paused_addr = "agent.paused@example.test"
+    d = home / "systems" / SID / paused_addr
+    d.mkdir(parents=True, exist_ok=True)
+    (d / BINDING_FILE).write_text(json.dumps({
+        "agent_id": "agent.paused", "email": paused_addr, "gateway_url": "http://127.0.0.1:1",
+        "domain": "example.test", "system_id": SID, "api_key": "sk-test-2", "paused": True,
+        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "activated_at": "2026-12-04T00:00:00Z",
+    }, indent=2) + "\n", encoding="utf-8")
 
-    client = _Client()
-    handle = base.start_agent_pull_entry(
-        cfg, on_email=lambda _c, _m: None, env={"AIMAIL_PULL_INTERVAL_MS": "20"},
-        client_for=lambda _c: client)
-    assert handle is not None
-    for _ in range(30):
-        if client.rounds >= 2:
-            break
-        time.sleep(0.01)
+    delivered: list = []
+    verdicts: list = []
+    done = []
 
-    r = aimail_address("unbind", email=ADDR)
-    assert r["success"] is True
+    class _GroupClient:
+        def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None, mode=None):
+            verdicts.append(on_email({"id": 2, "email": paused_addr, "body": {"subject": "paused"}, "headers": {}}))
+            verdicts.append(on_email({"id": 3, "email": ADDR, "body": {"subject": "live"}, "headers": {}}))
+            done.append(True)
+            return {"pulled": 1, "acked": 1, "errors": 0}
 
-    deadline = time.time() + 2.0
-    while handle.alive() and time.time() < deadline:
-        time.sleep(0.02)
-    assert not handle.alive(), "archived binding must stop the loop ≤1 beat"
-    assert handle._stop_reason == "file"
-
+    from v2 import system_pull as _sp
+    handles = _sp.start_reconcile(
+        agent_system_id=ASID, on_email=lambda c, m: (delivered.append(m), None)[1],
+        client_for=lambda _c: _GroupClient(), log=lambda _l: None)
+    try:
+        for _ in range(200):
+            if done:
+                break
+            time.sleep(0.01)
+        # The fake returns at once, so `alive()` is about the thread, not the contract: what matters is
+        # that the group was ARMED (one handle) and that only the live sibling's mail was delivered.
+        assert handles and handles[0].started, "the group's stream must survive a skipped address"
+        assert [(m.get("body") or {}).get("subject") for m in delivered] == ["live"], (
+            "the paused address's mail must be skipped (it stays pending), the live one delivered")
+        assert verdicts and verdicts[0] and str(verdicts[0].get("status")) == "skip"
+    finally:
+        _sp.stop_all(handles)
 
 def _pointer_file(prof: Path) -> Path:
     return prof / POINTER_FILE
