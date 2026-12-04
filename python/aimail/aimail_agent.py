@@ -20,6 +20,8 @@ import _resources_release
 import aimail_base as base
 import aimail_contract as contract
 from aimail_mcp_server import HANDLERS, TOOLS
+from v2 import agent_system_id as _asid
+from v2 import system_pull as _system_pull
 
 #: Tools that are meaningful for an agent-level mailbox (board = member scope).
 AGENT_TOOL_NAMES = (
@@ -102,11 +104,8 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
       inbound chain: the kernel preprocesses and routes; this hands the payload to ``on_agent``
       and hands the enriched payload to you; ping/pong frames never reach it.
     - ``on_email(cfg, mail)``: raw-delivery escape hatch (no preprocessing).
-    - **Hot-add**: the runtime starts fine with zero bindings (that is the normal
-      state before activation) and picks up the binding the moment
-      ``activate_address_code`` persists it — no host restart. The returned
-      ``handles`` list grows in place; ``stop()`` unregisters the hook and stops
-      every loop.
+    - **Hot-add**: zero bindings is the normal pre-activation state; the binding is picked up the
+      moment it is persisted (no restart, ``handles`` grows in place).
     - One mailbox per process: the default chain adopts the first binding's
       context (agent-level = one address per agent).
 
@@ -138,41 +137,42 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
         deliver = _default_inbound
 
     handles: list = []
+    # ONE entry, like the TS runtime: one stream per (AgentSystemId, Gateway), never per binding
+    # (the per-address surface answers 410 since 2026-11-26; two loops over one group mis-route mail).
+    asid = _asid.get_agent_system_id("")
 
-    def _start_for(cfg: dict):
-        email = str(cfg.get("email") or "")
-        for h in handles:
-            if getattr(h, "email", "") != email:
+    def _reconcile(extra: Optional[dict] = None) -> None:
+        _system_pull.stop_all(handles)
+        handles[:] = (_system_pull.start_reconcile(
+            agent_system_id=asid, on_email=deliver, log=log,
+        ) if asid else [])
+        if handles:
+            return
+        # Nothing grouped (no AgentSystemId): fall back to the per-address entry only so the retired
+        # surface stays visible instead of arming nothing silently.
+        seen = set()
+        for cfg in list(bindings) + ([extra] if extra else []):
+            if not base.is_agent_scope_binding(cfg):
                 continue
-            if h.alive():
-                return h  # already polling this binding (idempotent)
-            # A DEAD handle for this email: re-arm ONLY when the
-            # file-as-signal stopped it (binding archived/paused in
-            # flight) — that is what resume / re-bind re-fire relies on.
-            # A handle that died any other way (explicit stop, max_rounds
-            # test convergence) is never re-armed (idempotent).
-            if getattr(h, "_stop_reason", "") != "file":
-                return h
-            try:
-                fresh = base.start_agent_pull_entry(cfg, on_email=deliver,
-                                                    env=env, log=log,
-                                                    **pull_opts)
-            except Exception:  # noqa: BLE001 — re-arm failure must not break the hook
-                fresh = None
-            if fresh is not None:
-                handles[handles.index(h)] = fresh
-                return fresh
-            return h
-        if not handles:
-            _adopt(cfg)
-        h = base.start_agent_pull_entry(cfg, on_email=deliver, env=env, log=log,
-                                        **pull_opts)
-        if h is not None:
-            handles.append(h)
-        return h
+            _email = str(cfg.get("email") or "").lower()
+            if _email in seen:  # the hook and the startup snapshot can name the same binding
+                continue
+            seen.add(_email)
+            h = base.start_agent_pull_entry(cfg, on_email=deliver, env=env, log=log, **pull_opts)
+            if h is not None:
+                handles.append(h)
 
-    for cfg in bindings:
-        _start_for(cfg)
+    def _start_for(cfg: dict) -> None:
+        # Re-arm the group on any binding change (the entry groups; the host does not enumerate).
+        # Idempotent: one activation can be reported twice, and a second arm would open a second stream.
+        if not base.is_agent_scope_binding(cfg):
+            return
+        _email = str(cfg.get("email") or "").lower()
+        if any(str(getattr(h, "email", "")).lower() == _email for h in handles):
+            return
+        _reconcile(cfg)
+
+    _reconcile()
     if len(bindings) == 1:
         _adopt(bindings[0])  # context even when polling is disabled for it
 
@@ -181,14 +181,14 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
             return
         _start_for(cfg)
         if log is not None:
-            log("[aimail-pull] %s: bound after activation — polling started "
+            log("[aimail-pull] %s: bound after activation — streams re-armed "
                 "without a reload" % cfg.get("email"))
 
     base.register_binding_created_hook(_on_binding_created)
 
     def stop() -> None:
         base.unregister_binding_created_hook(_on_binding_created)
-        base.stop_agent_pull_entries(handles)
+        _system_pull.stop_all(handles)
         handles.clear()
 
     return {"handles": handles, "tools": agent_toolset(), "skill": skill,
