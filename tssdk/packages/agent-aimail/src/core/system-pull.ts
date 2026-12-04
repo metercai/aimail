@@ -106,6 +106,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     {
       stats,
       ...(seam ? { service: seam } : {}),
+      ...(opts.log ? { log: opts.log } : {}),
       signal: controller.signal,
       ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
       ...(opts.limit !== undefined ? { limit: opts.limit } : {}),

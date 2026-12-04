@@ -461,6 +461,8 @@ export interface StartPollingOptions {
   onAuthFailure?: (status: number, streak: number) => void
   /** Live stats object the caller can read while the loop runs (C3). */
   stats?: PollStats
+  /** Loop lifecycle line (why the kernel stopped it non-fatally). */
+  log?: (line: string) => void
 }
 
 /** Consecutive 401/403 failures before a pull loop goes fatal (PullAuthError). */
@@ -560,6 +562,8 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
         opts.onAuthFailure?.(401, 1)
         throw new PullAuthError(401)
       }
+      // Non-fatal stop: say the kernel's reason — a silent break looks like "still pulling".
+      opts.log?.(`[aimail-pull] loop ended: ${String((step as { reason?: string }).reason ?? 'stopped')}`)
       break
     }
     if (step.step === 'idle') {
@@ -621,18 +625,9 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
   })
 }
 // ────────────────────── address lifecycle (bind/pause/resume/unbind) ──────────────────────
-// (python/aimail/aimail_tools.py + aimail_base.py lifecycle helpers). Pure local
-// file operations + one direct gateway call for the cloud-activation
-// mode — the file IS the signal a cross-process CLI flips (owner plan
-// 2026-10-27, D2/D3/D5):
-//
-//   bind   (1) active binding already carries a key => `already_bound`
-//            (idempotent: no call, no code consumed, key untouched);
-//          (2) an archived copy exists => rename back (0 gateway calls) +
-//            pointer => `restored`;
-//          (3) nothing local => cloud activation with the one-time code
-//            (POST /api/v1/activate-address-code + register-isomorphic
-//            persist) => the persist result is returned verbatim.
+// Local file operations plus one gateway call for cloud activation — the file IS the signal a
+// cross-process CLI flips (owner plan 2026-10-27). bind: already_bound (idempotent) / restored from
+// the archived copy / cloud activation whose persist result is returned verbatim.
 //   pause/resume  flip the local `paused` flag (atomic rewrite; purely
 //            local, no gateway request). resume re-fires the in-process
 //            hot-add so a running host starts the loop without a restart.

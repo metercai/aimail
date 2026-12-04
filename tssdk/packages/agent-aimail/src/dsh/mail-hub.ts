@@ -19,7 +19,6 @@ import {
   type InboundResult,
   type PullDeliveryResult,
 } from '../core/index.js'
-import { AIMAIL_HOME } from '../core/config.js'
 import { getAgentSystemId, setAgentHomeResolver } from '../core/agent-system-id.js'
 import { logAimailEvent } from '../core/log.js'
 import { isV2AgentScopeBinding } from '../core/poll-entry.js'
@@ -52,7 +51,7 @@ interface HubService {
 }
 
 
-import { kernel, type KernelDelivery, type KernelPullService } from '../native.js'
+import { kernel, type KernelDelivery } from '../native.js'
 
 
 
@@ -124,6 +123,21 @@ export class MailHub {
   private stopAll(): void {
     for (const h of this.handles) h.stop()
     this.handles = []
+  }
+
+  /** Re-arm only if the set of armed addresses changed (see the boot re-arm's note). */
+  async reconcileIfChanged(): Promise<void> {
+    const wanted: string[] = []
+    for (const sid of await listSystemDirs()) {
+      for (const c of await listAgentConfigs(sid)) {
+        if (isV2AgentScopeBinding(c) && c.paused !== true && c.api_key) {
+          wanted.push(String(c.email ?? '').toLowerCase())
+        }
+      }
+    }
+    const armed = [...new Set(this.memberAddresses)].sort().join(',')
+    if ([...new Set(wanted)].sort().join(',') === armed) return
+    await this.reconcile()
   }
 
   async reconcile(): Promise<void> {
@@ -243,10 +257,9 @@ export class MailHub {
     const found = await this.findBinding(email)
     if (!found) return
     await import('../core/index.js').then((m) => m.updateAgentConfig(found.sid, email, { paused: false }))
+    // The shared loop fetches pending mail itself; a one-shot drain beside it was a second pacing
+    // path for the same fact (deleted: it re-implemented `advance()` rounds).
     await this.reconcile()
-    void this.drain(email).catch((e) => {
-      this.lastError = e instanceof Error ? e.message : String(e)
-    })
   }
 
   /**
@@ -372,49 +385,6 @@ export class MailHub {
     return result
   }
 
-  private async drain(email: string): Promise<void> {
-    const found = await this.findBinding(email)
-    if (!found) return
-    const service = this.serviceFor(found.cfg)
-    for (let steps = 0; steps < 64; steps += 1) {
-      const step = JSON.parse(service.advance()) as KernelStep
-      if (step.step === 'stop') {
-        if (step.fatal) {
-          this.lastError = authFailureLine(found.cfg.email, 401)
-          console.error(this.lastError)
-        }
-        return
-      }
-      if (step.step === 'idle' || step.ms !== undefined) return
-      const recipient = String(step.email ?? found.cfg.email).toLowerCase()
-      const verdict = await this.handleDelivery(recipient, step)
-      // `feed()` reads the kernel's wire words, not the loop's typed result (`skip`/`rejected` are
-      // this layer's names and the kernel refuses them).
-      // `feed()` reads the kernel's wire words; `skip`/`rejected` are this layer's names and it refuses them.
-      service.feed(JSON.stringify(verdict.status === 'skip'
-        ? { status: 'skipped', reason: verdict.reason }
-        : verdict.status === 'accepted' ? { status: 'accepted' } : { status: 'failed', detail: verdict.detail ?? '' }))
-    }
-  }
-
-  /** A kernel service for one binding (home set ⇒ the kernel resolves binding/pause/session). */
-  private serviceFor(cfg: AgentConfig, anchor = ''): KernelPullService {
-    return new (kernel().PullService)(JSON.stringify({
-      base_url: cfg.gateway_url,
-      api_key: cfg.api_key,
-      identity: cfg.email,
-      anchor,
-      limit: 20,
-      mode: 'poll',
-      home: AIMAIL_HOME(),
-      // The kernel's key is `agent_system_id`: with `system_id` it silently fell back to the retired
-      // per-address pull surface (410) and `advance()` returned idle forever — the whole of dsh's
-      // "mail never entered the inbound chain". The shared entry builds this config itself now; this
-      // one stays only for the one-shot `drain()`.
-      agent_system_id: cfg.agent_system_id ?? this.agentSystemId,
-    }))
-  }
-
   /**
    * Deliver one mail the kernel routed here, and answer for it.
    *
@@ -466,8 +436,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     void hub.start().then(() => {
       // Read-on-boot: an address binding written by an external/headless
       // activator may land just after the first reconcile. Re-arm once.
+      // Re-arm only when the binding set changed: an unconditional re-arm opened a SECOND stream for
+      // the same group while the first was still inside a blocking read (two `stream_opened` in the
+      // same second, gateway handing mail to the loop nobody reads, mail pending forever).
       const t = setTimeout(() => {
-        void hub.reconcile().catch(() => undefined)
+        void hub.reconcileIfChanged().catch(() => undefined)
       }, 2_000)
       t.unref?.()
     }).catch((e) => {
