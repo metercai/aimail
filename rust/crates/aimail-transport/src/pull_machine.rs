@@ -326,7 +326,12 @@ impl PullMachine {
                     return Vec::new();
                 };
                 if now_ms.saturating_sub(opened) >= STREAM_LIFE_SECS * 1_000 {
-                    // A stream is rotated before a proxy or a load balancer decides to cut it.
+                    // A stream is rotated before a proxy or a load balancer decides to cut it — and the
+                    // rotation is the ONLY chance to catch what the open stream did not push: the
+                    // gateway hands out a delivery on the stream it was inserted into, so anything
+                    // inserted after `stream_opened` is invisible until a fresh connection or a poll.
+                    // Without the Poll here the loop reopens a stream that reports `queued=0` and the
+                    // mail stays pending forever (measured: pending=1 while streams rotated every 21 s).
                     self.state.stream_opened_at = Some(now_ms);
                     return vec![
                         Effect::Sleep {
@@ -334,6 +339,7 @@ impl PullMachine {
                             why: "rotate",
                         },
                         Effect::OpenStream,
+                        Effect::Poll { limit: self.limit },
                     ];
                 }
                 Vec::new()
