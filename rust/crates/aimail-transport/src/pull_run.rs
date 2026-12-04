@@ -119,6 +119,11 @@ pub enum PollAnswer {
         /// The gateway rejected the key.
         auth: bool,
     },
+    /// Another client id holds this key's slot: wait out its lease, do not back off blindly.
+    Occupied {
+        /// How long the slot policy says to wait before trying again.
+        wait_ms: u64,
+    },
 }
 
 /// One delivery, payload included.
@@ -248,6 +253,9 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     PollAnswer::Empty => {
                         next.extend(machine.on(Event::PollEmpty, control.monotonic_ms()))
                     }
+                    PollAnswer::Occupied { wait_ms } => next.extend(
+                        machine.on(Event::SlotOccupied { wait_ms }, control.monotonic_ms()),
+                    ),
                     PollAnswer::Failed { reason, auth } => next.extend(
                         machine.on(Event::PollFailed { reason, auth }, control.monotonic_ms()),
                     ),

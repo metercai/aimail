@@ -98,6 +98,11 @@ pub enum Event {
         /// Milliseconds on the monotonic clock.
         monotonic_ms: u64,
     },
+    /// The key's slot is held by another client id (409): wait the lease, keep the failure streak.
+    SlotOccupied {
+        /// The slot policy's wait, in milliseconds.
+        wait_ms: u64,
+    },
     /// A poll round came back empty.
     PollEmpty,
     /// A poll round delivered `mails` deliveries.
@@ -258,6 +263,13 @@ impl PullMachine {
             Event::PingTimeout => self.stream_lost("ping timeout"),
             Event::Tick { monotonic_ms } => self.tick(monotonic_ms),
             Event::PollEmpty => self.poll_round(0, now_ms),
+            // C1.7: the slot is a lease, not a broken link. Sleeping the policy's wait keeps
+            // `poll_failures` clean (an exponential backoff capped at 300 s would retry *before* the
+            // 600 s stream lease it has to outlast).
+            Event::SlotOccupied { wait_ms } => vec![Effect::Sleep {
+                ms: wait_ms,
+                why: "slot",
+            }],
             Event::PollDelivered { mails } => self.poll_round(mails, now_ms),
             Event::PollFailed { reason, auth } => self.poll_failed(&reason, auth),
             Event::Stop => self.stop(false, "stopped"),

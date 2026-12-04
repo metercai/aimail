@@ -1415,6 +1415,11 @@ impl<L: Link> PullService<L> {
                         let now = self.now_ms();
                         self.pending.extend(self.machine.on(Event::PollEmpty, now));
                     }
+                    PollAnswer::Occupied { wait_ms } => {
+                        let now = self.now_ms();
+                        self.pending
+                            .extend(self.machine.on(Event::SlotOccupied { wait_ms }, now));
+                    }
                     PollAnswer::Failed { reason, auth } => {
                         if !auth {
                             self.stats.round_errors = self.stats.round_errors.saturating_add(1);
@@ -1772,6 +1777,14 @@ impl Link for HttpLink {
             &self.headers("POST", self.config.pending_path(), &bytes),
         );
         if reply.status != 200 {
+            if reply.is_slot_occupied() {
+                // 409: another client id holds this key's slot. The wait is the policy's, not the
+                // backoff's — C1.7 says wait out the lease.
+                return PollAnswer::Occupied {
+                    wait_ms: crate::slot::takeover_wait_secs(crate::slot::Transport::Poll, None)
+                        * 1_000,
+                };
+            }
             return PollAnswer::Failed {
                 reason: reply
                     .error
