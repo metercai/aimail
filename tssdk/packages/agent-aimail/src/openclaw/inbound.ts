@@ -378,7 +378,14 @@ export async function deliverInbound(
       ...(workspace.path ? { workspacePath: workspace.path } : {}),
     }).catch(() => {})
   }
-  return { status: out.status, detail: out.detail, ok: out.status === 'delivered' }
+  return {
+    status: out.status,
+    detail: out.detail,
+    ok: out.status === 'delivered',
+    // The kernel writes the thread edge from THIS field (bindings: `text("session_id")`), and only
+    // `mail/meta` carried it before — the two paths do not merge, so S8 saw moved:false / edge:''.
+    ...(out.status === 'delivered' && sessionKey ? { session_id: sessionKey } : {}),
+  }
 }
 
 /**
