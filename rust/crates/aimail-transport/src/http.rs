@@ -590,9 +590,10 @@ mod tests {
         assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
-    /// C1.8: the host starts ONE poll service per gateway (design §6.0), so a single process may hold
-    /// several clients at once. They must all present the SAME client id — two services on one key with
-    /// two ids would fight for the gateway's single slot (409) for no reason.
+    /// C1.8: the client id belongs to the PROCESS, not to a poll service. A host runs one service per
+    /// gateway (design §6.0), so several clients coexist; different gateways are different
+    /// destinations and do not contend, but every one of them — and every reconnect on the same
+    /// gateway — must present the same id, or C1.2/C1.3 continuity turns into a 409.
     #[test]
     fn every_client_in_one_process_shares_the_same_id() {
         let a = HttpConfig::new("https://gw-a.test").client_id.clone();
