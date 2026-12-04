@@ -91,6 +91,8 @@ pub enum Event {
     },
     /// No ping within the ping window.
     PingTimeout,
+    /// The client closed the stream at its own max life: rotate without counting a failure.
+    StreamRotated,
     /// The stream has been open this long (monotonic ms) — drives rotation.
     Tick {
         /// Milliseconds on the monotonic clock.
@@ -247,6 +249,12 @@ impl PullMachine {
             Event::StreamAccepted => self.stream_accepted(now_ms),
             Event::StreamFrame { mails } => self.stream_frame(mails),
             Event::StreamDropped { reason } => self.stream_lost(&reason),
+            // A rotation is what the client asked for: reopen (and catch up with one poll) but do not
+            // touch `stream_failures`, or three healthy rotations would demote a working stream.
+            Event::StreamRotated => {
+                self.state.stream_opened_at = Some(now_ms);
+                vec![Effect::OpenStream, Effect::Poll { limit: self.limit }]
+            }
             Event::PingTimeout => self.stream_lost("ping timeout"),
             Event::Tick { monotonic_ms } => self.tick(monotonic_ms),
             Event::PollEmpty => self.poll_round(0, now_ms),

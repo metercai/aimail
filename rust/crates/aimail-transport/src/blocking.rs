@@ -145,6 +145,8 @@ pub enum Chunk {
     Data(Vec<u8>),
     /// The server closed the stream.
     Closed,
+    /// The client's own max life for this connection was reached (a rotation, not a failure).
+    Expired,
     /// No data inside the idle budget (a dead or buffering link).
     Stalled,
     /// The connection failed mid-stream.
@@ -158,8 +160,9 @@ pub fn next_chunk(runtime_stream: &mut StreamResponse) -> Chunk {
     };
     runtime.block_on(async {
         match runtime_stream.read_chunk().await {
-            Ok(Some(chunk)) => Chunk::Data(chunk),
-            Ok(None) => Chunk::Closed,
+            Ok(crate::http::ChunkOutcome::Data(chunk)) => Chunk::Data(chunk),
+            Ok(crate::http::ChunkOutcome::End) => Chunk::Closed,
+            Ok(crate::http::ChunkOutcome::Expired) => Chunk::Expired,
             Err(error) if error.is_timeout() => Chunk::Stalled,
             Err(error) => Chunk::Failed(error.to_string()),
         }

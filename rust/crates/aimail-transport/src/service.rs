@@ -839,6 +839,7 @@ impl<L: Link> PullService<L> {
                         }
                         Frame::Ping => Event::StreamFrame { mails: 0 },
                         Frame::Closed { reason } => Event::StreamDropped { reason },
+                        Frame::Rotated => Event::StreamRotated,
                         Frame::PingTimeout => Event::PingTimeout,
                     };
                     let now = self.now_ms();
@@ -1727,6 +1728,14 @@ impl Link for HttpLink {
                             }
                         }
                     }
+                }
+                Chunk::Expired => {
+                    // The connection reached the age we gave it: close it and reopen WITHOUT counting
+                    // a failure (that is the difference between a rotation and a broken link).
+                    if let Ok(mut slot) = self.stream.lock() {
+                        *slot = None;
+                    }
+                    return Frame::Rotated;
                 }
                 Chunk::Closed => {
                     if let Ok(mut slot) = self.stream.lock() {

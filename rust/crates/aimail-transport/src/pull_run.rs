@@ -96,6 +96,8 @@ pub enum Frame {
         /// Why.
         reason: String,
     },
+    /// The connection reached the life the client gave it: rotate, do not count a failure.
+    Rotated,
     /// No ping within the window.
     PingTimeout,
 }
@@ -300,6 +302,7 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     }
                     Frame::Ping => Event::StreamFrame { mails: 0 },
                     Frame::Closed { reason } => Event::StreamDropped { reason },
+                    Frame::Rotated => Event::StreamRotated,
                     Frame::PingTimeout => Event::PingTimeout,
                 };
                 let effects = machine.on(event, control.monotonic_ms());

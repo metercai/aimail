@@ -49,6 +49,18 @@ pub const STREAM_READ_TIMEOUT_MS: u64 = 90_000;
 /// connection is the only way to see new mail.
 pub const STREAM_LIFE_MS: u64 = 20_000;
 
+/// One read from an open stream. `Expired` exists so a healthy rotation is not mistaken for a broken
+/// link: the caller reconnects without counting a failure.
+#[derive(Debug)]
+pub enum ChunkOutcome {
+    /// Bytes (possibly several SSE frames).
+    Data(Vec<u8>),
+    /// The server ended the body.
+    End,
+    /// This connection reached the life the client gave it.
+    Expired,
+}
+
 /// How the client was configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpConfig {
@@ -411,28 +423,30 @@ impl StreamResponse {
 
     /// The next chunk, or `None` at end of stream.
     pub async fn next_chunk(&mut self) -> Option<Vec<u8>> {
-        self.read_chunk().await.ok().flatten()
+        match self.read_chunk().await {
+            Ok(ChunkOutcome::Data(bytes)) => Some(bytes),
+            _ => None,
+        }
     }
 
     /// The next chunk with the reason when it does not arrive: `Ok(None)` is a close, `Err` is a stall
     /// (`is_timeout`) or a reset. The pull loop tells those three apart, so the reader does too.
-    pub async fn read_chunk(&mut self) -> Result<Option<Vec<u8>>, reqwest::Error> {
+    pub async fn read_chunk(&mut self) -> Result<ChunkOutcome, reqwest::Error> {
         let remaining = self
             .deadline
             .saturating_duration_since(std::time::Instant::now());
         if remaining.is_zero() {
-            // Life over: report end-of-stream so the loop rotates and reconnects. `None` (not an
-            // error) is the honest answer — nothing failed, this connection is simply finished.
-            return Ok(None);
+            // Life over = ROTATION, not a failure (see `ChunkOutcome`).
+            return Ok(ChunkOutcome::Expired);
         }
         // Bound the WAIT, not just the check: an SSE heartbeat does not necessarily surface as a
         // chunk (the transport may buffer it), so a loop that only notices the deadline between
         // chunks can sit here past its own life — measured: no reconnect 60 s after the last open
         // while the connection stayed alive on heartbeats.
         match tokio::time::timeout(remaining, self.response.chunk()).await {
-            Err(_elapsed) => Ok(None),
-            Ok(Ok(Some(chunk))) => Ok(Some(chunk.to_vec())),
-            Ok(Ok(None)) => Ok(None),
+            Err(_elapsed) => Ok(ChunkOutcome::Expired),
+            Ok(Ok(Some(chunk))) => Ok(ChunkOutcome::Data(chunk.to_vec())),
+            Ok(Ok(None)) => Ok(ChunkOutcome::End),
             Ok(Err(error)) => Err(error),
         }
     }
