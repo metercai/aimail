@@ -35,6 +35,30 @@ from s7_drive import log, mtimes, settle, snap, wait_ack  # noqa: E402
 FOREIGN_ANCHOR = "/work/foreign-anchor"
 
 
+def _rewrite_anchor_edges(pattern: str, foreign: str) -> int:
+    """Point every thread edge at `foreign`, keeping its session_id (that session stays alive)."""
+    hits = 0
+    for f in glob.glob(pattern):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except Exception as e:  # noqa: BLE001
+            log("thread-edge unreadable: %s (%s)" % (f, e))
+            continue
+        if not d.get("session_id") and not d.get("anchor"):
+            continue
+        d["anchor"] = foreign
+        d["workspace_path"] = foreign
+        try:
+            json.dump(d, open(f, "w", encoding="utf-8"), indent=2)
+            hits += 1
+            log("thread-edge %s: root=%s anchor -> %s" % (os.path.basename(f), d.get("root"), foreign))
+        except Exception as e:  # noqa: BLE001
+            log("thread-edge rewrite failed: %s (%s)" % (f, e))
+    if hits == 0:
+        log("thread-edge probe: 0 file(s) matching %s" % pattern)
+    return hits
+
+
 def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float = 0.0) -> int:
     """Rewrite the thread pointer's space, keeping its session_id (that session stays alive).
 
@@ -74,6 +98,16 @@ def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float
     # pysdk keeps the same fact in its own edge record ({aimail_dir}/anchor/<xx>/<hash>.json,
     # v2/thread.py): one anchor per thread root. Same setup, different layout — the driver must not
     # assume one SDK's file shape (that assumption is what left deerflow's C16 unprovable).
+    # The KERNEL's edge file — the one it actually reads (`ThreadLedger::thread_edge_path`:
+    # `<address>/anchor/<xx>/<sha256(root)>.json`, a sibling of `mail/`, NOT under it). The globs
+    # below used to look only inside `mail/`, so on a kernel-era host the probe rewrote nothing and
+    # C16 could never be set up (openclaw: dispatch line carried no `anchor` key at all).
+    pattern_kernel = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "anchor",
+                                  "*", "*.json")
+    hits_kernel = _rewrite_anchor_edges(pattern_kernel, foreign)
+    if hits_kernel:
+        return hits_kernel
+
     pattern2 = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "mail", "anchor",
                             "*", "*.json")
     files2 = glob.glob(pattern2)

@@ -101,6 +101,11 @@ host_journey() {
       printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC" "$AH" "$GWURL" >> /tmp/prompts.txt
       if [ -n "$AH2" ] && [ -n "$AC2" ]; then
         printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
+        # Same reasoning as pause/unbind below: a turn that answers without dispatching leaves the
+        # second mailbox unbound and S4 red for a reason that has nothing to do with the SDK
+        # (measured 2026-12-04: max_bindings=1 and no tool call in act.log). bind is idempotent
+        # (`already_bound`), so a retry prompt is harmless.
+        printf "If the previous aimail_address bind did not run, call it now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
       fi
       if [ "${LIFECYCLE:-0}" = "1" ]; then
         # The queue runs in one session, so a turn that answers without calling the tool cannot be
