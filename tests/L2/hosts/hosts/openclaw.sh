@@ -81,15 +81,16 @@ PY
       # A turn is judged by the effect it produces (a binding lands, the address pauses, the binding
       # goes away) — not the CLI exiting. `openclaw agent --local` does NOT exit after the tool call:
       # measured 2026-11-29, the bind turn ran until `timeout 420` killed it (422 s of a 488 s cell)
-      # while the binding file had appeared long before. So the turn is run in the background and
-      # killed the moment its effect is observable; the 420 s budget stays as the upper bound for a
-      # turn that produces nothing (then the bounded retries record why).
+      # while the binding had appeared long before. So the turn runs in the background and is killed
+      # the moment its effect is observable — the timeout is an UPPER BOUND, not a wait. 90 s was
+      # measured to cut a turn that was still working (turn_done ms=95000, binding missing); 420 s
+      # made a genuinely stuck turn cost 7 minutes. 240 s is the compromise.
       _turn() {
         local _msg="$1" _when="${2:-}"
         _ph turn_start "$(echo "$_msg" | cut -c1-40 | tr " " "_")"
         local _ts; _ts=$(date +%s)
         pkill -f "openclaw gateway" 2>/dev/null; sleep 2
-        timeout 90 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
+        timeout 240 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
         local _pid=$! _i=0
         if [ -n "$_when" ]; then
           while [ "$_i" -lt 210 ]; do
