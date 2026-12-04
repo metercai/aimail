@@ -67,6 +67,12 @@ def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float
     the next, which flipped the whole case between GAP ("scenario never set up") and a real verdict.
     So wait (bounded) for the thread pointer to appear before deciding the scenario is absent.
     """
+    pattern_kernel = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "anchor",
+                                  "*", "*.json")
+    hits_kernel = _rewrite_anchor_edges(pattern_kernel, foreign)
+    if hits_kernel:
+        return hits_kernel
+
     pattern = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*",
                            "mail", "meta", "*", "*.json")
     hits = 0
@@ -98,16 +104,11 @@ def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float
     # pysdk keeps the same fact in its own edge record ({aimail_dir}/anchor/<xx>/<hash>.json,
     # v2/thread.py): one anchor per thread root. Same setup, different layout — the driver must not
     # assume one SDK's file shape (that assumption is what left deerflow's C16 unprovable).
-    # The KERNEL's edge file — the one it actually reads (`ThreadLedger::thread_edge_path`:
+    # FIRST the KERNEL's edge file — the one it actually reads (`ThreadLedger::thread_edge_path`:
     # `<address>/anchor/<xx>/<sha256(root)>.json`, a sibling of `mail/`, NOT under it). The globs
-    # below used to look only inside `mail/`, so on a kernel-era host the probe rewrote nothing and
-    # C16 could never be set up (openclaw: dispatch line carried no `anchor` key at all).
-    pattern_kernel = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "anchor",
-                                  "*", "*.json")
-    hits_kernel = _rewrite_anchor_edges(pattern_kernel, foreign)
-    if hits_kernel:
-        return hits_kernel
-
+    # below used to look only inside `mail/`, so on a kernel-era host the probe rewrote the wrong file
+    # (openclaw: 10 rewrites of `mail/meta/*.json`, yet no `anchor` key on any dispatch line). Order
+    # matters: the legacy `mail/meta` glob is tried only when this layout is absent.
     pattern2 = os.path.join(os.path.expanduser(aimail_home), "systems", "*", "*", "mail", "anchor",
                             "*", "*.json")
     files2 = glob.glob(pattern2)
