@@ -443,7 +443,21 @@ impl Router for LocalRouter {
                 has_anchor: !self.service.anchor.is_empty(),
                 current_anchor: self.service.anchor.clone(),
                 direct: Some(direct),
-                edge: aimail_route::EdgeState::None,
+                edge: match store.read_thread_edge(&root) {
+                    // The recorded edge is what says the thread was anchored elsewhere: reading it and
+                    // hardcoding EdgeState::None are the difference between a re-rank and a silent one
+                    // (measured 2026-12-04: S8 saw no `anchor-moved` marker on any host).
+                    None => aimail_route::EdgeState::None,
+                    Some(edge) if edge.anchor.is_empty() || edge.anchor == self.service.anchor => {
+                        aimail_route::EdgeState::Followup {
+                            session_id: edge.session_id,
+                        }
+                    }
+                    Some(edge) => aimail_route::EdgeState::AnchorMoved {
+                        session_id: edge.session_id,
+                        from_anchor: edge.anchor,
+                    },
+                },
                 session_alive: None,
             });
             match decision {
