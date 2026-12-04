@@ -30,6 +30,7 @@ from aimail_mcp_server import TOOLS  # noqa: E402
 
 REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "SKILL.md"
 SID = "shared_addr_abc123"
+ASID = "asid_agent_level_0001"  # ONE grouped pull entry: one stream per (AgentSystemId, gateway)
 ADDR = "agent.demo@example.test"
 
 PULL_ENVS = ("AIMAIL_PULL", "AIMAIL_PULL_INTERVAL_MS", "AIMAIL_PULL_LIMIT",
@@ -48,6 +49,7 @@ def clean_env(monkeypatch, tmp_path):
     saved_env = {k: os.environ.get(k) for k in
                  ("AIMAIL_AGENT_EMAIL", "AIMAIL_AGENT_ID", "AIMAIL_SYSTEM_ID")}
     base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = None, None
+    monkeypatch.setattr(A._asid, "get_agent_system_id", lambda *_a, **_k: ASID, raising=False)
     yield
     base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = saved
     for k, v in saved_env.items():
@@ -57,9 +59,22 @@ def clean_env(monkeypatch, tmp_path):
             os.environ[k] = v
 
 
+def _wait_until(pred, timeout=2.0):
+    """The pull loop runs in its own thread: wait for the fact, do not race it."""
+    import time as _time
+    _d = _time.monotonic() + timeout
+    while _time.monotonic() < _d:
+        if pred():
+            return True
+        _time.sleep(0.01)
+    return bool(pred())
+
+
 def _binding(sid: str, addr: str, **over) -> dict:
     cfg = {"agent_id": addr.split("@")[0], "system_id": sid, "email": addr,
-           "api_key": "raw-agent-key", "gateway_url": "http://127.0.0.1:1"}
+           "api_key": "raw-agent-key", "gateway_url": "http://127.0.0.1:1",
+           "agent_system_id": ASID, "binding_source": "activate-address-code",
+           "activated_at": "2026-12-04T00:00:00Z"}
     cfg.update(over)
     p = base.aimail_home() / "systems" / sid / addr / contract.BINDING_FILE
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +89,7 @@ class FakeClient:
         self.feed = feed
         self.seen = []
 
-    def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None):
+    def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None, mode=None):
         self.seen.append({"interval": interval, "limit": limit})
         if self.feed is not None:
             on_email(self.feed)
@@ -125,7 +140,7 @@ def test_start_agent_level_hands_the_kernel_payload_to_the_host(monkeypatch):
     cfg = _binding(SID, ADDR)
     got = {}
 
-    client = FakeClient(feed={"body": {"subject": "hi"}, "headers": {"x": "1"}})
+    client = FakeClient(feed={"id": 1, "email": ADDR, "body": {"subject": "hi"}, "headers": {"x": "1"}})
 
     rt = A.start_agent_level(
         on_agent=lambda enriched, cfg, mail: got.update(enriched=enriched, mail=mail),
@@ -135,6 +150,7 @@ def test_start_agent_level_hands_the_kernel_payload_to_the_host(monkeypatch):
     assert len(rt["handles"]) == 1
     assert [t["name"] for t in rt["tools"]] == [t["name"] for t in A.agent_toolset()]
     # The payload arrives as the kernel produced it: the host enriches nothing.
+    assert _wait_until(lambda: "enriched" in got), "the grouped loop delivered nothing"
     assert got["enriched"] == {"subject": "hi"}
     # activation-grade context injection, so module-level tools work
     assert base._load_profile_config() == cfg
@@ -174,7 +190,7 @@ class _HotAddClient:
     def __init__(self):
         self.started = 0
 
-    def start_polling(self, cb, interval=30.0, limit=20, stop_event=None):
+    def start_polling(self, cb, interval=30.0, limit=20, stop_event=None, mode=None):
         self.started += 1
         while stop_event is not None and not stop_event.is_set():
             stop_event.wait(0.05)
@@ -195,6 +211,8 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
         "agent_id": "hotadd", "email": "hotadd@a1.local",
         "gateway_url": "http://127.0.0.1:1", "domain": "a1.local",
         "system_id": "shared_addr_a1", "api_key": "k", "scope": "agent",
+        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "activated_at": "2026-12-04T00:00:00Z",
     }
 
     client = _HotAddClient()
@@ -206,8 +224,8 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
     saved = base.save_agent_config("hotadd", cfg, cfg["system_id"])
     base._fire_binding_created(dict(cfg, config_path=str(saved)))
     assert len(rt["handles"]) == 1, "activation must hot-add the pull handle"
-    assert rt["handles"][0].email == cfg["email"]
-    assert client.started == 1
+    assert rt["handles"][0].email == "agent:%s" % ASID
+    assert _wait_until(lambda: client.started == 1)
 
     # idempotent: the same binding must not start a second loop
     base._fire_binding_created(dict(cfg, config_path=str(saved)))

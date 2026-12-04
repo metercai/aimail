@@ -140,36 +140,36 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
     # ONE entry, like the TS runtime: one stream per (AgentSystemId, Gateway), never per binding
     # (the per-address surface answers 410 since 2026-11-26; two loops over one group mis-route mail).
     asid = _asid.get_agent_system_id("")
+    # Addresses the current group covers. The handle's own label is `agent:<asid>` (one stream serves
+    # many addresses), so idempotency cannot be read off the handle: it is kept here.
+    armed_emails: set = set()
 
     def _reconcile(extra: Optional[dict] = None) -> None:
         _system_pull.stop_all(handles)
+        armed_emails.clear()
+        for _c in list(bindings) + ([extra] if extra else []):
+            _e = str(_c.get("email") or "").lower()
+            if _e:
+                armed_emails.add(_e)
         handles[:] = (_system_pull.start_reconcile(
             agent_system_id=asid, on_email=deliver, log=log,
+            client_for=pull_opts.get("client_for"), env=env, system_id=system_id or "",
         ) if asid else [])
-        if handles:
-            return
-        # Nothing grouped (no AgentSystemId): fall back to the per-address entry only so the retired
-        # surface stays visible instead of arming nothing silently.
-        seen = set()
-        for cfg in list(bindings) + ([extra] if extra else []):
-            if not base.is_agent_scope_binding(cfg):
-                continue
-            _email = str(cfg.get("email") or "").lower()
-            if _email in seen:  # the hook and the startup snapshot can name the same binding
-                continue
-            seen.add(_email)
-            h = base.start_agent_pull_entry(cfg, on_email=deliver, env=env, log=log, **pull_opts)
-            if h is not None:
-                handles.append(h)
+        if not handles:
+            # ONE entry, no second shape: a profile without an AgentSystemId has no pull surface left
+            # (the per-address one answers 410 and is gone), so say it instead of arming a loop that
+            # cannot deliver.
+            (log or (lambda _l: None))(
+                "[aimail-pull] no agent-scope binding — polling not started "
+                "(re-activate the address with an activation code)")
 
     def _start_for(cfg: dict) -> None:
         # Re-arm the group on any binding change (the entry groups; the host does not enumerate).
         # Idempotent: one activation can be reported twice, and a second arm would open a second stream.
         if not base.is_agent_scope_binding(cfg):
             return
-        _email = str(cfg.get("email") or "").lower()
-        if any(str(getattr(h, "email", "")).lower() == _email for h in handles):
-            return
+        if str(cfg.get("email") or "").lower() in armed_emails:
+            return  # already covered by the armed group (one activation can be reported twice)
         _reconcile(cfg)
 
     _reconcile()
