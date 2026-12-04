@@ -618,7 +618,9 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
-    home: AIMAIL_HOME(),
+    // Same home the binding lookup uses: the kernel writes snapshots, the thread edge (C16/C17) and the
+    // ledger there, so a profile that is not `~/.aimail` must be followed or the kernel records nothing.
+    home: lifecycleProfileDir() || AIMAIL_HOME(),
     limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
     interval_ms: Math.max(0, opts.intervalMs ?? 30_000),
     mode: opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV]),
@@ -902,11 +904,7 @@ export async function clearPointerIfEmailMatch(
 // ── profile-dir resolver (the pointer's owner) ────────────────────────────
 //
 // The discovery pointer belongs to the agent that EXECUTES the lifecycle
-// action ("in whose dialog it runs is whose pointer" — owner ruling
-// 2026-10-27). Resolution is automatic: the adapter layer injects a
-// resolver (parity with the Python `_PROFILE_DIR_RESOLVER`); the explicit
-// `profileHome` argument (legacy callers) wins when given. No resolver + no
-// explicit value => no pointer side effect.
+// The adapter injects the resolver (Python parity); an explicit home wins; neither ⇒ no pointer.
 
 let profileDirResolver: (() => string | undefined) | undefined
 
