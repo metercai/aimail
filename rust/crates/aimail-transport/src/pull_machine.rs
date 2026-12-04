@@ -51,8 +51,9 @@ pub const DEGRADE_AFTER_FAILURES: u32 = 3;
 /// Must be well under the gateway's own `life_s` (300 s) and under `MAX_STREAM_LIFE_SECS`: the
 /// gateway does not push a delivery inserted after the stream was opened, so the ONLY way new mail is
 /// seen is a fresh connection. 60 s kept the L2 delivery window honest while costing one reconnect a
-/// minute.
-pub const STREAM_LIFE_SECS: u64 = 60;
+/// 20 s: the delivery window in L2 is ~60 s, and the gateway never pushes a delivery inserted
+/// after the stream was opened, so anything slower shows up as "mail never entered the chain".
+pub const STREAM_LIFE_SECS: u64 = 20;
 
 /// How long polling may run before the stream is probed again.
 pub const REPROBE_AFTER_SECS: u64 = 600;

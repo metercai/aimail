@@ -217,14 +217,14 @@
         },
         {
           "kind": "tick",
-          "at_ms": 59000,
+          "at_ms": 19000,
           "expect": {
             "effects": []
           }
         },
         {
           "kind": "tick",
-          "at_ms": 60000,
+          "at_ms": 20000,
           "expect": {
             "effects": [
               "sleep",

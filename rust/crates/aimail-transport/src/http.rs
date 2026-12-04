@@ -47,7 +47,7 @@ pub const STREAM_READ_TIMEOUT_MS: u64 = 90_000;
 /// Deliberately under the gateway's `life_s` (300 s) and matched to the pull machine's rotation: the
 /// gateway never pushes a delivery that was inserted after the stream was opened, so a fresh
 /// connection is the only way to see new mail.
-pub const STREAM_LIFE_MS: u64 = 60_000;
+pub const STREAM_LIFE_MS: u64 = 20_000;
 
 /// How the client was configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
