@@ -1643,8 +1643,14 @@ fn signed_headers(
             headers.push(("X-Api-Signature".to_string(), signed.signature));
         }
     }
-    if !config.anchor.is_empty() {
-        headers.push(("X-Aimail-Anchor".to_string(), config.anchor.clone()));
+    // The claim is resolved HERE, per request, from the bindings on disk — not frozen at arm time.
+    // A gateway verifies the claim against every address of the AgentSystemId that has a registered
+    // anchor (§7.1), so an address activated after the connection was armed invalidated the whole
+    // stream: the refusal was indistinguishable from a dead key and the group stayed dead until a
+    // restart (measured: pending=1, zero acks, nothing written). Re-resolving costs one directory
+    // read per request and makes a stale claim impossible.
+    if let Some(claim) = resolved_claim(config) {
+        headers.push(("X-Aimail-Anchor".to_string(), claim));
     }
     if !config.agent_system_id.is_empty() {
         // The gateway authorizes the AgentSystemId per request; a leg without it is refused, so it is
@@ -2341,6 +2347,66 @@ impl Link for AnyLink {
             Self::Scripted(link) => link.ack(ids),
         }
     }
+}
+
+/// The `X-Aimail-Anchor` value for this request.
+///
+/// Rebuilt from the bindings on disk whenever the kernel knows where they live (`home` + the
+/// AgentSystemId); otherwise the caller's pre-built claim is used verbatim (a host that keeps its own
+/// layout). Rebuilding is what makes a newly activated address join the claim without re-arming.
+fn resolved_claim(config: &ServiceConfig) -> Option<String> {
+    // No home or no AgentSystemId ⇒ the caller's claim stands (a host that keeps its own layout).
+    let fallback = || {
+        if config.anchor.is_empty() {
+            None
+        } else {
+            Some(config.anchor.clone())
+        }
+    };
+    let Some(home) = config.home.as_ref() else {
+        return fallback();
+    };
+    let asid = config.agent_system_id.trim();
+    if asid.is_empty() {
+        return fallback();
+    }
+    let Ok(entries) = std::fs::read_dir(home.join("systems")) else {
+        return fallback();
+    };
+    let mut claims: Vec<(String, String)> = Vec::new();
+    for system in entries.flatten() {
+        let Ok(addresses) = std::fs::read_dir(system.path()) else {
+            continue;
+        };
+        for address in addresses.flatten() {
+            let binding = address.path().join(aimail_contract::naming::BINDING_FILE);
+            let Ok(bytes) = std::fs::read(&binding) else {
+                continue;
+            };
+            let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
+                continue;
+            };
+            if document.text("agent_system_id").trim() != asid {
+                continue;
+            }
+            let email = document.text("email").trim().to_lowercase();
+            let anchor = document.text("workspace_path").trim().to_string();
+            if email.is_empty() || anchor.is_empty() {
+                continue;
+            }
+            let id = aimail_ident::anchor_id(&email, &anchor);
+            claims.push((email, id));
+        }
+    }
+    if claims.is_empty() {
+        return fallback();
+    }
+    claims.sort_by(|a, b| a.0.cmp(&b.0));
+    let pairs: Vec<(&str, &str)> = claims
+        .iter()
+        .map(|(e, h)| (e.as_str(), h.as_str()))
+        .collect();
+    Some(aimail_ident::anchor_header(pairs))
 }
 
 #[cfg(test)]
