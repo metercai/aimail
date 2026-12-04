@@ -1459,6 +1459,11 @@ impl<L: Link> PullService<L> {
 
     /// Close a round: ack what landed, then tell the machine how it went.
     fn finish_round(&mut self, owed: Owed) {
+        // What the machine must hear is what LANDED, not what was offered. A round whose deliveries
+        // were all skipped (paused/foreign address) offered mail but landed none; reporting it as
+        // "busy" makes the machine skip its own interval and re-poll at network speed forever (§8.2
+        // requires an interval on the poll leg, §8.3 keeps the mail pending for the next round).
+        let landed = u32::try_from(self.landed.len()).unwrap_or(u32::MAX) as usize;
         if !self.landed.is_empty() {
             let ids = std::mem::take(&mut self.landed);
             for chunk in ids.chunks(500) {
@@ -1490,8 +1495,8 @@ impl<L: Link> PullService<L> {
             }
         }
         let event = match owed {
-            Owed::Poll(mails) => Event::PollDelivered { mails },
-            Owed::Frame(mails) => Event::StreamFrame { mails },
+            Owed::Poll(_) => Event::PollDelivered { mails: landed },
+            Owed::Frame(_) => Event::StreamFrame { mails: landed },
         };
         let now = self.now_ms();
         self.pending.extend(self.machine.on(event, now));
