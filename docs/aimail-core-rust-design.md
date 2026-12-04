@@ -430,6 +430,34 @@ pub trait Confirm: Send + Sync {                   // F22（规范 §2.2：绑�
 
 ---
 
+### 6.0 分组与入口：关系在宿主侧，内核只管一条流（不变式）
+
+**规则（owner 2026-12-04，查证用）**：一个 `gw_url` 加上它应收的那一组绑定地址，对应**一个** poll
+服务；多个 `gw_url` 就有多个 poll 服务。**这个关系由宿主侧维护**，内核既不枚举也不分组。
+
+分工：
+
+| 谁 | 负责 |
+|---|---|
+| 宿主侧（ts `startAgentPull` / py `v2.system_pull.start_reconcile`） | 维护 `gw_url ↔ 绑定地址集`；每个网关起一个服务；把该组的地址集作为 §7.1 锚点认领交下去；收到负载后 **deliver 到对应 session**（mapping 也在宿主） |
+| 内核（`aimail-transport`） | 只管这一条 SSE-poll 长连接的状态机（probe → stream/poll → 轮转 → 退避 → auth-fatal/stop）与**入站预处理**；把加工后的裸负载交回 |
+
+由此得出的禁止项（出现即视为回归）：
+
+1. **一地址一个 poll 服务**（或"有 ASID 走分组、没 ASID 走按地址"这类两态入口）——py 侧的老
+   `start_agent_pull_entry(s)` 已按此删除；ts 侧只剩 `startAgentPull` 一个宿主可见入口。
+2. 宿主把"内核负责的事"再实现一遍（自建 `advance()/feed()` 循环、自己解析 SSE、自己渲染账行）。
+3. 内核侧出现"这台宿主有几个网关 / 该不该分组"的判断。
+
+**钉在哪（改代码前先看这两处，改坏了会红）**：
+- ts：`tssdk/packages/agent-aimail/test/core/v2-grouping.test.ts` —
+  `the host owns the grouping: one gw_url + its address set ⇒ ONE poll service`（3 绑定 / 2 网关 ⇒ 2 个 handle，
+  承载两个地址的网关仍是 1 个）；
+- py：`tests/L0/pysdk/test_address_lifecycle.py` —
+  `test_one_gateway_is_one_poll_service_and_two_gateways_are_two`，以及
+  `test_one_entry_arms_one_stream_for_the_bound_addresses`（入口只交 gw_url + 地址集 → 内核交付 → 宿主投递）、
+  `test_a_paused_address_is_skipped_and_the_group_keeps_streaming`（一个地址暂停不得杀掉整条流）。
+
 ## 6. 规范：投递主流程（内核对契约 §6–§9 的唯一实现）
 
 ```text
