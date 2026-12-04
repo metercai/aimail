@@ -425,10 +425,15 @@ impl StreamResponse {
             // error) is the honest answer — nothing failed, this connection is simply finished.
             return Ok(None);
         }
-        match self.response.chunk().await {
-            Ok(Some(chunk)) => Ok(Some(chunk.to_vec())),
-            Ok(None) => Ok(None),
-            Err(error) => Err(error),
+        // Bound the WAIT, not just the check: an SSE heartbeat does not necessarily surface as a
+        // chunk (the transport may buffer it), so a loop that only notices the deadline between
+        // chunks can sit here past its own life — measured: no reconnect 60 s after the last open
+        // while the connection stayed alive on heartbeats.
+        match tokio::time::timeout(remaining, self.response.chunk()).await {
+            Err(_elapsed) => Ok(None),
+            Ok(Ok(Some(chunk))) => Ok(Some(chunk.to_vec())),
+            Ok(Ok(None)) => Ok(None),
+            Ok(Err(error)) => Err(error),
         }
     }
 }
