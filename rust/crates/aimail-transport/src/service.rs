@@ -1205,11 +1205,22 @@ impl<L: Link> PullService<L> {
 
         let ctx = aimail_preprocess::enrich::build_ctx(payload, &self.config.host_context);
         let hit = aimail_preprocess::prompt_chain::classify(payload, headers);
+        // The MAILBOX, not the persona: the address-level override lives at
+        // `systems/<sid>/<dir_name(address)>/role_prompt`, so a persona there searched a directory that
+        // is never a mailbox and the override was silently ignored.
+        let mailbox = {
+            let resolved = text(payload, "my_aimail_addr");
+            if resolved.is_empty() {
+                self.config.identity.clone()
+            } else {
+                resolved
+            }
+        };
         let role_prompt = if let Some(home) = self.config.home.clone() {
             let lookup = aimail_preprocess::roles::read_role(
                 &home,
                 &self.config.system_id,
-                &address.persona,
+                &mailbox,
                 // The FILE name, not the ledger token: the tokens are `role-calibrator`/`board`/
                 // `gateway-header` while the files are `role_calibrator.md`/`<board_role>.md`/
                 // `<role>.md`, so passing the token silently loaded nothing (a miss is deliberately
