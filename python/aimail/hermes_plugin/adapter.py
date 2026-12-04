@@ -86,9 +86,9 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             return True
 
         async def disconnect(self) -> None:
-            runtime = self.runtime
-            if runtime is not None:
-                runtime.stop()
+            # The pull service belongs to the process, not to a connection: stopping it here left no
+            # subscriber after the session ended, so mail inserted later sat in the queue unread
+            # (measured 2026-12-04: last `event: stream` 07:28, probe queued 07:42, never delivered).
             self._loop = None
             # Host API: `_mark_connected(*, listener_base=None)` takes no positional flag and
             # `_mark_disconnected()` is the counterpart. Passing `False` raised
