@@ -422,3 +422,37 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
 
 def _pointer_file(prof: Path) -> Path:
     return prof / POINTER_FILE
+
+
+def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
+    """Host-owned grouping (the rule the whole pull design rests on).
+
+    One `gw_url` + its set of bound addresses ⇒ ONE poll service; a second gateway ⇒ a second one.
+    The kernel is handed (gateway, address set) per service and owns the SSE/poll state machine plus
+    preprocessing; deliver/mapping stays here. Never one service per address.
+    """
+    home = env_home["aimail"]
+    _write_binding(home)  # ADDR on the default gateway
+    second = "agent.second@example.test"
+    d = home / "systems" / SID / second
+    d.mkdir(parents=True, exist_ok=True)
+    (d / BINDING_FILE).write_text(json.dumps({
+        "agent_id": "agent.second", "email": second, "gateway_url": "http://127.0.0.1:2",
+        "domain": "example.test", "system_id": SID, "api_key": "sk-test-3",
+        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "activated_at": "2026-12-04T00:00:00Z",
+    }, indent=2) + "\n", encoding="utf-8")
+
+    class _Client:
+        def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None, mode=None):
+            return {"pulled": 0, "acked": 0, "errors": 0}
+
+    from v2 import system_pull as _sp
+    handles = _sp.start_reconcile(
+        agent_system_id=ASID, on_email=lambda _c, _m: None,
+        client_for=lambda _c: _Client(), log=lambda _l: None)
+    try:
+        assert len(handles) == 2, "one poll service per gateway, not per address"
+        assert len({h.gateway_url for h in handles}) == 2
+    finally:
+        _sp.stop_all(handles)

@@ -158,6 +158,31 @@ afterEach(async () => {
   await fs.rm(home, { recursive: true, force: true })
 })
 
+describe('the host owns the grouping: one gw_url + its address set ⇒ ONE poll service', () => {
+  it('two gateways ⇒ two services; one gateway with N addresses ⇒ one service', async () => {
+    // The rule the whole pull design rests on: the HOST keeps the (gw_url → address set) relation and
+    // starts one poll service per gateway. Two gateways therefore mean two services, and two addresses
+    // on the SAME gateway share one — never one service per address.
+    const gwA = GW
+    const gwB = 'http://127.0.0.1:2'
+    const handles = await startAgentSystemGroups(
+      [
+        v2('a1@e2e.local', { gateway_url: gwA }),
+        v2('a2@e2e.local', { gateway_url: gwA }),
+        v2('b1@e2e.local', { gateway_url: gwB }),
+      ],
+      { onEmail: () => undefined, env: {}, log: () => undefined },
+    )
+    try {
+      expect(handles).toHaveLength(2)
+      expect(new Set(handles.map((h) => h.gatewayUrl))).toEqual(new Set([gwA, gwB]))
+      expect(handles.filter((h) => h.gatewayUrl === gwA)).toHaveLength(1)
+    } finally {
+      for (const h of handles) h.stop()
+    }
+  })
+})
+
 describe('§6.7 core — A\' grouping + typed skip + auth fatal', () => {
   it('#1 AIMAIL_PULL=0 ⇒ 0 stream + audit (grouping path)', async () => {
     await saveV2(v2('a@e2e.local'))
