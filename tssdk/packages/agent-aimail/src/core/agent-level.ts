@@ -165,14 +165,12 @@ export async function startAgentLevel(
       // the address the kernel just resolved.
       if (opts.onAgent) await opts.onAgent(mail.payload as EnrichedPayload, cfg, mail)
     })
-  const entryOpts: StartAgentPullEntryOptions = {
-    onEmail: deliver,
-    ...(opts.env !== undefined ? { env: opts.env } : {}),
-    ...(opts.overrides !== undefined ? { overrides: opts.overrides } : {}),
-    ...(opts.log !== undefined ? { log: opts.log } : {}),
-    ...(opts.clientFor !== undefined ? { clientFor: opts.clientFor } : {}),
-    ...(opts.serviceFor !== undefined ? { serviceFor: opts.serviceFor } : {}),
-  }
+  const entryOpts: StartAgentPullEntryOptions = { onEmail: deliver }
+  if (opts.env !== undefined) entryOpts.env = opts.env
+  if (opts.overrides !== undefined) entryOpts.overrides = opts.overrides
+  if (opts.log !== undefined) entryOpts.log = opts.log
+  if (opts.clientFor !== undefined) entryOpts.clientFor = opts.clientFor
+  if (opts.serviceFor !== undefined) entryOpts.serviceFor = opts.serviceFor
 
   const handles = await startAgentPull(entryOpts)
 

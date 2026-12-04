@@ -200,7 +200,6 @@ export class MailHub {
         // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
         // so a partial claim list is refused exactly like a missing one.
         members,
-        home: agentHome(), // profiles live here, not in ~/.aimail (wrong home ⇒ silent zero delivery)
         signal: this.ctrl.signal,
         // A rejected key must be visible: `done` swallows the auth fatal, so without this the stream
         // dies with no line at all (the deleted `startStream` printed one).
@@ -422,8 +421,11 @@ export class MailHub {
    * The kernel already resolved the address, the pause flag and the session, so this only does what a
    * host can: find the binding (its own store), refuse when there is no workspace, deliver, and report.
    */
-  /** Deliver one mail and answer in the KERNEL's vocabulary (`feed()` reads only
-   * `accepted`/`rejected`/`skip`; the hub used to answer `failed`/`skipped`). */
+  /**
+   * Deliver one mail the kernel routed here and answer in the KERNEL's vocabulary — `accepted`,
+   * `rejected`, or `skip` + reason. The hub used to answer `accepted`/`failed`/`skipped`: the same
+   * words in a different language, which `feed()` cannot read.
+   */
   private async handleDelivery(
     recipient: string,
     step: KernelStep,

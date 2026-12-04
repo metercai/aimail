@@ -451,13 +451,16 @@ export interface StartPollingOptions {
    * signal of their own lifecycle so no timer outlives the process.
    */
   signal?: AbortSignal
-  /** Auth-fatal callback: real status + streak on every rejection (the loop throws at AUTH_FATAL_STREAK). */
+  /**
+   * Auth-fatal callback (401/403). Called with the REAL status + the
+   * consecutive-failure streak on every auth rejection. The loop itself
+   * throws PullAuthError at AUTH_FATAL_STREAK; this hook lets the caller
+   * log a group-failure line as soon as the FIRST rejection happens
+   * (visibility before the loop is torn down).
+   */
   onAuthFailure?: (status: number, streak: number) => void
   /** Live stats object the caller can read while the loop runs (C3). */
   stats?: PollStats
-  /** Where this profile's bindings live (`~/.aimail` by default): the kernel resolves binding/pause/
-   * session from it, and a wrong home ends the loop silently — no delivery, no line. */
-  home?: string
 }
 
 /** Consecutive 401/403 failures before a pull loop goes fatal (PullAuthError). */
@@ -611,7 +614,7 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
-    home: opts.home ?? AIMAIL_HOME(),
+    home: AIMAIL_HOME(),
     limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
     interval_ms: Math.max(0, opts.intervalMs ?? 30_000),
     mode: opts.mode ?? parsePullMode(process.env[PULL_MODE_ENV]),
