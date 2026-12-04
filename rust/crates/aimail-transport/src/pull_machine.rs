@@ -291,9 +291,12 @@ impl PullMachine {
         self.state.mode = Mode::Stream;
         self.state.stream_failures = 0;
         self.state.stream_opened_at = Some(now_ms);
-        // Open, then catch up once through the pending leg: a delivery inserted before this stream
-        // existed is never replayed into it (the gateway hands a mail to the stream it arrived on).
-        vec![Effect::OpenStream, Effect::Poll { limit: self.limit }]
+        // Open only. A catch-up poll here was tried and reverted: the poll holds the loop (a long-poll
+        // is up to 50 s) while the freshly opened stream ages, so the stream was expired the moment it
+        // was read and the loop reopened — measured 38 `stream_opened` in 2.5 min instead of 8. The
+        // rotation (every STREAM_LIFE_MS) already polls, so the mail that arrives before an open is
+        // picked up then.
+        vec![Effect::OpenStream]
     }
 
     fn probe_rejected(&mut self, reason: &str, now_ms: u64) -> Vec<Effect> {
@@ -306,8 +309,7 @@ impl PullMachine {
     fn stream_accepted(&mut self, now_ms: u64) -> Vec<Effect> {
         self.state.mode = Mode::Stream;
         self.state.stream_opened_at = Some(now_ms);
-        // Same catch-up as the probe path: a reconnect must not lose what arrived in the gap.
-        vec![Effect::Poll { limit: self.limit }]
+        Vec::new()
     }
 
     fn stream_frame(&mut self, mails: usize) -> Vec<Effect> {
