@@ -587,8 +587,8 @@ class _GatewayClient:
                 "body": payload,
                 "session_id": step.get("session_id", ""),
                 "moved_from": step.get("moved_from") or "",
-                "resolution": step.get("resolution", ""),
-                "attachments": step.get("attachments") or [],
+                "moved_from_edge": step.get("moved_from_edge") or "",
+                "resolution": step.get("resolution", ""),"attachments": step.get("attachments") or [],
                 "attachments_md": step.get("attachments_md") or [],
             }
             verdict: dict

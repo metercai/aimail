@@ -355,7 +355,10 @@ export async function deliverInbound(
     sessionModeRequested: requestKey ? 'persistent' : 'isolated',
     sessionKeySource: source,
     routingWorkspace: workspace.path,
-    ...(delivery.resolution === 'anchor-moved' ? { anchor: 'anchor-moved' } : {}),
+    // C16: name the abandoned edge and anchor, not just the marker (both facts come from the kernel).
+    ...(delivery.resolution === 'anchor-moved'
+      ? { anchor: 'anchor-moved', anchorMovedEdge: delivery.movedFromEdge, anchorMovedFrom: delivery.movedFrom }
+      : {}),
     // Contract §16 C17 证明范围 / 附 E: this host's 200 means "queued", not "landed".
     deliveryConfirmation: 'admission-only',
     bindingAgentId: cfg.agent_id ?? '',

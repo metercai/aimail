@@ -347,6 +347,10 @@ pub struct DeliveryRoute {
     pub resolution: &'static str,
     /// The abandoned anchor, when the session was re-hung.
     pub moved_from: Option<String>,
+    /// The edge that was abandoned (`direct` / `thread`), so a host can label the re-hang: the
+    /// evidence line names the edge, and without it a host can only say "anchor-moved" — which is
+    /// what C16 refused (`edge='-'`).
+    pub moved_from_edge: Option<&'static str>,
 }
 
 /// A delivery that must not be delivered, and why.
@@ -451,6 +455,7 @@ impl Router for LocalRouter {
                         session_id,
                         resolution: "direct",
                         moved_from: None,
+                        moved_from_edge: None,
                     });
                 }
                 aimail_route::RouteDecision::New {
@@ -463,6 +468,7 @@ impl Router for LocalRouter {
                         session_id: fresh_session(),
                         resolution: "anchor-moved",
                         moved_from: Some(from),
+                        moved_from_edge: Some("direct"),
                     });
                 }
                 _ => {}
@@ -483,6 +489,7 @@ impl Router for LocalRouter {
             session_id: choice.session_id,
             resolution,
             moved_from,
+            moved_from_edge: matches!(resolution, "anchor-moved").then_some("thread"),
         })
     }
 }
@@ -552,6 +559,7 @@ impl Router for AllowAll {
             session_id: String::new(),
             resolution: "new",
             moved_from: None,
+            moved_from_edge: None,
         })
     }
 }

@@ -104,8 +104,13 @@ describe('inbound pipeline parity', () => {
     // its own tests and by `S7-route-e1` evidence. A host that reintroduces one fails here.
     for (const file of ['dsh/inbound.ts', 'openclaw/inbound.ts']) {
       const code = stripComments(read(file))
+      // `\banchorMoved\b` and not `anchorMoved`: the banned shape is the locally computed
+      // `anchorMoved: { edge, space }` object a host used to build by ranking edges itself. Writing
+      // the kernel's own `movedFromEdge`/`movedFrom` facts into the C16 marker is the opposite of
+      // ranking, so the field names (`anchorMovedEdge`/`anchorMovedFrom`) are allowed while the
+      // object name stays forbidden.
       expect(code, `${file} must not rank edges itself`).not.toMatch(
-        /anchorMoved|sessionExists\s*\(|previousSessionId/,
+        /\banchorMoved\b|sessionExists\s*\(|previousSessionId/,
       )
     }
     for (const gone of ['runtime/routing.ts', 'runtime/session-router.ts']) {

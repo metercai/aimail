@@ -1240,6 +1240,7 @@ impl PullService {
                     "session_id": route.session_id,
                     "resolution": route.resolution,
                     "moved_from": route.moved_from,
+                    "moved_from_edge": route.moved_from_edge,
                     "thread_root": route.thread_root,
                     "payload": envelope.payload,
                     "recipients_text": envelope.recipients_text,

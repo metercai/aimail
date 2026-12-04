@@ -130,13 +130,10 @@ export class MailHub {
     const wanted: string[] = []
     for (const sid of await listSystemDirs()) {
       for (const c of await listAgentConfigs(sid)) {
-        if (isV2AgentScopeBinding(c) && c.paused !== true && c.api_key) {
-          wanted.push(String(c.email ?? '').toLowerCase())
-        }
+        if (isV2AgentScopeBinding(c) && c.paused !== true && c.api_key) wanted.push(String(c.email ?? '').toLowerCase())
       }
     }
-    const armed = [...new Set(this.memberAddresses)].sort().join(',')
-    if ([...new Set(wanted)].sort().join(',') === armed) return
+    if ([...new Set(wanted)].sort().join(',') === [...new Set(this.memberAddresses)].sort().join(',')) return
     await this.reconcile()
   }
 
