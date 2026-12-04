@@ -42,6 +42,13 @@ pub const POLL_TIMEOUT_MS: u64 = 65_000;
 /// An SSE read is idle-tolerated far longer than a request: pings arrive every 30 s.
 pub const STREAM_READ_TIMEOUT_MS: u64 = 90_000;
 
+/// How long one SSE connection may live, heartbeats included.
+///
+/// Deliberately under the gateway's `life_s` (300 s) and matched to the pull machine's rotation: the
+/// gateway never pushes a delivery that was inserted after the stream was opened, so a fresh
+/// connection is the only way to see new mail.
+pub const STREAM_LIFE_MS: u64 = 60_000;
+
 /// How the client was configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpConfig {
@@ -361,7 +368,10 @@ impl HttpClient {
             .send()
             .await
             .map_err(|error| HttpError::Client(error.to_string()))?;
-        Ok(StreamResponse { response })
+        Ok(StreamResponse {
+            response,
+            deadline: std::time::Instant::now() + Duration::from_millis(STREAM_LIFE_MS),
+        })
     }
 }
 
@@ -369,6 +379,10 @@ impl HttpClient {
 #[derive(Debug)]
 pub struct StreamResponse {
     response: reqwest::Response,
+    /// Absolute end of this connection's life. A heartbeat resets every *idle* timer, so without an
+    /// absolute bound a stream could stay open forever while new deliveries (the gateway does not push
+    /// to an already-open aggregate stream) were never seen.
+    deadline: std::time::Instant,
 }
 
 impl StreamResponse {
@@ -403,6 +417,14 @@ impl StreamResponse {
     /// The next chunk with the reason when it does not arrive: `Ok(None)` is a close, `Err` is a stall
     /// (`is_timeout`) or a reset. The pull loop tells those three apart, so the reader does too.
     pub async fn read_chunk(&mut self) -> Result<Option<Vec<u8>>, reqwest::Error> {
+        let remaining = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            // Life over: report end-of-stream so the loop rotates and reconnects. `None` (not an
+            // error) is the honest answer — nothing failed, this connection is simply finished.
+            return Ok(None);
+        }
         match self.response.chunk().await {
             Ok(Some(chunk)) => Ok(Some(chunk.to_vec())),
             Ok(None) => Ok(None),
