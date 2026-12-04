@@ -205,10 +205,12 @@ export async function startAgentSystemGroups(
         live.errors = s.errors
         return
       }
-      // The pull settled with a failure value. An auth fatal means the GATEWAY rejected this
-      // group's key: that is the authoritative verdict on the binding's claims, so the members stop
-      // being armable in this process instead of being retried forever as "configured".
+      // `anchor-refused` = claim stale (re-arm); `auth-fatal` = key rejected (stop arming members).
       if (stats instanceof Error && stats.name === 'PullAuthError') {
+        if ((stats as { reason?: string }).reason === 'anchor-refused') {
+          log(`[aimail-pull] agent:${asid} gw=${rep.gateway_url}: anchor claim refused — re-arm with the current address set`)
+          return
+        }
         for (const m of members) {
           refuseBindingAfterGatewayRejection(m.email)
         }

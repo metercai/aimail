@@ -6,13 +6,6 @@
  *
  *   apply-address (web) → activation code arrives by email
  *     → `activateAddressCode` (public endpoint; the code IS the credential)
- *     → `activateAddressCodePersist` (same + register-isomorphic persistence)
- *     → `startPolling` pulls its own mail (agent-scope key)
- *
- * The persist step writes the same files the register path produces
- * (auto-bind.ts saveBinding: email/gateway_url/domain/system_id/api_key
- * + system_name/manager_address when known), so every consumer
- * (tools, preprocess, pull) works with zero changes.
  */
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
@@ -423,10 +416,15 @@ export type PullDeliveryResult =
  */
 export class PullAuthError extends Error {
   readonly status: number
-  constructor(status: number) {
-    super(`auth failure (${status}) — key rejected by the gateway`)
+  /** Kernel stop reason: `auth-fatal` (key rejected) vs `anchor-refused` (claim stale — re-arm). */
+  readonly reason: string
+  constructor(status: number, reason = 'auth-fatal') {
+    super(reason === 'anchor-refused'
+      ? 'anchor claim refused by the gateway — re-arm with the current address set'
+      : `auth failure (${status}) — key rejected by the gateway`)
     this.name = 'PullAuthError'
     this.status = status
+    this.reason = reason
   }
 }
 
@@ -560,9 +558,9 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
       if (step.fatal) {
         // The kernel decides that a rejected key ends the group; the SDK only reports it.
         opts.onAuthFailure?.(401, 1)
-        throw new PullAuthError(401)
+        throw new PullAuthError(401, String((step as { reason?: string }).reason ?? 'auth-fatal'))
       }
-      // Non-fatal stop: say the kernel's reason — a silent break looks like "still pulling".
+      // Non-fatal stop: say why (a silent break looks like "still pulling").
       opts.log?.(`[aimail-pull] loop ended: ${String((step as { reason?: string }).reason ?? 'stopped')}`)
       break
     }
@@ -618,8 +616,8 @@ function serviceConfig(client: RequestClient, opts: StartPollingOptions): string
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
-    // Same home the binding lookup uses: the kernel writes snapshots, the thread edge (C16/C17) and the
-    // ledger there, so a profile that is not `~/.aimail` must be followed or the kernel records nothing.
+    // The home the binding lookup uses: the kernel writes snapshots, the thread edge (C16/C17) and the
+    // ledger there — following `~/.aimail` instead makes it record nothing.
     home: lifecycleProfileDir() || AIMAIL_HOME(),
     limit: Math.max(1, Math.min(opts.limit ?? 20, 200)),
     interval_ms: Math.max(0, opts.intervalMs ?? 30_000),

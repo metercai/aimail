@@ -380,7 +380,16 @@ impl PullMachine {
     fn poll_failed(&mut self, reason: &str, auth: bool) -> Vec<Effect> {
         self.state.poll_failures = self.state.poll_failures.saturating_add(1);
         if auth {
-            // The gateway is the authority on the key: stop, and never report it as retryable.
+            // The gateway is the authority, but it is telling us WHICH authority failed:
+            //   * `anchor_*` — the claim we send no longer covers the group (an address was added or
+            //     moved after arm time). The key is fine; the host must re-arm with the current member
+            //     set, and treating it as a dead key would force a pointless re-activation.
+            //   * anything else — the key itself was rejected: stop, never retryable.
+            if reason.starts_with("anchor") {
+                // Static marker: the class is what the host acts on (re-arm), the exact gateway code
+                // stays in the gateway log.
+                return self.stop(true, "anchor-refused");
+            }
             return self.stop(true, "auth-fatal");
         }
         let backoff = self
