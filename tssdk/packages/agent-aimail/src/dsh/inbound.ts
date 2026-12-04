@@ -46,6 +46,12 @@ export interface InboundOutcome {
   status: string
   detail?: string | undefined
   /**
+   * The session the mail actually landed in. The kernel records the thread edge from this field
+   * (`text("session_id")` in the bindings): without it the edge is never written and the next mail
+   * in the same thread cannot be routed back.
+   */
+  session_id?: string | undefined
+  /**
    * Did the mail reach a dsh session? `false` ⇒ the pulled delivery must NOT be
    * acked (it re-pulls next round).
    */
@@ -179,7 +185,9 @@ export async function deliverInbound(
   // answers: a resume that fails is the probe, and the redirect is recorded with its reason.
   if (delivery.resolution === 'direct' || delivery.resolution === 'followup') {
     const delivered = await deliverTo(delivery.sessionId)
-    if (delivered) return delivered
+    // The host answers "that session is still there" by the attempt itself, so the outcome carries the
+    // id it resumed: the kernel records the edge from it.
+    if (delivered) return { ...delivered, session_id: delivered.session_id ?? delivery.sessionId }
     return await deliverFresh(`session-gone: ${delivery.sessionId} not resumable`)
   }
   if (env.allowCreate === false) {
@@ -301,6 +309,9 @@ export async function deliverInbound(
         status: note ? 'session_gone_redirected' : 'delivered',
         detail: `fresh session ${sessionId}${note ? ` — ${note}` : ''}`,
         ok: true,
+        // The id this host actually created: the kernel writes the edge from it, so a fresh session
+        // is recorded and the next mail in the thread can be routed back to it.
+        session_id: sessionId,
       }
       // QA T2-4: the downgrade must be readable from the dispatch log, not only from the outcome
       // object — the s7 driver greps it.

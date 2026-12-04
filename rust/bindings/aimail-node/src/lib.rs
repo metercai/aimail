@@ -1168,7 +1168,9 @@ impl PullService {
         eprintln!(
             "[aimail-report] session_id_present={} thread_root={}",
             !session.is_empty(),
-            self.last_route.as_ref().map_or("", |r| r.thread_root.as_str())
+            self.last_route
+                .as_ref()
+                .map_or("", |r| r.thread_root.as_str())
         );
         if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
             self.inner.record_session(&route, &session);
