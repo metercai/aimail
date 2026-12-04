@@ -71,6 +71,7 @@ PY
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "plugin install failed"; tail -8 /tmp/plugin.log; exit 3; }
       openclaw plugins enable agent-aimail --accept-capabilities >/tmp/enable.log 2>&1 || true
+      openclaw config set plugins.allow "[\"agent-aimail\"]" --json >>/tmp/enable.log 2>&1 || true
       fi
       _ph plugin_installed
       pkill -f "openclaw gateway" 2>/dev/null; sleep 2
@@ -88,7 +89,7 @@ PY
         _ph turn_start "$(echo "$_msg" | cut -c1-40 | tr " " "_")"
         local _ts; _ts=$(date +%s)
         pkill -f "openclaw gateway" 2>/dev/null; sleep 2
-        timeout 420 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
+        timeout 90 openclaw agent --local --message "$_msg" >/tmp/turn.log 2>&1 &
         local _pid=$! _i=0
         if [ -n "$_when" ]; then
           while [ "$_i" -lt 210 ]; do
@@ -328,6 +329,7 @@ PY
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "install failed"; tail -8 /tmp/plugin.log; exit 3; }
       openclaw plugins enable agent-aimail --accept-capabilities >/tmp/enable.log 2>&1 || true
+      openclaw config set plugins.allow "[\"agent-aimail\"]" --json >>/tmp/enable.log 2>&1 || true
       pkill -f "openclaw gateway" 2>/dev/null; sleep 2
       echo "boot: embedded agent mode (no gateway during turns)" >/tmp/gw.log
       python3 - <<PY
