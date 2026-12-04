@@ -1166,11 +1166,12 @@ impl PullService {
         // Probe (temporary): the edge is only written when the verdict carries a session, and S8 saw
         // no edge file at all. This says whether the SDK ever reported one, and for which thread.
         eprintln!(
-            "[aimail-report] session_id_present={} thread_root={}",
+            "[aimail-report] session_id_present={} route_present={} thread_root={}",
             !session.is_empty(),
+            self.last_route.is_some(),
             self.last_route
                 .as_ref()
-                .map_or("", |r| r.thread_root.as_str())
+                .map_or("-", |r| r.thread_root.as_str())
         );
         if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
             self.inner.record_session(&route, &session);

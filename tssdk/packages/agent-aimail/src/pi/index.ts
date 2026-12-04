@@ -16,6 +16,8 @@
  * package). Binding: create ~/.pi/.agentmail with {system_id, email}.
  */
 import { installActivationSkillSync } from '../core/agent-level.js'
+import { decideMapping } from '../core/mapping.js'
+import { piHooks } from './mapping-hooks.js'
 import { activateHost } from '../hosts/activate.js'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -66,6 +68,10 @@ export interface PiInboundOutcome {
   ok: boolean
   /** Free-form evidence line (e.g. that delivery was a hand-off, not a landing). */
   detail?: string
+  /** The concept session the mail went to (pi's own conversation id); the kernel records it. */
+  session_id?: string
+  /** The attempts behind that choice, in order — what a reviewer reads when nothing landed. */
+  evidence?: string
 }
 
 /**
@@ -115,13 +121,53 @@ export async function deliverPiInbound(
   target: PiInboundTarget,
   payload: InboundPayload,
 ): Promise<PiInboundOutcome> {
-  const { agentAddr } = target
-  pi.sendUserMessage(JSON.stringify({ ...payload, to: agentAddr }), {
-    deliverAs: 'steer',
-  })
+  const text = JSON.stringify({ ...payload, to: target.agentAddr })
+  // The decision is shared, the hooks are this host's: pi cannot address a session, so the mail is
+  // steered into the conversation that is running now and that conversation's own id is what goes
+  // back to the kernel (it is recorded, and the next mail in the thread asks for it again).
+  const mapping = decideMapping(
+    {
+      address: target.agentAddr,
+      threadRoot: String(payload.thread_root ?? ''),
+      parentIds: [],
+      recordedSessionId: '',
+      recordedAnchor: '',
+      currentAnchor: '',
+      abandonedEdge: '',
+    },
+    () => '',
+    piHooks(
+      {
+        id: () => currentConversationId(pi),
+        steer: (body) => {
+          pi.sendUserMessage(body, { deliverAs: 'steer' })
+          return true
+        },
+      },
+      text,
+    ),
+  )
+  if (!mapping.ok) {
+    return { status: 'no_session_available', detail: mapping.reason, ok: false, evidence: mapping.attempts.join(' ') }
+  }
   // `sendUserMessage` is fire-and-forget: this is the hand-off, not a landing. Contract 附 E marks
   // pi as `admission-only` (and S, so C17 does not apply); the detail says so.
-  return { status: 'delivered', detail: 'admission-only: handed to pi.sendUserMessage', ok: true }
+  return {
+    status: 'delivered',
+    detail: 'admission-only: handed to pi.sendUserMessage',
+    ok: true,
+    session_id: mapping.sessionId,
+    evidence: mapping.attempts.join(' '),
+  }
+}
+
+/** pi's own id for the running conversation; empty when the host gives none. */
+function currentConversationId(pi: ExtensionAPI): string {
+  const withId = pi as unknown as { sessionId?: unknown; id?: unknown }
+  for (const value of [withId.sessionId, withId.id]) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  }
+  return ''
 }
 
 /**
