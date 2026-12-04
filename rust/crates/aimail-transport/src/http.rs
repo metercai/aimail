@@ -597,7 +597,10 @@ mod tests {
     fn every_client_in_one_process_shares_the_same_id() {
         let a = HttpConfig::new("https://gw-a.test").client_id.clone();
         let b = HttpConfig::new("https://gw-b.test").client_id.clone();
-        assert_eq!(a, b, "the client id is a process fact, not a per-service one");
+        assert_eq!(
+            a, b,
+            "the client id is a process fact, not a per-service one"
+        );
         assert_eq!(a, process_client_id());
     }
 
