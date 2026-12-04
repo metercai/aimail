@@ -756,7 +756,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | 激活（旧地址端点） | `POST /api/v1/activate-address`（返回 `api_key_id`，无 manager） | gateway `activation.rs` |
 | 激活码 TTL | 24 小时（地址码） | gateway `activation.rs` |
 | 系统激活（宿主不得暴露） | `POST /api/v1/activate-system`，发行 system 作用域密钥 | gateway `activation.rs` |
-| 长轮询体 | `{limit(默认 20；SDK 上限 200), emails[], filter[], timeout_ms}` | gateway `http.rs`；SDK `pullList` |
+| 长轮询体 | `{limit(默认 20；SDK 上限 200), emails[], filter[], timeout_ms}` | gateway `http.rs`；循环在 `aimail-transport`（SDK 无 `pullList` 实现） |
 | 单键长轮询 hold | 最长 50 秒 | gateway `types.rs` |
 | 聚合长轮询 hold | **无**（忽略 `timeout_ms`） | gateway `http.rs` |
 | SSE | `event: mail`，心跳 15 秒，单流最长 300 秒 | gateway `types.rs`/`http.rs` |
@@ -764,8 +764,8 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | 单槽冲突 | 409（`occupied` / `another client holds this AgentSystemId; retry later`） | gateway `http.rs` |
 | 认证 | HMAC 三头 `X-Api-Identity`/`X-Api-Timestamp`/`X-Api-Signature` | gateway `auth.rs` |
 | welcome | `POST /api/v1/system/welcome` | gateway `welcome.rs` |
-| AgentSystemId 格式 | `asid_` + sha256(前缀+home+指纹) 前 32 hex | tssdk `agent-system-id.ts` |
-| binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `pysdk/aimail_contract.py` |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
+| AgentSystemId 格式 | `asid_` + sha256(前缀+home+指纹) 前 32 hex | `aimail-ident`（SDK 的 `agent-system-id` 只转发） |
+| binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `aimail-store`（`aimail_contract.py` 是生成镜像） |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
 
 ### C.1 单槽租约（§8 引用；2026-12-01 owner 裁定，以下为规范文本）
 
@@ -783,6 +783,7 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 | C1.5 | 长轮询**本身也占槽**：两个不同 client id 的并发长轮询，至多一个成功，另一个 `409` | MUST |
 | C1.6 | SSE 连接关闭即释放槽（实测 0.2 s）；长轮询没有关闭信号，由 poll TTL 到期释放 | MUST |
 | C1.7 | 僵死进程（连接半开、既不读也不再发请求）由**租约过期**兜底：过 TTL 后其它 client id MUST 能接管 | MUST |
+| C1.8 | 一个进程内的**多条 poll 服务**（宿主按 `gw_url` 分组，多网关即多服务）MUST 共用**同一个** client id：id 是进程级事实，由内核生成（`process_client_id()`），不是每条服务一个 | MUST |
 
 **TTL 不是一个数，是两个**，因为两种传输的"活着"由不同信号证明（网关
 `SLOT_STREAM_LEASE_SECS` / `SLOT_POLL_LEASE_SECS`，门禁用同一对常数）：
@@ -799,6 +800,11 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 
 推论（写出来免得被当成 bug）：**长轮询持有者退出时不立即释放**，最迟一个 poll TTL 后释放；
 只有 SSE 连接关闭能瞬时释放（实测 0.2 s）。这就是 C1.6 对两种传输的准确说法。
+
+**与分组规则的交叉约束（2026-12-04）**：宿主按 `gw_url` 分组起多条 poll 服务（见
+`docs/aimail-core-rust-design.md` §6.0：一个网关 + 它的地址集 = 一个服务）。因此"一进程一 client id"
+必须在**服务之间**成立，而不只是在同一条流的三种请求之间成立 —— 否则同一把 key 上的两条服务会互相
+`409`。id 由内核的 `process_client_id()` 给出，宿主无法也不得自造。
 
 **实现位置（规范）**：这套策略在**内核**里，只有一份 —— `aimail-transport::slot`
 （`decide()` + 两个租约常数 + `takeover_wait_secs()`），判定表以可执行向量固化在
