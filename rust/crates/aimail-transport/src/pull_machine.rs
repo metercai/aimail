@@ -46,7 +46,13 @@ pub enum Mode {
 pub const DEGRADE_AFTER_FAILURES: u32 = 3;
 
 /// A stream is rotated before it lives this long (monotonic seconds).
-pub const STREAM_LIFE_SECS: u64 = 300;
+/// How long one stream is kept before it is rotated.
+///
+/// Must be well under the gateway's own `life_s` (300 s) and under `MAX_STREAM_LIFE_SECS`: the
+/// gateway does not push a delivery inserted after the stream was opened, so the ONLY way new mail is
+/// seen is a fresh connection. 60 s kept the L2 delivery window honest while costing one reconnect a
+/// minute.
+pub const STREAM_LIFE_SECS: u64 = 60;
 
 /// How long polling may run before the stream is probed again.
 pub const REPROBE_AFTER_SECS: u64 = 600;
@@ -571,25 +577,21 @@ mod tests {
             },
             0,
         );
+        let life = STREAM_LIFE_SECS * 1_000;
         assert!(machine
             .on(
                 Event::Tick {
-                    monotonic_ms: 299_000
+                    monotonic_ms: life - 1_000
                 },
-                299_000
+                life - 1_000
             )
             .is_empty());
-        let effects = machine.on(
-            Event::Tick {
-                monotonic_ms: 300_000,
-            },
-            300_000,
-        );
+        let effects = machine.on(Event::Tick { monotonic_ms: life }, life);
         assert!(
             kinds(&effects).contains(&"open-stream"),
             "rotate before the proxy does"
         );
-        assert_eq!(machine.state.stream_opened_at, Some(300_000));
+        assert_eq!(machine.state.stream_opened_at, Some(life));
         assert_eq!(
             machine.state.stream_failures, 0,
             "a rotation is not a failure"

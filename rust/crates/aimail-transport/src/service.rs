@@ -719,12 +719,19 @@ impl<L: Link> PullService<L> {
             if let Some((reason, fatal)) = self.stopped {
                 return Step::Stop { reason, fatal };
             }
-            if self.tick_after_idle {
-                self.tick_after_idle = false;
-                let now = self.now_ms();
-                self.pending
-                    .extend(self.machine.on(Event::Tick { monotonic_ms: now }, now));
-            }
+            // Tick on EVERY step, not only after a Sleep: while a stream is open there is no Sleep
+            // effect, so an idle-driven tick never fired and the stream was never rotated. A delivery
+            // inserted after the stream opened was then invisible until the gateway's own life ran
+            // out (5 min) — the dsh "pending forever, no ack" shape. `tick()` is idempotent: rotating
+            // once per STREAM_LIFE_SECS is all it can do.
+            self.tick_after_idle = false;
+            let tick_now = self.now_ms();
+            self.pending.extend(self.machine.on(
+                Event::Tick {
+                    monotonic_ms: tick_now,
+                },
+                tick_now,
+            ));
             while let Some(delivery) = self.queue.pop_front() {
                 if !self.seen.insert(delivery.handle()) {
                     continue; // already offered in this run and not declined
