@@ -127,7 +127,14 @@ PY
             echo "RETRY $_a: still no binding, asking again with the literal call" >> /tmp/turns.log
             _turn "You did not dispatch it. Use dispatch_action now with id aimail_address and args {\"action\":\"bind\",\"code\":\"$2\",\"email\":\"$1\",\"gateway_url\":\"$GWURL\"}. Copy the code character by character. Do not explain, just dispatch and report the raw result." "$_watch"
           fi
-          eval "$_watch" >/dev/null 2>&1 && return 0
+          # The turn is killed the moment its effect is observable, but the file write can land a beat
+          # later (measured: 0 bindings at the check, 1 one second after) — settle before judging,
+          # otherwise a turn that DID work is retried and the cell reports "no dispatch".
+          local _s=0
+          while [ "$_s" -lt 10 ]; do
+            eval "$_watch" >/dev/null 2>&1 && return 0
+            _s=$((_s+1)); sleep 1
+          done
         done
         echo "RETRY: $((_a-1)) retries exhausted without a binding" >> /tmp/turns.log
         return 1
