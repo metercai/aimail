@@ -12,6 +12,11 @@ _env_failure=""
 if [ -s "$out/rc" ]; then
   _env_failure="$(grep -aEim1 'turn error|Connection refused|ECONNREFUSED|URLError|timed out|timeout|rate.?limit|429' "$out/rc" || true)"
 fi
+# `rc` carries one specific later block's output (openclaw: the S9 hook probe), so it is empty when
+# S1 is judged and the environment check below used to look at nothing. The turn log always exists.
+if [ -z "$_env_failure" ] && [ -s "$out/turns.log" ]; then
+  _env_failure="$(grep -aEim1 'turn error|Connection refused|ECONNREFUSED|URLError|timed out|rate.?limit|429' "$out/turns.log" || true)"
+fi
 if [ -n "$_env_failure" ]; then
   gap "journey failed before any binding could be written — environment/model endpoint: $(printf '%s' "$_env_failure" | cut -c1-160)"
   return 0
