@@ -46,6 +46,22 @@ export function hostLog(level: 'debug' | 'info' | 'warn' | 'error', msg: string)
   console.error(`[aimail-pull] ${msg}`)
 }
 
+/**
+ * The SDK's own record stream, in the same format the kernel writes: one JSON line per event, in
+ * `<AIMAIL_HOME>/logs/aimail-<AgentSystemId>.log`. A check reads `event`/`src` fields instead of
+ * grepping prose, and both sides land in one file per agent system.
+ */
+export async function appendSystemLog(entry: Record<string, unknown>): Promise<void> {
+  try {
+    const asid = String(process.env.AIMAIL_AGENT_SYSTEM_ID ?? '').trim() || 'unknown'
+    const p = path.join(AIMAIL_HOME(), 'logs', `aimail-${asid.replace(/[/\\ ]/g, '_')}.log`)
+    await fsp.mkdir(path.dirname(p), { recursive: true })
+    await fsp.appendFile(p, JSON.stringify({ ts: new Date().toISOString(), src: 'sdk', ...entry }) + '\n', 'utf-8')
+  } catch {
+    /* non-fatal: bookkeeping must never break delivery */
+  }
+}
+
 export function aimailLogPath(email: string): string {
   const sid = systemIdForEmail(email) || '_unassigned'
   return path.join(AIMAIL_HOME(), 'systems', sid, cleanAddr(email), 'agentmail.log')

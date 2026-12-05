@@ -26,7 +26,8 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
     ledger_has "$out/agentmail.log" stream && return 0
     # One name for every host: adapters point L2_LIVE_LOG at their own live log (default
     # $out/host-live.log), so the check reads a stable interface instead of guessing per host.
-    grep -qiE "pull armed|SSE pull armed" "${L2_LIVE_LOG:-$out/host-live.log}" 2>/dev/null
+    grep -qa '"event":"pull-armed"' "$out/aimail-system.log" 2>/dev/null \
+      || grep -qiE "pull armed|SSE pull armed" "${L2_LIVE_LOG:-$out/host-live.log}" 2>/dev/null
   }
   while [ "$_w" -lt 30 ]; do _armed && break; sleep 1; _w=$((_w + 1)); done
   if ! _armed; then

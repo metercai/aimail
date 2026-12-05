@@ -37,6 +37,7 @@ import {
 import { buildAgentSystemClient, isV2AgentScopeBinding } from './agent-system-client.js'
 import { PULL_MODE_ENV, parsePullMode, type PullMode } from './pull-contract.js'
 import { getAgentSystemId } from './agent-system-id.js'
+import { appendSystemLog } from './log.js'
 
 /**
  * System id prefix for address-level activation artifacts — gateway-side fact (evidence in module header):
@@ -407,6 +408,11 @@ export type StartAgentPullOptions = StartAgentPullEntriesOptions | SystemPullOpt
 export async function startAgentPull(opts: StartAgentPullOptions): Promise<AgentPullHandle[]> {
   if (!('gatewayUrl' in opts)) return await startAgentPullEntries(opts)
   const handle = await startSystemPull(opts)
+  void appendSystemLog({
+    event: 'pull-armed',
+    agent_system_id: opts.systemId,
+    gateway: opts.gatewayUrl,
+  })
   return [
     {
       email: `agent:${opts.systemId}`,
