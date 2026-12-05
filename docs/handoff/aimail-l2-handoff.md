@@ -359,3 +359,26 @@ freeze 7/7、core-boundary 新基线）。
   （或 `onAuthFailure`/`log` 的 error），确认是 `unknown-group`、`probe refused` 还是 loop 未启动。
 - deerflow 的探针 403 仍未修（多地址 `X-Aimail-Anchor` claim）；`L2_SLOT_SECOND=1` 的全量五台还
   会被 S4 的模型未派发拖红。
+
+
+### 12.11 S9 五台全通过（2026-12-06，goal round 3）
+
+**根因与修复（两处宿主侧）**：
+- **openclaw**：插件同时被 `openclaw gateway` 和 `openclaw agent --local` turn 加载；agent turn 也 arm 了
+  pull，产生第二个 client id 抢同一槽，gateway 的 probe 拿到 409 → 按 poll 租约睡 120 s（step#1
+  `idle 120000`）→ S3/S9 窗口内不投递。修：`openclaw/index.ts` 用进程 argv 判定，**只有 gateway
+  进程 arm pull**，agent turn 只注册 15 工具；热加同样跳过。openclaw S9 = **409**，PASS=14 RED=0 GAP=0。
+- **deerflow/多地址**：S9 探针只带第一个地址的 `X-Aimail-Anchor`；网关要求该 asid 下每个地址的
+  claim（§7.1），于是 403 `anchor_mismatch`（点名 l2deerflow2）。修：探针加 `--members`，发全部
+  `email;sha256` claims；dsh/openclaw/hermes/deerflow 适配器在 S4 第二次 bind **之后**导出
+  `members.json`。deerflow S9 = **409**，PASS=16 RED=0 GAP=0。
+
+**五台全量（`L2_SLOT_SECOND=1`，探针开）**：S9 行 **五台全部通过**（dsh/pi/openclaw/hermes/deerflow
+都没有 S9 的 RED/GAP），即同 key 不同 client id 一律 409、持有者继续 ack。
+
+**剩余的非 S9 波动**：S4 第二次 bind 的模型未派发（dsh “only 1 binding after the second
+activation” RED、pi “no evidence of the second-address answer” GAP）。这是 §7.3 的模型随机性，与
+pull 生命周期/单槽无关；适配器已有 dsh 第三次 bind 提示等预算内重试。单次全量要 0 RED/0 GAP 仍需
+一次模型全成功的运行，或由 owner 拍板“矩阵级预算内重试”口径。
+
+提交：`95172b5c`（openclaw gateway-only arm）、`895d4952`（多地址 S9 claims + members）。
