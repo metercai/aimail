@@ -57,7 +57,12 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # Client #2 must be a REAL second process (its own client id, kernel OnceLock §C1.8). Each adapter
   # supplies `slot_second_turn` — one turn/one process of its own — and the outcome is read from the
   # kernel's own record, never from a fixture-invented id.
-  if declare -F slot_second_turn >/dev/null 2>&1; then
+  # OFF by default: a second process on the same home takes the slot over and the first host then
+  # legitimately stops receiving — that is the fixture stealing deliveries, not a product defect.
+  # Enable with L2_SLOT_SECOND=1 when the slot question itself is being studied.
+  if [ "${L2_SLOT_SECOND:-0}" != "1" ]; then
+    printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0)"}\n' >"$out/s9_second.json"
+  elif declare -F slot_second_turn >/dev/null 2>&1; then
     local _log="$out/aimail-system.log" _b _a
     _b="$(grep -ac 'slot-occupied' "$_log" 2>/dev/null | head -1)"; _b="${_b:-0}"
     echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
