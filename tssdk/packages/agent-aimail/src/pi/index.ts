@@ -488,20 +488,22 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   log.info('[agent-aimail] SSE pull armed (no listener, no inbound endpoint)')
 
 
-  // Hot-add: an address activation after the session started must arm its
-  // pull loop without requiring a Pi restart.
+  // Hot-add: hand the arm over, never restart it. The new arm is opened first, so the address set is
+  // never unsubscribed for a window — that window is a lost mail (measured 2026-12-04: stream 07:28,
+  // mail queued 07:42, never delivered).
   const offBinding = onBindingCreated(async () => {
-    for (const h of pullHandles) h.stop()
-    pullHandles = []
-    try { pullHandles = await startInboundPull(pi, { log }) } catch { /* next restart retries */ }
+    const previous = pullHandles
+    try {
+      pullHandles = await startInboundPull(pi, { log })
+      for (const h of previous) h.stop()
+    } catch { /* keep the previous arm; the next activation retries */ }
   })
+  void offBinding
 
-  // Pull lifecycle follows the session (the loops stop with it).
-  pi.on('session_shutdown', () => {
-    offBinding()
-    for (const h of pullHandles) h.stop()
-    pullHandles = []
-  })
+  // The pull service belongs to the PROCESS, not to a conversation. Stopping it on `session_shutdown`
+  // left no subscriber between turns, so mail inserted then waited for a session that never returned
+  // (S9: pull_scope=turn, first client stopped acking, acks_after == acks_before). It stops only when
+  // the process exits.
 
   log.info('[agent-aimail] registered 14 mail tools + SSE pull (no inbound listener)')
 }

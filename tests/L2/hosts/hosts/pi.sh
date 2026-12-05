@@ -18,7 +18,7 @@ HOST_DELIVERY_CONFIRMATION=no-session-model  # 附 E: 会话身份由 CLI 决定
 # duration of that turn. C15's "第二个客户端 409" and "第一个不受影响" therefore cannot be observed
 # from outside a turn (measured 2026-12-01: pi's probe walked straight into a free slot, dsh refused
 # correctly but never acked the injected mail). The s9 case reads this instead of pretending either.
-HOST_PULL_SCOPE=turn
+HOST_PULL_SCOPE=continuous   # the pull is armed at plugin load and stops only with the process
 HOST_CAN_ALLOCATE_SESSION=0  # 附 E/C8 证明范围: CLI 决定会话，插件只持有当前会话（newSession 只在 command ctx）
 PI_IMAGE="${PI_IMAGE:-aimail-host-pi:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
