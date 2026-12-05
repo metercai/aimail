@@ -19,47 +19,11 @@ HOST_COMPOSED_PROFILE=1
 DSH_IMAGE="${DSH_IMAGE:-aimail-host-dsh:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# slot_kick <out> — C15 needs the host to be HOLDING the single slot, and this host arms its pull
-# inside a live session: outside a turn the slot is free, so the s9 probe walked into an empty
-# mailbox (measured 2026-12-01: probe 200 + heartbeats). One turn in the journey container arms it;
-# slot.sh runs this in the background and waits for a sentinel 409 before it probes.
-slot_kick() {
-  local out="$1" ctr
-  # Diagnostics first: the earlier "No such container" happened while the container was provably
-  # alive (s9_go_seen.log), so the next run must record what docker itself sees at this instant.
-  docker ps -a --format '{{.Names}} {{.Status}}' > "$out/s9_ps_kick.txt" 2>&1 || true
-  ctr="$(cat "$out/container_name" 2>/dev/null)"
-  echo "container_name=$ctr" >> "$out/s9_ps_kick.txt"
-  [ -n "$ctr" ] || { echo "slot_kick: no container_name recorded"; exit 4; }
-  docker exec "$ctr" bash -lc '
-    set -u
-    export HOME=/root
-    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
-    [ -n "$URL" ] || { echo "slot_kick: no web url in the container"; exit 4; }
-    printf "Check your AIMail mailbox now. If new mail arrives, read it and reply to the sender. Stay available and keep checking until this turn ends.\n" > /tmp/s9_prompt.txt
-    TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=120 DSH_KEEPALIVE_TICKS=1 \
-      python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_prompt.txt
-  '
-}
-
-# slot_kick_drain <out> — the second half of C15 on a turn-scoped host: after the mail is injected,
-# one more turn is what pulls and acks it. Same container, same session store, different prompt file.
-slot_kick_drain() {
-  local out="$1" ctr
-  docker ps -a --format '{{.Names}} {{.Status}}' > "$out/s9_ps_drain.txt" 2>&1 || true
-  ctr="$(cat "$out/container_name" 2>/dev/null)"
-  echo "container_name=$ctr" >> "$out/s9_ps_drain.txt"
-  [ -n "$ctr" ] || { echo "slot_kick_drain: no container_name recorded"; exit 4; }
-  docker exec "$ctr" bash -lc '
-    set -u
-    export HOME=/root
-    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
-    [ -n "$URL" ] || { echo "slot_kick_drain: no web url in the container"; exit 4; }
-    printf "Check your AIMail mailbox now. A new mail may be waiting: read it and reply to the sender.\n" > /tmp/s9_drain.txt
-    TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=150 DSH_KEEPALIVE_TICKS=1 \
-      python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_drain.txt
-  '
-}
+# No slot_kick / slot_kick_drain (removed 2026-12-05). This host pull is armed at plugin load and
+# stays up (the restart block proves it with a real URL), so it holds the slot without a kick turn.
+# The kick made s9 inject only after a 60-120 s model turn and its stale-URL exec failed anyway;
+# the sentinel that followed then stole the slot from the host it was meant to observe. s9 now
+# injects directly and judges the ack (C15 first half); the 409 half is gateway-level.
 
 # s9's client #2: a second REAL process in the SAME container (own client id, C1.8). The dsh driver is
 # how the host is spoken to, so a second driver run is a second process, not a pretend client.
@@ -73,7 +37,7 @@ slot_second_turn() {  # slot_second_turn <out>
   timeout 180 docker exec "$ctr" bash -lc '
     set -u
     export HOME=/root
-    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
+    URL=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web2.log 2>/dev/null | tail -1); [ -n "$URL" ] || URL=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web.log 2>/dev/null | tail -1)
     [ -n "$URL" ] || { echo "slot_second: no web url in the container"; exit 4; }
     TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 \
       python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /out/s9_second_prompt.txt
@@ -110,6 +74,7 @@ host_journey() {
       export DSH_PERMISSION_MODE=danger-full-access DSH_HOME=/root/.dsh AIMAIL_HOME=/root/.aimail
       export DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:-}"
       setsid nohup dsh web --port 39123 --no-open >/tmp/web.log 2>&1 &
+      echo $! > /tmp/dshweb.pid
       URL=""
       for i in $(seq 1 120); do
         URL=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web.log | head -1)
@@ -148,9 +113,48 @@ host_journey() {
       echo "binding=${B:-none}"
       # arm + delivery only when the mailbox is still bound (no unbind stage)
       if [ -n "$B" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
-        pkill -f "dsh web --port 39123" 2>/dev/null; sleep 3
+        # Restart = stop the old server and WAIT until the port is really free. A fixed sleep 3 was
+        # not enough (measured 2026-12-05: the old node process was still shutting down, the new one
+        # died with listen EADDRINUSE, and the journey then had NO web process at all — so the
+        # injected mail could never be acked and S3/S9 both looked like product GAPs).
+        _old="$(cat /tmp/dshweb.pid 2>/dev/null || true)"
+        if [ -n "$_old" ]; then
+          kill -TERM -- "-$_old" 2>/dev/null || kill -TERM "$_old" 2>/dev/null || true
+          for _w in $(seq 1 30); do kill -0 "$_old" 2>/dev/null || break; sleep 1; done
+          kill -KILL -- "-$_old" 2>/dev/null || true
+        fi
+        # Orphan catch: the pid file can be stale after the plugin hot-reload. The "/dsh" anchor
+        # matches the node process (node /usr/local/bin/dsh web ...) and not this entrypoint script.
+        pkill -TERM -f "/dsh web --port 39123" 2>/dev/null || true
+        # No ss in this image: prove the port can be bound (SO_REUSEADDR mirrors what node does, so
+        # a TIME_WAIT socket does not wait 60 s for no reason).
+        python3 - <<PY
+import socket, sys, time
+for i in range(60):
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("127.0.0.1", 39123))
+        print("port_free_after=%ds" % i)
+        sys.exit(0)
+    except OSError:
+        time.sleep(1)
+    finally:
+        s.close()
+print("port_still_busy")
+sys.exit(1)
+PY
         setsid nohup dsh web --port 39123 --no-open >>/tmp/web2.log 2>&1 &
-        sleep 20
+        echo $! > /tmp/dshweb.pid
+        # Readiness = the new server published its URL, not a fixed sleep 20 (which wrote /out/ready
+        # even when the restart had just failed).
+        _i=0; URL2=""
+        while [ "$_i" -lt 120 ]; do
+          URL2=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web2.log | tail -1)
+          [ -n "$URL2" ] && break
+          _i=$((_i+1)); sleep 1
+        done
+        [ -n "$URL2" ] || echo "restart_failed: no web url in web2.log after 120s" >> /out/restart.log
         date +%s > /out/ready
         python3 - <<PY
 import sqlite3, os, time
@@ -228,9 +232,21 @@ PY
   ledger_watch_start "l2dsh-$$" "$out" /root/.aimail/systems
   # Fail fast: the wait is for a marker the journey writes; if the container is already gone, waiting
   # the full 600 s only buys dead time (measured 2026-12-05: a 423 s gap with the container long dead).
+  # But "gone" must mean gone AFTER it was seen: `docker run ... &` registers the name a moment after
+  # this loop starts, and treating that first miss as death made the parent skip the injection and run
+  # s9 at t≈0 (measured 2026-12-05: ready at +159 s, s9_slot.json armed=false at +30 s — dsh S3+S9
+  # GAPs with the product healthy). Same 30 s grace as the ledger watcher; only a seen container that
+  # disappears is evidence of a crash.
+  local _seen=0 _misses=0
   for i in $(seq 1 300); do
     [ -f "$out/ready" ] && break
-    docker inspect "l2dsh-$$" >/dev/null 2>&1 || break
+    if docker inspect "l2dsh-$$" >/dev/null 2>&1; then
+      _seen=1; _misses=0
+    else
+      _misses=$((_misses+1))
+      [ "$_seen" = 1 ] && break
+      [ "$_misses" -gt 15 ] && break
+    fi
     sleep 2
   done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then

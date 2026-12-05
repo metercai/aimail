@@ -29,14 +29,15 @@ host_journey() {
   mkdir -p "$out"
   local second="" lifecycle="${LIFECYCLE:-0}"
   if [ -n "${S4_ADDR:-}" ] && [ -n "${S4_CODE:-}" ]; then second="${S4_ADDR}|${S4_CODE}"; fi
-  S6FLAG=0; S7FLAG=0; S8FLAG=0
+  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0
+  case " ${STAGES:-} " in *" s9 "*) S9FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s7 "*) S7FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s8 "*) S8FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s6 "*) S6FLAG=1 ;; esac
   docker run --rm --network host --name "l2oc-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
-    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" \
+    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
@@ -210,6 +211,18 @@ PY
         date +%s > /out/ready
       fi
       _ph journey_end
+      # s9 (C15): the host must still be RUNNING when the slot probe runs. The openclaw pull lives in
+      # the gateway process started above with setsid; until this handshake the entrypoint bash exited
+      # at journey_end and the injector found no puller (measured 2026-12-05: s9_sent 1 s after
+      # journey_end, no inbound, "first client did not ack"). Same go/done handshake as dsh.
+      if [ "${S9:-0}" = "1" ]; then
+        i=0
+        while [ ! -f /out/s9_go ] && [ $i -lt 240 ]; do i=$((i+1)); sleep 1; done
+        echo "s9_go seen after ${i}s" >> /out/s9_go_seen.log
+        : > /out/s9_waited
+        i=0
+        while [ ! -f /out/s9_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
+      fi
       # the plugin keeps a per-agent JSONL (core/log.ts) that records, per dispatch,
       # sessionKeyRequested + the sessionKey it asked the host for — without it, "did the plugin
       # even ask for session reuse?" is unanswerable from the outside.
@@ -297,7 +310,14 @@ PY
   # "550 Sender not whitelisted" — which then looked like a C8 gap in the product.
   # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
   case " ${STAGES:-} " in
-  *" s9 "*) slot_check "$out" "$addr" "$((GW_SMTP + 1))" ;;
+  *" s9 "*)
+    # Keep the host (and its gateway pull) alive for the slot check: the container now waits on
+    # s9_go/s9_done (see the S9 block in the container body). Before this handshake the entrypoint
+    # had already exited at journey_end, so the injected mail had no puller at all.
+    rm -f "$out/s9_done"; : > "$out/s9_go"
+    slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    : > "$out/s9_done"
+    ;;
   esac
 
   case " ${STAGES:-} " in

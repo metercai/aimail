@@ -225,6 +225,13 @@ _pi_live_start() {  # _pi_live_start <out>
   ( sleep 600 > "$out/pi.fifo" & ) 2>/dev/null || true
   local name="l2pi-live-$$"
   printf '%s\n' "$name" > "$out/pi-live.name"
+  # Rebind the ledger watcher to THIS container. _pi_delivery stopped the watcher for the S3
+  # container, and ledger_watch_start refuses to run twice per out-dir (`.ledger-watch` marker), so
+  # without clearing the marker the live session's ledger was never flattened: the s9 mail was
+  # delivered and acked at +3 s but the fixture read an empty ledger and reported "no ack"
+  # (measured 2026-12-05, delivery_id 6 in the live home). Clearing both markers is what makes the
+  # watcher follow the live container and append its lines to audit.log.
+  rm -f "$out/.ledger-watch" "$out/.ledger-stop"
   docker run --rm -i --network host --name "$name" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
@@ -243,9 +250,12 @@ _pi_live_start() {  # _pi_live_start <out>
   echo $! > "$out/pi-live.pid"
   ledger_watch_start "$name" "$out" /root/.aimail/systems
   local _i pid; pid="$(cat "$out/pi-live.pid")"
+  # Readiness = THIS process armed. The ledger check used to satisfy on the earlier S3 session's
+  # `event:stream`, so this returned before the live extension had loaded (measured 2026-12-05).
+  # host-live.log is truncated by the redirect above, so a "pull armed" line in it is this process.
   for _i in $(seq 1 30); do
     kill -0 "$pid" 2>/dev/null || break
-    ledger_has "$out/audit.log" stream && break
+    grep -qiE "pull armed|SSE pull armed" "$out/host-live.log" 2>/dev/null && break
     sleep 2
   done
   kill -0 "$pid" 2>/dev/null || echo "live session exited during boot (see $out/pi-live.log)" >> "$out/inject.log"
@@ -255,6 +265,11 @@ _pi_live_stop() {  # _pi_live_stop <out>
   local out="$1" name="" pid=""
   [ -f "$out/pi-live.name" ] && name="$(cat "$out/pi-live.name")"
   [ -f "$out/pi-live.pid" ] && pid="$(cat "$out/pi-live.pid")"
+  # Export the live session's ledger BEFORE removing the container. This is the step that was
+  # missing: s9's mail is acked inside the live home, and removing the container first threw that
+  # evidence away (the case then judged "no ack" on an empty file).
+  ledger_watch_stop "$out"
+  [ -n "$name" ] && ledger_flatten_final "$name" "$out" /root/.aimail/systems
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   [ -n "$name" ] && docker rm -f "$name" >/dev/null 2>&1 || true
   sleep 1

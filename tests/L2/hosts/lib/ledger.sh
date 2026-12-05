@@ -58,7 +58,8 @@ ledger_has_delivered() {
 
 ledger_delivered_last() {
   [ -s "$1" ] || return 1
-  grep -aE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" | tail -1 | cut -c1-160 && return 0  grep -aE '"event"[[:space:]]*:[[:space:]]*"dispatch"' "$1" | tail -1 | cut -c1-160
+  grep -aE '("event"|"dir")[[:space:]]*:[[:space:]]*"inbound"' "$1" | tail -1 | cut -c1-160 && return 0
+  grep -aE '"event"[[:space:]]*:[[:space:]]*"dispatch"' "$1" | tail -1 | cut -c1-160
 }
 
 # ── one watcher per host ──────────────────────────────────────────────────────────────────────

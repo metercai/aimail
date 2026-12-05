@@ -23,11 +23,15 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # "Armed" is a fact about the host, and every adapter now writes the same boot log name: the ledger
   # may lag the armed message by a poll interval, so either signal proves the puller exists.
   _armed() {
-    ledger_has "$out/agentmail.log" stream && return 0
-    # One name for every host: adapters point L2_LIVE_LOG at their own live log (default
-    # $out/host-live.log), so the check reads a stable interface instead of guessing per host.
-    grep -qa '"event":"pull-armed"' "$out/aimail-system.log" 2>/dev/null \
-      || grep -qiE "pull armed|SSE pull armed" "${L2_LIVE_LOG:-$out/host-live.log}" 2>/dev/null
+    # The live log is the FRESHEST signal for a host that arms on process load (pi): it is truncated at
+    # start, so a "pull armed" line there cannot be a leftover from the earlier S3 session. The
+    # ledger/aimail-system lines are checked after it for hosts whose live log is not per-process
+    # (dsh/openclaw) — reading the ledger first let a stale S3 `event:stream` satisfy the gate before
+    # the live session had armed (measured 2026-12-05 on pi: s9 injected at +3 s into a session whose
+    # own ledger was never watched, then reported "no ack" although the mail was acked at +3 s).
+    grep -qiE "pull armed|SSE pull armed" "${L2_LIVE_LOG:-$out/host-live.log}" 2>/dev/null && return 0
+    grep -qa '"event":"pull-armed"' "$out/aimail-system.log" 2>/dev/null && return 0
+    ledger_has "$out/audit.log" stream
   }
   while [ "$_w" -lt 30 ]; do _armed && break; sleep 1; _w=$((_w + 1)); done
   if ! _armed; then
@@ -44,32 +48,14 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
     return 0
   fi
   local acked_before acked_after=0
-
-  # ── Kick: a turn-scoped host holds the slot only while a turn is running ──────────────────
-  # Without this, s9 on dsh/pi measures an EMPTY slot: the probe walks in with 200, so neither
-  # "the second client is refused" nor "the first is unaffected" is exercised — a test that reports
-  # something it never tested (audited 2026-12-01). The adapter supplies `slot_kick`; this file only
-  # decides when to call it and how to prove it worked.
-  local kick_pid="" _sentinel=""
-  # SLOT_NO_KICK=1 runs the check WITHOUT the kick: that is how the two explanations for an empty slot
-  # get separated (the host really is turn-scoped vs. the gateway let a poll hold nothing), and it is
-  # how the kick itself gets judged.
-  if [ "${SLOT_NO_KICK:-0}" != "1" ] && declare -F slot_kick >/dev/null 2>&1; then
-    ( slot_kick "$out" >"$out/s9_kick.log" 2>&1 ) &
-    kick_pid=$!
-    # Bounded wait for evidence that SOMEONE holds the slot now: the sentinel is a throwaway client
-    # id, so a 409 proves the holder exists without consuming the verdict probe.
-    local i=0
-    while [ "$i" -lt 60 ]; do
-      i=$((i + 1))
-      python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
-        --binding "$out/binding.json" --client "s9-sentinel-$$-$i" \
-        >"$out/s9_sentinel.json" 2>&1
-      _sentinel="$(grep -o '"status": *[0-9]*' "$out/s9_sentinel.json" 2>/dev/null | head -1)"
-      case "$_sentinel" in *409*) break ;; esac
-      sleep 2
-    done
-  fi
+  # No kick / sentinel here (removed 2026-12-05). The sentinel was a throwaway client id that opened a
+  # stream to "prove a holder exists"; when the host was between reconnects it WON the slot itself, and
+  # every later 409 named the sentinel as the holder — the check stole the very slot it was supposed to
+  # observe, then the host's reconnect was refused and the injected mail was never delivered. That is
+  # the same trap as testing the slot with a second real process (pitfall 6). With L2_SLOT_SECOND=0 the
+  # stage judges only "the host kept receiving and acking" (C15 first half), which `_armed` above plus
+  # the ack below can prove without touching the slot. The 409 half is judged by the gateway-level
+  # `lease-conformance.sh` (C1.1), where the harness owns both clients.
 
   # The host is client #1 (its stream/pull is armed at this point). Client #2 must be a REAL second
   # process: the client id is a process fact (C1.8, locked by the kernel's OnceLock), so a fixture that
@@ -105,12 +91,14 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
 
   # Baseline: how many acks does the ledger already hold? The probe's own stream attempt may be
   # refused, so any ack after this point is the host still doing its job.
-  acked_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/agentmail.log" 2>/dev/null || true)"
+  # Read through ledger_count/native resolution: some adapters (pi) export the flattened stream to
+  # audit.log only, so grepping agentmail.log directly counted 0 and made a healthy ack look absent.
+  acked_before="$(ledger_count "$out/audit.log" ack)"
   acked_before="${acked_before:-0}"
   # Whether the host even SAW the mail is a separate fact from whether it acked it: "no ack" caused by
   # "never arrived" is a fixture/transport problem, not "the refusal broke the holder" (measured on
   # openclaw 2026-12-02: audit stops before the injection).
-  inbound_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/agentmail.log" 2>/dev/null || true)"
+  inbound_before="$(ledger_count "$out/audit.log" inbound)"
   inbound_before="${inbound_before:-0}"
 
   # The injection must be accepted before it can prove anything: a sender outside the whitelist is
@@ -143,20 +131,6 @@ except Exception as e:
     open(log, "a").write("s9_send_failed %s\n" % e)
 PY
 
-  # ── Drain: the injected mail needs a puller, and a turn-scoped host pulls at turn START ───
-  # The kick above is already mid-turn when this mail lands, so on these hosts nothing would pick it
-  # up: measured on dsh (2026-12-01) the injection succeeded and the ack never came, which then read
-  # as "the refusal broke the holder". A second turn, started AFTER the injection, is what actually
-  # exercises the second half; it runs in the background so this wait can watch the ledger.
-  local drain_pid=""
-  # Turn-scoped hosts need this whether or not a kick was necessary: the kick (if any) is already
-  # mid-turn when the mail lands, and dsh/pi pull at turn start, so nothing would pick it up.
-  if [ "${SLOT_NO_KICK:-0}" != "1" ] && [ "${HOST_PULL_SCOPE:-continuous}" = "turn" ] \
-     && declare -F slot_kick_drain >/dev/null 2>&1; then
-    ( slot_kick_drain "$out" >"$out/s9_kick2.log" 2>&1 ) &
-    drain_pid=$!
-  fi
-
   # Bounded wait for one more ack (the watcher feeds audit.log while the journey runs).
   # 300 s was the old ceiling and it is what a failing S9 actually cost (measured 2026-12-05: 302 s of
   # a 435 s run). The window only needs to prove the holder kept delivering, so it is short by default
@@ -164,7 +138,7 @@ PY
   local i=0 wait_s="${SLOT_ACK_WAIT_S:-60}"
   echo "t=$(date +%s) phase=slot_ack_wait_start" >> "$out/phases.txt"
   while [ "$i" -lt "$wait_s" ]; do
-    acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/agentmail.log" 2>/dev/null || true)"
+    acked_after="$(ledger_count "$out/audit.log" ack)"
     acked_after="${acked_after:-0}"
     [ "$acked_after" -gt "$acked_before" ] 2>/dev/null && break
     i=$((i + 1))
@@ -172,18 +146,7 @@ PY
   done
   echo "t=$(date +%s) phase=slot_ack_wait_done ms=$((i * 1000))" >> "$out/phases.txt"
 
-  # The kick is a *witness*, not a client: it must not outlive the check (a lingering turn would keep
-  # the slot held and make the next stage's probe 409 for the wrong reason).
-  if [ -n "$drain_pid" ]; then
-    kill "$drain_pid" 2>/dev/null || true
-    wait "$drain_pid" 2>/dev/null || true
-  fi
-  if [ -n "$kick_pid" ]; then
-    kill "$kick_pid" 2>/dev/null || true
-    wait "$kick_pid" 2>/dev/null || true
-  fi
-
-  inbound_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/agentmail.log" 2>/dev/null || true)"
+  inbound_after="$(ledger_count "$out/audit.log" inbound)"
   inbound_after="${inbound_after:-0}"
 
   python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" "$inbound_before" "$inbound_after" <<'PY' >/dev/null 2>&1 || true
