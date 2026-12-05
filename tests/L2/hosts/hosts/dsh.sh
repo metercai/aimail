@@ -91,6 +91,10 @@ host_journey() {
         # (measured 2026-12-04: max_bindings=1 and no tool call in act.log). bind is idempotent
         # (`already_bound`), so a retry prompt is harmless.
         printf "If the previous aimail_address bind did not run, call it now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
+        # A third chance: the model answered the first two prompts without dispatching (measured
+        # 2026-12-05: dsh S4 RED "only 1 binding after the second activation" with a 60 s
+        # no_dispatch turn). bind is idempotent (`already_bound`), so a third ask is harmless.
+        printf "Mailbox %s is still not bound. Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH2" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
       fi
       if [ "${LIFECYCLE:-0}" = "1" ]; then
         # The queue runs in one session, so a turn that answers without calling the tool cannot be
