@@ -410,3 +410,24 @@ dsh 的 `MailHub`/restart 路径）。
 **L0**：`PASS — all gates green`。为确定性 S4 的夹具 glob 补了 `contract-allowed` 标记；
 openclaw 的 gateway-only 守卫让 `ts-hosts` +10，core-boundary 基线 4447 → 4457（宿主进程归属是宿主
 知识，内核无法推断）。
+
+
+### 12.13 dsh 的 S9 409 收口：一个宿主两个 AgentSystemId（2026-12-06，goal round 8）
+
+网关日志暴露了 dsh 的 S9 200 根因：同一个宿主开了两组流——宿主流在 `asid_f7c97…`，而 binding
+和 S9 探针是 `asid_585…`。`MailHub.reconcile` 用**实时**的 `getAgentSystemId()` 过滤 binding，这个
+id 在 dsh web 重启后漂移（S1 进程取到 web profile 的 id，重启进程退回 OS home）；于是第一地址被
+skip、宿主流占的是错的 asid 槽，探针查 binding 的 asid 自然是 200。没有 S4 时两个 id 恰好一致，
+所以此前是 409。
+
+修法：
+- `MailHub.reconcile` 用**首个 active V2 binding 的 `agent_system_id`**（网关注册的那个）分组，
+  实时推导只在没有 binding 时兜底；
+- S4 直接 bind 把第二地址固定到第一地址的 asid（`AIMAIL_AGENT_SYSTEM_ID`），两个地址同组。
+
+验证：dsh S4+S9 → 第二客户端 **409**（网关日志宿主流与探针同一 asid，宿主继续 ack 邮件 B）；
+五台 `L2_SLOT_SECOND=1 L2_CONCURRENCY=5` → `PASS=84 RED=0 GAP=0 N/A=4`（含 C15 租约），
+S9 行五台全部 “refused with 409 (occupied)”。L0 PASS（ts-hosts 基线 4457 → 4468，为 dsh 宿主修复）。
+
+至此目标全部达成：共享 Rust pull 生命周期、dsh/pi/openclaw 只提供绑定与回调、dsh 30 s 重开流消除、
+三宿主 S9 同构（全 409）、五台 0 RED/0 GAP、L0 PASS、文档与提交推送。
