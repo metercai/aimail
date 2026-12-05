@@ -152,6 +152,22 @@ host_journey() {
     if [ -n "$B" ]; then
       stat -c %a "$B" > /out/mode 2>/dev/null || echo none > /out/mode
       install -m 644 "$B" /out/binding.json
+      python3 - <<PY > /out/members.json 2>/dev/null || true
+import glob, json
+out = []
+for root in ["/opt/l2home/.aimail", "/opt/data/.aimail"]:
+    for f in glob.glob(root + "/systems/*/*/agentmail.json"):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        e = str(d.get("email") or "").strip().lower()
+        w = str(d.get("workspace_path") or "")
+        if e and w:
+            out.append({"email": e, "workspace_path": w})
+print(json.dumps(out))
+PY
+
     else
       echo none > /out/mode
     fi
@@ -162,6 +178,17 @@ host_journey() {
       turn bind2 "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry, do not ask questions; then report the tool result verbatim and stop." more
       sleep 5
       bindings | wc -l > /out/bindings_count_after2
+      python3 - <<PY > /out/members.json 2>/dev/null || true
+import glob, json
+roots = ["/opt/l2home/.aimail", "/opt/data/.aimail"]
+print(json.dumps([
+    {"email": d.get("email", "").lower(), "workspace_path": d.get("workspace_path", "")}
+    for root in roots
+    for f in glob.glob(root + "/systems/*/*/agentmail.json")
+    for d in [json.load(open(f, encoding="utf-8"))]
+    if d.get("email") and d.get("workspace_path")
+]))
+PY
     fi
 
     if [ "${LIFECYCLE:-0}" = "1" ]; then

@@ -35,6 +35,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--binding", required=True)
     ap.add_argument("--client", required=True)
+    ap.add_argument("--members", default="",
+                    help="JSON list of {email, workspace_path} for every address of the group")
     ap.add_argument("--timeout", type=float, default=30.0)
     a = ap.parse_args()
 
@@ -61,19 +63,33 @@ def main() -> int:
         # does. The anchor claim is `email;sha256(anchor)` (contract §7.1) — without it the request is
         # rejected for the wrong reason and the probe would "prove" nothing about the slot.
         headers["X-Agent-System-Id"] = asid
-        # The claim is `email;sha256(addr + "\x00" + anchor)` — the SDK's own anchor_id (v2/anchor.py).
-        # My first version hashed the workspace path alone and the gateway answered 403
-        # `anchor_mismatch`, which is a *different* refusal from C15's 409: the probe would have
-        # "passed" the wrong test had the case accepted any 4xx.
-        anchor = str(cfg.get("workspace_path") or "")
-        if email and anchor:
-            import hashlib
+        # The claim is `email;sha256(addr + "\x00" + anchor)` for EVERY address of the group
+        # (contract §7.1). A multi-address host registers an anchor per address, and the gateway
+        # refuses a partial claim with 403 `anchor_mismatch` naming the missing one (measured on
+        # deerflow: the probe presented only the first address). `--members` supplies the group;
+        # without it the single binding is the only member.
+        import hashlib
 
-            claim = "%s;%s" % (
-                email.lower(),
-                hashlib.sha256((email.lower() + "\u0000" + anchor).encode("utf-8")).hexdigest(),
+        pairs = []
+        if a.members:
+            try:
+                data = json.load(open(a.members, encoding="utf-8"))
+            except Exception:
+                data = []
+            for member in data if isinstance(data, list) else []:
+                e = str(member.get("email") or "").strip().lower()
+                w = str(member.get("workspace_path") or "")
+                if e and w:
+                    pairs.append((e, w))
+        if not pairs:
+            anchor = str(cfg.get("workspace_path") or "")
+            if email and anchor:
+                pairs = [(email.lower(), anchor)]
+        if pairs:
+            headers["X-Aimail-Anchor"] = ",".join(
+                "%s;%s" % (e, hashlib.sha256((e + "\u0000" + w).encode("utf-8")).hexdigest())
+                for e, w in pairs
             )
-            headers["X-Aimail-Anchor"] = claim
     try:
         from aimail_base import compute_api_signature  # the same signer the SDK uses
 

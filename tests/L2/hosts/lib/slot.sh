@@ -124,9 +124,11 @@ PY
   # gate's verdict on the contract's enforcement point without pretending the host half proved it.
   echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
   if [ "${L2_SLOT_SECOND:-0}" = "1" ]; then
+    local _members=()
+    [ -s "$out/members.json" ] && _members=(--members "$out/members.json")
     python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
       --binding "$out/binding.json" --client "s9-second-$$-$RANDOM" --timeout 5 \
-      >"$out/s9_second.json" 2>&1 || true
+      "${_members[@]}" >"$out/s9_second.json" 2>&1 || true
   else
     printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}\n' >"$out/s9_second.json"
   fi

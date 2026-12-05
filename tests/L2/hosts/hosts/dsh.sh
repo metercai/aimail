@@ -115,6 +115,22 @@ host_journey() {
       stat -c %a "$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)" > /out/mode  # contract-allowed: in-container fixture glob; repo contract is not mounted in the host image 2>/dev/null || echo none > /out/mode
       B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: in-container fixture glob; repo contract is not mounted in the host image
       [ -n "$B" ] && install -m 644 "$B" /out/binding.json
+      python3 - <<PY > /out/members.json 2>/dev/null || true
+import glob, json
+out = []
+for root in ["/root/.aimail"]:
+    for f in glob.glob(root + "/systems/*/*/agentmail.json"):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        e = str(d.get("email") or "").strip().lower()
+        w = str(d.get("workspace_path") or "")
+        if e and w:
+            out.append({"email": e, "workspace_path": w})
+print(json.dumps(out))
+PY
+
       echo "binding=${B:-none}"
       # arm + delivery only when the mailbox is still bound (no unbind stage)
       if [ -n "$B" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
