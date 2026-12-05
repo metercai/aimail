@@ -242,6 +242,9 @@ except Exception: print("")' 2>/dev/null)"
   # The product ledger the S2/S3 verdicts are read from: archived with the run, otherwise the
   # judgement is unreviewable after the fact (`event=ack` is the evidence, not a DB snapshot).
   [ -f "$out/audit.log" ] && cp "$out/audit.log" "$EV_DIR/audit.log" 2>/dev/null
+  # The product's own file, exported under its native name (pre-addr). audit.log above is the same
+  # stream until every host script stops producing it.
+  [ -f "$out/agentmail.log" ] && cp "$out/agentmail.log" "$EV_DIR/agentmail.log" 2>/dev/null
   # The scenario evidence is what makes a RED reviewable afterwards: without it "no anchor-moved
   # marker" is untraceable once the container is gone (measured 2026-12-04).
   for _f in s8_anchor.json s8_drive.log s7_gone.json s6.json; do
