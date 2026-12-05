@@ -151,3 +151,44 @@ rust/crates/aimail-tools/src/lifecycle.rs             地址绑定、单地址�
 3. 按 §4-B 查 pi/openclaw 的 S9 注入无 ack
 4. 目标 2：复测 dsh 耗时是否降到 ~220 s；再做 openclaw gateway 复用、S1/S4 合并
 5. 全绿后再做代码梳理与 `aimail-route` 删除（会降 boundary 基线）
+
+---
+
+## 9. 必读文档索引（按这个顺序读，不要从 M1 开始）
+
+**为什么**：M1 的所有判定都能追溯到更早的规划；不读这些就会把「契约已定的规则」当成可协商的实现细节，反复改夹具（本文件 §5 列的坑大多由此而来）。
+
+### 第一步：整体与契约（先建立判断标准）
+| 文档 | 作用 |
+|---|---|
+| `docs/aimail-core-master-plan.md` | 总体规划：内核 + 可信体系的顶层设计 |
+| `docs/aimail-core-acceptance.md` | 验收总纲：功能门禁 / 质量门禁 / 明确不做的事 |
+| `docs/aimail-protocol-spec.md` | 协议规范（一体化），术语与字段的最终定义 |
+| `docs/aimail-host-sse-contract-v2.md` | Host SSE 契约：流、ack、anchor、单槽位、C15/C16/C17 的规范来源 |
+
+### 第二步：内核与 M1 设计（决定「谁该实现什么」）
+| 文档 | 作用 |
+|---|---|
+| `docs/aimail-core-rust-design.md` | Rust 内核布局；**§6.0 分组不变量**（一个 gw_url + 地址集 ⇒ 一个 poll 服务） |
+| `docs/aimail-core-rust-inventory.md` | 哪些公共代码应下沉内核（`aimail-route` 删除的依据也在这里） |
+| `docs/aimail-m1-carrier-migration.md` | **M1 详细设计**：载体替换的目标与边界 |
+| `docs/aimail-m1-remediation.md` | M1 补救实施计划（本次工作的原始任务书） |
+| `docs/aimail-m1-freeze.md` | 冻结记录：哪些改动被接受、逐条对 diff |
+
+### 第三步：V2 改造与差距（夹具为何长成现在这样）
+| 文档 | 作用 |
+|---|---|
+| `docs/v2-gap-and-implementation-plan.md` | V2 契约差距与分批实施（L2 用例的由来） |
+| `docs/pysdk-v2-sse-refactor-plan.md` | pysdk：去 CLI、去 push、插件内 SSE |
+| `docs/tssdk-sse-unification-plan.md` | tssdk SSE 架构统一（`core/poll-entry.ts` 单入口的由来） |
+| `docs/TSSDK-L2-FIX-PLAN.md` | tssdk × gateway 的 L2 修复执行计划 |
+
+### 第四步：按宿主的接入方案（查某个宿主为何这样适配时读）
+`docs/pi-host-integration-plan.md`（pi）、`docs/dsh-mail-architecture-v2.md` + `docs/dsh-sse-bridge-revision-plan.md`（dsh）、`docs/hermes-multiplex-v2-refactor-plan.md` + `docs/hermes-aimail-session-routing-plan.md`（hermes）、`docs/deerflow-single-sse-multi-address-plan.md`（deerflow）、`docs/host-capability-matrix.md`（五宿主能力矩阵：单/多地址、ack 语义）
+
+### 第五步：本次上下文与做法
+`docs/aimail-m1-context.md`（M1 目标 + 门禁状态 + 三步方案 + 待 owner 决策三点）、本文件（操作细节与坑）、`docs/agent-adapter-playbook_zh.md`（适配点清单）、`docs/v2-l2l3-test-handoff.md`（L2/L3 测试交接）
+
+### 已失效，不要当依据
+- `docs/tssdk-v2-revision-plan.md`：首行已注明被合并取代
+- `docs/aimail-resident-pull-fix-plan.md`：结论已被 `aimail-m1-context.md` 与代码覆盖（常驻 pull 已实现）
