@@ -424,7 +424,13 @@ export function apply(ctx: Context, config: Config = {}): void {
   setAgentHomeResolver(agentHome)
   const hub = new MailHub(ctx, config)
   ctx.provide('mailHub', {
-    reconcile: () => hub.reconcile(),
+    // The host calls this on a cadence (measured 2026-12-05: dsh re-opened the
+    // stream every ~31 s). `reconcile()` stops every handle and re-arms, which
+    // closes the SSE; the gateway sees an ABRUPT close (zero grace, unlike a
+    // max-life rotation) and a different client id can take the slot. The
+    // host-visible verb must therefore be the idempotent one: a binding set
+    // that did not change means the live stream must be left alone.
+    reconcile: () => hub.reconcileIfChanged(),
     pause: (email: string) => hub.pause(email),
     resume: (email: string) => hub.resume(email),
     status: () => hub.status(),

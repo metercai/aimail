@@ -271,3 +271,43 @@ C15：同 `(AgentSystemId, Gateway)`、同 key、**不同 client id** 的第二�
 
 本轮 6 个提交：`cf6efff2`（transport 模式/330 s）、`8d6b9344`（rust review）、`77cc1a93`（tssdk
 review）、`cfc2e438`（pysdk review）、`d3fce996`（L2 S9 可选探针 + dsh stream）、本文档提交。
+
+
+### 12.6 为什么 dsh 与 pi/openclaw 不同（owner 追问）
+
+**同一个 `startAgentPull`，不同的生命周期归属。** pi/openclaw 在插件加载/绑定钩子时武装一次句柄，
+之后只由内核的 pull loop 维护；dsh 的 `dsh/mail-hub.ts` 自己持有 `handles`，并实现了
+`reconcile()/stopAll()`。宿主（`dsh web`）会周期性调用这个入口，`reconcile()` 先 `stopAll()` 再重开
+——对网关而言这是一次**客户端主动断流**（abrupt close，零 grace，见 §12.7），所以第二客户端在重开
+窗口能拿到槽位（2026-12-05 实测探针 200；同一时刻 pi/openclaw 的流一直开着，409）。
+
+已做的第一步：`ctx.provide('mailHub').reconcile` 改为 `reconcileIfChanged()`（提交见 §12.5）。
+但实测 `host.log` 仍有第三条 `SSE reconcile: 1` + 第二次 `pull-armed`（间隔 ~36 s），说明宿主还从
+另一条路径调用了完整 `reconcile`。**正确的修法不是再打补丁，而是把“武装/重武装/停止”的生命周期
+下沉到 `tssdk/packages/agent-aimail/src/core/` 的共享组件**（例如 `PullSet`：`arm()` /
+`reconcileIfChanged()` / `stop()` 一处实现），dsh / pi / openclaw 三个适配器都只用它；适配器只负责
+“绑定从哪来、投递落到哪个 session”。这样 dsh 不再有自己的一份 `handles/stopAll/reconcile`，
+也就不会出现 30 s 重开流。**该重构尚未完成**，需要一次三宿主 + 五台门禁回归。
+
+### 12.7 网关侧结论（gw 仓已同步最新 v1.0.23）
+
+`aimail-gateway@v1.0.23`（`860aef1`，远程 `origin/main` 无更新）的槽位实现与 owner 口径一致：
+
+- 同 key、同 `X-Aimail-Client`：`try_acquire` 刷新租约，**永远是它**；SSE 与 long-poll 同一把锁。
+- 不同 client id：槽位 live 或 grace 内一律 409（`holder_id` 报当前持有者）。
+- SSE **max-life rotation**（网关 `life_s=300`）：`release_on_rotation` 给 `SLOT_GRACE_SECS=60`，
+  同 client id 立刻重取，陌生人 60 s 内 409。
+- SSE **abrupt close**（客户端自己断流）：guard drop，**零 grace**，下一个 client 立刻可拿。
+- long-poll：`SLOT_POLL_LEASE_SECS=120`，响应结束**不释放**（`0379aad` 修正），只靠租约过期。
+
+所以 dsh 探针 200 不是网关缺陷：dsh 的 20 s 自轮换 / 30 s reconcile 都是**主动断流**，走的是零 grace
+分支。修客户端生命周期即可；网关**不需要**为新版本改槽位语义。若要让“任何断流都保留 grace”，那会
+改变 C1.1 的语义（僵尸客户端会锁更久），不建议。
+
+### 12.8 `STREAM_LIFE_SECS=20` 为什么又出现
+
+git 历史：`b2ec5ef0 fix(pull): rotate every 20 s so a delivery inserted mid-stream is seen in time`
+在 **M1 内核**里重新引入 20 s；更早的 TS 客户端确实已经改成 330 s（交接 §3 的“去掉 20 s 自轮换”说的
+是那一次）。内核迁移时按“网关只在开流时推信”的旧前提写回 20 s，而网关自 v1.0.19 已是事件驱动
+（`SSE-EVENT-DRIVEN`），这个前提不再成立。已改回 330 s（提交 `cf6efff2`），并把
+`pull_timing.json` 的 rotation 用例从 20 000 ms 移到 330 000 ms；`cargo xtask vectors` 273 全过。
