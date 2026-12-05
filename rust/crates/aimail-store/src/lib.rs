@@ -385,11 +385,20 @@ fn sanitise(id: &str) -> String {
 
 #[cfg(unix)]
 pub fn create_private_dirs(dir: &Path) -> Result<()> {
-    use std::os::unix::fs::DirBuilderExt as _;
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true).mode(0o700);
     builder
         .create(dir)
+        .map_err(|error| StoreError::Io(error, dir.to_path_buf()))?;
+    // `DirBuilder::mode` only applies when the directory is created. An existing directory (a host
+    // profile dir, or one written by an older SDK) keeps whatever mode it had — so a 0755 dir stayed
+    // world-readable and D2's "private directory 0700" was only true on a fresh path. This was hidden
+    // on runners whose umask is 077 (mkdir(0755) became 0700); on a umask-002 runner
+    // `test_atomic_write_private_tightens_existing_wide_dir` failed with 493 (0755) != 448 (0700).
+    // Tighten explicitly: this function is only reached when the caller asked for a private dir
+    // (`ensure_dir_mode != None`); host-owned dirs skip it entirely.
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
         .map_err(|error| StoreError::Io(error, dir.to_path_buf()))
 }
 
