@@ -45,15 +45,16 @@ pub enum Mode {
 /// Consecutive stream failures before the transport is demoted to polling.
 pub const DEGRADE_AFTER_FAILURES: u32 = 3;
 
-/// A stream is rotated before it lives this long (monotonic seconds).
-/// How long one stream is kept before it is rotated.
+/// How long one stream is kept before it is rotated (monotonic seconds).
 ///
-/// Must be well under the gateway's own `life_s` (300 s) and under `MAX_STREAM_LIFE_SECS`: the
-/// gateway does not push a delivery inserted after the stream was opened, so the ONLY way new mail is
-/// seen is a fresh connection. 60 s kept the L2 delivery window honest while costing one reconnect a
-/// 20 s: the delivery window in L2 is ~60 s, and the gateway never pushes a delivery inserted
-/// after the stream was opened, so anything slower shows up as "mail never entered the chain".
-pub const STREAM_LIFE_SECS: u64 = 20;
+/// The gateway has been event-driven since v1.0.19 (`SSE-EVENT-DRIVEN`): a delivery inserted after
+/// the stream opened IS pushed, so the old "rotate every 20 s or new mail is invisible" reason is
+/// gone. That rotation was also a single-slot gap — a stranger could take the slot between close and
+/// reopen (measured 2026-12-05: the dsh S9 probe got 200 six seconds after the host acked a mail on
+/// the stream). 330 s sits just above the gateway's own `life_s` (300 s), so the server closes first
+/// and the client reconnects; the client must not rotate mid-lease. `MAX_STREAM_LIFE_SECS` (300)
+/// bounds what a host may *request*; the client's own fallback rotation deliberately outlives it.
+pub const STREAM_LIFE_SECS: u64 = 330;
 
 /// How long polling may run before the stream is probed again.
 pub const REPROBE_AFTER_SECS: u64 = 600;
@@ -156,30 +157,6 @@ pub enum Effect {
     },
 }
 
-impl Effect {
-    /// A ledger effect with one field.
-    #[must_use]
-    pub fn ledger1(template: LedgerTemplate, key: &'static str, value: impl Into<String>) -> Self {
-        Self::Ledger {
-            template,
-            fields: vec![(key, value.into())],
-        }
-    }
-
-    /// A ledger effect with two fields.
-    #[must_use]
-    pub fn ledger2(
-        template: LedgerTemplate,
-        first: (&'static str, impl Into<String>),
-        second: (&'static str, impl Into<String>),
-    ) -> Self {
-        Self::Ledger {
-            template,
-            fields: vec![(first.0, first.1.into()), (second.0, second.1.into())],
-        }
-    }
-}
-
 /// The loop's state. Public fields only for the driver's state line (`§8.4`: mode / streaks).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullState {
@@ -223,6 +200,11 @@ pub struct PullMachine {
     pub limit: u32,
     /// Poll interval in milliseconds.
     pub interval_ms: u64,
+    /// The transport the caller asked for. `start()` must honour it: resetting to `Auto` here threw
+    /// away `AIMAIL_PULL_MODE=stream`, so a host that hit three 409s during a restart demoted itself
+    /// to polling and lost the single slot for the rest of the process (measured 2026-12-05: dsh
+    /// reconnected every 30 s instead of holding the stream, and the S9 second-client probe got 200).
+    pub configured_mode: Mode,
     /// State, exposed for the status line.
     pub state: PullState,
 }
@@ -238,8 +220,17 @@ impl PullMachine {
             } else {
                 interval_ms
             },
+            configured_mode: Mode::Auto,
             state: PullState::default(),
         }
+    }
+
+    /// Bind the caller's requested transport. `Auto` may degrade to polling; `Stream` and `Poll`
+    /// must not (the contract's mode table in `docs/aimail-host-sse-contract-v2.md` §8).
+    #[must_use]
+    pub fn with_mode(mut self, mode: Mode) -> Self {
+        self.configured_mode = mode;
+        self
     }
 
     /// Feed one event, get the effects the driver must perform, in order.
@@ -277,8 +268,11 @@ impl PullMachine {
     }
 
     fn start(&mut self) -> Vec<Effect> {
-        self.state.mode = Mode::Auto;
-        vec![Effect::Probe]
+        self.state.mode = self.configured_mode;
+        match self.configured_mode {
+            Mode::Poll => vec![Effect::Poll { limit: self.limit }],
+            Mode::Stream | Mode::Auto => vec![Effect::Probe],
+        }
     }
 
     fn probe_accepted(&mut self, content_type: &str, now_ms: u64) -> Vec<Effect> {
@@ -302,6 +296,21 @@ impl PullMachine {
     fn probe_rejected(&mut self, reason: &str, now_ms: u64) -> Vec<Effect> {
         self.state.last_probe_at = Some(now_ms);
         let _ = reason;
+        if self.configured_mode == Mode::Stream {
+            // A stream-only host must not silently become a poller: a 404/405 (or a 200 that is not
+            // text/event-stream) is retried as a stream probe with the same backoff ladder.
+            self.state.stream_failures = self.state.stream_failures.saturating_add(1);
+            let index =
+                (self.state.stream_failures as usize - 1).min(STREAM_BACKOFF_SECS.len() - 1);
+            let backoff = STREAM_BACKOFF_SECS[index];
+            return vec![
+                Effect::Sleep {
+                    ms: backoff * 1_000,
+                    why: "backoff",
+                },
+                Effect::Probe,
+            ];
+        }
         self.state.mode = Mode::Poll;
         vec![Effect::Poll { limit: self.limit }]
     }
@@ -326,8 +335,11 @@ impl PullMachine {
         let _ = reason;
         self.state.stream_failures = self.state.stream_failures.saturating_add(1);
         let mut effects: Vec<Effect> = Vec::new();
-        if self.state.stream_failures >= DEGRADE_AFTER_FAILURES {
-            // Rule 1: only now is the preferred path given up.
+        if self.configured_mode == Mode::Auto
+            && self.state.stream_failures >= DEGRADE_AFTER_FAILURES
+        {
+            // Rule 1: only now is the preferred path given up — and only for `Auto`. A host that
+            // asked for `stream` keeps reconnecting; demoting it would hand the slot to a poll cadence.
             self.state.mode = Mode::Poll;
             self.state.stream_failures = 0;
             self.state.poll_failures = 0;

@@ -15,8 +15,9 @@
 //! delivery and taking the verdict back keeps the loop *resumable* without inverting the host's
 //! execution model.
 //!
-//! What this replaces, and must not diverge from: `_stream_round` / `start_polling` (Python) and
-//! `streamRound` / `startPolling` (TypeScript). Their behaviour is encoded in the scenario tests at the
+//! What this replaced, and must not diverge from: the Python SDK's `_stream_round` /
+//! `start_polling` loop (now itself a thin host entry over this kernel) and the TypeScript
+//! `streamRound` / `startPolling` loop. Their behaviour is encoded in the scenario tests at the
 //! bottom of this file, one per defect those files accumulated:
 //!
 //! * a healthy rotation (server max-life close) resets the drop streak;
@@ -655,7 +656,7 @@ impl<L: Link> PullService<L> {
     /// A service over one link.
     #[must_use]
     pub fn new(config: ServiceConfig, link: L) -> Self {
-        let machine = PullMachine::new(config.limit, config.interval_ms);
+        let machine = PullMachine::new(config.limit, config.interval_ms).with_mode(config.mode);
         let router: Box<dyn Router> = if config.home.is_some() {
             Box::new(LocalRouter::new(config.clone()))
         } else {

@@ -203,7 +203,7 @@
       }
     },
     {
-      "name": "a stream is rotated at its lifetime, before a proxy decides to cut it",
+      "name": "a stream is rotated at its lifetime, after the gateway's own life_s",
       "clause": "S4 stream rotation",
       "events": [
         {
@@ -217,14 +217,14 @@
         },
         {
           "kind": "tick",
-          "at_ms": 19000,
+          "at_ms": 329000,
           "expect": {
             "effects": []
           }
         },
         {
           "kind": "tick",
-          "at_ms": 20000,
+          "at_ms": 330000,
           "expect": {
             "effects": [
               "sleep",
