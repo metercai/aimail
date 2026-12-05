@@ -84,12 +84,12 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
 
   # Baseline: how many acks does the ledger already hold? The probe's own stream attempt may be
   # refused, so any ack after this point is the host still doing its job.
-  acked_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
+  acked_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/agentmail.log" 2>/dev/null || true)"
   acked_before="${acked_before:-0}"
   # Whether the host even SAW the mail is a separate fact from whether it acked it: "no ack" caused by
   # "never arrived" is a fixture/transport problem, not "the refusal broke the holder" (measured on
   # openclaw 2026-12-02: audit stops before the injection).
-  inbound_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/audit.log" 2>/dev/null || true)"
+  inbound_before="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/agentmail.log" 2>/dev/null || true)"
   inbound_before="${inbound_before:-0}"
 
   # The injection must be accepted before it can prove anything: a sender outside the whitelist is
@@ -143,7 +143,7 @@ PY
   local i=0 wait_s="${SLOT_ACK_WAIT_S:-60}"
   echo "t=$(date +%s) phase=slot_ack_wait_start" >> "$out/phases.txt"
   while [ "$i" -lt "$wait_s" ]; do
-    acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
+    acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/agentmail.log" 2>/dev/null || true)"
     acked_after="${acked_after:-0}"
     [ "$acked_after" -gt "$acked_before" ] 2>/dev/null && break
     i=$((i + 1))
@@ -162,7 +162,7 @@ PY
     wait "$kick_pid" 2>/dev/null || true
   fi
 
-  inbound_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/audit.log" 2>/dev/null || true)"
+  inbound_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"inbound"' "$out/agentmail.log" 2>/dev/null || true)"
   inbound_after="${inbound_after:-0}"
 
   python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" "$inbound_before" "$inbound_after" <<'PY' >/dev/null 2>&1 || true
