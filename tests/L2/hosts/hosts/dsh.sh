@@ -64,10 +64,12 @@ slot_kick_drain() {
 # s9's client #2: a second REAL process in the SAME container (own client id, C1.8). The dsh driver is
 # how the host is spoken to, so a second driver run is a second process, not a pretend client.
 slot_second_turn() {  # slot_second_turn <out>
-  local out="$1"
+  local out="$1" url
+  url="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("gateway_url",""))' "$out/binding.json" 2>/dev/null)"
+  [ -n "$url" ] || { printf 'no gateway_url in binding.json\n' >"$out/s9_second.log"; return 0; }
   printf 'Reply with the single word: ready.\n' >"$out/s9_second_prompt.txt"
   timeout 180 docker exec "l2dsh-$$" bash -lc \
-    "DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py \"\$DSH_URL\" /root/ws /out/s9_second_prompt.txt" \
+    "DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py '$url' /root/ws /out/s9_second_prompt.txt" \
     >"$out/s9_second.log" 2>&1 || true
 }
 
