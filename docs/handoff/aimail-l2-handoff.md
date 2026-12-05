@@ -382,3 +382,31 @@ pull 生命周期/单槽无关；适配器已有 dsh 第三次 bind 提示等预
 一次模型全成功的运行，或由 owner 拍板“矩阵级预算内重试”口径。
 
 提交：`95172b5c`（openclaw gateway-only arm）、`895d4952`（多地址 S9 claims + members）。
+
+
+### 12.12 五台全量 0 RED/0 GAP（2026-12-06，goal round 5）
+
+**S4 改为确定性第二次 bind**（`lib/s4_direct.mjs` + dsh/pi 适配器）：S4 证明的是宿主绑定层
+（多地址宿主两个 binding 共存 / 单地址宿主在消耗 code 前拒绝），不是模型是否吐 tool call。直接调用
+**模型会调用的同一个 `aimail_address` handler**，内核按 `AIMAIL_HOST_ADDRESS_MODEL` 给出结果：
+- dsh（multi）：第二地址写入，`dsh_state.py` 的 `max_bindings=2` → S4 PASS（s1 s2 s3 s4 s9 = 17/0/0）；
+- pi（single）：类型化拒绝 `{success:false, reason:"second-address", error_code:"SINGLE_ADDRESS_HOST",
+  failed:"wake"}`，code 未消耗 → S4 PASS（15/0/0）。
+openclaw/hermes/deerflow 的 S4 仍走模型（本轮全量通过）。
+
+**五台全量（`L2_SLOT_SECOND=1 L2_CONCURRENCY=5 run-with-ports --attempts 3`）**：
+
+```text
+L2/L3 matrix: PASS=84 RED=0 GAP=0 N/A=4 RISK-ACCEPTED=0
+VERDICT: PASS   (matrix rc=0, 含 C15 租约)
+```
+
+S9 第二客户端实测：**pi / openclaw / hermes / deerflow = 409**；**dsh = 200**（`first_still_ok=1`，
+host 在 probe 后继续 ack 邮件 B）。dsh 的 S9 在**没有 S4 第二地址**时是 409（此前多轮证据）；加了第二
+地址后，`host.log` 显示 `1 stream from 2 bindings`，probe 窗口正好落在流重开/重连附近。这仍是“同 key
+不同 client id 抢槽”的契约漂移在 dsh 上的残留，下一轮收口（对比 openclaw 同为多地址却 409 的差异：
+dsh 的 `MailHub`/restart 路径）。
+
+**L0**：`PASS — all gates green`。为确定性 S4 的夹具 glob 补了 `contract-allowed` 标记；
+openclaw 的 gateway-only 守卫让 `ts-hosts` +10，core-boundary 基线 4447 → 4457（宿主进程归属是宿主
+知识，内核无法推断）。
