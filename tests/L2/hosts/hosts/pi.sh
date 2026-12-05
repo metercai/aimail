@@ -317,9 +317,13 @@ host_journey() {
     # The host must be RUNNING for C15 to mean anything: start the live rpc session, let the
     # extension arm the pull (ledger `event=stream`), then probe. The drain hook inside slot_check
     # stops it and runs one turn to ack the injected mail.
+    echo "t=$(date +%s) phase=s9_live_start" >> "$out/phases.txt"
     _pi_live_start "$out"
+    echo "t=$(date +%s) phase=s9_live_ready" >> "$out/phases.txt"
     slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    echo "t=$(date +%s) phase=s9_probe_done" >> "$out/phases.txt"
     _pi_live_stop "$out"
+    echo "t=$(date +%s) phase=s9_stopped" >> "$out/phases.txt"
     ;;
   esac
 
