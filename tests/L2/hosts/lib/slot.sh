@@ -50,9 +50,16 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
     done
   fi
 
-  # The host is client #1 (its stream/pull is armed at this point). We are client #2.
-  python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
-    --binding "$out/binding.json" --client "$client" >"$out/s9_second.json" 2>&1
+  # The host is client #1 (its stream/pull is armed at this point). Client #2 must be a REAL second
+  # process: the client id is a process fact (C1.8, locked by the kernel's OnceLock), so a fixture that
+  # invents an id proves nothing about slot contention — it just opens another stream and gets 200
+  # (measured 2026-12-05: second=200 with heartbeats while the holder was reported gone).
+  if declare -F slot_second_client >/dev/null 2>&1; then
+    slot_second_client "$out" >"$out/s9_second.json" 2>&1 || true
+  else
+    _second_unavailable=1
+    printf '{"status":"unavailable","detail":"no slot_second_client hook on this host"}\n' >"$out/s9_second.json"
+  fi
 
   # Baseline: how many acks does the ledger already hold? The probe's own stream attempt may be
   # refused, so any ack after this point is the host still doing its job.
