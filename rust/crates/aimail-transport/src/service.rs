@@ -1834,10 +1834,20 @@ impl Link for HttpLink {
             if reply.is_slot_occupied() {
                 // 409: another client id holds this key's slot. The wait is the policy's, not the
                 // backoff's — C1.7 says wait out the lease.
-                return PollAnswer::Occupied {
-                    wait_ms: crate::slot::takeover_wait_secs(crate::slot::Transport::Poll, None)
-                        * 1_000,
-                };
+                let wait_ms =
+                    crate::slot::takeover_wait_secs(crate::slot::Transport::Poll, None) * 1_000;
+                // The competition is evidence. Without this record, "accepted but nothing landed and
+                // no refusal observed" (S9) is indistinguishable from a lost mail.
+                write_system_log(
+                    &self.config,
+                    serde_json::json!({
+                        "src": "kernel",
+                        "event": "slot-occupied",
+                        "transport": "poll",
+                        "wait_ms": wait_ms,
+                    }),
+                );
+                return PollAnswer::Occupied { wait_ms };
             }
             return PollAnswer::Failed {
                 reason: reply
@@ -3582,5 +3592,36 @@ mod scenarios {
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
         assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
+    }
+}
+
+/// Append one kernel record for this AgentSystemId (`<home>/logs/aimail-<asid>.log`).
+///
+/// The address log (`systems/<sid>/<addr>/…`) is a different stream: these are events around the host
+/// and the pull service, not around a mailbox. A missing home falls back to stderr, so a record is
+/// never lost, and the fixture copy of the ledger can never answer for the product.
+fn write_system_log(config: &ServiceConfig, value: serde_json::Value) {
+    use std::io::Write;
+    let Some(home) = config.home.as_ref() else {
+        eprintln!("[aimail-system] {value}");
+        return;
+    };
+    let raw = config.agent_system_id.trim();
+    let asid = if raw.is_empty() {
+        "unknown".to_string()
+    } else {
+        raw.replace(['/', '\\', ' '], "_")
+    };
+    let dir = home.join("logs");
+    let line = format!("{value}\n");
+    let written = std::fs::create_dir_all(&dir).is_ok()
+        && std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(format!("aimail-{asid}.log")))
+            .map(|mut f| f.write_all(line.as_bytes()).is_ok())
+            .unwrap_or(false);
+    if !written {
+        eprint!("{line}");
     }
 }

@@ -193,6 +193,12 @@ pub struct RunReport {
     pub auth_fatal: bool,
     /// Why it stopped (`stopped` / `auth-fatal` / `link-closed`).
     pub stop_reason: &'static str,
+    /// Times the gateway answered 409 (another client holds the mailbox slot). The caller that owns a
+    /// config writes this as kernel evidence: without it "no delivery and no refusal observed" (S9)
+    /// describes a competition nobody can see.
+    pub slot_occupied: u64,
+    /// The last wait the gateway asked for, in ms (0 when it never said).
+    pub slot_wait_ms: u64,
 }
 
 /// Run the loop until `control.should_stop()`, an auth-fatal answer, or a link close.
@@ -208,6 +214,8 @@ pub fn run<L: Link, S: Sink, C: Control>(
         acked: 0,
         auth_fatal: false,
         stop_reason: "stopped",
+        slot_occupied: 0,
+        slot_wait_ms: 0,
     };
 
     let mut pending = machine.on(Event::Start, control.monotonic_ms());
@@ -253,9 +261,13 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     PollAnswer::Empty => {
                         next.extend(machine.on(Event::PollEmpty, control.monotonic_ms()))
                     }
-                    PollAnswer::Occupied { wait_ms } => next.extend(
-                        machine.on(Event::SlotOccupied { wait_ms }, control.monotonic_ms()),
-                    ),
+                    PollAnswer::Occupied { wait_ms } => {
+                        report.slot_occupied += 1;
+                        report.slot_wait_ms = wait_ms;
+                        next.extend(
+                            machine.on(Event::SlotOccupied { wait_ms }, control.monotonic_ms()),
+                        )
+                    }
                     PollAnswer::Failed { reason, auth } => next.extend(
                         machine.on(Event::PollFailed { reason, auth }, control.monotonic_ms()),
                     ),
