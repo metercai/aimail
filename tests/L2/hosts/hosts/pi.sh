@@ -263,6 +263,24 @@ _pi_live_stop() {  # _pi_live_stop <out>
 # `slot_kick_drain` here: stopping the session to run a turn would stop the only thing that can
 # pull. The first version did exactly that and reported `still_ok=0` (measured 2026-12-01).
 
+# s9's client #2: a REAL second process. The client id is a process fact (kernel OnceLock, C1.8), so
+# contending means starting another pi, not inventing an id. Its outcome is the kernel's own record:
+# a refused slot shows up as `slot-occupied` in <home>/logs/aimail-<asid>.log during the window.
+slot_second_client() {  # slot_second_client <out>
+  local out="$1" log before after
+  log="$(ls "$out"/home/.aimail/logs/aimail-*.log 2>/dev/null | head -1)"
+  before="$(grep -ac 'slot-occupied' "$log" 2>/dev/null || echo 0)"
+  echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
+  _pi_run "$out" "Reply with the single word: ready."
+  echo "t=$(date +%s) phase=s9_second_done" >> "$out/phases.txt"
+  after="$(grep -ac 'slot-occupied' "$log" 2>/dev/null || echo 0)"
+  if [ "${after:-0}" -gt "${before:-0}" ]; then
+    printf '{"status": 409, "detail": "the second process was refused the slot", "slot_occupied": %s}\n' "$after"
+  else
+    printf '{"status": 200, "detail": "the second process opened a stream; no slot-occupied recorded", "slot_occupied": %s}\n' "${after:-0}"
+  fi
+}
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
