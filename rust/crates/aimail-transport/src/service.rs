@@ -2450,6 +2450,37 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
     Some(aimail_ident::anchor_header(pairs))
 }
 
+/// Append one kernel record for this AgentSystemId (`<home>/logs/aimail-<asid>.log`).
+///
+/// The address log (`systems/<sid>/<addr>/…`) is a different stream: these are events around the host
+/// and the pull service, not around a mailbox. A missing home falls back to stderr, so a record is
+/// never lost, and the fixture copy of the ledger can never answer for the product.
+fn write_system_log(config: &ServiceConfig, value: serde_json::Value) {
+    use std::io::Write;
+    let Some(home) = config.home.as_ref() else {
+        eprintln!("[aimail-system] {value}");
+        return;
+    };
+    let raw = config.agent_system_id.trim();
+    let asid = if raw.is_empty() {
+        "unknown".to_string()
+    } else {
+        raw.replace(['/', '\\', ' '], "_")
+    };
+    let dir = home.join("logs");
+    let line = format!("{value}\n");
+    let written = std::fs::create_dir_all(&dir).is_ok()
+        && std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(format!("aimail-{asid}.log")))
+            .map(|mut f| f.write_all(line.as_bytes()).is_ok())
+            .unwrap_or(false);
+    if !written {
+        eprint!("{line}");
+    }
+}
+
 #[cfg(test)]
 mod scenarios {
 
@@ -3592,36 +3623,5 @@ mod scenarios {
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
         assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
-    }
-}
-
-/// Append one kernel record for this AgentSystemId (`<home>/logs/aimail-<asid>.log`).
-///
-/// The address log (`systems/<sid>/<addr>/…`) is a different stream: these are events around the host
-/// and the pull service, not around a mailbox. A missing home falls back to stderr, so a record is
-/// never lost, and the fixture copy of the ledger can never answer for the product.
-fn write_system_log(config: &ServiceConfig, value: serde_json::Value) {
-    use std::io::Write;
-    let Some(home) = config.home.as_ref() else {
-        eprintln!("[aimail-system] {value}");
-        return;
-    };
-    let raw = config.agent_system_id.trim();
-    let asid = if raw.is_empty() {
-        "unknown".to_string()
-    } else {
-        raw.replace(['/', '\\', ' '], "_")
-    };
-    let dir = home.join("logs");
-    let line = format!("{value}\n");
-    let written = std::fs::create_dir_all(&dir).is_ok()
-        && std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join(format!("aimail-{asid}.log")))
-            .map(|mut f| f.write_all(line.as_bytes()).is_ok())
-            .unwrap_or(false);
-    if !written {
-        eprint!("{line}");
     }
 }
