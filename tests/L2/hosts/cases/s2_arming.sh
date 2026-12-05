@@ -7,7 +7,8 @@
 set -uo pipefail
 CASE="S2 arming"
 out="$1"
-audit="$out/audit.log"
+audit="$out/agentmail.log"
+[ -f "$audit" ] || audit="$out/audit.log"   # transitional: the fixture copy, until every host exports the native name
 addr="${2:-}"
 
 # The adapter feeds audit.log while the journey runs; wait (bounded) for the product to say something.
