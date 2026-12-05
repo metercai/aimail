@@ -1,17 +1,17 @@
 /**
- * openclaw-aimail inbound — registers an HTTP route inside the gateway
- * process (no new port; bridge push target unchanged).
+ * openclaw-aimail inbound — turns a pulled delivery into an agent turn.
  *
  * Handler chain (mirrors dsh inbound):
  *   recipient resolution (resolveByRecipient: exact → persona-strip fallback,
  *   so mail to a role alias routes to the owning agent)
- *   → processInboundMail (13-step chain + ping/pong intercept)
- * No signature check: the v1 push target is retired; the pull loop reaches this handler in-process.
- *   → agent turn with the full enriched JSON payload (rendering parity =
- *     json.dumps equivalence, established acceptance bar).
+ *   → deliverInbound (kernel-preprocessed payload → /hooks/agent dispatch)
  *
- * Delivery: api.runtime.subagent.run (session-scoped run) primary,
- * api.runtime.gateway.request (explicit agent targeting) fallback (R3).
+ * No HTTP route and no signature check: the v1 push target was retired
+ * 2026-11-25; the pull loop reaches this handler in-process. Preprocessing and
+ * ping/pong interception happen in the kernel, before any host sees the mail.
+ *
+ * Delivery: the gateway's internal /hooks/agent endpoint (loopback + hook
+ * token), session-scoped through sessionKey.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -62,12 +62,6 @@ export function dispatchIdempotencyKey(messageId: string, sessionKey: string | u
   const mid = String(messageId ?? '').trim()
   if (!mid) return ''
   return `${mid}|${sessionKey ? `session:${sessionKey}` : 'isolated'}`.slice(0, 128)
-}
-
-/** Hooks policy the session-key decision needs (matches `readHooksConfig`). */
-export interface HookSessionPolicy {
-  allowSessionKey: boolean
-  prefixes: string[]
 }
 
 /**
@@ -134,7 +128,7 @@ export async function deliverToAgent(
       message: opts.message,
       name: 'aimail',
       // S1b (2026-09-27): Must explicitly provide agentId —— the host documentation's Hook agent payload specifies
-      // "agentId ... Must name a configured agent"、"Required when no implicit/retained
+      // "agentId ... Must name a configured agent" and "Required when no implicit/retained
       // owner can be resolved", not providing it results in 400 (tested: endpoint exists, auth passed, still 400).
       agentId,
       ...(opts.sessionKey ? { sessionKey: opts.sessionKey } : {}),
@@ -210,19 +204,19 @@ export interface InboundOutcome {
   detail?: string | undefined
   /**
    * Did the mail reach the owning agent's session? `false` means the caller
-   * must NOT ack a pulled delivery (it re-pulls next round) — that is the
-   * pull-side equivalent of the push side's non-2xx (bridge retry).
+   * must NOT ack a pulled delivery (it re-pulls next round) — the pulled-mail
+   * equivalent of a failed dispatch.
    */
   ok: boolean
 }
 
 /**
- * Recipient routing — the ONE routing step both entry paths share (push
- * handler + pull loop). The per-delivery target is authoritative: the bridge
- * injects X-AIMail-Email on each single-delivery POST; payload.to is the
- * FILTERED full list (external recipients first), so to[0] is often an
- * external address. Use the header when present; only iterate toRaw when the
- * header is absent (batch deliveries carry no such header).
+ * Recipient routing — the ONE routing step for pulled deliveries. The
+ * per-delivery target is authoritative: the pull loop sets `x-aimail-email`
+ * from the delivery's own address, while payload.to is the FILTERED full list
+ * (external recipients first), so to[0] is often an external address. Use the
+ * header when present; only iterate toRaw when the header is absent (batch
+ * payloads carry no such header).
  */
 export async function resolveInboundTarget(
   payload: InboundPayload,
@@ -254,9 +248,9 @@ export async function resolveInboundTarget(
  * Dispatch target for one inbound delivery — the ONE place a binding's
  * identity is translated into the host's agent namespace.
  *
- * System/bridge bindings (push-served) carry the HOST agent id in `agent_id`:
- * `openclaw aimail register` writes it from the host's own identity, so it
- * stays authoritative and the push path keeps exactly the value it always had.
+ * Bindings that are not address-scope carry the HOST agent id in `agent_id`,
+ * written from the host's own identity, so it stays authoritative and is
+ * passed through unchanged.
  *
  * Address-level bindings do NOT: `shared_addr_*` only exists because an
  * activation CODE was consumed, and there `agent_id` is written from the
@@ -359,7 +353,7 @@ export async function deliverInbound(
     ...(delivery.resolution === 'anchor-moved'
       ? { anchor: 'anchor-moved', anchorMovedEdge: delivery.movedFromEdge, anchorMovedFrom: delivery.movedFrom }
       : {}),
-    // Contract §16 C17 证明范围 / 附 E: this host's 200 means "queued", not "landed".
+    // Contract §16 C17 proof scope / Appendix E: this host's 200 means "queued", not "landed".
     deliveryConfirmation: 'admission-only',
     bindingAgentId: cfg.agent_id ?? '',
     bindingSystemId: cfg.system_id,
@@ -385,25 +379,13 @@ export async function deliverInbound(
     // The kernel writes the thread edge from THIS field (bindings: `text("session_id")`), and only
     // `mail/meta` carried it before — the two paths do not merge, so S8 saw moved:false / edge:''.
     // Gated on the host ACCEPTING the dispatch, not on the literal 'delivered': this host answers
-    // 'queued' (admission-only, contract 附 E), which excluded the id and kept the edge empty.
+    // 'queued' (admission-only, contract Appendix E), which excluded the id and kept the edge empty.
     ...(sessionKey && out.status !== 'failed' && out.status !== 'rejected'
       ? { session_id: sessionKey }
       : {}),
   }
 }
 
-/**
- * Pull entry (agent-scope bindings only) — the missing production wire for the
- * address-code flow: an address activated by an activation code has NO push
- * path (the gateway stores `webhook_url = NULL` for it), so the adapter must
- * fetch its own mail on a timer. Pulled mail enters `deliverInbound`, i.e. the
- * very same chain pushed mail takes.
- *
- * Not started for system/bridge bindings (those are push-served) — the
- * decision is mail-core's (`startAgentPull`), never re-implemented
- * here. Returns the handles; the host stops them on its own shutdown (the
- * timers are unref'd, so the process can always exit).
- */
 /**
  * Shared pulled-delivery chain (tier-1/tier-2/no-pointer all funnel here):
  * body shape check → recipient routing → inbound chain. A non-JSON body is a
@@ -437,8 +419,8 @@ async function deliverPulled(
  * Pull entry (agent-scope bindings only) — the missing production wire for the
  * address-code flow: an address activated by an activation code has NO push
  * path (the gateway stores `webhook_url = NULL` for it), so the adapter must
- * fetch its own mail on a timer. Pulled mail enters `deliverInbound`, i.e. the
- * very same chain pushed mail takes.
+ * fetch its own mail on a timer. Pulled mail enters `deliverInbound`, the same
+ * inbound chain every delivery takes.
  *
  * Tier decision (V2 contract §9):
  *   - system-scope (admin_key) pull was RETIRED 2026-11-26: one transport, the ASID aggregate;
@@ -448,7 +430,8 @@ async function deliverPulled(
  *     excluded); active ⇒ the existing tier-2 stream with settings + the
  *     delivery-level fresh lookup;
  *   - else ⇒ no-pointer fallback: startAgentPull (branch guard: V2
- *     aggregate groups / V1 per-binding, plan §6.5).
+ *     aggregate groups; a V1 binding is refused with a re-activation hint,
+ *     plan §6.5).
  */
 async function startInboundPullInner(
   api: OpenClawPluginApi,

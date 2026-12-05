@@ -1,9 +1,9 @@
 /**
  * inbound-pipeline-parity — the inbound chain has ONE decision, host dirs only adapt.
  *
- * Why this test exists (owner 2026-11-27): "SSE 收到邮件到调起 session 之前的方法在 dsh/pi/openclaw
- * 三个 agent 都是一样的，只在地址绑定策略的路由和 session 的 mapping 上有各自的适配。不应该出现
- * 处理逻辑的不同。"
+ * Why this test exists (owner 2026-11-27): "the path from receiving a mail over SSE to waking a
+ * session is the same for the dsh/pi/openclaw agents; only address-binding routing and session
+ * mapping have host-specific adaptations. The processing logic must not differ."
  *
  * That is exactly what had drifted: `dsh` used the shared `runtime/routing.ts
  * decideInboundDelivery()` (E1/E2/E3 + C16/I2 anchor check + C17 session-gone), while

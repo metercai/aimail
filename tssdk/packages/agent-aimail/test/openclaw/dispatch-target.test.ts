@@ -11,7 +11,7 @@
  * this test nails down locally the rule "an address-level binding must resolve to an agent the **host accepts**":
  *   ① Address local part **not in** host roster ⇒ falls back to host-declared agent (no longer 'agenta')
  *   ② Address local part **is in** host roster ⇒ use it (true address-level hit)
- *   ③ System-level/bridge binding agent_id **unchanged** (zero impact on push path)
+ *   ③ System-level/bridge binding agent_id **unchanged** (zero impact on non-address-scope bindings)
  *   ④ Host config missing ⇒ return empty string (do not guess; caller falls back to resolveAgentId() || 'main'),
  *      and **never** passes the address local part as agentId
  *   ⑤ Integration: actually POST to a stub that only accepts host roster based on resolved target ⇒ 200 delivered

@@ -1,8 +1,8 @@
 /**
  * B3 regression (QA findings B3, M2 2026-11-21): the plugin's register() path
  * must wire the host's /hooks/agent endpoint (hooks.token + hooks.enabled=true)
- * for a pure-SSE host — the CLI `aimail register`/`status` commands do this,
- * but the SSE profile registers NO CLI commands, so without the register()
+ * for a pure-SSE host. Nothing else in that profile writes them (the old CLI
+ * `aimail register`/`status` commands are gone), so without the register()
  * call a pure-SSE host's inbound dispatch 404s (endpoint absent: the host's
  * resolveHooksConfig returns null when hooks.enabled !== true ⇒ fall-through)
  * and pulled mail is never acked.

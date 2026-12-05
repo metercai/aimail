@@ -6,7 +6,7 @@
 //   ensureSystem / inbound notify) use console.log to print to **stdout** ⇒ op succeeds (rc=0)
 //   but stdout has 7 lines ⇒ CLI Transport judges "executable gate output abnormal (rc=0, 7 lines)" ⇒ gate red.
 //   First line evidence: `[aimail-pull] agent@…: not polling (not-agent-scope) — push/system
-//   binding unchanged`。
+//   binding unchanged`.
 //
 // This test pins "op path boot plugin then stdout zero diagnostic lines" locally:
 //   ① register(api) throughout (including async settle) **must not call console.log** (stdout clean);
@@ -62,8 +62,8 @@ describe('openclaw-aimail op-path stdout cleanliness (Contract §4.1(2))', () =>
     }
     entry!.register!(api)
 
-    // register internally fire-and-forget startInboundPull / ensureSystem /
-    // inbound notify (all void async). Give them enough macrotask rounds to drain diagnostic lines,
+    // register internally fire-and-forget startInboundPull (all void async). Give them enough
+    // macrotask rounds to drain diagnostic lines,
     // Assert again — otherwise async diagnostic lines will land after the assertion, causing a false green test.
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 10))

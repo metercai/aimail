@@ -3,17 +3,17 @@
  *
  * Pinned contracts (L1, no container, no network):
  * 1. **Enablement** (`isAgentScopeBinding` / `resolveAgentPullSettings`): only an
- *    address-code binding (host system id `shared_addr_*`, module constant) polls.
- *    A plain system id ⇒ `not-agent-scope`; a missing binding ⇒ `no-binding`;
+ *    address-code binding (V1 `shared_addr_*` host system, or V2 `agent_system_id`)
+ *    polls. A plain system id ⇒ `not-agent-scope`; a missing binding ⇒ `no-binding`;
  *    `AIMAIL_PULL=0|false|off|no` on an agent-scope binding ⇒ `disabled-by-config`.
  * 2. **Interval / batch**: defaults, env override, lower+upper clamp, and
  *    explicit-override precedence over env.
  * 3. **Failed delivery is never acked**: an `onEmail` that rejects leaves the
  *    delivery un-acked and the next round re-pulls the same id (nothing lost).
  * 4. **AbortSignal stops the loop** (the sleep is interrupted, not waited out).
- * 5. `startAgentPullEntries` starts exactly one real loop per agent-scope
- *    binding (host-scoped, stoppable, idempotent stop) and starts NONE for
- *    push-side bindings.
+ * 5. `startAgentPullEntries` arms the V2 aggregate exactly once per group
+ *    (host-scoped, stoppable, idempotent stop) and starts NONE for
+ *    non-address-scope bindings.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -41,7 +41,7 @@ import { scripted } from '../helpers/scripted.js'
 
 /** An address-code binding (the only kind that polls). */
 const AGENT_SID = `${AGENT_SCOPE_SYSTEM_PREFIX}e2e`
-/** A platform/bridge system (push-served; must never arm a loop). */
+/** A platform/bridge system (not address-scope; must never arm a loop). */
 const PUSH_SID = 'system-abc12345'
 
 function binding(over: Partial<AgentConfig> = {}): AgentConfig {
@@ -132,8 +132,8 @@ describe('isAgentScopeBinding — address-code artifact is the pull side', () =>
 
   it('rejects a plain system id, a shared-domain SYSTEM id, and an unsigned binding', () => {
     expect(isAgentScopeBinding(binding({ system_id: PUSH_SID }))).toBe(false)
-    // `shared-<name>-xxxx` is the SYSTEM-level (push/bridge served) id shape —
-    // only the address-level `shared_addr_*` prefix may arm polling.
+    // `shared-<name>-xxxx` is the SYSTEM-level (non-address) id shape — it must not
+    // arm polling. A V2 address-level binding is instead marked by `agent_system_id`.
     expect(isAgentScopeBinding(binding({ system_id: 'shared-public-a1b2c3d4' }))).toBe(false)
     expect(isAgentScopeBinding(binding({ api_key: '' }))).toBe(false)
     expect(isAgentScopeBinding(undefined)).toBe(false)

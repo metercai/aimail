@@ -9,12 +9,6 @@
  * for a mailbox the host can never serve. Default is `multi` so a host that forgets to
  * declare anything keeps its previous behaviour.
  */
-import { promises as fsp } from 'node:fs'
-import * as path from 'node:path'
-
-import { AIMAIL_HOME } from './config.js'
-import { BINDING_FILE } from './contract.js'
-
 export type AddressModel = 'single' | 'multi'
 
 /**
@@ -37,45 +31,4 @@ export function getAddressModel(): AddressModel {
   const env = String(process.env.AIMAIL_HOST_ADDRESS_MODEL ?? '').trim().toLowerCase()
   if (env === 'single' || env === 'multi') return env
   return _model ?? 'multi'
-}
-
-/**
- * Another ACTIVE address (carries a key, not paused) in this SDK home.
- *
- * Deliberately a pure filesystem scan: it must work before any binding is loaded (the
- * refusal has to happen before the activation request is sent), and it must not depend
- * on the caller's own address.
- */
-export async function otherActiveAddress(email: string): Promise<string | undefined> {
-  const want = String(email ?? '').trim().toLowerCase()
-  const base = path.join(AIMAIL_HOME(), 'systems')
-  let roots: string[] = []
-  try {
-    roots = await fsp.readdir(base)
-  } catch {
-    return undefined
-  }
-  for (const root of roots) {
-    let entries: import('node:fs').Dirent[] = []
-    try {
-      entries = await fsp.readdir(path.join(base, root), { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue
-      const file = path.join(base, root, entry.name, BINDING_FILE)
-      try {
-        const cfg = JSON.parse(await fsp.readFile(file, 'utf-8')) as Record<string, unknown>
-        const addr = String(cfg.email ?? '').trim().toLowerCase()
-        if (!addr || addr === want) continue
-        if (!String(cfg.api_key ?? '').trim()) continue
-        if (cfg.paused === true) continue
-        return addr
-      } catch {
-        continue
-      }
-    }
-  }
-  return undefined
 }

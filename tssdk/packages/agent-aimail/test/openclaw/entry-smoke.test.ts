@@ -1,7 +1,7 @@
 // Smoke test: load the openclaw-aimail entry the way the openclaw plugin
 // loader does (import a .ts module via a TS-capable loader — Node 24 native
 // type stripping here, jiti in openclaw) and verify it registers
-// 15 tools + 1 http route + 1 command.
+// 15 tools and no inbound route or CLI commands (both retired 2026-11-25).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'

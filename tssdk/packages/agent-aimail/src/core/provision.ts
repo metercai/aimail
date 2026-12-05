@@ -36,17 +36,6 @@ export interface ActivationPreflight {
   error?: string | undefined
 }
 
-export interface ActivatedSystem {
-  success: true
-  system_id: string
-  domain?: string | undefined
-  system_name?: string | undefined
-  manager_address?: string | undefined
-  domains: string[]
-  raw_key: string
-  kind: string
-}
-
 export interface ActivatedAddress {
   success: true
   system_id: string
@@ -172,7 +161,6 @@ export async function activateAddressCode(opts: {
   }
 }
 
-/** Register an address in pull mode (no webhook) and mint its agent key. */
 export async function readSystemGatewayConfig(systemId: string): Promise<SystemGatewayConfig | undefined> {
   try {
     const raw = await fs.readFile(gatewayConfigPath(systemId), 'utf-8')
@@ -197,6 +185,3 @@ export async function readAgentmailPointer(): Promise<{ system_id?: string; emai
     return undefined
   }
 }
-
-/** Resolve the default worker address for an activated system. */
-export const PROVIDER_NAME = 'dsh-self-provisioning'

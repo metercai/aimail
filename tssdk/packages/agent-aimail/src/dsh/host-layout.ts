@@ -1,5 +1,5 @@
 /** dsh host layout data (host concept, 10-11 three-source ruling "host self-report/internal → SDK internal").
- * Independent side-effect-free module ⇒ unit-testable, does not trigger register-cli entry main() self-execution.
+ * Independent side-effect-free module ⇒ unit-testable, does not trigger an op entry's main() self-execution.
  * P3-C (2026-10-17): preset is self-reported by this module (original CLI registry register.args `--preset mail`,
  * CLI extraction into op envelope old channel removed); op envelope merge `{...args, ...extra}` ⇒ this value direct
  * opAssemble binding top-level directly, dsh check session dimension criteria only recognizes it (adapters.rs). */

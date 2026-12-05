@@ -66,15 +66,6 @@ export interface SearchResult {
   error?: string
 }
 
-/** Where the kernel keeps this mailbox's index (a cache: losing it costs a reindex, never mail). */
-export function searchIndexPath(email: string): string {
-  return path.join(agentMailDir(email), '.search', 'index.db')
-}
-
-export function searchIndexPathForAddr(email: string): string {
-  return searchIndexPath(email)
-}
-
 /** Index one mail. Best-effort: a failed upsert must never block a delivery. */
 export async function indexSnapshotRecord(email: string, rec: IndexRecord): Promise<void> {
   try {

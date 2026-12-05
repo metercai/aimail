@@ -5,11 +5,7 @@
  *
  * Identity = agentmail.json only; the AIMAIL_SYSTEM_ID env narrows scope.
  *
- * Auto-bind (SDK auto-binding): a session resolution that finds no binding
- * triggers one auto-bind attempt per (system, session) — register chain +
- * agentmail.json + bridge route via mail-core autoBind, deriving the address
- * `agent-<session8>.<system_name>@domain` — and retries the resolution. The
- * There is no auto-bind on a resolve miss (owner 2026-11-25: a binding exists only because an
+ * No auto-bind on a resolve miss (owner 2026-11-25: a binding exists only because an
  * activation code was consumed), so a miss simply rethrows the unbound error for the caller.
  */
 import { activateHost } from '../hosts/activate.js'
@@ -47,19 +43,17 @@ export interface MailService {
   resolveByRecipient(email: string): Promise<AgentConfig | undefined>
 }
 
-/** Process once-guard per (system, session): at most one auto-bind attempt. */
+/** Legacy once-guard kept only for the `agent-aimail/mail-service` public surface; the
+ *  auto-bind it guarded was removed 2026-11-25, so nothing arms it any more. */
 const _autoBindAttempted = new Set<string>()
 
-/** Reset the once-guard (test hook / after an operator fixed the env). */
+/** Reset the legacy once-guard (kept for the package subpath's public surface). */
 export function resetAutoBindOnce(): void {
   _autoBindAttempted.clear()
 }
 
-/**
- * One-shot per-session auto-bind. Never throws — failures warn and fall
- * through to the caller's original unbound error.
- */
-// No default-agent binding at startup (owner 2026-11-25: 不存在自动默认绑定，都需要激活码激活绑定).
+// No default-agent binding at startup (owner 2026-11-25: no automatic default binding;
+// every address is activated with a code).
 // A binding exists only because an activation CODE was consumed (`aimail_address` →
 // `activateAddressCode`), which is also where the address ↔ workspace mapping is written. The old
 // `ensureDefaultAgentBinding()` — once-guard, pointer write, "default workspace" patch-up — went with
@@ -76,15 +70,11 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
     // non-fatal (resources are seeds, can be re-released explicitly), but never silent
     console.error(`[agent-aimail] board resource release failed: ${String(e)}`)
   }
-  // install readiness (system activation + default agent binding) lives in the
-  // inbound entry (`ensureDefaultAgentBinding`): the same atomic bundle mounts
-  // mail-inbound whenever this service does, and gating the inbound listener on
-  // the bind makes "port up" a reliable readiness signal (P2, 2026-10-15).
+  // Install readiness (system activation + a binding) is the mail hub's job:
+  // it reconciles the pull entry against the bindings that exist. Startup never
+  // creates one, and there is no inbound listener whose port could signal
+  // readiness (the listener was retired 2026-11-25).
 
-  /**
-   * Resolve a session config; on an unbound miss with a machine system
-   * config present, auto-bind that session once and retry.
-   */
   /**
    * Stable address ↔ workspace mapping: a new inbound session is created with
    * the binding's workspace as its cwd. Resolve that binding from the
@@ -150,9 +140,8 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
     resolveByRecipient: (email) => resolveByRecipient(email),
   }
   ctx.provide('mail', service)
-  // SSE pilot: this is the replacement for the removed mail-inbound entry's
-  // ensure call. The host may start before CLI registration wrote a binding;
-  // bind here, then nudge the hub to open the address stream.
+  // SSE: startup only opens streams for bindings that already exist — nudge the
+  // hub to reconcile. Nothing is bound here (an activation code creates bindings).
   // SSE contract: startup only opens streams for existing bindings.
   const hub = ctx.get('mailHub') as { reconcile?: () => Promise<void> } | undefined
   if (hub?.reconcile) void hub.reconcile().catch(() => undefined)

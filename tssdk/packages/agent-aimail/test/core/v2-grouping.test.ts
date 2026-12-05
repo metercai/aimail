@@ -5,8 +5,8 @@
  * per (AgentSystemId, Gateway)), the delivery-level typed skip (paused/unknown
  * ⇒ left pending, never acked, never an error), the 401/403 auth-fatal (3
  * strikes ⇒ PullAuthError settles done, with the REAL status), the branch
- * guard (V2 always groups, V1 per-binding), the direct-entry refusal, and the
- * hot-add re-arm. No network, no container: poll-only fake clients (a client
+ * guard (V2 always groups; a V1 binding is refused with a re-activation hint), the direct-entry
+ * refusal, and the hot-add re-arm. No network, no container: poll-only fake clients (a client
  * without stream methods goes straight to the long-poll path in startPolling)
  * + bindings on disk under a temp AIMAIL_HOME.
  */
@@ -68,7 +68,7 @@ async function saveV2(cfg: AgentConfig, sid = 'system-b237'): Promise<void> {
   await saveAgentConfig(cfg, sid)
 }
 
-/** V1 binding (shared_addr_* host system ⇒ per-binding legacy loop). */
+/** V1 binding (shared_addr_* host system; no aggregate scope, so it never arms). */
 function v1(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
   return {
     email,

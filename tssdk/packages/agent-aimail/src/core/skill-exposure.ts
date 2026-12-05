@@ -2,8 +2,8 @@
  * skill-exposure.ts — shared node-host assembly step: make the host actually EXPOSE the
  * skill/tool layer it is given.
  *
- * Why this is shared: node hosts assemble themselves through the same three-op entry
- * (register-cli.js -> @aimail/mail-core opAssemble). Some hosts expose skills out of the
+ * Why this is shared: node hosts assemble themselves through the same op entry
+ * (`opAssemble` in @aimail/mail-core). Some hosts expose skills out of the
  * box; the ones that ship the exposure features switched off (deepseek-harness writes
  * `skill-filesystem` / `tool-skill` as `disabled: true` in its profile patch layer) end up
  * with a correct skills directory that never reaches the model's tool/skill list. That is

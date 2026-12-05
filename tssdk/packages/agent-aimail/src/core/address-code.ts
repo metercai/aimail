@@ -152,7 +152,9 @@ function activateFailureEnvelope(
 
 
 /**
- * Activate a shared_addr address code. The email is lowercased before
+ * Activate an address code. A V2 activation passes `agentSystemId` (sent as
+ * `X-Agent-System-Id`); a V1 code resolves under its `shared_addr_*` host
+ * system. The email is lowercased before
  * sending: the gateway stores the key's address lowercased and agent-scope
  * pull matches on exact-email SQL — a case mismatch would silently orphan
  * the agent's mail.
@@ -369,10 +371,9 @@ export async function activateAddressCodePersist(
 export type { PullBatch, PullDelivery } from './pull-contract.js'
 
 /**
- * Agent-scope pull over the shared `/api/v1/admin/pending` endpoint. With an
- * agent-scope key the gateway's interception layer serves ONLY this key's own
- * address — the `emails` field exists for bridge shape compatibility and is
- * ignored server-side (scope IS the range).
+ * Legacy per-address pull batch shapes. The `/api/v1/admin/pending` endpoint they were modelled on
+ * was retired with per-address pull (2026-11-26); the types stay because the stream-round seam and
+ * the transport test vectors still speak this batch shape.
  */
 
 /** Ack pulled deliveries. Ownership is enforced server-side (cross-address ids affect 0 rows). */
@@ -468,7 +469,7 @@ export const AUTH_FATAL_STREAK = 3
 
 /** Abortable interval sleep. The timer is unref'd so a polling loop can
  *  never be the handle that keeps a host process alive ("stop on process exit"):
- *  the host's own listener/session remains the liveness owner. */
+ *  the host's own session remains the liveness owner. */
 function pollSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve()
   return new Promise((resolve) => {
@@ -522,8 +523,8 @@ function pollSleep(ms: number, signal?: AbortSignal): Promise<void> {
  * (the streak persists across reconnects), 3 consecutive ⇒ Poll; re-probe
  * recovery also resets the streak.
  *
- * Poll state: one long-pull round per iteration (pullList carries the
- * timeout_ms hold). An EMPTY round already waited server-side for the hold
+ * Poll state: one long-pull round per iteration (the pending request carries
+ * the timeout_ms hold). An EMPTY round already waited server-side for the hold
  * ⇒ a plain interval sleep paces the next round; a NON-EMPTY round does NOT
  * sleep (continuous mail flow is not throttled by the poll interval); a
  * FAILED round backs off exponentially (interval*2^failures, cap 300s —

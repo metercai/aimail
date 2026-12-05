@@ -2,7 +2,7 @@
 // supports, and how each is loaded / detected".
 //
 // Adding a 4th host type = add one entry here + one src/{host}/ entry dir.
-// core / mail / identity / autoBind / board / skill / pull stay host-agnostic
+// core / mail / identity / board / skill / pull stay host-agnostic
 // and are never duplicated.
 //
 // The per-host activation entry (dist/{host}/index.js) is what the host's own

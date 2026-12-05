@@ -18,9 +18,6 @@
 import { kernel } from '../native.js'
 import type { AgentConfig } from './types.js'
 
-/** Header carrying the anchor claims on every aggregate pull (SSE / long-poll / ack). */
-export const ANCHOR_HEADER = 'X-Aimail-Anchor'
-
 // S7-L1: the identifier and the header value are the kernel's (`aimail-ident`). What is left here is
 // the *shape adapter*: TypeScript callers pass `AgentConfig` objects, the kernel takes
 // `[email, workspace_path]` pairs. The long rationale that used to live in this file (why the anchor

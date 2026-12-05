@@ -3,12 +3,11 @@
  *
  * Same capability surface as dsh-aimail / openclaw-aimail, adapted to pi's
  * extension API:
- * - 15 mail/board tools via MAIL_TOOLS (single TS semantic source), bare
+ * - 15 mail/board tools via AGENT_TOOL_DEFS (single TS semantic source), bare
  *   names, registered with pi.registerTool (TypeBox parameters).
- * - Inbound receiver: pi has no HTTP route registration, so the extension
- *   owns a local listener (127.0.0.1:9099 by default — the common inbound_port) that the bridge pushes
- *   to; the handler runs HMAC verify → the kernel's delivery (S7)
- *   pong intercept) → pi.sendUserMessage (always triggers a turn).
+ * - Inbound: no HTTP route and no local listener (retired 2026-11-25); the
+ *   extension pulls the gateway SSE stream, lets the kernel decide the route,
+ *   then hands the mail to pi.sendUserMessage (always triggers a turn).
  * - Identity: ~/.pi/.agentmail pointer ({system_id, email}) is the sole
  *   trust source; outbound X-AIMail-Agent: pi/<detected host version>.
  *
@@ -75,10 +74,10 @@ export interface PiInboundOutcome {
 }
 
 /**
- * Recipient routing — the ONE routing step both entries share (push handler +
- * pull loop). The routed address is authoritative: `to[0]` is often an external
- * recipient (payload.to is the filtered full list), so the X-AIMail-Email
- * header wins when present; the pointer email is the last-resort fallback.
+ * Recipient routing — the ONE routing step for pulled deliveries. The routed
+ * address is authoritative: `to[0]` is often an external recipient (payload.to
+ * is the filtered full list), so the X-AIMail-Email header wins when present;
+ * otherwise the payload's own `to` list is tried in order.
  */
 export async function resolvePiTarget(
   payload: InboundPayload,
@@ -112,7 +111,7 @@ export async function resolvePiTarget(
  * Hand one pulled mail to pi.
  *
  * Nothing is derived here any more: the kernel preprocessed the payload and decided the route, and
- * intercepted frames (ping/pong) never reach a host. pi is `admission-only` (contract 附 E) — it has
+ * intercepted frames (ping/pong) never reach a host. pi is `admission-only` (contract Appendix E) — it has
  * no named sessions to place mail into, so the kernel's `sessionId`/`resolution` have no landing
  * point here and are deliberately unused; the hand-off itself is the delivery.
  */
@@ -150,7 +149,7 @@ export async function deliverPiInbound(
   if (!mapping.ok) {
     return { status: 'no_session_available', detail: mapping.reason, ok: false, evidence: mapping.attempts.join(' ') }
   }
-  // `sendUserMessage` is fire-and-forget: this is the hand-off, not a landing. Contract 附 E marks
+  // `sendUserMessage` is fire-and-forget: this is the hand-off, not a landing. Contract Appendix E marks
   // pi as `admission-only` (and S, so C17 does not apply); the detail says so.
   return {
     status: 'delivered',
@@ -175,8 +174,8 @@ function currentConversationId(pi: ExtensionAPI): string {
  * address-code flow: an address activated by an activation CODE has no push
  * path (the gateway stores webhook_url=NULL for it), so this long-lived session
  * fetches its own mail on a timer. Pulled mail enters `deliverPiInbound`: the
- * very same chain pushed mail takes. Never started for system/bridge bindings —
- * the decision lives in mail-core (`startAgentPull`).
+ * same inbound chain every delivery takes. Only agent-scope bindings are
+ * armed — the decision lives in mail-core (`startAgentPull`).
  */
 async function startInboundPullInner(
   pi: ExtensionAPI,
@@ -293,10 +292,9 @@ async function startInboundPullInner(
 }
 
 /**
- * Public pull entry: start the loops, then emit the standardized reconcile
- * line L2 S2/S4 read:
- *   the kernel's `pull.reconcile` ledger line
- * `bindings` counts this AgentSystemId's active V2 bindings (paused/keyless
+ * Public pull entry: start the loops, then emit the standardized reconcile line
+ * L2 S2/S4 read (`pull.reconcile` ledger line). `bindings` counts this
+ * AgentSystemId's active V2 bindings (paused/keyless
  * excluded), so a two-address host reports `from 2 binding(s)` while still
  * running one aggregate stream.
  */
@@ -435,7 +433,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   }
   log.info(`[agent-aimail] identity ${agentIdentity()}`)
 
-  // ── 15 mail/board tools (bare names, MAIL_TOOLS single source) ──
+  // ── 15 mail/board tools (bare names, AGENT_TOOL_DEFS single source) ──
   const registeredToolNames: string[] = []
   for (const tool of buildPiTools()) {
     pi.registerTool({

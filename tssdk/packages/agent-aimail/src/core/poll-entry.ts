@@ -1,21 +1,24 @@
 /**
  * poll-entry.ts — agent-scope scheduled polling entry (auto-pull wiring, slice 8).
  *
- * The **last wire** that the adapter install/initialization wrap-up needs to connect: the agent-scope
- * key obtained from address-level activation cannot get push (the gateway writes `webhook_url = NULL`
- * for that address at redemption time),
- * so it can only pull on a schedule. Previously `pullList/pullAck/startPolling` had libraries and unit tests, **zero callers**,
- * The "agent autonomous access" promised in the documentation is missing this wire in production — this module is it.
+ * A key obtained from address-level activation has no push path (the gateway stores
+ * `webhook_url = NULL` for that address at redemption time), so it can only pull on a
+ * schedule. Before this module `startPolling` had libraries and unit tests but no host caller;
+ * the host-visible entry is now `startAgentPull`, with `startSystemPull`
+ * and `startPolling` as the transport primitives underneath.
  *
  * Semantics (same family as startPolling, no duplicate implementation):
- *   - **Only enabled for agent-level activation**: binding is a product of address code redemption ⇒ enabled; system/bridge scenarios
- *     (system registered by platform, goes through push) ⇒ not enabled. The criterion is an **existing fact**, not a guess:
- *     Address codes can only be redeemed under the `shared_addr_*` host system (a gateway-side guard
- *     rejects every other system_id at redemption)
- *     ⇒ binding `system_id` starts with that prefix ⇔ the key was redeemed from an address code (agent scope;
- *     the pull endpoint under agent scope only serves the key's own address).
- *     regen/product creation paths **never** produce that prefix (`products.rs:83` explicitly excludes it)
- *     ⇒ system/bridge bindings will not be misjudged.
+ *   - **Only enabled for agent-level activation**: a binding produced by address-code redemption
+ *     is enabled; system/bridge bindings (a system registered by the platform, not address-scope)
+ *     are not. The criterion is an **existing fact**, not a guess — one of two predicates:
+ *       V1: binding `system_id` starts with `shared_addr_*`. V1 address codes could only be
+ *           redeemed under such a host system (a gateway-side guard rejected every other
+ *           system_id), and regen/product creation paths **never** produce that prefix
+ *           (`products.rs:83` explicitly excludes it) ⇒ the key came from an address code.
+ *       V2: the binding carries `agent_system_id` — an address activated under the AgentSystemId
+ *           aggregation contract. Its `system_id` is a plain `system-*` GatewaySystemId and never
+ *           starts with the V1 prefix (see `isAgentScopeBinding`).
+ *     The pull endpoint under agent scope only serves the key's own address(es).
  *   - **No ack on failure / idempotent deduplication**: guaranteed by `startPolling` (if onEmail throws an error or
  *     rejects ⇒ that delivery is not acked, re-pulled in the next round; dedup key = delivery id).
  *   - **Stoppable / configurable interval**: handle `stop()` (AbortController) + stops on process exit
@@ -40,15 +43,17 @@ import { getAgentSystemId } from './agent-system-id.js'
 import { appendSystemLog } from './log.js'
 
 /**
- * System id prefix for address-level activation artifacts — gateway-side fact (evidence in module header):
- * Only activation codes under `shared_addr_*` host systems can be redeemed, and successful redemption lands on that sid.
+ * V1 system id prefix for address-level activation artifacts — gateway-side fact:
+ * a V1 address code could only be redeemed under a `shared_addr_*` host system, and a
+ * successful redemption landed the binding on that sid. V2 bindings instead carry an
+ * `agent_system_id` and a plain `system-*` id (see `isAgentScopeBinding`).
  */
 export const AGENT_SCOPE_SYSTEM_PREFIX = 'shared_addr_'
 
 /** Default polling interval (30s): email is not a real-time channel, but it must be faster than human patience. */
 export const DEFAULT_PULL_INTERVAL_MS = 30_000
 
-/** Default batch size per round (gateway limit 200, pullList converges itself). */
+/** Default batch size per round (gateway limit 200). */
 export const DEFAULT_PULL_LIMIT = 20
 
 /** Lower bound 1s: denser is just hitting the gateway, no business reason. */
@@ -117,8 +122,8 @@ export async function countActiveAgentSystemBindings(
 }
 
 /**
- * A' grouping (V2, plan §6.1/§6.2): the ONE production entry for
- * AgentSystemId aggregate pulls. Groups the given V2 agent-scope bindings
+ * A' grouping (V2, plan §6.1/§6.2): the ONE aggregate implementation behind
+ * `startAgentPull`. Groups the given V2 agent-scope bindings
  * by (AgentSystemId, gateway_url) and starts ONE `startSystemPull` per group
  * (rep = the first ACTIVE binding in the group, sorted by address for
  * determinism). The gateway authorizes every address owned by the
@@ -552,9 +557,9 @@ export async function startAgentPullEntries(
       }
     } else {
       // Scoped, no filter: declared fan-out over the system's bindings.
-      // Branch guard: V2 agent-scope bindings go to the aggregate; everything
-      // else (V1 agent-scope AND push-side) keeps the per-binding path — the
-      // push-side "not-agent-scope" audit line must stay observable.
+      // Branch guard: V2 agent-scope bindings go to the aggregate. Non-V2
+      // bindings are never armed: a V1 agent-scope one gets the explicit
+      // re-activation refusal, and a system/bridge binding is simply not pulled.
       const allCfgs = await listAgentConfigs(opts.systemId)
       const v2cfgs = allCfgs.filter(isAgentScopeBinding)
       for (const cfg of allCfgs.filter((c) => !isV2AgentScopeBinding(c))) {

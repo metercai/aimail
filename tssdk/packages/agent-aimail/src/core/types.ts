@@ -88,7 +88,7 @@ export interface AttachmentSpec {
   [k: string]: unknown
 }
 
-/** Inbound webhook payload (gateway raw body, pre-preprocess). */
+/** Inbound mail payload (the kernel delivery body, pre-preprocess). */
 export interface InboundPayload {
   mail_id?: string
   message_id?: string

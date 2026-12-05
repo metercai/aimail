@@ -1,9 +1,9 @@
 /**
  * openclaw-aimail — AIMail plugin for OpenClaw.
  *
- * definePluginEntry: 15 tools (factory form, iterating MAIL_TOOLS) + inbound
- * HTTP route + register/deregister/status commands. No plugin-level config
- * schema — identity stays pointer + agentmail.json (single source of truth).
+ * definePluginEntry: 15 tools (factory form, iterating AGENT_TOOL_DEFS) + the
+ * SSE pull entry. No plugin-level config schema — identity stays pointer +
+ * agentmail.json (single source of truth).
  */
 import { installActivationSkillSync } from '../core/agent-level.js'
 import type { OpenClawPluginDefinition } from 'openclaw/plugin-sdk/plugin-entry'
@@ -64,13 +64,13 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // dispatches to the host's internal /hooks/agent, whose endpoint EXISTs only
     // when the host config has hooks.enabled=true (openclaw dist
     // resolveHooksConfig: hooks.enabled !== true ⇒ null ⇒ 404 fall-through).
-    // On a CLI-registered host the `aimail register`/`status` commands call
-    // ensureHooksWiring(), but the SSE profile registers NO CLI commands (see
-    // below: the legacy CLI flag), so a host in normal SSE mode never
-    // gets hooks.token + hooks.enabled written — pulled mail is read (pending
-    // 200) but the dispatch POST 404s and is never acked (re-pulled forever).
-    // Wire it here, exactly as the CLI path does (idempotent: 'kept' when
-    // already present, never clobbers an admin's enabled=false).
+    // On a CLI-registered host the old `aimail register`/`status` commands called
+    // ensureHooksWiring(), but an SSE-only install has no CLI commands any more, so
+    // a host in normal SSE mode never gets hooks.token + hooks.enabled written —
+    // pulled mail is read (pending 200) but the dispatch POST 404s and is never
+    // acked (re-pulled forever).
+    // Wire it here (idempotent: 'kept' when already present, never clobbers an
+    // admin's enabled=false).
     try {
       const w = ensureHooksWiring()
       if (w === 'created') {
@@ -181,20 +181,17 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // through `startInboundPull` below (SSE/pull), so there is nothing to register and no HMAC step.
 
     // Binding comes from an ACTIVATION CODE (aimail_address bind), never from installing the plugin:
-    // there is no eager default-agent bind any more (owner 2026-11-25: "不存在自动默认绑定，都需要激活码").
+    // there is no eager default-agent bind any more (owner 2026-11-25: "no automatic default binding; every address needs an activation code").
     // What remains here is arming the pull entry for whatever bindings exist.
     {
       void (async () => {
         // Startup never creates a mailbox; an activation code does.
-        // Pull entry (2026-09-27): an address activated by an activation CODE
-        // has no push path (the gateway stores webhook_url=NULL for it), so
-        // this host must fetch its own mail on a timer. Started AFTER the
-        // inbound route is live and the default agent is bound; ONLY for
-        // agent-scope bindings — the decision lives in mail-core
-        // (startAgentPullEntries: `shared_addr_*` activation source), never
-        // here. OpenClaw's plugin API exposes no dispose hook: the poll timers
-        // are unref'd by mail-core, so they die with the process and can never
-        // keep it alive (see poll-entry.ts pollSleep).
+        // Pull entry: the push route is retired, so mail arrives by pulling the
+        // gateway stream. Only agent-scope bindings are armed — the decision
+        // lives in mail-core (`startAgentPull`: V2 `agent_system_id` / V1
+        // `shared_addr_*`), never here. OpenClaw's plugin API exposes no dispose
+        // hook: the poll timers are unref'd by mail-core, so they die with the
+        // process and can never keep it alive (see poll-entry.ts pollSleep).
         void startInboundPull(api, {
           // Diagnostic line ⇒ stderr: op path stdout exactly one line JSON (Contract §4.1(2)); stdout pollution ⇒ CLI Transport judges "gate output abnormal"
           log: (line: string) => console.error(line),
@@ -210,16 +207,6 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
           )
         })
 
-        // Inbound notification (owner ruling 2026-09-28, SDK de-bridging): the
-        // in-gateway route is live AND the default agent is bound, so this
-        // plugin tells the environment master (the `aimail` CLI), per address
-        // it serves, that inbound is live: `aimail address -a <addr>
-        // --inbound-live --inbound-url <url>`. The confirmed URL is the
-        // in-gateway endpoint this plugin's route actually serves on (the
-        // OpenClaw gateway HTTP port + the contract inbound path — owner
-        // ruling 2026-10-25: every host carries its real serving endpoint, no
-        // exceptions). Best-effort and never fatal (argv, 4s timeout, no CLI ⇒
-        // one log line).
       })().catch((e: unknown) => {
         console.warn(
           `[agent-aimail] eager binding gate failed (degraded to unbound path): ${e instanceof Error ? e.message : String(e)}`,

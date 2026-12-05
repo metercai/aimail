@@ -5,12 +5,11 @@
  *   ~/.pi/POINTER_FILE pointer ({system_id, email})
  *   → system_id scoped → @aimail/mail-core loadConfigByAgentId/loadConfigByEmail
  *
- * Auto-bind: system readiness + default-agent binding live ONCE in
- * mail-core binding sources (dsh/pi/openclaw parity,
- * batch 2026-10-16). The host start entry calls it BEFORE the inbound
- * listener is gated up ("port up" = "binding written"); the lazy path here
- * is the same call for the tool-resolution flow. The pointer is package-
- * level: written here, never in mail-core.
+ * No auto-bind: a binding is created only by consuming an activation code
+ * (owner 2026-11-25). This module resolves the binding a pointer names; a miss
+ * throws with guidance. The pointer is package-level: written here, never in
+ * mail-core. (Earlier revisions gated an inbound listener on a default-agent
+ * binding; both were retired with the push path.)
  *
  * Outbound X-AIMail-Agent: walk up from this module to the installed pi
  * package.json (@earendil-works/pi-coding-agent); detect, never guess.
@@ -126,10 +125,9 @@ export function writePointer(ptr: SystemPointer): void {
 
 /**
  * Resolve the AIMail config for the running pi agent.
- * Order: binding file (agent_id → pointer email, both system-scoped) →
- * auto-bind once when the machine has a system config. The binding is the
- * authority (dsh parity); the pointer is only a system scope / rebuildable cache.
- * Throws loud when still unbound.
+ * Order: binding file (agent_id → pointer email, both system-scoped); the
+ * binding is the authority (dsh parity), the pointer is only a system scope /
+ * rebuildable cache. Nothing is auto-bound. Throws loud when still unbound.
  */
 export async function resolveConfig(): Promise<AgentConfig> {
   const ptr = readPointer()

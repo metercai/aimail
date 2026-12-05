@@ -8,7 +8,8 @@
  *   B2: no system → a shared-domain address with an address code (advanced
  *       gateways only).
  *
- * Lifecycle is bind/pause/resume only; there is no unbind. A new valid code
+ * Lifecycle is bind/pause/resume/unbind/move; move requires re-activation
+ * because the gateway keeps the anchor recorded at activation. A new valid code
  * re-binds with the gateway's renewal/rotation semantics.
  */
 import type { Context } from '@deepseek-ai/cordis'

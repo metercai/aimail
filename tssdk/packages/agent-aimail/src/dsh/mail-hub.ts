@@ -201,7 +201,7 @@ export class MailHub {
     }
     for (const [gatewayUrl, members] of v2ByGateway) {
       const rep = members[0]
-      // The ONE pull entry — the same code path pi / openclaw / hermes / deerflow run: it owns the
+      // The ONE pull entry — the same code path pi / openclaw run: it owns the
       // loop, the pacing, the skip/ack verdicts and the ledger lines. This host decides only where a
       // delivery lands. (The hub used to drive `advance()`/`feed()` itself: a third implementation of
       // the loop, which is why dsh could be red while the other hosts were green.)

@@ -8,12 +8,10 @@
  *     no cross-system scan — established convention)
  *   → system_id → @aimail/mail-core loadConfigByAgentId → AgentConfig
  *
- * Auto-bind (SDK auto-binding): when the pointer is missing but the machine
- * has a system config (~/.aimail/systems/{sid}/aimail_gateway.json), the
- * first resolution auto-registers the agent's address once per process
- * (register chain + agentmail.json + bridge route via mail-core autoBind),
- * writes the pointer and returns the config — instead of failing loud.
- * Unbound agents on pointer-less machines still fail loud with guidance.
+ * No auto-bind: a binding is created only by consuming an ACTIVATION CODE
+ * (owner 2026-11-25), so a missing pointer fails loud with setup guidance
+ * instead of registering an address. The old auto-binding chain — register
+ * chain + agentmail.json + bridge route via mail-core autoBind — is gone.
  */
 import * as fs from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -32,9 +30,6 @@ import { kernel } from '../native.js'
  * the ['main'] alias ⇒ agent@domain, same as dsh/pi.
  */
 export const DEFAULT_AGENT_ID = 'main'
-
-/** Address-base aliases (['main'] ⇒ 'main' derives the base 'agent'). */
-export const ADDRESS_ALIASES: readonly string[] = ['main']
 
 export interface SystemPointer {
   system_id?: string
@@ -147,8 +142,8 @@ export function hooksPath(): string {
  * host documentation /gateway/config-hooks: "agentId ... Must name a configured agent when supplied
  * directly. Required when no implicit/retained owner can be resolved", and
  * "Direct request agent ids must exist.". Keys follow the host document: agents.entries.<id>,
- * agents.defaults.sessionStore.agentId / agents.defaults.systemAgent.agentId。
- * If it cannot be resolved, return an empty string —— the caller must explicitly report the error, do not guess an id. */
+ * agents.defaults.sessionStore.agentId / agents.defaults.systemAgent.agentId.
+ * If it cannot be resolved, return an empty string — the caller must explicitly report the error, do not guess an id. */
 export function resolveAgentId(): string {
   try {
     const p = path.join(openclawHome(), '.openclaw', 'openclaw.json')
@@ -224,8 +219,8 @@ export function gatewayPort(): number {
 
 /**
  * Resolve the AIMail config for an openclaw agent id.
- * Missing pointer + machine has a system config → auto-bind once, then
- * resolve. Otherwise throws with setup guidance.
+ * A missing pointer (or a missing binding for it) throws with setup guidance;
+ * nothing is auto-registered.
  */
 export async function resolveConfigForAgent(
   agentId: string | undefined,

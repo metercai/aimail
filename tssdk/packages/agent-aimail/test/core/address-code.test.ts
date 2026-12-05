@@ -8,9 +8,9 @@
  *    agentmail.json (saveBinding field set + expires_at + manager_address),
  *    the create-if-absent agent-scope connection file (no admin key), and the
  *    discovery pointer; never clobbers an existing connection file.
- * 3. pullList/pullAck — agent-scope pull + ack contract.
- * 4. startPolling — dedup by delivery id, on_email failure stays
- *    un-acked, pull failure counts an error and continues.
+ * 3. startPolling — dedup by delivery id, on_email failure stays
+ *    un-acked, a rejected host answer is not acked, pull failure counts an
+ *    error and continues.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -19,8 +19,6 @@ import * as path from 'node:path'
 import {
   activateAddressCode,
   activateAddressCodePersist,
-  pullList,
-  pullAck,
   startPolling,
   type RequestClient,
 } from '../../src/core/address-code.js'

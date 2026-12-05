@@ -105,14 +105,3 @@ export async function resolveAgentSystemMembers(
   }
   return out
 }
-
-/** Convenience: build the aggregate client with the members resolved from the binding store. */
-export async function buildAgentSystemClientResolved(
-  gatewayUrl: string,
-  apiKey: string,
-  agentSystemId: string,
-  identity: string,
-): Promise<GatewayClient> {
-  const members = await resolveAgentSystemMembers(agentSystemId, gatewayUrl)
-  return buildAgentSystemClient(gatewayUrl, apiKey, agentSystemId, identity, members)
-}

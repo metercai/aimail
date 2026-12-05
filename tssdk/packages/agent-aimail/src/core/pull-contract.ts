@@ -10,7 +10,7 @@
  * stdin and diffs field-for-field.
  *
  * Kept in its own module (not poll-entry.ts) because BOTH address-code.ts
- * (startPolling) and poll-entry.ts (startAgentPullEntry) consume it —
+ * (startPolling) and poll-entry.ts (startAgentPull) consume it —
  * poll-entry already imports address-code, so a reverse import would cycle.
  */
 
