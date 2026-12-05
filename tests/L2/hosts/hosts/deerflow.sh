@@ -25,6 +25,17 @@ DF_IMAGE="${DF_IMAGE:-aimail-host-deerflow:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DF_API_PORT="${DF_API_PORT:-18001}"
 
+# s9's client #2: a second REAL process in the SAME container (own client id, C1.8). The deerflow driver
+# is how this host is spoken to, so a second driver run is a second process — same home, same binding.
+slot_second_turn() {  # slot_second_turn <out>
+  local out="$1" ap
+  ap="$(cat "$out/api_port" 2>/dev/null | head -1)"
+  if [ -z "$ap" ]; then printf 'no api_port recorded\n' >"$out/s9_second.log"; return 0; fi
+  timeout 180 docker exec "l2df-$$" bash -lc \
+    "python3 /opt/v2lib/deerflow_drive.py --url http://127.0.0.1:$ap turn --thread aimail-s9-second --text 'Reply with the single word: ready.' --wait 120 --tail 800" \
+    >"$out/s9_second.log" 2>&1 || true
+}
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
