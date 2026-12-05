@@ -84,9 +84,13 @@ def main() -> int:
 
     req = urllib.request.Request(gateway + STREAM_PATH, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=a.timeout) as resp:
-            body = resp.read(200).decode("utf-8", "replace")
-            print(json.dumps({"status": resp.status, "body": body, "client": a.client, "transport": "sse"}))
+        # Status is the whole answer. Reading the SSE body would block on a 200 until the first
+        # heartbeat (or the timeout) and, worse, keep the slot held by this probe — the check must
+        # not compete with the host beyond the one request it needs to make.
+        resp = urllib.request.urlopen(req, timeout=a.timeout)
+        status = resp.status
+        resp.close()
+        print(json.dumps({"status": status, "body": "", "client": a.client, "transport": "sse"}))
     except urllib.error.HTTPError as e:
         try:
             body = e.read(400).decode("utf-8", "replace")

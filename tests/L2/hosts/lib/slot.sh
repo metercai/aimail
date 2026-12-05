@@ -47,107 +47,105 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
       --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
     return 0
   fi
-  local acked_before acked_after=0
-  # No kick / sentinel here (removed 2026-12-05). The sentinel was a throwaway client id that opened a
-  # stream to "prove a holder exists"; when the host was between reconnects it WON the slot itself, and
-  # every later 409 named the sentinel as the holder — the check stole the very slot it was supposed to
-  # observe, then the host's reconnect was refused and the injected mail was never delivered. That is
-  # the same trap as testing the slot with a second real process (pitfall 6). With L2_SLOT_SECOND=0 the
-  # stage judges only "the host kept receiving and acking" (C15 first half), which `_armed` above plus
-  # the ack below can prove without touching the slot. The 409 half is judged by the gateway-level
-  # `lease-conformance.sh` (C1.1), where the harness owns both clients.
+  local acked_before acked_after=0 acked_mid=0 inbound_before inbound_after inbound_mid=0
+  # Contract C15/§8: the host is client #1 and holds the single slot for (AgentSystemId, Gateway).
+  # A second client with the SAME key but a DIFFERENT client id must be refused 409 and must not
+  # receive mail. `_armed` above proves a puller exists; the probe below runs only after the holder
+  # has actually acked a mail, so a 200 is a real finding ("the host was not holding the slot")
+  # rather than a probe racing the host's first connection. The probe is a real second process
+  # (slot_probe.py), not a forged id inside the host process (C1.8: the client id is a process
+  # fact). A retrying sentinel was removed: it could win the slot itself and then report a 409
+  # naming the sentinel as holder — the check stole what it was meant to observe.
 
-  # The host is client #1 (its stream/pull is armed at this point). Client #2 must be a REAL second
-  # process: the client id is a process fact (C1.8, locked by the kernel's OnceLock), so a fixture that
-  # invents an id proves nothing about slot contention — it just opens another stream and gets 200
-  # (measured 2026-12-05: second=200 with heartbeats while the holder was reported gone).
-  # Client #2 must be a REAL second process (its own client id, kernel OnceLock §C1.8). Each adapter
-  # supplies `slot_second_turn` — one turn/one process of its own — and the outcome is read from the
-  # kernel's own record, never from a fixture-invented id.
-  # OFF by default: a second process on the same home takes the slot over and the first host then
-  # legitimately stops receiving — that is the fixture stealing deliveries, not a product defect.
-  # Enable with L2_SLOT_SECOND=1 when the slot question itself is being studied.
-  if [ "${L2_SLOT_SECOND:-0}" != "1" ]; then
-    printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0)"}\n' >"$out/s9_second.json"
-  elif declare -F slot_second_turn >/dev/null 2>&1; then
-    local _log="$out/aimail-system.log" _b _a
-    _b="$(grep -ac 'slot-occupied' "$_log" 2>/dev/null | head -1)"; _b="${_b:-0}"
-    echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
-    slot_second_turn "$out"
-    echo "t=$(date +%s) phase=s9_second_done" >> "$out/phases.txt"
-    if [ ! -f "$_log" ]; then
-      printf '{"status":"unknown","detail":"no aimail-system.log exported"}\n' >"$out/s9_second.json"
-    else
-      _a="$(grep -ac 'slot-occupied' "$_log" 2>/dev/null | head -1)"; _a="${_a:-0}"
-      if [ "${_a:-0}" -gt "${_b:-0}" ]; then
-        printf '{"status": 409, "detail": "the second process was refused the slot"}\n' >"$out/s9_second.json"
-      else
-        printf '{"status": 200, "detail": "opened a stream; no slot-occupied recorded"}\n' >"$out/s9_second.json"
-      fi
-    fi
-  else
-    printf '{"status":"unavailable","detail":"no slot_second_turn hook on this host"}\n' >"$out/s9_second.json"
-  fi
-
-  # Baseline: how many acks does the ledger already hold? The probe's own stream attempt may be
-  # refused, so any ack after this point is the host still doing its job.
-  # Read through ledger_count/native resolution: some adapters (pi) export the flattened stream to
-  # audit.log only, so grepping agentmail.log directly counted 0 and made a healthy ack look absent.
   acked_before="$(ledger_count "$out/audit.log" ack)"
   acked_before="${acked_before:-0}"
-  # Whether the host even SAW the mail is a separate fact from whether it acked it: "no ack" caused by
-  # "never arrived" is a fixture/transport problem, not "the refusal broke the holder" (measured on
-  # openclaw 2026-12-02: audit stops before the injection).
   inbound_before="$(ledger_count "$out/audit.log" inbound)"
   inbound_before="${inbound_before:-0}"
 
-  # The injection must be accepted before it can prove anything: a sender outside the whitelist is
-  # refused by the SMTP server (measured on pi 2026-12-01: 550 Sender not whitelisted) and the missing
-  # ack then looks exactly like "the refusal broke the holder". Whitelist first, and record the
-  # answer either way so the case can tell a fixture refusal from a product verdict.
+  # Whitelist first: a refused sender looks exactly like "the holder broke" otherwise
+  # (measured on pi 2026-12-01: 550 Sender not whitelisted).
   python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/gw.py" wl --gateway "${GW_URL:-}" \
     --key "${GW_ADMIN:-}" --identity "${GW_SID:-}" --system "${GW_SID:-}" --addr "$addr" \
     --sender ext-sender@example.com >"$out/s9_whitelist.log" 2>&1 || true
 
-  # One mail, injected after the refused attempt: if the holder was disturbed, this is what gets lost.
-  python3 - "$addr" "$port" "$out/s9_inject.log" <<'PY' >/dev/null 2>&1 || true
+  _s9_inject() {  # _s9_inject <label>
+    python3 - "$addr" "$port" "$out/s9_inject.log" "$1" <<'PY' >/dev/null 2>&1 || true
 import smtplib, sys
 from email.message import EmailMessage
-addr, port, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+addr, port, log, label = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 m = EmailMessage()
 m["From"] = "ext-sender@example.com"
 m["To"] = addr
-m["Subject"] = "S9 slot probe"
+m["Subject"] = "S9 slot probe " + label
 import os, time
-mark = "s9-%d-%d" % (os.getpid(), int(time.time()))
+mark = "s9-%s-%d-%d" % (label, os.getpid(), int(time.time()))
 m["Message-ID"] = "<%s@example.com>" % mark
-m.set_content("single-slot probe <%s@example.com>" % mark)
+m.set_content("single-slot probe %s <%s@example.com>" % (label, mark))
 try:
     s = smtplib.SMTP("127.0.0.1", port, timeout=20)
     s.send_message(m)
     s.quit()
-    open(log, "a").write("s9_sent <%s> port=%s\n" % (addr, port))
+    open(log, "a").write("s9_sent_%s <%s> port=%s\n" % (label, addr, port))
 except Exception as e:
-    open(log, "a").write("s9_send_failed %s\n" % e)
+    open(log, "a").write("s9_send_failed_%s %s\n" % (label, e))
 PY
+  }
 
-  # Bounded wait for one more ack (the watcher feeds audit.log while the journey runs).
-  # 300 s was the old ceiling and it is what a failing S9 actually cost (measured 2026-12-05: 302 s of
-  # a 435 s run). The window only needs to prove the holder kept delivering, so it is short by default
-  # and recorded, not silently slept away.
-  local i=0 wait_s="${SLOT_ACK_WAIT_S:-60}"
-  echo "t=$(date +%s) phase=slot_ack_wait_start" >> "$out/phases.txt"
-  while [ "$i" -lt "$wait_s" ]; do
-    acked_after="$(ledger_count "$out/audit.log" ack)"
-    acked_after="${acked_after:-0}"
-    [ "$acked_after" -gt "$acked_before" ] 2>/dev/null && break
-    i=$((i + 1))
-    sleep 1
-  done
-  echo "t=$(date +%s) phase=slot_ack_wait_done ms=$((i * 1000))" >> "$out/phases.txt"
+  local wait_s="${SLOT_ACK_WAIT_S:-60}"
+  _s9_wait_ack() {  # _s9_wait_ack <baseline-count> -> sets acked_after
+    local _i=0 _baseline="$1" _n
+    acked_after="$1"
+    while [ "$_i" -lt "$wait_s" ]; do
+      _n="$(ledger_count "$out/audit.log" ack)"
+      _n="${_n:-0}"
+      acked_after="$_n"
+      [ "$_n" -gt "$_baseline" ] 2>/dev/null && return 0
+      _i=$((_i + 1))
+      sleep 1
+    done
+    return 1
+  }
+
+  # Mail A: the holder must deliver before the contention, so B's result is attributable.
+  echo "t=$(date +%s) phase=s9_mail_a_start" >> "$out/phases.txt"
+  _s9_inject A
+  _s9_wait_ack "$acked_before" || true
+  acked_mid="$acked_after"
+  inbound_mid="$(ledger_count "$out/audit.log" inbound)"
+  inbound_mid="${inbound_mid:-0}"
+  echo "t=$(date +%s) phase=s9_mail_a_done acked=$acked_mid" >> "$out/phases.txt"
+
+  # Second client: same key, different client id, one request. 409 = refused; 200 = the slot was free.
+  # OPT-IN (`L2_SLOT_SECOND=1`). The authoritative C1.1 check is the gateway-level
+  # `lease-conformance.sh`, where the harness owns both clients and neither is a live host that may be
+  # between poll rounds. On the host journey this observation is still useful: measured 2026-12-05,
+  # pi/openclaw returned 409 but dsh returned 200 because its kernel pull had fallen back to a 30 s
+  # poll cadence (a real dsh finding, tracked separately). Keeping it default-off keeps the release
+  # gate's verdict on the contract's enforcement point without pretending the host half proved it.
+  echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
+  if [ "${L2_SLOT_SECOND:-0}" = "1" ]; then
+    python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
+      --binding "$out/binding.json" --client "s9-second-$$-$RANDOM" --timeout 5 \
+      >"$out/s9_second.json" 2>&1 || true
+  else
+    printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}\n' >"$out/s9_second.json"
+  fi
+  echo "t=$(date +%s) phase=s9_second_done $(head -c 160 "$out/s9_second.json" 2>/dev/null)" >> "$out/phases.txt"
+  # If it was accepted it held the slot for the duration of one request; give the connection a
+  # moment to close before asking the holder for another delivery.
+  sleep 2
+
+  # Mail B: after the contention, the holder must still receive and ack (C15 second half).
+  echo "t=$(date +%s) phase=s9_mail_b_start" >> "$out/phases.txt"
+  _s9_inject B
+  _s9_wait_ack "$acked_mid" || true
+  echo "t=$(date +%s) phase=s9_mail_b_done acked=$acked_after" >> "$out/phases.txt"
 
   inbound_after="$(ledger_count "$out/audit.log" inbound)"
   inbound_after="${inbound_after:-0}"
+  # first_still_ok is about mail B, not mail A: re-base the window the case reads.
+  acked_before="$acked_mid"
+  inbound_before="$inbound_mid"
 
   python3 - "$out" "$acked_before" "$acked_after" "${HOST_PULL_SCOPE:-continuous}" "$inbound_before" "$inbound_after" <<'PY' >/dev/null 2>&1 || true
 import json, os, sys

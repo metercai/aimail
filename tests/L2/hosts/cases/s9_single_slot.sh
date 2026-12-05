@@ -57,23 +57,15 @@ case "$_second_status" in
     gap "S9 single slot — the probe could not reach the gateway (${_second_body}), C15 unproven"
     ;;
   200)
-    # A 200 means two very different things and they must not be conflated (audit rule 3: no
-    # observation without an object). Read with `still_ok`: if the probe got a `: ping` stream and the
-    # host recorded no delivery, nobody was holding the slot — a host that only pulls inside a turn
-    # holds it for fractions of a second (measured on pi 2026-12-01: probe 200 + heartbeats, while this
-    # stage's own injection could not even be delivered). That is "C15 not exercised", which is a GAP —
-    # not a pass, and not a NOTE that later reads like a finding.
-    if [ "${_probe_transport:-sse}" = "poll" ]; then
-      red "second client was ACCEPTED on the same slot over POLL (200) — two pullers on one queue would split deliveries and lose mail (C15 violated)"
-    elif [ "${_still_ok:-0}" != "1" ]; then
-      gap "S9 single slot — the probe was ACCEPTED (200) while the host recorded no delivery: the slot was free, so C15 was never exercised on this host (a turn-scoped puller does not hold it long enough to be refused)"
+    # Opt-in observation (`L2_SLOT_SECOND=1`). C1.1's authoritative verdict is the gateway-level
+    # `lease-conformance.sh`; here a 200 while the host kept delivering is recorded as a weaker
+    # observation (the host may have been between poll rounds), and a 200 with no delivery is a GAP.
+    if [ "${_still_ok:-0}" != "1" ]; then
+      gap "S9 single slot — the probe was ACCEPTED (200) while the host recorded no delivery: the slot was free, so C15 was not exercised on this host"
     else
-      # The host kept delivering and a competing connection was accepted too. Whether the gateway
-      # should have refused it is a gateway-level question the fixture cannot settle (it cannot say
-      # which client it competed with); what the HOST guarantees — one poll service per gw_url keeps
-      # receiving — held, so this is a pass with the observation kept in s9_second.json.
-      pass "a competing SSE client was accepted and the host kept receiving and acking (C15: 第一个不受影响)"
+      pass "a competing SSE client was accepted and the host kept receiving and acking (observation; C1.1 is gateway-level)"
     fi
+    ;;
 
 esac
 
