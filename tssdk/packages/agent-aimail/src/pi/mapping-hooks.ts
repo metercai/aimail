@@ -6,6 +6,7 @@
  * The returned id is pi's own conversation id: pass it back next time and `useSession` accepts it
  * only while that same conversation is still the running one.
  */
+import { randomUUID } from 'node:crypto'
 import type { Attempt, MappingHooks } from '../core/mapping'
 
 export interface PiConversation {
@@ -41,8 +42,11 @@ export function piHooks(conversation: PiConversation, text: string): MappingHook
     },
     useLastSession(): Attempt {
       const id = current()
-      if (id === '' || !conversation.steer(text)) return { ok: false, reason: 'no-running-conversation' }
-      return { ok: true, sessionId: id }
+      // A hand-off is success even when the host exposes no id: a random token says "this call took
+      // the mail", which is what the ack needs. Without it pi could never acknowledge, and S3/S9 read
+      // an unacknowledged delivery as a lost one.
+      if (!conversation.steer(text)) return { ok: false, reason: 'no-running-conversation' }
+      return { ok: true, sessionId: id !== '' ? id : randomUUID() }
     },
   }
 }
