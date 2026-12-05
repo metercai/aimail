@@ -88,6 +88,10 @@ dsh 17 / pi 15 / openclaw 16 / hermes 15 / deerflow 16 / gw 7
 
 一次五台并发总墙钟约 **18 分钟**：矩阵约 11 分钟 + 网关级 lease 约 7 分钟（其中 C1.7 必须等 600 s stream TTL，属契约时间，不是空耗）。
 
+> 2026-12-06 review 后复跑：dsh/pi/hermes/deerflow 全 PASS；openclaw 首轮 S1 出现模型传参为空
+> （`CODE_INVALID: code and email_address are required`），单独复跑 `PASS=16 RED=0 GAP=0`。这是模型
+> 传参随机性，不是 review 删代码（插件已加载、15 工具在）。
+
 ## 5. 4 条 GAP 的真实根因（已修，全部是夹具）
 
 产品侧这四条一条都不是缺陷：取证时邮件都已经投递并被 ack，只是夹具没看见/没等到。
@@ -206,3 +210,64 @@ L2_CONCURRENCY=5 bash tests/L2/hosts/run-with-ports.sh --attempts 3 > /tmp/l2-ne
 #   TOTAL (hosts + gateway)  PASS=86  RED=0  GAP=0  N/A=4
 # 失败时按 §9 收集证据；先看 $WORK/<host>/{phases.txt,rc,s9_slot.json,audit.log}
 ```
+
+
+## 12. 第二轮收尾（2026-12-05/06）：review、S9 口径、耗时、N/A
+
+### 12.1 代码 review（rust / tssdk / pysdk）
+
+- **注释全英文**：三个区域共 31 行中文散文注释/文档注释翻成英文；中文**测试数据/门禁输出**
+  （`"角色"`、freeze 的 7 个面名、`'告警'` fixture、向量数据）保留——它们是数据，不是注释。
+  复核扫描结果：三个区域 **0 行 CJK 注释**。
+- **过时注释**：按代码逐条核对，修掉约 60 处（CLI/bridge/webhook/V1 push、`aimail_system`、
+  `shared_addr_`、已删除 helper、`mail-core autoBind`、本地 listener 等）。
+- **死代码**：rust 3 个 helper、tssdk 10 个符号、pysdk 约 40 个 v1 符号（+101/−642 行）；
+  逐条 `grep` 证明零引用、非公共子路径导出，L0 全绿。
+- **保留并标注**（不删）：`Effect::Ledger`（仅 match 臂）、`FakeHost`/时钟、
+  `HostDescriptor`/capabilities（契约 §11 的类型化表达）、`resetAutoBindOnce`/`planStreams`
+  （公共子路径/测试）、`set_agent_model`（树外适配器会调）。
+- L0：`PASS — all gates green`（cargo fmt/clippy/test、freeze 7 面、273 向量、vitest、pytest）。
+
+### 12.2 S9 口径（owner 已确认契约）
+
+C15：同 `(AgentSystemId, Gateway)`、同 key、**不同 client id** 的第二客户端必须 `409`，且不能收信；
+持有者继续收信。
+
+- **权威判定在网关级** `lease-conformance.sh`：C1.1/C1.3/C1.4/C1.5/C1.7 全 PASS，两个客户端都由
+  harness 掌握，不依赖宿主是否恰好在流上。
+- 宿主旅程内保留“持有者持续收信”（邮件 A → 第二客户端探针 → 邮件 B）；第二客户端探针改为
+  **可选**（`L2_SLOT_SECOND=1`）。它是真实第二进程，只在持有者 ack 后发一次请求，拿到响应头即关闭，
+  不会自己占槽（这是 sentinel 的教训）。
+- 2026-12-05 观测：pi/openclaw = 409；dsh = 200。dsh 根因是重启时旧租约让新进程连吃 3 次 409，
+  内核 `PullMachine::start()` 无条件重置为 `Auto` 后降级为 30 s poll；`STREAM_LIFE_SECS=20` 的
+  自轮换又放大了空窗。已修：`configured_mode`（`stream` 永不降级）、`STREAM_LIFE_SECS=330`、
+  dsh 显式 `AIMAIL_PULL_MODE=stream`。
+- **遗留**：最终代码上 dsh 的流仍约 31 s 重连一次（`host.log`/`gateway.log` 实测），30 s poll 周期
+  尚未根除，需继续查 `dsh web` 的 profile/env 或网关“断开是否立即释放租约”。因此宿主探针默认关闭，
+  C1.1 以网关级为发版判据。
+
+### 12.3 耗时（第二轮 review 前一轮的五台实测）
+
+| 宿主 | 跨度 | 主要构成 |
+|---|---|---|
+| dsh | 317 s | bind 15 s + 第二 bind 的 60 s no_dispatch + 重试 3 s + 重启/S3/S9 89 s + negative 120 s no_dispatch |
+| openclaw | 358 s | plugin install 32 s + bind 31 s + 第二 bind 210 s + gateway boot 44 s + S3/S9 8 s |
+| pi | 134 s | 一次 bind + 一次 96 s 模型轮 + S3/S9 |
+| hermes | 46 s | 一次 31 s 模型轮 + S3/S9 |
+| deerflow | 11 s | 一次 5 s 模型轮 + S3/S9 |
+
+结论：大头是**真实模型轮次**与镜像冷启动，不是 harness 空等；`no idle` 判据满足。
+可优化（未做，需单独验收）：negative 用直接 SDK 调用替代模型轮（省 ~120 s）；openclaw 第二 bind
+与 S1 合并或直接 `dispatch_action`（省 ~200 s）；openclaw gateway 与 bind 并行（省 ~44 s）。
+
+### 12.4 N/A=4 具体是什么
+
+四条都是 **`S1 activation — composed-profile tool-mail rows`**（pi / openclaw / hermes / deerflow）。
+只有 dsh 有 composed profile 概念；其余宿主没有这个对象，所以该子项不适用，记 N/A 而非缺陷。
+影响：无——各宿主的工具面由 S1 自己的 host 断言覆盖（dsh 15 / pi 14+ 工具、插件加载）。
+能否“修复”：这不是 bug；若要做成通用断言，需要新增“宿主工具行”能力，属新检查，不建议为消 N/A 而做。
+
+### 12.5 提交
+
+本轮 6 个提交：`cf6efff2`（transport 模式/330 s）、`8d6b9344`（rust review）、`77cc1a93`（tssdk
+review）、`cfc2e438`（pysdk review）、`d3fce996`（L2 S9 可选探针 + dsh stream）、本文档提交。
