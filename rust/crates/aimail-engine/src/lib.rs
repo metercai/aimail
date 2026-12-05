@@ -9,8 +9,8 @@
 //!   landed);
 //! * the host verdict **skip** (`paused` / `unknown`) is explicitly **not acked**.
 //!
-//! The shipped implementation settles it: `_deliver_batches` acks
-//! `[i for i in deliveries if i is not None]`, and skipped deliveries never enter that list. So a
+//! The shipped (now retired) Python loop settled it: its `_deliver_batches` acked
+//! `[i for i in deliveries if i is not None]`, and skipped deliveries never entered that list. So a
 //! skip produces **no outcome at all** — the mail is neither delivered nor dropped nor refused, it
 //! is simply still pending, and the loop forgets the id so the next round re-evaluates it.
 //!

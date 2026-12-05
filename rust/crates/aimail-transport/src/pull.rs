@@ -352,8 +352,8 @@ mod stats_tests {
 /// * a **non-empty** round does **not** sleep — a continuous mail flow must not be throttled by the
 ///   poll interval, or a busy mailbox falls behind the interval it chose;
 /// * an **empty** round sleeps one interval;
-/// * a **failed** round backs off exponentially: `interval * 2^failures`, capped at 300 s (Bridge
-///   parity). Reset on any success, so a recovered gateway is not punished for the outage.
+/// * a **failed** round backs off exponentially: `interval * 2^failures`, capped at 300 s (the
+///   shipped cap). Reset on any success, so a recovered gateway is not punished for the outage.
 ///
 /// Not modelled here on purpose: the mid-stream transport-drop backoff (1→30 s). That one belongs to
 /// the connection, not to the round, and folding the two series together would make a reconnect

@@ -11,7 +11,7 @@
 //!   the reader cannot tell corruption from absence.
 //!
 //! This crate deliberately knows nothing about crypto: it stores a seed it is given and hands it
-//! back. Deciding what a key means is `aimail-crypto`'s job (M2).
+//! back. Deciding what a key means is the host keystore's job (`aimail-host::Keystore`, F20).
 
 #![forbid(unsafe_code)]
 
@@ -212,7 +212,8 @@ impl Store {
 
     /// Make `key` the current key for `purpose`.
     ///
-    /// The previous primary is kept on disk and marked superseded (F7: "轮换后旧键仍可读");
+    /// The previous primary is kept on disk and marked superseded (F7: "the old key is still
+    /// readable after rotation");
     /// deleting it would make every message signed with it unverifiable.
     pub fn set_primary(&self, purpose: KeyPurpose, key: &KeyRef, now: i64) -> Result<()> {
         let previous = self.primary(purpose)?;

@@ -1,4 +1,5 @@
-//! 附 C.1（单槽租约）的**客户端一半**：给定当前状态与一个传输事件，下一跳是什么。
+//! The **client half** of Appendix C.1 (the single-slot lease): given the current state and one
+//! transport event, what is the next hop.
 //!
 //! # Why this lives in the kernel and not in each SDK
 //!
@@ -11,11 +12,11 @@
 //!
 //! # The constants are the contract's, not the gateway's implementation detail
 //!
-//! 附 C.1 C1.7 fixes two TTLs because the two transports prove liveness by different signals: a
-//! stream by its connection (renewed at every rotation, so the lease must exceed the stream life), a
-//! poll by each request (renewed by polling, so it must exceed one hold). The values below MUST equal
-//! the gateway's `SLOT_STREAM_LEASE_SECS` / `SLOT_POLL_LEASE_SECS` — the L2 lease conformance asserts
-//! the gateway side against the same numbers.
+//! Appendix C.1 C1.7 fixes two TTLs because the two transports prove liveness by different
+//! signals: a stream by its connection (renewed at every rotation, so the lease must exceed the
+//! stream life), a poll by each request (renewed by polling, so it must exceed one hold). The
+//! values below MUST equal the gateway's `SLOT_STREAM_LEASE_SECS` / `SLOT_POLL_LEASE_SECS` — the
+//! L2 lease conformance asserts the gateway side against the same numbers.
 //!
 //! # What this module deliberately does not do
 //!

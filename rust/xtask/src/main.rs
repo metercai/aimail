@@ -436,11 +436,11 @@ fn run_hmac_v1(json: &serde_json::Value) -> (usize, usize) {
     (ran, bad)
 }
 
-/// `slot_policy.json` — 附 C.1 的单槽策略（客户端一半），judged by the kernel implementation in
-/// `aimail-transport::slot`. The point of executing this here is drift: every SDK that re-implements
-/// the combination rule ends up disagreeing about what a fallback means, and the host matrix then
-/// reports five different C15 verdicts for one contract. The table is the contract's, the executor is
-/// the kernel's, and the SDK tests read the same file.
+/// `slot_policy.json` — the single-slot policy of Appendix C.1 (the client half), judged by the
+/// kernel implementation in `aimail-transport::slot`. The point of executing this here is drift:
+/// every SDK that re-implements the combination rule ends up disagreeing about what a fallback
+/// means, and the host matrix then reports five different C15 verdicts for one contract. The table
+/// is the contract's, the executor is the kernel's, and the SDK tests read the same file.
 fn run_slot_policy(json: &serde_json::Value) -> (usize, usize) {
     use aimail_transport::slot::{
         decide, takeover_wait_secs, Decision, SlotEvent, SlotState, Transport, POLL_LEASE_SECS,

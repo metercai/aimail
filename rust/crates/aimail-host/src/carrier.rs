@@ -15,8 +15,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
-
 use aimail_contract::ledger::LedgerTemplate;
 use aimail_types::JsonMap;
 
@@ -274,12 +272,6 @@ impl HostContext {
         Self::default()
     }
 
-    /// The model, or `""` when the host did not say.
-    #[must_use]
-    pub fn model_or_empty(&self) -> &str {
-        self.model.as_deref().unwrap_or("")
-    }
-
     /// The persona, or `""` when none applies.
     #[must_use]
     pub fn persona_or_empty(&self) -> &str {
@@ -294,21 +286,6 @@ impl HostContext {
     #[must_use]
     pub fn extra_str(&self, key: &str) -> &str {
         self.extra.get(key).and_then(|v| v.as_str()).unwrap_or("")
-    }
-
-    /// Stable key/value view used by templates and by the parity tests.
-    #[must_use]
-    pub fn as_fields(&self) -> BTreeMap<&'static str, String> {
-        let mut fields = BTreeMap::new();
-        fields.insert("model", self.model_or_empty().to_string());
-        fields.insert("persona", self.persona_or_empty().to_string());
-        fields.insert("toolset", self.toolset.clone().unwrap_or_default());
-        fields.insert("skills", self.skills.join(","));
-        fields.insert(
-            "personas_supported",
-            if self.personas_supported { "1" } else { "0" }.to_string(),
-        );
-        fields
     }
 }
 

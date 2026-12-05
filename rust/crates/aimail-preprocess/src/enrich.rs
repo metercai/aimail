@@ -7,7 +7,8 @@
 //! `preprocess_enrich.json` — because a drift in them changes an agent's behaviour without changing
 //! a single byte on the wire, which is precisely the kind of drift nobody notices in review.
 //!
-//! What is deliberately **not** here (inventory §2.1 — "策略进内核，取值留宿主"):
+//! What is deliberately **not** here (inventory §2.1 — "policy goes into the kernel, values stay
+//! with the host"):
 //!
 //! * SOUL / skills / toolset / personas **values**: they come from host introspection, so they
 //!   arrive through [`aimail_host::ContextPort`]. This module only renders them, and renders them

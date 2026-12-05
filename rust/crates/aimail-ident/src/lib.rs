@@ -4,10 +4,11 @@
 //! against, so "deterministic" is not a preference: a drifting derivation moves a user's mail
 //! into a new session after an upgrade.
 //!
-//! The algorithms are **transcribed from the shipped Python** (`python/aimail/v2/*.py`), byte for
+//! The algorithms were **transcribed from the shipped Python** (`python/aimail/v2/*.py`), byte for
 //! byte, including the separators — the NUL in [`anchor_id`] exists because without it `"ab"+"c"`
-//! and `"a"+"bc"` would collide. M1.5's judgement is that the vectors agree; the day they stop
-//! agreeing, one of the two implementations is wrong and the vectors say which.
+//! and `"a"+"bc"` would collide. The Python and TypeScript sides are thin adapters over these
+//! functions now, so they cannot drift; the vectors remain the historical record that the port
+//! agreed with the implementation it replaced.
 
 #![forbid(unsafe_code)]
 

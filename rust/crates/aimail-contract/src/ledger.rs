@@ -184,8 +184,9 @@ mod tests {
 
     #[test]
     fn render_matches_the_shipped_python_lines_byte_for_byte() {
-        // The Python constants these replace (python/aimail/v2/system_pull.py). Pinned here so a
-        // wording change is a compile-time-visible contract edit, not a log diff in an incident.
+        // The Python constants these replaced (python/aimail/v2/system_pull.py, now retired).
+        // Pinned here so a wording change is a compile-time-visible contract edit, not a log diff
+        // in an incident.
         assert_eq!(
             PULL_RECONCILE.render(&[("streams", "5"), ("bindings", "2")]),
             format!(

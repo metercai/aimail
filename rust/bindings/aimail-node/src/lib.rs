@@ -358,7 +358,7 @@ pub fn http_request(
     })
 }
 
-/// The same request, answered as `{status, body}`: an attachment is bytes, and a host webhook's own
+/// The same request, answered as `{status, body}`: an attachment is bytes, and a host API's own
 /// `status` field is application data rather than the HTTP status.
 #[napi(ts_return_type = "Promise<HttpBytes>")]
 pub fn http_request_bytes(

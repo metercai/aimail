@@ -677,8 +677,8 @@ const VECTOR_FILES: [&str; 9] = [
     "pull_timing.json",
     "ident.json",
     "sealed_refuse.json",
-    // 附 C.1: the slot policy table. Pinned here for the same reason as the others — the numbers in it
-    // (600/120 s) are contract constants, not tuning knobs.
+    // Appendix C.1: the slot policy table. Pinned here for the same reason as the others — the
+    // numbers in it (600/120 s) are contract constants, not tuning knobs.
     "slot_policy.json",
     "tools.json",
 ];

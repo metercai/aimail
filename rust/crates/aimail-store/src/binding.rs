@@ -5,12 +5,12 @@
 //! `dict` that keeps **the insertion order it read from disk**, and the TypeScript side preserves
 //! order the same way. A typed struct cannot promise that — `serde_json::Map` is alphabetical by
 //! default — so a rewrite through the struct would reorder every existing file, which the plan
-//! forbids ("binding 写入字节与今天一致"). This module therefore keeps an ordered map and edits it
-//! in place: an untouched field keeps its position, a new field is appended, and the rendering
-//! rules (2-space indent, `": "`, no ASCII escaping, trailing newline, `0600` file in `0700` dirs)
-//! are the ones the SDK already uses.
+//! forbids ("binding write bytes stay identical to today's"). This module therefore keeps an
+//! ordered map and edits it in place: an untouched field keeps its position, a new field is
+//! appended, and the rendering rules (2-space indent, `": "`, no ASCII escaping, trailing newline,
+//! `0600` file in `0700` dirs) are the ones the SDK already uses.
 //!
-//! What is *not* here: deciding what a key means (aimail-crypto, M2) and pulling mail
+//! What is *not* here: deciding what a key means (the host keystore, F20) and pulling mail
 //! (aimail-transport). This module answers four questions the loop asks, and nothing else —
 //! "may this file arm", "how do bindings group", "who represents a group", "where does this
 //! delivery go right now" — because each of them is answered twice today (py `v2/binding.py`,

@@ -482,7 +482,7 @@ pub enum DeliverOutcome {
 impl DeliverOutcome {
     /// Whether this outcome requires an ack (rule A4: landed ⇒ ack; not landed ⇒ no ack).
     ///
-    /// `use "不 ack" as a way to express rejection` is the defect this predicate exists to stop.
+    /// `using "not ack" to express rejection` is the defect this predicate exists to stop.
     #[must_use]
     pub fn requires_ack(&self) -> bool {
         !matches!(self, Self::Refused { .. })

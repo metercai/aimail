@@ -54,7 +54,7 @@ pub const CONTENT_V1_FIRST_LINE: &str = "Content-v1";
 /// Evidence-line templates for the pull loop (F26): the ledger may only carry these.
 pub mod ledger;
 
-/// Gateway endpoints the client calls (inventory §2 A: "端点" is contract surface).
+/// Gateway endpoints the client calls (inventory §2 A: "endpoints" are contract surface).
 ///
 /// They live here, not in an SDK, because an endpoint written twice is two chances to typo a path
 /// that only fails against a live gateway. Only the ones with a consumer today are listed; the

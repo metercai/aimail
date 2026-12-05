@@ -5,10 +5,11 @@
 //! what the model is *told* about who a mail was for, so a drift here changes an agent's behaviour
 //! without changing a byte on the wire.
 //!
-//! Parity source: `aimail_base::preprocess_inbound` (nested `_parse_header_addrs` / `_base_email` /
-//! `_to_list` helpers) and `core/preprocess.ts` steps 4–9. The parsing is deliberately the shipped
-//! one, quirks included: the split is on every comma (a quoted `"Doe, John" <j@x>` therefore splits
-//! exactly as the shipped code splits it), and a part without `@` is dropped rather than guessed.
+//! Ported from the shipped Python `aimail_base::preprocess_inbound` chain (its nested
+//! `_parse_header_addrs` / `_base_email` / `_to_list` helpers, since removed — the kernel is now
+//! the only implementation). The parsing is deliberately the shipped one, quirks included: the
+//! split is on every comma (a quoted `"Doe, John" <j@x>` therefore splits exactly as the shipped
+//! code splits it), and a part without `@` is dropped rather than guessed.
 //!
 //! Pure: no I/O, no clock, `Value` in, `Value`/strings out.
 
@@ -97,7 +98,7 @@ fn local_part(email: &str) -> String {
 
 /// `persona.profile.sys@domain` → `profile[.sys]@domain` (the persona prefix stripped).
 ///
-/// Parity: `aimail_base::_base_email`, which routes through the persona parser and then rebuilds the
+/// Parity: `aimail_base::base_email`, which routes through the persona parser and then rebuilds the
 /// address from its parts. A value with no `@` keeps the empty domain, exactly as the shipped one
 /// does (`profile@`).
 #[must_use]

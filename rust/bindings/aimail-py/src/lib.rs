@@ -1,7 +1,8 @@
 //! `aimail._core` — the native half of the Python package.
 //!
-//! M1 ships the ABI pair, the capability bits, and the seven kernel entry points the SDKs call
-//! once their old implementations are deleted (S6). The rule for what belongs here has not changed:
+//! M1 shipped the ABI pair, the capability bits, and the first seven kernel entry points the SDKs
+//! called once their old implementations were deleted (S6). The rule for what belongs here has not
+//! changed:
 //!
 //! * [`abi_version`] — the pair the Python side asserts at import (rule F5). A wheel whose
 //!   ABI major does not match what `python/aimail/_ffi.py` expects must fail loudly at import,
@@ -10,9 +11,9 @@
 //!   exist now so the four frontends agree on the shape before M2/M3 switch behaviour on.
 //!
 //! Every further entry point is part of the frozen FFI surface (master §5.5), so it is added when
-//! the case it serves exists, not in anticipation. Not yet here: `pull_run` (a handle + `stop()`
-//! needs a thread and a sink that calls *back* into Python, which is the GIL-reentry risk the plan
-//! names — it lands with S6b, together with the L0 test that proves the process can exit).
+//! the case it serves exists, not in anticipation. The last one to land was [`PullService`], the
+//! host-driven loop handle (S6b): `advance()` returns one step and the host calls it, so no kernel
+//! thread ever calls back into Python and the GIL is never re-entered.
 
 #![forbid(unsafe_code)]
 // An FFI surface is flat by nature: Python passes these positionally, and grouping a decision's
@@ -249,8 +250,9 @@ fn ensure_private_dir(path: &str) -> PyResult<()> {
 
 /// Persist a binding document at an explicit path: field policy + atomic `0600` write.
 ///
-/// The policy (drop `_`-prefixed bookkeeping, keep `webhook_secret` beside `api_key`) is the *binding
-/// format*, so it lives next to the format rather than in whichever language happens to write the file.
+/// The policy (drop `_`-prefixed bookkeeping, keep every other field in arrival order) is the
+/// *binding format*, so it lives next to the format rather than in whichever language happens
+/// to write the file.
 #[pyfunction]
 fn write_binding_config_json(path: &str, json_text: &str) -> PyResult<String> {
     let doc = aimail_store::binding::BindingDoc::parse(json_text.as_bytes())
@@ -1119,11 +1121,11 @@ fn parse_headers(headers_json: &str) -> PyResult<Vec<(String, String)>> {
     Ok(out)
 }
 
-/// One request answered as raw bytes (an attachment download, a host webhook replay): the same client,
-/// budget and client id as `http_request`, but the body is not decoded into fields — a `.docx` through
-/// text is a corrupt `.docx`, and a host webhook's own `{"status": …}` is application data, not the HTTP
-/// status the kernel collapses. So this returns the status *and* the bytes, and the caller decides what
-/// an unexpected status means for it.
+/// One request answered as raw bytes (an attachment download, a host's own API call): the same
+/// client, budget and client id as `http_request`, but the body is not decoded into fields — a
+/// `.docx` through text is a corrupt `.docx`, and a host API's own `{"status": …}` is application
+/// data, not the HTTP status the kernel collapses. So this returns the status *and* the bytes,
+/// and the caller decides what an unexpected status means for it.
 #[pyfunction]
 #[pyo3(signature = (base_url, method, path, body=None, headers_json="{}", timeout_ms=30_000))]
 fn http_request_bytes(
