@@ -346,3 +346,16 @@ hermes/deerflow 同样；旧的 `handles/stopAll` 生命周期删除。
 freeze 7/7、core-boundary 新基线）。
 
 **仍未完成**：openclaw 的 gateway 启动后 pull 投递、deerflow 多地址探针 claim、五台一次全绿。
+
+
+### 12.10 openclaw 的 gateway pull 未启动（2026-12-06 续查）
+
+- `gateway_ready waited_s=311` 后，网关日志有 `[aimail-pull] SSE reconcile: 1`，但**没有**
+  `stream_opened`，S3 也没有 `inbound`：gateway 进程里的 `startPolling`/registry `advance` 没有真正
+  打开流（或第一步就 Stop）。dsh/pi 走同一 `startSystemPull` 却正常，差异在 openclaw 的
+  `startInboundPull`/gateway 包装路径。
+- 已修夹具时序（`pull entry armed` + 360 s 上限），但这不是根因。
+- 下一步：在 gateway 的 `driveGroup`/`startPolling` 首步打印 `advance` 的 step 与 registry key
+  （或 `onAuthFailure`/`log` 的 error），确认是 `unknown-group`、`probe refused` 还是 loop 未启动。
+- deerflow 的探针 403 仍未修（多地址 `X-Aimail-Anchor` claim）；`L2_SLOT_SECOND=1` 的全量五台还
+  会被 S4 的模型未派发拖红。
