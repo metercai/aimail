@@ -118,6 +118,14 @@ ledger_flatten_final() {  # ledger_flatten_final <container> <out> <find-root>..
     docker exec "$c" bash -lc "find $roots -name agentmail.log -exec cat {} +" 2>/dev/null
   } | awk '!seen[$0]++' > "$out/audit.log.new" 2>/dev/null || return 0
   [ -s "$out/audit.log.new" ] && mv "$out/audit.log.new" "$out/audit.log"
+  # The second native file: the AgentSystemId's own log (`<home>/logs/aimail-<asid>.log`). It is a
+  # different stream — refusals, slot competition — and the checks read it by name, so it must be
+  # exported while it can still be read (a post-run copy misses the in-flight verdict).
+  local home_of
+  for home_of in ${L2_AIMAIL_HOMES:-/root/.aimail /app/.aimail /opt/data/.aimail /opt/l2home/.aimail}; do
+    docker exec "$c" bash -lc "ls $home_of/logs/aimail-*.log 2>/dev/null | while read f; do cat \"\$f\"; done" \
+      2>/dev/null | awk '!seen[$0]++' >> "$out/aimail-system.log" || true
+  done
   return 0
 }
 
