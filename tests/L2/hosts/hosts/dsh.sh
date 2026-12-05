@@ -226,7 +226,13 @@ PY
   # Product log feed: the cases judge the SDK ledger, and the adapter needs the ack while the
   # journey still runs — one watcher flattens it as it grows (lib/ledger.sh).
   ledger_watch_start "l2dsh-$$" "$out" /root/.aimail/systems
-  for i in $(seq 1 300); do [ -f "$out/ready" ] && break; sleep 2; done
+  # Fail fast: the wait is for a marker the journey writes; if the container is already gone, waiting
+  # the full 600 s only buys dead time (measured 2026-12-05: a 423 s gap with the container long dead).
+  for i in $(seq 1 300); do
+    [ -f "$out/ready" ] && break
+    docker inspect "l2dsh-$$" >/dev/null 2>&1 || break
+    sleep 2
+  done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
     # One sender is not enough: the s6/s7/s8 drivers send as s6-a@/s6-b@/s6-reply@/
     # s7-a@/s7-reply@/s8-a@/s8-reply@. A single --sender left every driver mail bouncing
