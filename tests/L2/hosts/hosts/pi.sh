@@ -155,7 +155,8 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
-    ' >"$out/pi-live.log" 2>&1 <"$out/pi.fifo" &
+    ' >"$out/host-live.log" 2>&1 <"$out/pi.fifo" &
+  ln -sf host-live.log "$out/pi-live.log"
   local pid=$!
   ledger_watch_start "l2pi-live-$$" "$out" /root/.aimail/systems
   # Readiness = the PRODUCT says it armed: the ledger gets `event=stream` when the extension loads
@@ -237,7 +238,8 @@ _pi_live_start() {  # _pi_live_start <out>
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
-    ' >"$out/pi-live.log" 2>&1 <"$out/pi.fifo" &
+    ' >"$out/host-live.log" 2>&1 <"$out/pi.fifo" &
+  ln -sf host-live.log "$out/pi-live.log"
   echo $! > "$out/pi-live.pid"
   ledger_watch_start "$name" "$out" /root/.aimail/systems
   local _i pid; pid="$(cat "$out/pi-live.pid")"

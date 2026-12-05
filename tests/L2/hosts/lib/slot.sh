@@ -20,10 +20,18 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # delivery that never had a chance — the check must say that instead (measured 2026-12-05: dsh and
   # pi both sent the probe into a session whose agentmail.log was empty).
   local _w=0
-  while [ "$_w" -lt 30 ]; do ledger_has "$out/agentmail.log" stream && break; sleep 1; _w=$((_w + 1)); done
-  if ! ledger_has "$out/agentmail.log" stream; then
-    echo "slot_check: the live session never armed the pull (no event:stream in agentmail.log)" >>"$out/s9_inject.log"
-    printf '{"armed": false}\n' >"$out/s9_slot.json"
+  # "Armed" is a fact about the host, and every adapter now writes the same boot log name: the ledger
+  # may lag the armed message by a poll interval, so either signal proves the puller exists.
+  _armed() {
+    ledger_has "$out/agentmail.log" stream && return 0
+    # One name for every host: adapters point L2_LIVE_LOG at their own live log (default
+    # $out/host-live.log), so the check reads a stable interface instead of guessing per host.
+    grep -qiE "pull armed|SSE pull armed" "${L2_LIVE_LOG:-$out/host-live.log}" 2>/dev/null
+  }
+  while [ "$_w" -lt 30 ]; do _armed && break; sleep 1; _w=$((_w + 1)); done
+  if ! _armed; then
+    echo "slot_check: the live session never armed the pull (no event:stream, no 'pull armed' in host-live.log)" >>"$out/s9_inject.log"
+    printf '{"armed": false, "armed_by": "none"}\n' >"$out/s9_slot.json"
     return 0
   fi
 

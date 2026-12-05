@@ -17,6 +17,7 @@
 #     ("the AIMail mailbox bind tool"), never to a literal name.
 set -uo pipefail
 HOST_NAME=deerflow
+L2_LIVE_LOG="$out/host-live.log"   # where this host writes its own boot/armed log
 HOST_ADDRESS_MODEL=multi           # contract §11.2: anchors + isolation + wake ⇒ M
 HOST_DELIVERY_CONFIRMATION=probe      # 附 E: 投递后回读 run/thread（runtime.py），落地不可证即不 ack
 HOST_SESSION_MODEL=deterministic-thread      # session id is derived from the thread root; a new id cannot occur
