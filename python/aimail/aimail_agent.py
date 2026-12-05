@@ -145,16 +145,20 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
     armed_emails: set = set()
 
     def _reconcile(extra: Optional[dict] = None) -> None:
-        _system_pull.stop_all(handles)
+        # Only the groups whose bindings disappeared are stopped; an unchanged group keeps its live
+        # stream (closing it is an abrupt close on the gateway, handoff §12.7). The supervisor is
+        # idempotent per (AgentSystemId, Gateway), so this is also how a hot-add reaches one stream.
+        new_handles = (_system_pull.start_reconcile(
+            agent_system_id=asid, on_email=deliver, log=log,
+            client_for=pull_opts.get("client_for"), env=env, system_id=system_id or "",
+        ) if asid else [])
+        _system_pull.stop_removed(handles, new_handles)
+        handles[:] = new_handles
         armed_emails.clear()
         for _c in list(bindings) + ([extra] if extra else []):
             _e = str(_c.get("email") or "").lower()
             if _e:
                 armed_emails.add(_e)
-        handles[:] = (_system_pull.start_reconcile(
-            agent_system_id=asid, on_email=deliver, log=log,
-            client_for=pull_opts.get("client_for"), env=env, system_id=system_id or "",
-        ) if asid else [])
         if not handles:
             # ONE entry, no second shape: a profile without an AgentSystemId has no pull surface left
             # (the per-address one answers 410 and is gone), so say it instead of arming a loop that

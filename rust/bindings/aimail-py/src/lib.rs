@@ -616,6 +616,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fill_template, m)?)?;
     m.add_function(wrap_pyfunction!(contacts_path, m)?)?;
     m.add_class::<PullService>()?;
+    m.add_class::<PullRegistry>()?;
     m.add_function(wrap_pyfunction!(http_request, m)?)?;
     m.add_function(wrap_pyfunction!(http_request_bytes, m)?)?;
     m.add(
@@ -1330,6 +1331,124 @@ impl PullService {
             "round_errors": stats.round_errors,
         })
         .to_string()
+    }
+}
+
+/// The process-wide pull registry: one service per `(AgentSystemId, gateway)` group.
+///
+/// The lifecycle (start new keys, stop removed keys, keep a live key untouched) is
+/// `aimail_transport::pull_registry::PullRegistry`'s; this binding only adds the mutex a Python
+/// object needs. A key that is already live is *not* recreated by `configure`, which is what stops a
+/// host's periodic reconcile from closing a healthy SSE stream (an abrupt close has zero grace on the
+/// gateway, handoff §12.7).
+///
+/// The state sits behind a mutex, not in the `PyCell`: `advance`, `feed` and `configure` release the
+/// GIL (they can block on a gateway read), so another thread may reach `stats` while a round is in
+/// flight and must wait rather than fail a borrow check.
+#[pyclass]
+struct PullRegistry {
+    inner: std::sync::Arc<std::sync::Mutex<aimail_transport::pull_registry::PullRegistry>>,
+}
+
+#[pymethods]
+impl PullRegistry {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(
+                aimail_transport::pull_registry::PullRegistry::new(),
+            )),
+        }
+    }
+
+    /// Reconcile the live set: start new keys, stop removed keys, keep existing keys untouched.
+    ///
+    /// Returns `{"started":[…],"stopped":[…],"kept":[…]}` (or an `error` report for bad input).
+    /// The GIL is released: a new group's service is built here, and a concurrent `advance` may hold
+    /// the lock for one gateway round.
+    fn configure(&self, py: Python<'_>, groups_json: &str) -> PyResult<String> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let groups = groups_json.to_string();
+        let report = py.allow_threads(move || {
+            let mut registry = shared.lock().ok()?;
+            Some(registry.configure(&groups))
+        });
+        report.ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err("the registry lock is poisoned")
+        })
+    }
+
+    /// The next step for one group, as JSON (`deliver` / `idle` / `stop`).
+    ///
+    /// Always a string: an unknown key answers a non-fatal `stop` step, so a host loop that was
+    /// already running when its group was reconciled away ends cleanly. The GIL is released.
+    fn advance(&self, py: Python<'_>, key: &str) -> PyResult<String> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let key = key.to_string();
+        let step = py.allow_threads(move || {
+            let mut registry = shared.lock().ok()?;
+            Some(registry.advance(&key))
+        });
+        step.ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err("the registry lock is poisoned")
+        })
+    }
+
+    /// The host's verdict for the delivery that group's last `advance` returned.
+    ///
+    /// The GIL is released for the same reason as `advance`: the verdict records a session and may
+    /// write the thread ledger, and the host could be answering from a thread in this process.
+    fn feed(&self, py: Python<'_>, key: &str, verdict_json: &str) -> PyResult<()> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let key = key.to_string();
+        let verdict = verdict_json.to_string();
+        let outcome = py.allow_threads(move || {
+            let mut registry = shared.lock().ok()?;
+            Some(registry.feed(&key, &verdict))
+        });
+        match outcome {
+            None => Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "the registry lock is poisoned",
+            )),
+            Some(Ok(())) => Ok(()),
+            Some(Err(error)) => Err(pyo3::exceptions::PyValueError::new_err(error)),
+        }
+    }
+
+    /// Stop one group and forget it (a later `configure` starts a fresh service).
+    fn stop(&self, py: Python<'_>, key: &str) {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let key = key.to_string();
+        py.allow_threads(move || {
+            if let Ok(mut registry) = shared.lock() {
+                registry.stop(&key);
+            }
+        });
+    }
+
+    /// One group's counters as JSON; zeros for a key that is not present.
+    fn stats(&self, py: Python<'_>, key: &str) -> PyResult<String> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let key = key.to_string();
+        let stats = py.allow_threads(move || {
+            let registry = shared.lock().ok()?;
+            Some(registry.stats(&key))
+        });
+        stats.ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err("the registry lock is poisoned")
+        })
+    }
+
+    /// Every live key, sorted.
+    fn keys(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let shared = std::sync::Arc::clone(&self.inner);
+        let keys = py.allow_threads(move || {
+            let registry = shared.lock().ok()?;
+            Some(registry.keys())
+        });
+        keys.ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err("the registry lock is poisoned")
+        })
     }
 }
 

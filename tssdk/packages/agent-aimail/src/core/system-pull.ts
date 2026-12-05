@@ -1,10 +1,13 @@
 /**
  * One system-scoped SSE stream shared by all addresses of that system.
  *
- * This is the host-neutral transport primitive behind the SSE planner: the
- * system/domain key observes every binding in its scope, and this loop hands
- * each delivery to the caller for recipient routing. `startPolling` acks only
- * after the callback resolves, so a routing/delivery failure stays pending.
+ * This is the host-neutral transport primitive behind the SSE planner: the system/domain key observes
+ * every binding in its scope, and this loop hands each delivery to the caller for recipient routing.
+ *
+ * Since 2026-12-06 it is a thin entry over the shared `pull-supervisor`: the group is registered in
+ * the kernel's `PullRegistry` (one service per `(AgentSystemId, gateway)`) and `driveGroup` runs the
+ * advance/feed loop. A second call for the same key is idempotent — it keeps the live service and
+ * never re-opens the stream — which is what makes a host's periodic reconcile safe.
  */
 import { GatewayClient, type GatewayFetchImpl } from './gateway.js'
 import type { KernelDelivery } from '../native.js'
@@ -14,13 +17,14 @@ import {
   resolveAgentSystemMembers,
 } from './agent-system-client.js'
 import {
-  startPolling,
   AUTH_FATAL_STREAK,
-  type PullDeliveryResult,
+  serviceConfigForClient,
   type PollStats,
+  type PullDeliveryResult,
   type RequestClient,
 } from './address-code.js'
 import { PULL_HTTP_TIMEOUT_MS, type PullMode } from './pull-contract.js'
+import { driveGroup, ensureGroup, pullGroupKey } from './pull-supervisor.js'
 
 /** The kernel's delivery, passed through unchanged (see `core/kernel-step.ts`). */
 export type SystemPullMail = KernelDelivery
@@ -63,6 +67,8 @@ export interface SystemPullOptions {
 
 export interface SystemPullHandle {
   identity: string
+  /** The registry key this handle owns (`<asid>|<gateway>`). */
+  key: string
   stop: () => void
   done: Promise<unknown>
   /** Live pull/ack/error counters (C3: evidence must match delivery). */
@@ -84,6 +90,13 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
           opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {},
         )
       : new GatewayClient(opts.gatewayUrl, opts.apiKey, PULL_HTTP_TIMEOUT_MS, opts.systemId))
+  // The same ServiceConfig document `startPolling` builds: one group, one kernel service.
+  const config = serviceConfigForClient(client, {
+    ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
+    ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+    ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
+  })
+  const key = pullGroupKey(opts.agentSystemId ?? '', opts.gatewayUrl)
   const controller = new AbortController()
   const signal = opts.signal
   const onAbort = () => controller.abort()
@@ -91,39 +104,37 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     if (signal.aborted) controller.abort()
     else signal.addEventListener('abort', onAbort, { once: true })
   }
-  const stats: PollStats = { pulled: 0, acked: 0, errors: 0 }
-  // Transport events (stream_end / poll_round / poll_error) go to the account's ledger, and for the
-  // agent-scope hosts `systemId` IS the address. There is no `log_email` in the kernel's service
-  // config, so a separate knob here would be a promise the code cannot keep (it was one; removed).
+  // ONE construction point for the group: the supervisor diffs it against the live registry and
+  // keeps an existing service untouched (never re-opens an unchanged stream).
   const seam = opts.serviceFor?.(opts.gatewayUrl ?? '', opts.apiKey ?? '')
-  const done = startPolling(
-    client,
+  if (!seam) ensureGroup(key, config)
+  const authFailure = opts.onAuthFailure
+    ? (status: number, streak: number) => {
+        opts.log?.(
+          `[aimail-pull] system ${opts.systemId}: auth rejection (${status}) ` +
+            `strike ${streak} of ${AUTH_FATAL_STREAK}`,
+        )
+        opts.onAuthFailure!(status, streak)
+      }
+    : undefined
+  const handle = driveGroup(
+    key,
     async (mail) => {
-      // RETURN the host's typed result (P1-A): a skip must reach
-      // deliverBatches or the mail would be acked despite the decline.
+      // RETURN the host's typed result (P1-A): a skip must reach the loop or the mail would be
+      // acked despite the decline.
       return opts.onEmail(mail)
     },
     {
-      stats,
-      ...(seam ? { service: seam } : {}),
-      ...(opts.log ? { log: opts.log } : {}),
+      ...(seam ? { service: seam } : { config }),
       signal: controller.signal,
       ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
       ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
       ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
-      ...(opts.onAuthFailure !== undefined
-        ? {
-            onAuthFailure: (status: number, streak: number) => {
-              opts.log?.(
-                `[aimail-pull] system ${opts.systemId}: auth rejection (${status}) ` +
-                  `strike ${streak} of ${AUTH_FATAL_STREAK}`,
-              )
-              opts.onAuthFailure!(status, streak)
-            },
-          }
-        : {}),
+      ...(opts.log ? { log: opts.log } : {}),
+      ...(authFailure ? { onAuthFailure: authFailure } : {}),
     },
   )
+  const done = handle.done
     .catch((e: unknown) => {
       // Settle done with the error value (P1-B): an auth fatal (PullAuthError)
       // or any loop failure must be observable via `await handle.done`, not
@@ -132,5 +143,11 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
       return e as unknown
     })
     .finally(() => signal?.removeEventListener('abort', onAbort))
-  return { identity: opts.systemId, stop: () => controller.abort(), done, stats: () => ({ ...stats }) }
+  return {
+    identity: opts.systemId,
+    key,
+    stop: () => handle.stop(),
+    done,
+    stats: () => handle.stats(),
+  }
 }

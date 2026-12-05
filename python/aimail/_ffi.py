@@ -81,6 +81,10 @@ preprocess_enrich = _core.preprocess_enrich
 fill_template = _core.fill_template
 contacts_path = _core.contacts_path
 PullService = _core.PullService
+#: The shared pull-group registry (``aimail-transport::pull_registry``), when this build has it.
+#: An older extension answers ``None`` so the Python supervisor can fall back to ``PullService``
+#: instead of failing at import.
+PullRegistry = getattr(_core, "PullRegistry", None)
 http_request = _core.http_request
 http_request_bytes = _core.http_request_bytes
 ledger_line = _core.ledger_line

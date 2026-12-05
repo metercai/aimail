@@ -1052,12 +1052,12 @@ fn parse(text: &str, what: &str) -> napi::Result<serde_json::Value> {
 
 /// The inbound service: one object, five calls (S7-L3 final shape).
 ///
-/// Transport, preprocessing, routing and pacing are inside; the host answers for one mail through
-/// `feed`. `scripted` builds the same service over a scripted link — the only test seam.
+/// The loop, its JSON document and its verdict vocabulary live in `aimail-transport` now (they are
+/// shared with the pyo3 binding); this is a thin handle over one service, kept for compatibility and
+/// for the `scripted` test seam.
 #[napi]
 pub struct PullService {
     inner: aimail_transport::service::PullService<aimail_transport::service::AnyLink>,
-    last_route: Option<aimail_transport::service::DeliveryRoute>,
 }
 
 #[napi]
@@ -1072,7 +1072,6 @@ impl PullService {
                 config,
                 aimail_transport::service::AnyLink::Http(Box::new(link)),
             ),
-            last_route: None,
         })
     }
 
@@ -1088,86 +1087,21 @@ impl PullService {
                 config,
                 aimail_transport::service::AnyLink::Scripted(Box::new(link)),
             ),
-            last_route: None,
         })
     }
 
     /// The next thing to do, as JSON: `deliver` / `idle` / `stop`.
     #[napi]
     pub fn advance(&mut self) -> String {
-        match self.inner.advance() {
-            aimail_transport::service::Step::Deliver { delivery } => {
-                let (envelope, route) = *delivery;
-                self.last_route = Some(route.clone());
-                serde_json::json!({
-                    "step": "deliver",
-                    // The same keys the Python binding prints: one JSON shape for one event, so a
-                    // host cannot read `deliveryId` here and `delivery_id` there.
-                    "delivery_id": envelope.delivery_id,
-                    "email": envelope.delivery_email,
-                    "message_id": envelope.message_id,
-                    "session_id": route.session_id,
-                    "resolution": route.resolution,
-                    "moved_from": route.moved_from,
-                    "moved_from_edge": route.moved_from_edge,
-                    "thread_root": route.thread_root,
-                    "payload": envelope.payload,
-                    "recipients_text": envelope.recipients_text,
-                    "ctx": envelope.ctx,
-                    "role_prompt": envelope.role_prompt,
-                    "attachments": envelope.attachments,
-                    "attachments_md": envelope.attachments_md,
-                })
-                .to_string()
-            }
-            aimail_transport::service::Step::Idle { 0: ms } => {
-                serde_json::json!({ "step": "idle", "ms": ms }).to_string()
-            }
-            aimail_transport::service::Step::Stop { reason, fatal } => {
-                serde_json::json!({ "step": "stop", "reason": reason, "fatal": fatal }).to_string()
-            }
-        }
+        self.inner.advance_json()
     }
 
     /// The host's answer for the delivery `advance` returned, plus the session it landed in.
     #[napi]
     pub fn feed(&mut self, verdict_json: String) -> napi::Result<()> {
-        let parsed = parse(&verdict_json, "verdict")?;
-        let text = |key: &str| {
-            parsed
-                .get(key)
-                .and_then(|value| value.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
-        let verdict = match text("status").as_str() {
-            "accepted" => aimail_types::HostVerdict::Accepted {
-                detail: text("detail"),
-            },
-            "unconfirmed" => aimail_types::HostVerdict::Unconfirmed {
-                detail: text("detail"),
-            },
-            "skipped" => aimail_types::HostVerdict::Skipped {
-                reason: text("reason"),
-            },
-            "unsupported" => aimail_types::HostVerdict::Unsupported {
-                detail: text("detail"),
-            },
-            "failed" => aimail_types::HostVerdict::Failed {
-                detail: text("detail"),
-            },
-            other => {
-                return Err(napi::Error::from_reason(format!(
-                    "unknown verdict status {other:?}"
-                )))
-            }
-        };
-        let session = text("session_id");
-        if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
-            self.inner.record_session(&route, &session);
-        }
-        self.inner.feed(&verdict);
-        Ok(())
+        self.inner
+            .feed_json(&verdict_json)
+            .map_err(napi::Error::from_reason)
     }
 
     /// Stop at the next safe point.
@@ -1179,15 +1113,74 @@ impl PullService {
     /// Counters, as JSON.
     #[napi]
     pub fn stats(&self) -> String {
-        let stats = self.inner.stats();
-        serde_json::json!({
-            "delivered": stats.delivered,
-            "acked": stats.acked,
-            "skipped": stats.skipped,
-            "failed": stats.failed,
-            "intercepted": stats.intercepted,
-            "round_errors": stats.round_errors,
-        })
-        .to_string()
+        self.inner.stats_json()
+    }
+}
+
+/// The shared group registry — a thin napi wrapper, not an implementation.
+///
+/// Diff (`start new` / `stop removed` / `keep unchanged`), group ownership and the per-group stop
+/// live in `aimail_transport::pull_registry::PullRegistry`, which the pyo3 binding wraps too. Keeping
+/// the logic out of the bindings is what makes the Python SDK and the TypeScript SDK isomorphic; the
+/// API here is the transport's own JSON-in/JSON-out surface.
+#[napi]
+pub struct PullRegistry {
+    inner: aimail_transport::pull_registry::PullRegistry,
+}
+
+impl Default for PullRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[napi]
+impl PullRegistry {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self {
+            inner: aimail_transport::pull_registry::PullRegistry::new(),
+        }
+    }
+    /// Reconcile the live groups against the desired set.
+    ///
+    /// `groups_json`: `[{"key": "<asid>|<gateway>", "config": "<ServiceConfig JSON>"}, …]`.
+    /// Returns `{"started":[…],"stopped":[…],"kept":[…]}`, or the same with an `error` field when the
+    /// input cannot be applied (nothing changes in that case).
+    #[napi]
+    pub fn configure(&mut self, groups_json: String) -> String {
+        self.inner.configure(&groups_json)
+    }
+
+    /// The next step for one group, as JSON (unknown keys answer a non-fatal `stop`).
+    #[napi]
+    pub fn advance(&mut self, key: String) -> String {
+        self.inner.advance(&key)
+    }
+
+    /// The host's verdict for one group's delivery.
+    #[napi]
+    pub fn feed(&mut self, key: String, verdict_json: String) -> napi::Result<()> {
+        self.inner
+            .feed(&key, &verdict_json)
+            .map_err(napi::Error::from_reason)
+    }
+
+    /// Stop one group (and forget it, so a later `configure` starts it again).
+    #[napi]
+    pub fn stop(&mut self, key: String) {
+        self.inner.stop(&key);
+    }
+
+    /// One group's counters, as JSON.
+    #[napi]
+    pub fn stats(&self, key: String) -> String {
+        self.inner.stats(&key)
+    }
+
+    /// Every live group key, sorted.
+    #[napi]
+    pub fn keys(&self) -> Vec<String> {
+        self.inner.keys()
     }
 }

@@ -37,6 +37,28 @@ export interface KernelPullService {
   stats(): string
 }
 
+/**
+ * The shared pull-group registry, as the addon exposes it.
+ *
+ * The lifecycle lives in `aimail-transport::pull_registry` (the pyo3 binding wraps the same struct);
+ * this interface only describes the napi boundary. `configure` is a diff: it starts new keys, stops
+ * removed ones and keeps a live key untouched (never re-opening its stream).
+ */
+export interface KernelPullRegistry {
+  /** Diff the desired groups; answers `{started, stopped, kept}` as JSON (or `{error}`). */
+  configure(groupsJson: string): string
+  /** The next step for one group, as JSON (unknown keys answer a non-fatal `stop`). */
+  advance(key: string): string
+  /** The host's verdict for one group's delivery. */
+  feed(key: string, verdictJson: string): void
+  /** Stop (and forget) one group. */
+  stop(key: string): void
+  /** One group's counters, as JSON. */
+  stats(key: string): string
+  /** Every live group key, sorted. */
+  keys(): string[]
+}
+
 /** The kernel surface the addon exposes today (S6c). Grows with the FFI, never shrinks silently. */
 export interface KernelNative {
   /** `[major, minor]` — callers compare the major (rule F5). */
@@ -245,6 +267,11 @@ export interface KernelNative {
     new (configJson: string): KernelPullService
     scripted(configJson: string, scriptJson: string): KernelPullService
   }
+  /**
+   * The shared pull-group registry. Optional: an older addon has only `PullService`, in which case
+   * the supervisor falls back to one service per loop (tests keep working).
+   */
+  PullRegistry?: new () => KernelPullRegistry
 }
 
 /** The addon file this checkout would load, when it has been built. */

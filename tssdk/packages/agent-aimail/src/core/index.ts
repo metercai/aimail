@@ -109,6 +109,22 @@ export type {
   PullInboundDelivery,
   StartAgentPullEntriesOptions,
 } from './poll-entry.js'
+export {
+  configureGroups,
+  driveGroup,
+  ensureGroup,
+  pullGroupKey,
+  resetPullSupervisorForTests,
+  statsGroup,
+  stopGroup,
+} from './pull-supervisor.js'
+export type {
+  DriveGroupOptions,
+  PullConfigureReport,
+  PullGroupHandle,
+  PullGroupSpec,
+  PullGroupStats,
+} from './pull-supervisor.js'
 export type {
   RequestClient,
   ActivateAddressCodeResult,

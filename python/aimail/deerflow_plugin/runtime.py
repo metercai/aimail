@@ -191,12 +191,15 @@ class DeerFlowRuntime:
             })
         except Exception as e:  # noqa: BLE001
             self._log("[aimail-deerflow] binding context provider not installed: %s" % e)
-        self.handles = _system_pull.start_reconcile(
+        handles = _system_pull.start_reconcile(
             agent_system_id=self.agent_system_id,
             on_email=self.deliver,
             client_for=self._client_for,
             log=self._log,
         )
+        # An unchanged group keeps its live stream: only groups whose bindings disappeared stop.
+        _system_pull.stop_removed(self.handles, handles)
+        self.handles = handles
         self._log("[aimail-deerflow] armed %d stream(s) for agent:%s (home %s, api %s)"
                   % (len(self.handles), self.agent_system_id, self.agent_home, self.api_base))
         return self.handles

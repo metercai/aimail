@@ -43,7 +43,6 @@ function definePluginEntry<T extends object & { configSchema?: unknown }>(entry:
 // 2026-11-25: all push-era / CLI-era switches are gone (no listener, no in-gateway route, no
 // `aimail` subcommand). A binding is created by an ACTIVATION CODE via `aimail_address`, and nothing
 // at startup can create one.
-let pullHandles: Array<{ stop: () => void }> = []
 const entry: OpenClawPluginDefinition = definePluginEntry({
   id: 'agent-aimail',
   name: 'AIMail',
@@ -214,12 +213,12 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
       })
     }
 
-    // Hot-add after in-agent address/system activation.
+    // Hot-add after in-agent address/system activation. Re-run the shared arm entry: the supervisor
+    // keeps every live group, so a new binding joins without stopping (and re-opening) a stream that
+    // is already delivering.
     onBindingCreated(async () => {
-      for (const h of pullHandles) h.stop()
-      pullHandles = []
       try {
-        pullHandles = await startInboundPull(api, { log: (line: string) => console.error(line) })
+        await startInboundPull(api, { log: (line: string) => console.error(line) })
       } catch { /* next restart retries */ }
     })
 

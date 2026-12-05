@@ -475,26 +475,17 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   // gateway stream, so pi binds no port, exposes no HMAC push endpoint and reports no "inbound live"
   // URL to the CLI. The deprecated `transport`/`inboundPort` options are accepted and ignored so an
   // older host config does not crash — they cannot resurrect the listener.
-  let pullHandles: AgentPullHandle[] = []
-  void startInboundPull(pi, { log })
-    .then((handles) => {
-      pullHandles = handles
-    })
-    .catch((e: unknown) =>
-      log.warn(`[agent-aimail] SSE pull failed to start: ${e instanceof Error ? e.message : String(e)}`),
-    )
+  void startInboundPull(pi, { log }).catch((e: unknown) =>
+    log.warn(`[agent-aimail] SSE pull failed to start: ${e instanceof Error ? e.message : String(e)}`),
+  )
   log.info('[agent-aimail] SSE pull armed (no listener, no inbound endpoint)')
 
 
-  // Hot-add: hand the arm over, never restart it. The new arm is opened first, so the address set is
-  // never unsubscribed for a window — that window is a lost mail (measured 2026-12-04: stream 07:28,
-  // mail queued 07:42, never delivered).
+  // Hot-add: re-run the shared arming entry. The supervisor keeps every live group (its service and
+  // its loop), so this starts only the groups that appeared — no host-private handle lifecycle and no
+  // stream closed under a running read.
   const offBinding = onBindingCreated(async () => {
-    const previous = pullHandles
-    try {
-      pullHandles = await startInboundPull(pi, { log })
-      for (const h of previous) h.stop()
-    } catch { /* keep the previous arm; the next activation retries */ }
+    await startInboundPull(pi, { log })
   })
   void offBinding
 

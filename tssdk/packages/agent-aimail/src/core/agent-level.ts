@@ -177,18 +177,14 @@ export async function startAgentLevel(
   // Hot-add: the normal agent-level order is "host boots (0 bindings) →
   // activation later". Start a loop for the binding the moment it is persisted.
   //
-  // V2 (P1-1, plan §6.5): a V2 binding must pull through the (AgentSystemId,
-  // Gateway) aggregate, so a V2 hot-add RE-ARMS the pool (stop every handle +
-  // startAgentPull re-scans ⇒ the new asid group joins, or the existing
-  // group expands) — there is no per-binding entry any more (the per-address pull endpoints were
-  // retired on 2026-11-26). Same mechanism the hosts use in their onBindingCreated.
+  // V2 (owner ruling 2026-12-06): arming is idempotent per (AgentSystemId, gateway) in the shared
+  // supervisor, so this re-scans and starts only the groups that appeared. The previous
+  // `stopAgentPullEntries` first closed the live stream — an abrupt close the gateway treats as a
+  // slot release — which is the bug this path must not reintroduce.
   const off = onBindingCreated(async (cfg: AgentConfig) => {
     if (isV2AgentScopeBinding(cfg)) {
-      stopAgentPullEntries(handles)
-      handles.length = 0
-      for (const h of await startAgentPull(entryOpts)) {
-        handles.push(h)
-      }
+      const next = await startAgentPull(entryOpts)
+      handles.splice(0, handles.length, ...next)
       return
     }
     // V1 has no aggregate scope and the per-address pull endpoints are retired: say so instead of

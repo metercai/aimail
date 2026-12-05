@@ -643,6 +643,13 @@ pub struct PullService<L: Link> {
     in_flight: Option<u64>,
     /// The address the in-flight delivery is for (the ledger line's owner).
     in_flight_email: Option<String>,
+    /// The route of the last delivery handed to the host.
+    ///
+    /// Kept here, not in a binding: `feed_json` records the session the host used through it, and
+    /// both bindings (napi / pyo3) must do that from the same state or one of them silently records
+    /// no edge. It is also why `advance_json` and `feed_json` belong to the kernel rather than to a
+    /// host.
+    last_route: Option<DeliveryRoute>,
     seen: std::collections::BTreeSet<u64>,
     started: bool,
     tick_after_idle: bool,
@@ -687,6 +694,7 @@ impl<L: Link> PullService<L> {
             landed: Vec::new(),
             in_flight: None,
             in_flight_email: None,
+            last_route: None,
             seen: std::collections::BTreeSet::new(),
             started: false,
             tick_after_idle: false,
@@ -802,6 +810,10 @@ impl<L: Link> PullService<L> {
                     Ok(route) => {
                         self.in_flight = Some(delivery.handle());
                         self.in_flight_email = Some(envelope.delivery_email.clone());
+                        // Remember where this mail went: `feed_json` records the session the host
+                        // actually used against this route, and it must be the route this delivery
+                        // was offered with (not one re-derived later).
+                        self.last_route = Some(route.clone());
                         // Evidence that this mail entered the host's chain. The host-side
                         // preprocessing chain wrote it until S7 removed that chain; the kernel hands
                         // the delivery over, so the kernel writes the line that says so.
@@ -946,6 +958,101 @@ impl<L: Link> PullService<L> {
                 self.seen.remove(&id);
             }
         }
+    }
+
+    /// The next step, as the JSON every binding prints.
+    ///
+    /// The shape lives in the kernel, not in each binding: napi and pyo3 must answer the same bytes
+    /// for the same event, or a host that was written against one binding misreads the other. The
+    /// route of a delivery is already remembered by [`Self::advance`], so [`Self::feed_json`] can
+    /// record the session the host reports.
+    #[must_use]
+    pub fn advance_json(&mut self) -> String {
+        match self.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, route) = *delivery;
+                serde_json::json!({
+                    "step": "deliver",
+                    // The same keys the Python binding prints: one JSON shape for one event, so a
+                    // host cannot read `deliveryId` here and `delivery_id` there.
+                    "delivery_id": envelope.delivery_id,
+                    "email": envelope.delivery_email,
+                    "message_id": envelope.message_id,
+                    "session_id": route.session_id,
+                    "resolution": route.resolution,
+                    "moved_from": route.moved_from,
+                    "moved_from_edge": route.moved_from_edge,
+                    "thread_root": route.thread_root,
+                    "payload": envelope.payload,
+                    "recipients_text": envelope.recipients_text,
+                    "ctx": envelope.ctx,
+                    "role_prompt": envelope.role_prompt,
+                    "attachments": envelope.attachments,
+                    "attachments_md": envelope.attachments_md,
+                })
+                .to_string()
+            }
+            Step::Idle(ms) => serde_json::json!({ "step": "idle", "ms": ms }).to_string(),
+            Step::Stop { reason, fatal } => {
+                serde_json::json!({ "step": "stop", "reason": reason, "fatal": fatal }).to_string()
+            }
+        }
+    }
+
+    /// The host's answer for the delivery `advance_json` returned, from its JSON form.
+    ///
+    /// Accepts exactly what [`Self::feed`] accepts plus the `session_id` the host chose, and records
+    /// that session on the route of the last delivery. Parsing belongs here so both bindings accept
+    /// the same vocabulary (and reject the same unknown status).
+    pub fn feed_json(&mut self, verdict_json: &str) -> Result<(), String> {
+        let parsed: Value = serde_json::from_str(verdict_json)
+            .map_err(|error| format!("verdict is not valid JSON: {error}"))?;
+        let text = |key: &str| {
+            parsed
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let verdict = match text("status").as_str() {
+            "accepted" => aimail_types::HostVerdict::Accepted {
+                detail: text("detail"),
+            },
+            "unconfirmed" => aimail_types::HostVerdict::Unconfirmed {
+                detail: text("detail"),
+            },
+            "skipped" => aimail_types::HostVerdict::Skipped {
+                reason: text("reason"),
+            },
+            "unsupported" => aimail_types::HostVerdict::Unsupported {
+                detail: text("detail"),
+            },
+            "failed" => aimail_types::HostVerdict::Failed {
+                detail: text("detail"),
+            },
+            other => return Err(format!("unknown verdict status {other:?}")),
+        };
+        let session = text("session_id");
+        if let (Some(route), false) = (self.last_route.clone(), session.is_empty()) {
+            self.record_session(&route, &session);
+        }
+        self.feed(&verdict);
+        Ok(())
+    }
+
+    /// The counters, as the JSON every binding prints.
+    #[must_use]
+    pub fn stats_json(&self) -> String {
+        let stats = self.stats();
+        serde_json::json!({
+            "delivered": stats.delivered,
+            "acked": stats.acked,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+            "intercepted": stats.intercepted,
+            "round_errors": stats.round_errors,
+        })
+        .to_string()
     }
 
     /// Run the preprocessing chain (contract steps 1–13, minus the attachment bytes).

@@ -12,6 +12,7 @@ import {
   listAgentConfigs,
   listSystemDirs,
   loadAgentConfig,
+  pullGroupKey,
   type AgentConfig,
   type InboundPayload,
   startAgentPull,
@@ -52,6 +53,21 @@ interface HubService {
   status(): Promise<Record<string, unknown>>
 }
 
+/**
+ * One `(AgentSystemId, gateway)` group this hub has armed.
+ *
+ * The lifecycle (service ownership, diff, idempotent re-arm) is the shared supervisor's; this record
+ * is dsh's own bookkeeping for status and for knowing which keys are currently armed. It is not a
+ * second lifecycle: an unchanged key is never stopped or re-opened by a reconcile.
+ */
+interface ArmedGroup {
+  handles: AgentPullHandle[]
+  gatewayUrl: string
+  agentSystemId: string
+  /** The addresses this group serves (status/audit only). */
+  members: string[]
+}
+
 
 import { kernel, type KernelDelivery } from '../native.js'
 
@@ -74,7 +90,8 @@ function authFailureLine(email: string, status: number, detail = ''): string {
 export class MailHub {
   private readonly ctx: Context
   private readonly ctrl = new AbortController()
-  private handles: AgentPullHandle[] = []
+  /** Armed groups, keyed like the kernel registry: `<agentSystemId>|<gateway>`. */
+  private readonly armed = new Map<string, ArmedGroup>()
   private started = false
   private lastEventAt = ''
   private lastError = ''
@@ -114,35 +131,36 @@ export class MailHub {
 
   dispose(): void {
     this.ctrl.abort()
-    for (const h of this.handles) h.stop()
-    this.handles = []
+    this.stopArmed()
     this.started = false
     if (this.statusTimer) clearInterval(this.statusTimer)
     this.statusTimer = undefined
     void this.writeStatus().catch(() => undefined)
   }
 
-  private stopAll(): void {
-    for (const h of this.handles) h.stop()
-    this.handles = []
-  }
-
-  /** Re-arm only if the set of armed addresses changed (see the boot re-arm's note). */
-  async reconcileIfChanged(): Promise<void> {
-    const wanted: string[] = []
-    for (const sid of await listSystemDirs()) {
-      for (const c of await listAgentConfigs(sid)) {
-        if (isV2AgentScopeBinding(c) && c.paused !== true && c.api_key) wanted.push(String(c.email ?? '').toLowerCase())
-      }
+  /** Stop every armed group — host shutdown only; a reconcile never calls this. */
+  private stopArmed(): void {
+    for (const group of this.armed.values()) {
+      for (const handle of group.handles) handle.stop()
     }
-    if ([...new Set(wanted)].sort().join(',') === [...new Set(this.memberAddresses)].sort().join(',')) return
-    await this.reconcile()
+    this.armed.clear()
+    this.memberAddresses = []
   }
 
+  /**
+   * Diff the desired `(AgentSystemId, gateway)` groups against the armed ones.
+   *
+   * A key that is still desired is left ALONE: the shared supervisor keeps its live service and its
+   * loop, so a reconcile never closes an unchanged SSE. That is the difference between surviving a
+   * periodic tick and the gateway seeing an abrupt close (zero grace) — which is what let another
+   * client take the single stream slot (measured: dsh S9 probe 200 while pi/openclaw held it).
+   * Only a new key starts and only a removed key stops.
+   */
   async reconcile(): Promise<void> {
-    this.stopAll()
-    this.memberAddresses = []
-    if (this.ctrl.signal.aborted) return
+    if (this.ctrl.signal.aborted) {
+      this.stopArmed()
+      return
+    }
     const sids = await listSystemDirs()
     const bindings: AgentConfig[] = []
     for (const sid of sids) {
@@ -179,6 +197,10 @@ export class MailHub {
       if (group) group.push(b)
       else v2ByGateway.set(gw, [b])
     }
+    const desired = new Map<string, { gatewayUrl: string; members: AgentConfig[] }>()
+    for (const [gatewayUrl, members] of v2ByGateway) {
+      desired.set(pullGroupKey(agentSystemId, gatewayUrl), { gatewayUrl, members })
+    }
     const streams = v2ByGateway.size + legacy.length
     console.error(kernel().ledgerLine('pull.reconcile', JSON.stringify({
       streams,
@@ -199,16 +221,33 @@ export class MailHub {
         }
       }
     }
-    for (const [gatewayUrl, members] of v2ByGateway) {
+    // 1. Stop a group only when it is no longer desired.
+    for (const key of [...this.armed.keys()]) {
+      if (desired.has(key)) continue
+      const group = this.armed.get(key)
+      if (group) for (const handle of group.handles) handle.stop()
+      this.armed.delete(key)
+    }
+    // 2. Start only a group that is not armed yet. An armed key is untouched (no stop, no re-open).
+    for (const [key, group] of desired) {
+      const armed = this.armed.get(key)
+      if (armed) {
+        // Keep the live service; refresh only dsh's bookkeeping (a new address may have joined the
+        // group, and status/audit should name it without touching the stream).
+        armed.members = group.members
+          .map((m) => String(m.email ?? '').toLowerCase())
+          .filter(Boolean)
+        continue
+      }
+      const members = group.members
       const rep = members[0]
-      // The ONE pull entry — the same code path pi / openclaw run: it owns the
-      // loop, the pacing, the skip/ack verdicts and the ledger lines. This host decides only where a
-      // delivery lands. (The hub used to drive `advance()`/`feed()` itself: a third implementation of
-      // the loop, which is why dsh could be red while the other hosts were green.)
+      // The ONE pull entry — the same code path pi / openclaw run: the shared supervisor owns the
+      // service, the loop, the pacing, the skip/ack verdicts and the group lifecycle. This host
+      // decides only where a delivery lands.
       const handles = await startAgentPull({
         systemId: rep.email,
         agentSystemId,
-        gatewayUrl,
+        gatewayUrl: group.gatewayUrl,
         apiKey: rep.api_key,
         // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
         // so a partial claim list is refused exactly like a missing one.
@@ -235,8 +274,14 @@ export class MailHub {
             moved_from_edge: mail.movedFromEdge,
           }),
       })
-      this.handles.push(...handles)
-      this.memberAddresses.push(...members.map((m) => String(m.email ?? '').toLowerCase()).filter(Boolean))
+      this.armed.set(key, {
+        handles,
+        gatewayUrl: group.gatewayUrl,
+        agentSystemId,
+        members: members
+          .map((m) => String(m.email ?? '').toLowerCase())
+          .filter(Boolean),
+      })
     }
     for (const b of legacy) {
       console.error(
@@ -244,6 +289,7 @@ export class MailHub {
           'address with a code to join the aggregate (contract §5.3)',
       )
     }
+    this.memberAddresses = [...new Set([...this.armed.values()].flatMap((group) => group.members))]
     await this.writeStatus()
   }
 
@@ -264,11 +310,11 @@ export class MailHub {
 
   /** Contract §8.4: mode/agentSystemId/gateways[]; `streams` lists addresses only (no key/body). */
   private statusBody(): Record<string, unknown> {
-    const connected = this.handles.length > 0 && !this.ctrl.signal.aborted
+    const connected = this.armed.size > 0 && !this.ctrl.signal.aborted
     const seen = new Set<string>()
     const gateways: Array<Record<string, unknown>> = []
-    for (const h of this.handles) {
-      const gw = h.gatewayUrl ?? ''
+    for (const group of this.armed.values()) {
+      const gw = group.gatewayUrl
       if (seen.has(gw)) continue
       seen.add(gw)
       gateways.push({
@@ -424,26 +470,22 @@ export function apply(ctx: Context, config: Config = {}): void {
   setAgentHomeResolver(agentHome)
   const hub = new MailHub(ctx, config)
   ctx.provide('mailHub', {
-    // The host calls this on a cadence (measured 2026-12-05: dsh re-opened the
-    // stream every ~31 s). `reconcile()` stops every handle and re-arms, which
-    // closes the SSE; the gateway sees an ABRUPT close (zero grace, unlike a
-    // max-life rotation) and a different client id can take the slot. The
-    // host-visible verb must therefore be the idempotent one: a binding set
-    // that did not change means the live stream must be left alone.
-    reconcile: () => hub.reconcileIfChanged(),
+    // The host calls this on a cadence (measured 2026-12-05: dsh re-opened the stream every ~31 s).
+    // `reconcile()` is now a diff: unchanged groups are kept, so the live SSE is never closed by a
+    // tick. The shared supervisor owns the service, so a second arm for a key cannot open a second
+    // stream either.
+    reconcile: () => hub.reconcile(),
     pause: (email: string) => hub.pause(email),
     resume: (email: string) => hub.resume(email),
     status: () => hub.status(),
   } satisfies HubService)
   ctx.effect(() => {
     void hub.start().then(() => {
-      // Read-on-boot: an address binding written by an external/headless
-      // activator may land just after the first reconcile. Re-arm once.
-      // Re-arm only when the binding set changed: an unconditional re-arm opened a SECOND stream for
-      // the same group while the first was still inside a blocking read (two `stream_opened` in the
-      // same second, gateway handing mail to the loop nobody reads, mail pending forever).
+      // Read-on-boot: an address binding written by an external/headless activator may land just
+      // after the first reconcile. This is a diff, so it starts only what appeared and leaves every
+      // live group alone.
       const t = setTimeout(() => {
-        void hub.reconcileIfChanged().catch(() => undefined)
+        void hub.reconcile().catch(() => undefined)
       }, 2_000)
       t.unref?.()
     }).catch((e) => {

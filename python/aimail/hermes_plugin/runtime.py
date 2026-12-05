@@ -71,15 +71,20 @@ class HermesRuntime:
 
     # ── streams ──────────────────────────────────────────────────────────
     def reconcile(self) -> List[_system_pull.SystemPullHandle]:
-        """(Re)arm one stream per (AgentSystemId, Gateway) from the bindings on disk."""
+        """(Re)arm one stream per (AgentSystemId, Gateway) from the bindings on disk.
+
+        Idempotent: an unchanged group keeps its live stream (the registry returns the live
+        handle), and only groups whose bindings disappeared are stopped.
+        """
         with self._lock:
-            _system_pull.stop_all(self.handles)
-            self.handles = _system_pull.start_reconcile(
+            handles = _system_pull.start_reconcile(
                 agent_system_id=self.agent_system_id,
                 on_email=self.deliver,
                 client_for=self._client_for,
                 log=self._log,
             )
+            _system_pull.stop_removed(self.handles, handles)
+            self.handles = handles
             self._log("[aimail-hermes] armed %d stream(s) for agent:%s (profile home %s)"
                       % (len(self.handles), self.agent_system_id, self.agent_home))
             return list(self.handles)

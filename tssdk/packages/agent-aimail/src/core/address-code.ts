@@ -541,7 +541,7 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
   opts: StartPollingOptions = {},
 ): Promise<PollStats> {
   const stats: PollStats = opts.stats ?? { pulled: 0, acked: 0, errors: 0 }
-  const service = opts.service ?? new (kernel().PullService)(serviceConfig(client, opts))
+  const service = opts.service ?? new (kernel().PullService)(serviceConfigForClient(client, opts))
   let rounds = 0
   for (;;) {
     if (opts.signal?.aborted) {
@@ -609,8 +609,17 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
   return stats
 }
 
-/** The one document the kernel needs, from what the client already holds. */
-function serviceConfig(client: RequestClient, opts: StartPollingOptions): string {
+/**
+ * The one document the kernel needs, from what the client already holds.
+ *
+ * Exported because the shared supervisor builds the same document for a registry group: the
+ * ServiceConfig JSON and the per-service constructor must not drift, or a group armed through the
+ * registry would read a different key/anchor than the one armed through `startPolling`.
+ */
+export function serviceConfigForClient(
+  client: RequestClient,
+  opts: Pick<StartPollingOptions, 'limit' | 'intervalMs' | 'mode'> = {},
+): string {
   return JSON.stringify({
     base_url: client.baseUrl,
     api_key: client.apiKey ?? '',
