@@ -54,11 +54,27 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # process: the client id is a process fact (C1.8, locked by the kernel's OnceLock), so a fixture that
   # invents an id proves nothing about slot contention — it just opens another stream and gets 200
   # (measured 2026-12-05: second=200 with heartbeats while the holder was reported gone).
-  if declare -F slot_second_client >/dev/null 2>&1; then
-    slot_second_client "$out" >"$out/s9_second.json" 2>&1 || true
+  # Client #2 must be a REAL second process (its own client id, kernel OnceLock §C1.8). Each adapter
+  # supplies `slot_second_turn` — one turn/one process of its own — and the outcome is read from the
+  # kernel's own record, never from a fixture-invented id.
+  if declare -F slot_second_turn >/dev/null 2>&1; then
+    local _log="$out/aimail-system.log" _b _a
+    _b="$(grep -ac 'slot-occupied' "$_log" 2>/dev/null | head -1)"; _b="${_b:-0}"
+    echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
+    slot_second_turn "$out"
+    echo "t=$(date +%s) phase=s9_second_done" >> "$out/phases.txt"
+    if [ ! -f "$_log" ]; then
+      printf '{"status":"unknown","detail":"no aimail-system.log exported"}\n' >"$out/s9_second.json"
+    else
+      _a="$(grep -ac 'slot-occupied' "$_log" 2>/dev/null | head -1)"; _a="${_a:-0}"
+      if [ "${_a:-0}" -gt "${_b:-0}" ]; then
+        printf '{"status": 409, "detail": "the second process was refused the slot"}\n' >"$out/s9_second.json"
+      else
+        printf '{"status": 200, "detail": "opened a stream; no slot-occupied recorded"}\n' >"$out/s9_second.json"
+      fi
+    fi
   else
-    _second_unavailable=1
-    printf '{"status":"unavailable","detail":"no slot_second_client hook on this host"}\n' >"$out/s9_second.json"
+    printf '{"status":"unavailable","detail":"no slot_second_turn hook on this host"}\n' >"$out/s9_second.json"
   fi
 
   # Baseline: how many acks does the ledger already hold? The probe's own stream attempt may be

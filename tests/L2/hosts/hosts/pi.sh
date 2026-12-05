@@ -263,28 +263,11 @@ _pi_live_stop() {  # _pi_live_stop <out>
 # `slot_kick_drain` here: stopping the session to run a turn would stop the only thing that can
 # pull. The first version did exactly that and reported `still_ok=0` (measured 2026-12-01).
 
-# s9's client #2: a REAL second process. The client id is a process fact (kernel OnceLock, C1.8), so
-# contending means starting another pi, not inventing an id. Its outcome is the kernel's own record:
-# a refused slot shows up as `slot-occupied` in <home>/logs/aimail-<asid>.log during the window.
-slot_second_client() {  # slot_second_client <out>
-  local out="$1" log before after
-  # The exported aggregate, not a guessed home path: reading a path that does not exist returns 0 and
-  # silently turns "unknown" into "no refusal" (measured 2026-12-05: the path did not exist).
-  log="$out/aimail-system.log"
-  before="$(grep -ac 'slot-occupied' "$log" 2>/dev/null | head -1)"; before="${before:-0}"
-  echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
+# s9's client #2: a REAL second process (its own client id — the kernel locks one per process, C1.8).
+# slot.sh opens it through this hook and reads the outcome from the kernel's own record.
+slot_second_turn() {  # slot_second_turn <out>
+  local out="$1"
   _pi_run "$out" "Reply with the single word: ready."
-  echo "t=$(date +%s) phase=s9_second_done" >> "$out/phases.txt"
-  if [ ! -f "$log" ]; then
-    printf '{"status":"unknown","detail":"no aimail-system.log exported — the outcome was not measured"}\n'
-    return 0
-  fi
-  after="$(grep -ac 'slot-occupied' "$log" 2>/dev/null | head -1)"; after="${after:-0}"
-  if [ "${after:-0}" -gt "${before:-0}" ]; then
-    printf '{"status": 409, "detail": "the second process was refused the slot", "slot_occupied": %s}\n' "$after"
-  else
-    printf '{"status": 200, "detail": "no slot-occupied recorded for this window", "slot_occupied": %s}\n' "${after:-0}"
-  fi
 }
 
 host_journey() {
