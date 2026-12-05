@@ -60,6 +60,8 @@ pub enum ChunkOutcome {
     End,
     /// This connection reached the life the client gave it.
     Expired,
+    /// No data inside the idle budget (a dead or buffering link): a stall, not a rotation.
+    Stalled,
 }
 
 /// How the client was configured.
@@ -352,7 +354,7 @@ impl HttpClient {
         path: &str,
         headers: &[(&str, &str)],
     ) -> Result<StreamResponse, HttpError> {
-        self.open_stream_with_timeout(path, headers, STREAM_READ_TIMEOUT_MS)
+        self.open_stream_with_timeout(path, headers, STREAM_READ_TIMEOUT_MS, STREAM_LIFE_MS)
             .await
     }
 
@@ -366,14 +368,18 @@ impl HttpClient {
         &self,
         path: &str,
         headers: &[(&str, &str)],
-        timeout_ms: u64,
+        idle_ms: u64,
+        life_ms: u64,
     ) -> Result<StreamResponse, HttpError> {
         let mut builder = self
             .inner
             .request(reqwest::Method::GET, self.url(path))
             .header(CLIENT_ID_HEADER, &self.config.client_id)
             .header(reqwest::header::ACCEPT, "text/event-stream")
-            .timeout(Duration::from_millis(timeout_ms));
+            // The total request timer must be the CONNECTION LIFE, not the idle budget: a body timer
+            // of `idle_ms` aborts every healthy SSE at that point (measured: a 30 s idle budget cut
+            // the stream every 30 s, the client reconnected, and the slot was free between rounds).
+            .timeout(Duration::from_millis(life_ms));
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
@@ -383,7 +389,8 @@ impl HttpClient {
             .map_err(|error| HttpError::Client(error.to_string()))?;
         Ok(StreamResponse {
             response,
-            deadline: std::time::Instant::now() + Duration::from_millis(STREAM_LIFE_MS),
+            idle: Duration::from_millis(idle_ms),
+            deadline: std::time::Instant::now() + Duration::from_millis(life_ms),
         })
     }
 }
@@ -392,6 +399,8 @@ impl HttpClient {
 #[derive(Debug)]
 pub struct StreamResponse {
     response: reqwest::Response,
+    /// Per-read idle budget: the caller's ping window. A stall shorter than the life is `Stalled`.
+    idle: std::time::Duration,
     /// Absolute end of this connection's life. A heartbeat resets every *idle* timer, so an absolute
     /// bound keeps a wedged connection from living forever; the gateway's own `life_s` is shorter, so
     /// this is only a safety net — the gateway closes first and the caller reconnects at once.
@@ -444,8 +453,15 @@ impl StreamResponse {
         // chunk (the transport may buffer it), so a loop that only notices the deadline between
         // chunks can sit here past its own life — measured: no reconnect 60 s after the last open
         // while the connection stayed alive on heartbeats.
-        match tokio::time::timeout(remaining, self.response.chunk()).await {
-            Err(_elapsed) => Ok(ChunkOutcome::Expired),
+        // The wait is the smaller of the remaining life and the idle budget: exhausting the idle
+        // budget is a STALL (a dead/buffering link), not a rotation, so the loop takes its failure
+        // path instead of silently reopening every `ping_timeout`.
+        let wait = remaining.min(self.idle);
+        match tokio::time::timeout(wait, self.response.chunk()).await {
+            Err(_elapsed) if std::time::Instant::now() >= self.deadline => {
+                Ok(ChunkOutcome::Expired)
+            }
+            Err(_elapsed) => Ok(ChunkOutcome::Stalled),
             Ok(Ok(Some(chunk))) => Ok(ChunkOutcome::Data(chunk.to_vec())),
             Ok(Ok(None)) => Ok(ChunkOutcome::End),
             Ok(Err(error)) => Err(error),

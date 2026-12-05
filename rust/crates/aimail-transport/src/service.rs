@@ -1826,6 +1826,9 @@ impl Link for HttpLink {
             self.config.stream_path(),
             &self.headers("GET", self.config.stream_path(), b""),
             self.config.ping_timeout_ms,
+            // The probe reads only the open/headers: cap it at the idle budget so a silent server
+            // cannot hold the probe for the full stream life.
+            self.config.ping_timeout_ms,
         ) {
             Ok(stream) if stream.is_event_stream() => ProbeAnswer::Stream {
                 content_type: stream.content_type(),
@@ -1843,6 +1846,7 @@ impl Link for HttpLink {
             self.config.stream_path(),
             &self.headers("GET", self.config.stream_path(), b""),
             self.config.ping_timeout_ms,
+            crate::http::STREAM_LIFE_MS,
         ) {
             Ok(stream) if stream.is_event_stream() => {
                 // A poisoned lock means another thread panicked while holding it: answer "refused"

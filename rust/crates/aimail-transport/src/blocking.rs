@@ -121,6 +121,7 @@ pub fn open_stream(
     path: &str,
     headers: &[(String, String)],
     idle_timeout_ms: u64,
+    life_ms: u64,
 ) -> Result<StreamResponse, String> {
     let runtime = runtime().ok_or_else(|| "could not build a tokio runtime".to_string())?;
     let client = client(config)?;
@@ -130,7 +131,7 @@ pub fn open_stream(
         .collect();
     runtime.block_on(async {
         client
-            .open_stream_with_timeout(path, &pairs, idle_timeout_ms)
+            .open_stream_with_timeout(path, &pairs, idle_timeout_ms, life_ms)
             .await
             .map_err(|error| error.to_string())
     })
@@ -163,6 +164,7 @@ pub fn next_chunk(runtime_stream: &mut StreamResponse) -> Chunk {
             Ok(crate::http::ChunkOutcome::Data(chunk)) => Chunk::Data(chunk),
             Ok(crate::http::ChunkOutcome::End) => Chunk::Closed,
             Ok(crate::http::ChunkOutcome::Expired) => Chunk::Expired,
+            Ok(crate::http::ChunkOutcome::Stalled) => Chunk::Stalled,
             Err(error) if error.is_timeout() => Chunk::Stalled,
             Err(error) => Chunk::Failed(error.to_string()),
         }
