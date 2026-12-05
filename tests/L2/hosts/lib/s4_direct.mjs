@@ -16,7 +16,7 @@ try {
   const systems = path.join(home, "systems")
   outer: for (const s of fs.readdirSync(systems)) {
     for (const a of fs.readdirSync(path.join(systems, s))) {
-      const p = path.join(systems, s, a, "agentmail.json")
+      const p = path.join(systems, s, a, "agentmail.json")  // contract-allowed: in-container fixture glob
       if (fs.existsSync(p)) { cfg = JSON.parse(fs.readFileSync(p, "utf8")); break outer }
     }
   }

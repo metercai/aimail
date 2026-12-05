@@ -156,7 +156,7 @@ host_journey() {
 import glob, json
 out = []
 for root in ["/opt/l2home/.aimail", "/opt/data/.aimail"]:
-    for f in glob.glob(root + "/systems/*/*/agentmail.json"):
+    for f in glob.glob(root + "/systems/*/*/agentmail.json"):  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
         try:
             d = json.load(open(f, encoding="utf-8"))
         except Exception:
@@ -184,7 +184,7 @@ roots = ["/opt/l2home/.aimail", "/opt/data/.aimail"]
 print(json.dumps([
     {"email": d.get("email", "").lower(), "workspace_path": d.get("workspace_path", "")}
     for root in roots
-    for f in glob.glob(root + "/systems/*/*/agentmail.json")
+    for f in glob.glob(root + "/systems/*/*/agentmail.json")  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
     for d in [json.load(open(f, encoding="utf-8"))]
     if d.get("email") and d.get("workspace_path")
 ]))

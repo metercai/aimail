@@ -128,7 +128,7 @@ try {
   const systems = path.join(home, "systems")
   outer: for (const s of fs.readdirSync(systems)) {
     for (const a of fs.readdirSync(path.join(systems, s))) {
-      const p = path.join(systems, s, a, "agentmail.json")
+      const p = path.join(systems, s, a, "agentmail.json")  // contract-allowed: in-container fixture glob
       if (fs.existsSync(p)) { cfg = JSON.parse(fs.readFileSync(p, "utf8")); break outer }
     }
   }
@@ -144,7 +144,7 @@ MJS
           node /tmp/s4_direct.mjs "$AC2" "$AH2" "$GWURL" > /out/s4_second.log 2>&1 || true
         # dsh_state.py summarizes per-TURN snapshots; the direct bind produces none. Record the
         # post-bind store count as the final turn so max_bindings/final_bindings see it.
-        _b="$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l)"
+        _b="$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l)"  # contract-allowed: in-container fixture glob
         python3 - "$_b" <<PY
 import json, sys
 json.dump({"turn": 99, "bindings": int(sys.argv[1]), "paused": False}, open("/out/state_99.json", "w"))
@@ -159,7 +159,7 @@ PY
 import glob, json
 out = []
 for root in ["/root/.aimail"]:
-    for f in glob.glob(root + "/systems/*/*/agentmail.json"):
+    for f in glob.glob(root + "/systems/*/*/agentmail.json"):  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
         try:
             d = json.load(open(f, encoding="utf-8"))
         except Exception:
