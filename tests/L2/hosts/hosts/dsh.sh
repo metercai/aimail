@@ -64,13 +64,20 @@ slot_kick_drain() {
 # s9's client #2: a second REAL process in the SAME container (own client id, C1.8). The dsh driver is
 # how the host is spoken to, so a second driver run is a second process, not a pretend client.
 slot_second_turn() {  # slot_second_turn <out>
-  local out="$1" url
-  url="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("gateway_url",""))' "$out/binding.json" 2>/dev/null)"
-  [ -n "$url" ] || { printf 'no gateway_url in binding.json\n' >"$out/s9_second.log"; return 0; }
+  local out="$1" ctr
+  ctr="$(cat "$out/container_name" 2>/dev/null | head -1)"
+  if [ -z "$ctr" ]; then printf 'no container_name recorded\n' >"$out/s9_second.log"; return 0; fi
   printf 'Reply with the single word: ready.\n' >"$out/s9_second_prompt.txt"
-  timeout 180 docker exec "l2dsh-$$" bash -lc \
-    "TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py '$url' /root/ws /out/s9_second_prompt.txt" \
-    >"$out/s9_second.log" 2>&1 || true
+  # The driver speaks the host's mux URL (parsed inside the container), not the gateway url — the
+  # first version passed the gateway and the run died with HTTP 404.
+  timeout 180 docker exec "$ctr" bash -lc '
+    set -u
+    export HOME=/root
+    URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
+    [ -n "$URL" ] || { echo "slot_second: no web url in the container"; exit 4; }
+    TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 \
+      python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /out/s9_second_prompt.txt
+  ' >"$out/s9_second.log" 2>&1 || true
 }
 
 host_journey() {
