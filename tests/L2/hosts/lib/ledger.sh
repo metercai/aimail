@@ -15,16 +15,33 @@ set -uo pipefail
 
 _ledger_re() { printf '"event"[[:space:]]*:[[:space:]]*"%s"' "$1"; }
 
-ledger_has() {  # ledger_has <audit.log> <event>
-  [ -s "$1" ] && grep -qaE "$(_ledger_re "$2")" "$1"
+# The native file wins: `agentmail.log` is what the SDK writes (pre-addr). Callers still name
+# `audit.log` in places, and that name is a fixture copy of the same stream — resolving here keeps one
+# implementation of the choice instead of N call sites drifting.
+_native_ledger() {
+  local want="$1" sibling
+  case "$want" in
+    */audit.log)
+      sibling="$(dirname "$want")/agentmail.log"
+      [ -s "$sibling" ] && { printf '%s' "$sibling"; return 0; }
+      ;;
+  esac
+  printf '%s' "$want"
 }
 
-ledger_count() {  # ledger_count <audit.log> <event>
-  if [ -s "$1" ]; then grep -acE "$(_ledger_re "$2")" "$1"; else echo 0; fi
+ledger_has() {  # ledger_has <ledger> <event>
+  local f; f="$(_native_ledger "$1")"
+  [ -s "$f" ] && grep -qaE "$(_ledger_re "$2")" "$f"
 }
 
-ledger_last() {  # ledger_last <audit.log> <event>  (one line, truncated for a result row)
-  [ -s "$1" ] && grep -aE "$(_ledger_re "$2")" "$1" | tail -1 | cut -c1-160
+ledger_count() {  # ledger_count <ledger> <event>
+  local f; f="$(_native_ledger "$1")"
+  if [ -s "$f" ]; then grep -acE "$(_ledger_re "$2")" "$f"; else echo 0; fi
+}
+
+ledger_last() {  # ledger_last <ledger> <event>  (one line, truncated for a result row)
+  local f; f="$(_native_ledger "$1")"
+  [ -s "$f" ] && grep -aE "$(_ledger_re "$2")" "$f" | tail -1 | cut -c1-160
 }
 
 # "The mail entered the host's inbound chain" — one product signal, two spellings:
