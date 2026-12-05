@@ -451,22 +451,44 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         if host.address_model == "single" {
             let others = other_active_addresses(&host.home, &email);
             if let Some(other) = others.first() {
-                // Evidence is written once, by the side that owns the wording: the kernel. A record per
-                // host would be N copies with drifting text, and S4 previously read "prose but no typed
-                // envelope" because nothing structured was emitted anywhere.
-                eprintln!(
-                    "[aimail-lifecycle] {}",
-                    json!({
-                        "event": "aimail-address-refused",
-                        "action": "bind",
-                        "reason": "second-address",
-                        "error_code": "SINGLE_ADDRESS_HOST",
-                        "failed": "wake",
-                        "retryable": false,
-                        "email": email,
-                        "existing_email": other,
-                    })
-                );
+                // Evidence is written once, by the side that owns the wording: the kernel, into the
+                // AgentSystemId's own log. stderr alone reached nobody (measured 2026-12-05: the record
+                // existed, no fixture and no operator could read it), and a per-host copy would drift.
+                {
+                    use std::io::Write;
+                    let asid = if host.agent_system_id.trim().is_empty() {
+                        "unknown".to_string()
+                    } else {
+                        host.agent_system_id.trim().replace(['/', '\\', ' '], "_")
+                    };
+                    let line = format!(
+                        "{}\n",
+                        json!({
+                            "ts": host.now,
+                            "src": "kernel",
+                            "event": "aimail-address-refused",
+                            "action": "bind",
+                            "reason": "second-address",
+                            "error_code": "SINGLE_ADDRESS_HOST",
+                            "failed": "wake",
+                            "retryable": false,
+                            "email": email,
+                            "existing_email": other,
+                            "address_model": host.address_model,
+                        })
+                    );
+                    let dir = host.home.join("logs");
+                    let written = std::fs::create_dir_all(&dir).is_ok()
+                        && std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(dir.join(format!("aimail-{asid}.log")))
+                            .map(|mut f| f.write_all(line.as_bytes()).is_ok())
+                            .unwrap_or(false);
+                    if !written {
+                        eprint!("{line}");
+                    }
+                }
                 return Outcome {
                     value: json!({
                         "success": false,
