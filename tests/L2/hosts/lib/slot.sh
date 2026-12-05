@@ -116,14 +116,19 @@ PY
   fi
 
   # Bounded wait for one more ack (the watcher feeds audit.log while the journey runs).
-  local i=0
-  while [ "$i" -lt 300 ]; do
+  # 300 s was the old ceiling and it is what a failing S9 actually cost (measured 2026-12-05: 302 s of
+  # a 435 s run). The window only needs to prove the holder kept delivering, so it is short by default
+  # and recorded, not silently slept away.
+  local i=0 wait_s="${SLOT_ACK_WAIT_S:-30}"
+  echo "t=$(date +%s) phase=slot_ack_wait_start" >> "$out/phases.txt"
+  while [ "$i" -lt "$wait_s" ]; do
     acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
     acked_after="${acked_after:-0}"
     [ "$acked_after" -gt "$acked_before" ] 2>/dev/null && break
     i=$((i + 1))
     sleep 1
   done
+  echo "t=$(date +%s) phase=slot_ack_wait_done ms=$((i * 1000))" >> "$out/phases.txt"
 
   # The kick is a *witness*, not a client: it must not outlive the check (a lingering turn would keep
   # the slot held and make the next stage's probe 409 for the wrong reason).
