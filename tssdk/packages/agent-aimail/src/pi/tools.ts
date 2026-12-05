@@ -10,7 +10,7 @@
 import { AGENT_TOOL_DEFS, toTypeBoxParams, type JsonSchema } from '../core/index.js'
 import { piAnchor, resolveConfig } from './identity.js'
 import { setAgentModel } from '../core/index.js'
-import { findOtherActiveAddress, pinWorkspaceToBinding } from '../runtime/index.js'
+import { pinWorkspaceToBinding } from '../runtime/index.js'
 interface TextBlock {
   type: 'text'
   text: string
@@ -81,15 +81,9 @@ export function buildPiTools(): Array<{
         tool.name === 'aimail_address' && rawArgs.action === 'bind'
           ? { ...rawArgs, workspacePath: piAnchor() }
           : rawArgs
-      if (tool.name === 'aimail_address' && args.action === 'bind' && args.email) {
-        const other = await findOtherActiveAddress(String(args.email))
-        if (other) {
-          return toPiResult({
-            success: false, action: 'bind', email: String(args.email),
-            error: `Pi is single-address: already receiving ${other}; pause/unbind it first`,
-          })
-        }
-      }
+      // A single-address host is refused by the KERNEL (`aimail-tools::lifecycle`, before a code is
+      // spent, `error_code: SINGLE_ADDRESS_HOST`), fed by this SDK's `getAddressModel()`. A local
+      // pre-check here returned prose without that code, so S4 could only report "C1 unproven".
       // Activation tools must work before a binding exists.
       const needsConfig = tool.name !== 'aimail_address'
       const cfg = needsConfig ? await resolveConfig() : undefined
