@@ -160,11 +160,13 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   ledger_watch_start "l2pi-live-$$" "$out" /root/.aimail/systems
   # Readiness = the PRODUCT says it armed: the ledger gets `event=stream` when the extension loads
   # (the pull is armed on load; no turn needed). A fixed sleep could not tell "loaded" from "silent".
+  echo "t=$(date +%s) phase=live_boot_wait" >> "$out/phases.txt"
   for _i in $(seq 1 30); do
     kill -0 "$pid" 2>/dev/null || break
     ledger_has "$out/audit.log" stream && break
     sleep 2
   done
+  echo "t=$(date +%s) phase=live_boot_ready" >> "$out/phases.txt"
   if ! kill -0 "$pid" 2>/dev/null; then
     # never injected: s3 sees no inbound line, which is a fixture GAP (the session died), not a RED
     echo "live session exited during boot (see $out/pi-live.log)" >> "$out/inject.log"
@@ -180,6 +182,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   # ONE invocation does not help: argparse keeps only the last. Loop instead.
   : >"$out/whitelist.json"
   for _snd in ext-sender@example.com s6-a@example.com s6-b@example.com s6-reply@example.com s7-a@example.com s7-reply@example.com s8-a@example.com s8-reply@example.com; do
+  echo "t=$(date +%s) phase=whitelist_start" >> "$out/phases.txt"
     python3 "$V2_ROOT/lib/gw.py" wl --gateway "$GW_URL" --key "$GW_ADMIN" \
       --identity "$GW_SID" --system "$GW_SID" --addr "$addr" --sender "$_snd" \
       >>"$out/whitelist.json" 2>&1 || true
@@ -187,6 +190,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   grep -q '"ok": true' "$out/whitelist.json" || echo "whitelist failed: $(cat "$out/whitelist.json")" >>"$out/inject.log"
   python3 - "$addr" "$token" "$((GW_SMTP + 1))" <<'PY' >>"$out/inject.log" 2>&1
 import smtplib, sys
+  echo "t=$(date +%s) phase=whitelist_done" >> "$out/phases.txt"
 from email.message import EmailMessage
 addr, token, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr
@@ -200,6 +204,7 @@ except Exception as e:
     print(f"send failed: {type(e).__name__}: {e}")
 PY
   # The verdict is the SDK ledger; the adapter only waits for it (no table poll, no stderr grep).
+  echo "t=$(date +%s) phase=probe_sent" >> "$out/phases.txt"
   l2_wait_ack "$out" 180 || true
   ledger_watch_stop "$out"
   ledger_flatten_final "l2pi-live-$$" "$out" /root/.aimail/systems
