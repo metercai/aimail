@@ -1,6 +1,6 @@
 # M1 重构交接文档（单份，含目标 / 方案 / 现状 / 坑 / 索引）
 
-最后更新：2026-12-05，对应提交 `216ee279`（本文档自身提交另计）
+最后更新：2026-12-05（第二轮收尾），对应提交 `4cc78aa3`（夹具）+ `b100d89c`（L0/store）；本文档自身提交另计
 判定口径（owner 已定）：**0 RED + 0 GAP 才算通过；GAP 不算通过。**
 
 ---
@@ -65,74 +65,78 @@ grep -aE "^\[[a-z]+\] (RED|GAP)" /tmp/l2-run.log
 
 ---
 
-## 4. 当前门禁状态（最近一次完整五台跑，13:41Z，`/tmp/l2-all13.log`）
+## 4. 当前门禁状态（2026-12-05 收尾，五台并发 + 网关级 lease）
 
 ```
-PASS=74  RED=0  GAP=4  N/A=4        VERDICT: FAIL（GAP 不算过）
-[dsh]      GAP  S3 delivery      journey never reached the mail stage
-[dsh]      GAP  S9 single slot   the live session never armed the pull (no event:stream)
-[pi]       GAP  S9 single slot   first client did not ack, no refusal observed
-[openclaw] GAP  S9 single slot   first client did not ack, no refusal observed
-hermes / deerflow: 0 RED / 0 GAP
+PASS=86  RED=0  GAP=0  N/A=4        VERDICT: PASS
+dsh 17 / pi 15 / openclaw 16 / hermes 15 / deerflow 16 / gw 7
+[gw] C15 lease C1.1/C1.3/C1.4/C1.5/C1.7 全 PASS（poll TTL 120 s / stream 600 s）
 ```
 
-**RED 已从历史最高 11 条清到 0**；剩 4 条 GAP 归两组：dsh 的 live 阶段没起来（S3/S9 同源）、pi/openclaw 的 S9 注入邮件没人 ack。
+发版条件（0 RED + 0 GAP）**已满足**；L0 `PASS — all gates green`（remote，umask 002）。
+证据：`/tmp/l2-run-41440/{matrix.log,lease/lease.json}`（2026-12-05 23:19–23:37，`/tmp/l2-final3.log`）；同一命令在 22:49 的那轮也得到 `PASS=86 RED=0 GAP=0`（`/tmp/l2-final2.log`）。
 
-单台耗时（`$WORK/<host>/phases.txt` 实算）：
+单台耗时（`$WORK/<host>/phases.txt` 实算，本轮）：
 
-| 宿主 | 跨度 | 最大空档 |
-|---|---|---|
-| dsh | 643 s | 423 s `turn_end→turn_start`（等 `ready` 标记；已加容器消失即 break，**未复测**） |
-| openclaw | ~360 s | 215 s（模型单轮真实耗时） |
-| pi | ~186–225 s | 97 s（模型单轮） |
-| hermes | ~46 s | 29 s |
-| deerflow | ~11 s | 6 s |
+| 宿主 | 跨度 | 最大空档 | 空档是什么 |
+|---|---|---|---|
+| openclaw | 358 s | 213 s | 模型单轮真实耗时 |
+| dsh | 317 s | 120 s | negative 阶段的一个 no-dispatch 模型轮（120 s 上限）；主 journey 的重启+S3+S9 已不再等死容器 |
+| pi | 134 s | 96 s | 模型单轮真实耗时 |
+| hermes | 46 s | 31 s | 模型单轮 |
+| deerflow | 11 s | 6 s | |
 
-一次五台并发总墙钟约 **12–15 分钟**（含构建）。
+一次五台并发总墙钟约 **18 分钟**：矩阵约 11 分钟 + 网关级 lease 约 7 分钟（其中 C1.7 必须等 600 s stream TTL，属契约时间，不是空耗）。
 
----
+## 5. 4 条 GAP 的真实根因（已修，全部是夹具）
 
-## 5. 卡住的真实原因（诚实归因）
+产品侧这四条一条都不是缺陷：取证时邮件都已经投递并被 ack，只是夹具没看见/没等到。
 
-1. **S9 的测量口径被改了三版**：伪造 client id（违反不变量 3）→ 真实第二进程（抢走 slot，制造假故障）→ 默认跳过。三版之间结论互相推翻，浪费多轮。
-2. **我在两轮之间持续改夹具**（阈值、导出路径、判定文案），每轮测的是不同版本，横向不可比 —— 这是「结果没规律」的主因。
-3. **真实随机性只有一处**：模型是否派发工具（同 prompt 有时 6 s 成功、有时 96 s、有时完全不派发），导致 S1/S3/S4 时红时绿。
-4. **夹具竞态**：单网关 + 5 宿主 + 单 SMTP sink，`apply` 用 flock 串行；固定阈值（60 s ack、30 s turn gap）在负载下时够时不够。
+1. **dsh S3 + S9（同源）**：`ready` 等待循环把第一次 `docker inspect` 失败当成“容器已死”。
+   `docker run ... &` 注册名字有延迟，于是父进程跳过注入、在 t≈0 就跑了 s9（`armed=false`），
+   而 `ready` 到 +159 s 才出现。修：与 ledger watcher 相同的 30 s 宽限，只有“见过再消失”才算死。
+   同一段还有个重启缺陷：`pkill` 杀掉旧 `dsh web` 后固定 `sleep 3` 就起新的，旧进程还没退干净，
+   新进程 `EADDRINUSE` 直接退出 ⇒ journey 里**根本没有 web 进程**。修：按 pid/进程组停、等端口可绑、
+   以新 URL 出现（不是固定 20 s）作为 ready。
+2. **pi S9**：s9 邮件在 +3 s 已投递并 ack，但 live 会话的账本从头到尾没被采集
+   （`ledger_watch_start` 对第二个容器直接 return，`_pi_live_stop` 又先删容器再 flatten）。
+   修：重绑 watcher、以 live 日志自己的 `pull armed` 作就绪、删除容器前 flatten。
+3. **openclaw S9**：容器在 `journey_end` 就退出，1 秒后注入的邮件没有任何 puller。
+   修：照 dsh 的 `s9_go`/`s9_done` 握手，让容器（和它的 gateway pull）活到检查结束。
+4. **slot.sh 的 sentinel 自己抢槽**：sentinel 用一次性 client id 开流“证明有人持槽”，
+   宿主恰在重连窗口时它会**自己赢下槽位**，之后的 409 指向 sentinel 自己；
+   宿主重连被拒、注入的邮件永远不到，检查把要观察的对象自己破坏了（与坑 6 同型）。
+   修：删掉 kick/sentinel；`L2_SLOT_SECOND=0` 时 s9 只判 C15 前半条（持有者持续 ack），
+   C1.1 的 409 由网关级 `lease-conformance.sh` 判（两个客户端都由 harness 掌握）。
 
----
+## 6. 三步方案（第 1 步已完成）
 
-## 6. 三步方案（每步独立验收）
+### 第 0 步：把测量钉死（已完成）
+冻结夹具后重复跑，结论：4 条 GAP 稳定复现、`RED=0` 稳定；真实随机性只在“模型是否派发工具”。
 
-### 第 0 步：把测量钉死（不改代码）
-冻结夹具，同一命令连跑 3 次，得到每个用例的稳定率（3/3、2/3、1/3）与单台耗时区间。
-**已有进行中的产物**：`/tmp/rep1.log`、`/tmp/rep2.log`、`/tmp/rep3.log`（driver `/tmp/rep-driver.log`，13:48Z 启动，可能仍在跑或已完成）。
-**验收**：能明确区分「模型随机 / 夹具竞态 / 真缺陷」。
+### 第 1 步：清掉 4 条 GAP（已完成 ✅）
+见 §5。五台 + 网关级 lease 一次跑完：`PASS=86 RED=0 GAP=0`。
 
-### 第 1 步：清掉 4 条 GAP
-- **dsh（S3 + S9）**：读 `$WORK/dsh/{ready, host-live.log, phases.txt, s9_inject.log}` —— `ready` 是否产生、live 容器是否早退、`pull-armed` 是否出现。两条同源，一条证据链即可定位。
-- **pi / openclaw（S9）**：读 `$WORK/<host>/s9_slot.json` + `agentmail.log`：
-  - 该邮件**无 `inbound`** ⇒ 没被 pull 到（poll / 网关侧）
-  - **有 `inbound` 无 `ack`** ⇒ 宿主 `deliver*` 返回非 ok（投递侧）
-**验收**：五台 0 RED + 0 GAP。
-
-### 第 2 步：压缩耗时（目标「无干等」）
-- 复测 dsh 是否 643 → ~220 s（`6b672cd1` 生效与否）
-- openclaw 阶段内 gateway 重启（44 s）改为复用
-- S1/S4 合并进同一 live 会话（省一次 docker run + install）
-**验收**：总墙钟 ≤ 8 分钟，且 `phases.txt` 无 > 30 s 的 `turn_end→turn_start` 空档。
+### 第 2 步：压缩耗时（部分完成）
+- dsh 643 → 551 s；423 s 的“等一个已死容器”空档已消除（`ready` 宽限 + URL 就绪 + 直接 s9）。
+- 仍未做：openclaw 阶段内 gateway 重启复用；S1/S4 合并进同一 live 会话。
+- 注意：C1.7 的 600 s TTL 是契约时间，不能算“干等”。
 
 ### 第 3 步（发版后可选）：删 `aimail-route`
-`address::decide` 只被 conformance 调用（539 行）；删除后 `ts-core` / `py-core` 基线降回，`DeliveryRoute` 改事实字段，ABI 抬到 1.20。注意近期因 mapping 搬进 SDK 抬过两次基线（`eb4a571b`、`01fc2f28`），届时**必须降回**。
-
----
+不变。`address::decide` 只被 conformance 调用（539 行）；删除后 `ts-core` / `py-core` 基线降回，
+`DeliveryRoute` 改事实字段，ABI 抬到 1.20。届时必须把两次上抬（`eb4a571b`、`01fc2f28`）降回。
 
 ## 7. 需要 owner 决策的三点
 
-1. **S9 槽位语义归属**：单槽位互斥属网关（`aimail-gateway` 仓库，当前 pin v1.0.23）。若确认网关对「不同 client id 抢同一 key」不返回 409，这属网关缺陷，须网关发版 + 抬 pin；否则 L2 的 S9 只能考核「宿主单一 poll 服务持续收信」。
-2. **门禁粒度**：5 台一波 vs ts 三台 + py 两台分两波（后者竞态更小、更易定位）。
-3. **模型随机性容忍度**：S1/S3/S4 是否按「预算内重试成功即算过」判（当前实现即此语义）。
-
----
+1. **S9 槽位语义归属（已按网关级口径落实，需 owner 确认）**：宿主旅程内**不再**出示第二客户端；
+   409 由网关级 `lease-conformance.sh` 判（C1.1/C1.3/C1.4/C1.5/C1.7 全 PASS），
+   宿主只判“单一 poll 服务持续收信”。理由：真实第二进程会抢槽，sentinel 也会（§5.4）。
+   若 owner 要求“宿主旅程内必须 409”，需要另设计一个**不会赢槽**的第二客户端（例如复用网关侧
+   已持有的 client id 或只读探测），这不是再加一个 sentinel 能解决的。
+2. **门禁粒度**：五台一波（`L2_CONCURRENCY=5`）本轮已跑通，建议保持；需要定位单台时用
+   `--only <host>` + `run-matrix.sh --stages` 缩小。
+3. **模型随机性容忍度**：沿用“预算内重试成功即算过”。本轮 S4 的第二次 bind 出现过
+   `turn_no_dispatch`，靠适配器重试（44 s）通过；不要把“一次 no_dispatch”记成产品红。
 
 ## 8. 已踩过的十个坑（务必不要再犯）
 
@@ -151,11 +155,12 @@ hermes / deerflow: 0 RED / 0 GAP
 
 ## 9. 仓库状态
 
-- HEAD：`216ee279`（本文档提交另计）；工作树应保持干净
+- HEAD：`4cc78aa3`（夹具）+ `b100d89c`（L0/store）；本文档提交另计；工作树应保持干净
 - **不要提交**：`handoff.md`（根目录临时文件）、`python/aimail/resources/`、`tests/evidence/l2/*`（跑测产物）
 - 提交前必须 `bash tests/L0/run.sh` → `PASS — all gates green`（用 `grep -c` 校验，`grep -q "PASS"` 会漏掉 "FAIL"）
 - `check-core-boundary` 近两次因 mapping 搬进 SDK 上抬，理由已写进对应提交；删 `aimail-route` 时必须降回
 - 未完成的重构：删 `aimail-route`、`DeliveryRoute` 改事实字段、ABI 1.20
+- L0 在 remote（umask 002）已验证：`PASS — all gates green`；本地 macOS 的 `cargo test` 会在 `aimail-py` 链接 libpython 处失败，属平台环境问题，不是 L0 口径
 
 ---
 
@@ -186,10 +191,18 @@ hermes / deerflow: 0 RED / 0 GAP
 ## 11. 接手第一步（照做即可）
 
 ```bash
+ssh ubuntu@192.168.9.241
 cd /home/ubuntu/aimail
-git log --oneline -1                      # 确认 HEAD
-bash tests/L0/run.sh | tail -2            # 确认 L0 绿
-ls -l /tmp/rep*.log 2>/dev/null           # 若重复性测试已完成，先读这三份
+git log --oneline -3                      # 确认 HEAD（应为 4cc78aa3 / b100d89c 之上）
+
+# 非交互 SSH 必须自己补 PATH（登录 shell 不会 source ~/.bashrc；/usr/bin/python3 没有 pip）：
+export PATH=/home/ubuntu/miniconda3/bin:/home/ubuntu/.nvm/versions/node/v24.15.0/bin:/home/ubuntu/.cargo/bin:$PATH
+set -a; . /home/ubuntu/.hermes/profiles/verifier/.env; set +a
+export LLM_API_KEY="${LLM_API_KEY:-$XIAOMI_API_KEY}"
+
+bash tests/L0/run.sh | tail -2            # 期望：PASS — all gates green
 L2_CONCURRENCY=5 bash tests/L2/hosts/run-with-ports.sh --attempts 3 > /tmp/l2-new.log 2>&1 &
-# 等待期间：读 §10 第一、二步文档；跑完后按 §6 第 1 步处理两条根因
+# 约 20 分钟（矩阵 12 + lease 8，C1.7 的 600 s 是契约 TTL）；期望：
+#   TOTAL (hosts + gateway)  PASS=86  RED=0  GAP=0  N/A=4
+# 失败时按 §9 收集证据；先看 $WORK/<host>/{phases.txt,rc,s9_slot.json,audit.log}
 ```
