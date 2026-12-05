@@ -266,14 +266,18 @@ _pi_live_stop() {  # _pi_live_stop <out>
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
+  echo "t=$(date +%s) phase=s1_bind_start" >> "$out/phases.txt"
   _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$code\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
   local maxb; maxb="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
   local paused="False"
 
+  echo "t=$(date +%s) phase=s1_bind_done" >> "$out/phases.txt"
   if [ -n "${S4_ADDR:-}" ] && [ -n "${S4_CODE:-}" ]; then
+  echo "t=$(date +%s) phase=s4_bind_start" >> "$out/phases.txt"
     _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"${S4_CODE}\",\"email\":\"${S4_ADDR}\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
     local b2; b2="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
     [ "${b2:-0}" -gt "${maxb:-0}" ] && maxb="$b2"
+  echo "t=$(date +%s) phase=s4_bind_done" >> "$out/phases.txt"
   fi
 
   if [ "${LIFECYCLE:-0}" = "1" ]; then
@@ -300,12 +304,14 @@ host_journey() {
 
   # independent cases on purpose: a `case` stops at the first match, so "s6 s7" in one run would only
   # execute s6 and the s7 case would then report a fixture GAP with no evidence behind it.
+  echo "t=$(date +%s) phase=stage_dispatch" >> "$out/phases.txt"
   case " ${STAGES:-} " in
     *" s3 "*) _pi_delivery "$out" "$addr" "$token" ;;
   esac
   # one turn per mail — measured: the gateway stored all four mails but only the one with a turn around it
   # was ever pulled, so a long-lived rpc session cannot demonstrate C8/C17 on this host.
   # s9 (C15): second client 409 + the holder still delivering — must run inside the journey.
+  echo "t=$(date +%s) phase=after_s3" >> "$out/phases.txt"
   case " ${STAGES:-} " in
   *" s9 "*)
     # The host must be RUNNING for C15 to mean anything: start the live rpc session, let the
