@@ -451,6 +451,22 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         if host.address_model == "single" {
             let others = other_active_addresses(&host.home, &email);
             if let Some(other) = others.first() {
+                // Evidence is written once, by the side that owns the wording: the kernel. A record per
+                // host would be N copies with drifting text, and S4 previously read "prose but no typed
+                // envelope" because nothing structured was emitted anywhere.
+                eprintln!(
+                    "[aimail-lifecycle] {}",
+                    json!({
+                        "event": "aimail-address-refused",
+                        "action": "bind",
+                        "reason": "second-address",
+                        "error_code": "SINGLE_ADDRESS_HOST",
+                        "failed": "wake",
+                        "retryable": false,
+                        "email": email,
+                        "existing_email": other,
+                    })
+                );
                 return Outcome {
                     value: json!({
                         "success": false,

@@ -114,22 +114,6 @@ export function buildPiTools(): Array<{
         const anchor = piAnchor()
         await pinWorkspaceToBinding(String(args.email), { id: anchor, path: anchor })
       }
-      if (tool.name === 'aimail_address' && result.success === false) {
-        // The refusal must be auditable as a TYPED envelope, not just as what the model says
-        // afterwards: S4 reads structured records, and prose alone left C1 unproven (§4.7 / C18).
-        console.error(
-          JSON.stringify({
-            event: 'aimail-address-refused',
-            action: String(args.action ?? ''),
-            email: String(args.email ?? ''),
-            error_code: String((result as Record<string, unknown>)['error_code'] ?? ''),
-            reason: String((result as Record<string, unknown>)['reason'] ?? ''),
-            failed: (result as Record<string, unknown>)['failed'] ?? null,
-            retryable: (result as Record<string, unknown>)['retryable'] ?? null,
-            error: String((result as Record<string, unknown>)['error'] ?? ''),
-          }),
-        )
-      }
       return toPiResult(result)
     },
   }))
