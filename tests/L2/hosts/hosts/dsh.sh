@@ -138,7 +138,7 @@ host_journey() {
         printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH" >> /tmp/prompts.txt
         printf "If the binding for %s is still present, call aimail_address with exactly this JSON: {\"action\":\"unbind\",\"email\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH" "$AH" >> /tmp/prompts.txt
       fi
-      TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-100}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
+      TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-10}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
         python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/prompts.txt >/tmp/act.log 2>&1 || true
       # aggregate the per-turn snapshots
       python3 /opt/v2lib/dsh_state.py /out summarize > /out/journey_state 2>/dev/null || true
