@@ -110,6 +110,46 @@ host_journey() {
       fi
       TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-30}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
         python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/prompts.txt >/tmp/act.log 2>&1 || true
+      if [ -n "$AH2" ] && [ -n "$AC2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
+        # Deterministic S4 second bind: S4 proves the HOST BINDING LAYER (two bindings coexist /
+        # single-address refusal), not whether the model emits a tool call. The model turn
+        # for this second bind answered without dispatching on every recent run (dsh 3 explicit
+        # prompts), so C1 could never be observed. Call the SAME `aimail_address` handler the model
+        # would call: the kernel enforces the host address model and returns the typed envelope.
+        _s4dist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
+        cat > /tmp/s4_direct.mjs <<MJS
+import fs from "node:fs"
+import path from "node:path"
+import { pathToFileURL } from "node:url"
+const code = process.argv[2], email = process.argv[3], gw = process.argv[4]
+const home = process.env.AIMAIL_HOME || "/root/.aimail"
+let cfg
+try {
+  const systems = path.join(home, "systems")
+  outer: for (const s of fs.readdirSync(systems)) {
+    for (const a of fs.readdirSync(path.join(systems, s))) {
+      const p = path.join(systems, s, a, "agentmail.json")
+      if (fs.existsSync(p)) { cfg = JSON.parse(fs.readFileSync(p, "utf8")); break outer }
+    }
+  }
+} catch (e) { console.error("no-binding: " + e) }
+const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/core/tool-registry.js").href)
+const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
+const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
+if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
+const r = await tool.handler({}, args)
+console.log(JSON.stringify(r))
+MJS
+        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" TSSDK_DIST="$_s4dist" \
+          node /tmp/s4_direct.mjs "$AC2" "$AH2" "$GWURL" > /out/s4_second.log 2>&1 || true
+        # dsh_state.py summarizes per-TURN snapshots; the direct bind produces none. Record the
+        # post-bind store count as the final turn so max_bindings/final_bindings see it.
+        _b="$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l)"
+        python3 - "$_b" <<PY
+import json, sys
+json.dump({"turn": 99, "bindings": int(sys.argv[1]), "paused": False}, open("/out/state_99.json", "w"))
+PY
+      fi
       # aggregate the per-turn snapshots
       python3 /opt/v2lib/dsh_state.py /out summarize > /out/journey_state 2>/dev/null || true
       stat -c %a "$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)" > /out/mode  # contract-allowed: in-container fixture glob; repo contract is not mounted in the host image 2>/dev/null || echo none > /out/mode

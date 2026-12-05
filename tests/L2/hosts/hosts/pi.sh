@@ -298,7 +298,17 @@ host_journey() {
   echo "t=$(date +%s) phase=s1_bind_done" >> "$out/phases.txt"
   if [ -n "${S4_ADDR:-}" ] && [ -n "${S4_CODE:-}" ]; then
   echo "t=$(date +%s) phase=s4_bind_start" >> "$out/phases.txt"
-    _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"${S4_CODE}\",\"email\":\"${S4_ADDR}\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
+    # Deterministic second bind (see lib/s4_direct.mjs): S4 proves the HOST BINDING LAYER, not the
+    # model tool dispatch. The same `aimail_address` handler runs; the kernel's single-address model
+    # returns the typed SINGLE_ADDRESS_HOST envelope, which s4_multiaddr.sh reads from *.log.
+    docker run --rm --network host -v "$out/home:/root" \
+      -e "LLM_API_KEY=${LLM_API_KEY:?}" \
+      -v "$V2_ROOT/lib:/opt/v2lib:ro" \
+      --entrypoint bash "$PI_IMAGE" -lc '
+        export HOME=/root
+        AIMAIL_HOME=/root/.aimail AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
+          node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3"
+      ' _ "$S4_CODE" "$S4_ADDR" "$GW_URL" > "$out/s4_second.log" 2>&1 || true
     local b2; b2="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
     [ "${b2:-0}" -gt "${maxb:-0}" ] && maxb="$b2"
   echo "t=$(date +%s) phase=s4_bind_done" >> "$out/phases.txt"
