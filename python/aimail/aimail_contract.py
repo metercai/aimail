@@ -62,7 +62,7 @@ BINDING_FILE = _generated.BINDING_FILE
 POINTER_FILE = _generated.POINTER_FILE
 
 # Note: The former BRIDGE_DEFAULT_PATH constant was retired with the SDK de-bridging (owner decision 2026-09-28)—— SDK
-# is bridge-agnostic, routing is self-held by CLI (cli/bridge_wire.py); contract true source no longer contains bridge keys.
+# is bridge-agnostic; bridge routing (formerly self-held by the retired CLI) is no longer part of this contract.
 
 #: Label → module attribute. The labels are how the gate and its literal-ratchet baseline name each
 #: value; keeping them stable keeps the baseline valid across the JSON → constants move.

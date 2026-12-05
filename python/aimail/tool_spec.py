@@ -8,7 +8,8 @@ from ``rust/crates/aimail-contract/tool-spec.json`` (``gen --check`` fails on dr
 This module is the ONLY place that reads the spec file. Every registration
 surface projects from here:
   - MCP fallback service: ``aimail_mcp_server.TOOLS`` (JSON-RPC ``inputSchema``)
-  - hermes adapter:       ``hermes/aimail_hermes`` registration schemas
+  - hermes plugin:        ``hermes_schemas()`` registration projection (pinned here and
+                          by the parity gate)
   - TS SDK:               codegen'd ``src/generated/tool-spec.ts`` (build step,
     same JSON — parity-tested both directions)
   - parity gates:         assert each projection == the spec file (drift is

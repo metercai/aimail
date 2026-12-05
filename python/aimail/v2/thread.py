@@ -28,27 +28,6 @@ except ImportError:  # checkout context (`python/aimail` on sys.path)
 CHAT_ID_PREFIX = "aimail:"
 
 
-def _first_ref(value: Any) -> str:
-    if isinstance(value, (list, tuple)):
-        return str(value[0]).strip() if value else ""
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text.split()[0].strip("<>").strip()
-
-
-def _header(headers: Mapping[str, Any], *names: str) -> str:
-    """Case-insensitive header read (hosts hand over lower-cased or original names)."""
-    lowered = {str(k).lower(): v for k, v in (headers or {}).items()}
-    for name in names:
-        if name.lower() in lowered:
-            value = lowered[name.lower()]
-            if isinstance(value, (list, tuple)):
-                value = value[0] if value else ""
-            return str(value or "").strip()
-    return ""
-
-
 # S7-L1: the thread root and the hermes chat id are the kernel's (`aimail-ident`). The names stay so
 # the adapters and the C8 parity suite do not change; the implementation does not live here any more.
 #
@@ -57,7 +36,7 @@ def _header(headers: Mapping[str, Any], *names: str) -> str:
 # information" — the same meaning the docstring above gave).
 # S7-L1: the thread root is the kernel's. It was deliberately left behind for one round because the
 # kernel did not split a whitespace-separated `references` string (K1 in §15.5): delegating it sent
-# every reply into a new thread. The kernel now splits and strips like `_first_ref` did, and two
+# every reply into a new thread. The kernel now splits and strips the references string itself, and two
 # `ident.json` cases pin it, so the delegation is safe.
 thread_root = lambda payload=None, headers=None: _ffi.thread_root(  # noqa: E731
     json.dumps(payload or {}), json.dumps(headers or {})
@@ -124,44 +103,3 @@ def anchor_of(email: str, workspace_path: str) -> str:
     if not addr or not ws:
         return ""
     return hashlib.sha256((addr + "\0" + ws).encode("utf-8")).hexdigest()
-
-
-def _anchor_path(aimail_dir: Any, root: str) -> Any:
-    import hashlib
-    import os
-
-    key = hashlib.sha256(str(root or "").encode("utf-8")).hexdigest()
-    base = str(aimail_dir)
-    return os.path.join(base, "anchor", key[:2], key + ".json")
-
-
-def read_anchor(aimail_dir: Any, root: str) -> Dict[str, Any]:
-    """The recorded edge for this thread root, or ``{}`` when nothing was recorded yet."""
-
-    path = _anchor_path(aimail_dir, root)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-        return doc if isinstance(doc, dict) else {}
-    except Exception:  # noqa: BLE001 — a missing/corrupt record means "no edge", never a crash
-        return {}
-
-
-def write_anchor(aimail_dir: Any, root: str, session_id: str, anchor: str,
-                 workspace_path: str = "") -> None:
-    """Record (or refresh) which anchor this thread's session was created under."""
-    import os
-    from datetime import datetime
-
-    path = _anchor_path(aimail_dir, root)
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"root": str(root or ""), "anchor": str(anchor or ""),
-                       "workspace_path": str(workspace_path or ""),
-                       "session_id": str(session_id or ""),
-                       "updated_at": datetime.now().isoformat()}, fh, ensure_ascii=False, indent=2)
-    except Exception:  # noqa: BLE001 — bookkeeping must not break delivery
-        pass
-
-

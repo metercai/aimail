@@ -6,7 +6,7 @@ error mapping exist in exactly one place.
 Why a wrapper instead of importing ``aimail._core`` where needed:
 
 * a wheel built for another ABI major must fail **at import**, with an installation hint, rather
-  than half-working until the first call (F5: "MUST NOT 带病运行");
+  than half-working until the first call (F5: "MUST NOT run while broken");
 * a missing extension must produce one diagnosable message instead of an ``ImportError`` at a
   random call site;
 * when the FFI surface grows (F4/F6 and beyond), call sites do not change — only this module does.

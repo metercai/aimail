@@ -2,12 +2,12 @@
 """_resources_release — Local configuration directory expansion for SDK resources (python version).
 
 Architecture: resources (board/role_prompt role prompts + skills) are public seeds, shipped with SDK
- distributed; released to ~/.aimail/systems/{sid}/board/ at install/startup for runtime reads
+ distributed; released to ~/.aimail/systems/{sid}/board/ at startup for runtime reads
 (pysdk and tssdk runtime same path). Only fill missing/update files, never overwrite content user has already
 personalized in configuration directory.
 
-Same semantics as tssdk mail-core release-resources.ts, cli old release-board-resources.sh
- same semantics; this module is the python implementation for the pip/repo dual form.
+Same semantics as tssdk mail-core release-resources.ts and the retired CLI's
+ release-board-resources.sh; this module is the python implementation for the pip/repo dual form.
 """
 from __future__ import annotations
 
@@ -116,8 +116,9 @@ def release_resources(system_id: str, board_root: str | None = None) -> dict:
     src_root = board_root or resources_board_dir()
     # Missing resources are no longer silently skipped (2026-09-25 single source of truth refactoring): package-bundled resources **must be complete**,
     # Otherwise it's a packaging/materialization defect — the silent consequence is "all gates green but zero host role resources", which is harder to debug.
-    # Strict side = default source (package-internal resources/board) and package-internal paths used by install/CLI;
-    # Fixture/tool roots explicitly passed by callers only require existence (allow local layout).
+    # Strict side = the default package-internal resources/board source (the path the retired CLI
+    # installer also used); fixture/tool roots explicitly passed by callers only require existence
+    # (allow local layout).
     if not os.path.isdir(src_root):
         raise RuntimeError(f"Resource directory missing: {src_root}({_RESOURCE_HINT})")
     if os.path.abspath(src_root) == os.path.abspath(resources_board_dir()):
@@ -164,22 +165,6 @@ def release_resources(system_id: str, board_root: str | None = None) -> dict:
         if dirty or not os.path.exists(os.path.join(dst_dir, _MANIFEST)):
             _save_manifest(dst_dir, manifest)
     return {"board_dir": board_dir, "copied": copied, "updated": updated, "skipped": skipped}
-
-
-def release_all_systems(board_root: str | None = None) -> list:
-    """Expand all existing systems under ~/.aimail/systems/ (also covers single-system machines)."""
-    systems_root = os.path.join(agentmail_home(), "systems")
-    if not os.path.isdir(systems_root):
-        return []
-    out = []
-    for ent in sorted(os.listdir(systems_root)):
-        p = os.path.join(systems_root, ent)
-        if os.path.isdir(p):
-            try:
-                out.append(release_resources(ent, board_root))
-            except Exception:  # noqa: BLE001
-                pass
-    return out
 
 
 if __name__ == "__main__":

@@ -230,7 +230,7 @@ def current_profile_name() -> str:
 def binding_for_profile(profile: str) -> Optional[dict]:
     """The binding this profile owns by ROUTE — the address a turn in it may send as.
 
-    With one agent system (乙) the bindings live in the shared AIMAIL_HOME while a turn runs in a
+    With one agent system (B) the bindings live in the shared AIMAIL_HOME while a turn runs in a
     profile's own scope, where no pointer exists. ``gateway.profile_routes`` names the owner, so the
     binding whose route target is this profile is exactly "my address".
     """

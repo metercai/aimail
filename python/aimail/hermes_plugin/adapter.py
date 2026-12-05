@@ -215,13 +215,3 @@ def _send_result(event_module: Any, ok: bool, detail: str = "") -> Any:
             except TypeError:
                 continue
     return {"ok": ok, "detail": detail}
-
-
-def attach_runtime(adapter: Any, ctx: Any = None, agent_home: str = "",
-                   client_for=None, log=None) -> Any:
-    """Create and bind the runtime for an adapter instance (called at plugin register)."""
-    from .runtime import HermesRuntime
-
-    adapter.runtime = HermesRuntime(adapter, ctx=ctx, agent_home=agent_home,
-                                    client_for=client_for, log=log)
-    return adapter.runtime

@@ -1,4 +1,4 @@
-"""aimail_base — Runtime: preprocessor, hooks, profile, templates."""
+"""aimail_base — Runtime: templates, hooks, profile, config, pull settings."""
 from __future__ import annotations
 import contextlib
 import contextvars
@@ -6,11 +6,9 @@ import json
 import logging
 import os
 import re
-import time
 import hashlib
-import threading
 from pathlib import Path
-from typing import Optional, Callable, Dict, List
+from typing import Optional
 from aimail_contract import POINTER_FILE, BINDING_FILE
 
 # The kernel, through the one module that is allowed to import it (rule F5). Two import shapes because
@@ -120,15 +118,15 @@ def _read_role_file(name: str, *, allow_common: bool = False) -> str:
 #   - fields: subject/body/sender/recipient; each field "contains" match (case-insensitive),
 #     Multiple keywords within a field = OR, between fields = AND (ruling ①)
 #   - name = {index}_{filename}, index 10..99 (ruling ②); actual loading depends on rule["file"]
-#     (explicitly written when CLI persists; read side does not do string derivation)
+#     (the owner writes it explicitly on persist; the read side does not derive it from the name)
 #   - Storage: prompt_rules key in agentmail.json (only for this agent; ruling ④ key name)
-# Single source of truth: CLI `aimail prompt test` dry-run also calls the functions here.
+# Single source of truth for prompt-rule validation and matching: every caller uses the functions here.
 # ═══════════════════════════════════════════════════════════
 PROMPT_RULE_NAME_RE = re.compile(r"^[1-9][0-9]_[a-z0-9_-]{1,64}$")
 
 
 def prompt_rule_name_ok(name: str) -> bool:
-    """name = {10..99 sequence}_{filename}; filename segment 1..64 chars (ruling ② + CLI validation)."""
+    """name = {10..99 sequence}_{filename}; filename segment 1..64 chars (ruling ② validation)."""
     return bool(PROMPT_RULE_NAME_RE.fullmatch(name or ""))
 
 
@@ -326,8 +324,8 @@ def aimail_home() -> Path:
 
     Resolves env AIMAIL_HOME to a home-root dir,
     falling back to ~/.aimail. All path constructors (three-layer convergence 2026-09-23:
-    systems/{sid}/{addr}/agentmail.log、systems/{sid}/{addr}/mail、
-    systems/{sid}/.system_raw_key.key、bridge/) derive from this so the env var relocates the whole
+    systems/{sid}/{addr}/agentmail.log, systems/{sid}/{addr}/mail,
+    systems/{sid}/.system_raw_key.key, bridge/) derive from this so the env var relocates the whole
     tree consistently on Python and TS sides (mirrors TS config.ts
     AIMAIL_HOME()).
     """
@@ -372,7 +370,9 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     admin_key = os.environ.get("AIMAIL_ADMIN_KEY", "")
     product_code = os.environ.get("AIMAIL_PRODUCT_CODE", "")
     domain = os.environ.get("AIMAIL_DOMAIN", "")
-    # Fallback: map AIMAIL_BRIDGE_URL → webhook_host
+    # Legacy: map AIMAIL_BRIDGE_URL → webhook_host. The v1 webhook registration path is retired;
+    # no in-tree consumer reads this key any more, it stays in the returned dict only for config
+    # compatibility with older deployments.
     raw_webhook = os.environ.get("AIMAIL_BRIDGE_URL", "")
     if raw_webhook:
         # Strip protocol and /path to get host:port
@@ -397,10 +397,11 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
             pointer = Path(profile_dir) / POINTER_FILE
             resolved_sid = (_ffi.pointer_read(str(pointer)) or {}).get("system_id", "")
         if not resolved_sid:
-            # Not an "error" but "not installed on this machine/adapter layer has not injected pointer": callers (inbound preprocessing,
-            # platform hooks) all degrade to "no gateway" —— B1 contact profile and attachment download skipped, the email itself
-            # is delivered to the agent as usual. Only a locatable warn is left here; see check_profile_pointer() for the startup
-            # self-check see check_profile_pointer().
+            # Not an "error" but "not installed on this machine / the adapter layer has not injected a
+            # pointer": callers (tool paths, platform hooks) all degrade to "no gateway" —— the B1
+            # contact profile and attachment download are skipped, the email itself is delivered to the
+            # agent as usual. Only a locatable warning is left here; check_profile_pointer() is the
+            # startup self-check.
             logger.warning(
                 "[aimail_gateway] gateway config unresolvable: no system_id and no "
                 "platform .agentmail pointer (profile dir %r) — bind an address with an "
@@ -426,8 +427,8 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     return None
 
 
-# ── Injection point (set by adapter layer; Hermes → python/aimail/hermes/aimail_hermes.py,
-#             DeerFlow → python/aimail/deer-flow/aimail_deerflow.py）────────────
+# ── Injection point (set by the host plugin layer; Hermes → hermes_plugin/,
+#             DeerFlow → deerflow_plugin/) ────────────
 # Platform differences (config source/personas/profile directory/board registration) are injected by the adapter layer,
 # the common core remains platform-agnostic. Safe defaults (None/empty/no-op) are used when not injected.
 # _SOUL/_SKILLS/_TOOLSET_PROVIDER receive the current agent's config (agent identity: email/agent_id/
@@ -569,13 +570,14 @@ def list_personas() -> dict:
 
 
 def _register_board_gateway(board_id: str, gateway_url: str) -> None:
-    """board gateway registration (injection point). Hermes adapter layer injects writing profile_cfg; default no-op."""
+    """board gateway registration (injection point). A host plugin may inject a writer that records
+    ``profile_cfg``; with no injector this is a no-op."""
     if _BOARD_GATEWAY_SINK is not None:
         _BOARD_GATEWAY_SINK(board_id, gateway_url)
 
 
-# ── Platform-agnostic agent context (fallback MCP/CLI shared, promoted on 2026-08-18) ─────
-# Fallback MCP/CLI and each platform adapter layer share the same implementation (single authority): any agent system
+# ── Platform-agnostic agent context (fallback MCP shared, promoted on 2026-08-18) ─────
+# The fallback MCP server and each host plugin share the same implementation (single authority): any agent system
 # Just drop agentmail.json into the shared layout to reuse it.
 _ACTIVE_AGENT_CONFIG: Optional[dict] = None  # Configuration from the most recent set_agent_context
 
@@ -632,18 +634,21 @@ def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:
     return Path(_ffi.write_binding_json(str(aimail_home()), str(system_id), address, text))
 
 
-# ── Semantic thin entry points on the CLI side (owner ruling A, 2026-09-28)────────────────────────────
-# Layering ruling: System-level environment files are written by **CLI**, per-agent binding files by **SDK**.
-# When CLI needs to modify binding content, it no longer holds write calls itself, only calls these semantic thin functions below; internally all three go through
-# the existing `save_agent_config` above (atomic tmp+rename + 0600 semantics unchanged verbatim, implementation not copied).
-# Writing conventions: The docstrings of these functions **do not contain** the literal binding file name —— the contract literal ratchet is by
-# "file × key" only allows reduction not addition, this module is already the existing holder of this key, cannot add due to new code.
+# ── Semantic thin entry points for binding owners (owner ruling A, 2026-09-28)────────────────────────
+# Layering ruling: system-level environment files belong to the environment owner, per-agent binding
+# files to the SDK. The retired CLI was the first caller of these thin functions; an owner only triggers
+# them and reads the result, while judgment and persistence stay here. All of them go through the
+# existing `save_agent_config` above (now the kernel's atomic write, semantics unchanged verbatim).
+# Writing conventions: The docstrings of these functions **do not contain** the literal binding file
+# name —— the contract literal ratchet is by "file × key" and only allows reduction, not addition; this
+# module is already the existing holder of this key, so new code cannot add it.
 
 def update_binding(system_id: str, cfg: dict, updates: dict) -> Path:
     """Field-level update binding content and atomically persist (semantic thin function: merge updates → `save_agent_config`).
 
-    CLI side only triggers and gets values (`aimail prompt add|rm` modifies prompt_rules, `aimail address
-    set-manager` modifies manager_address); judgment and persistence are on the SDK side.
+    The binding owner only triggers it and reads the result (the retired CLI's `aimail prompt add|rm`
+    modified prompt_rules, `aimail address set-manager` modified manager_address); judgment and
+    persistence are on the SDK side.
     """
     merged = dict(cfg)
     merged.update(updates or {})
@@ -653,8 +658,9 @@ def update_binding(system_id: str, cfg: dict, updates: dict) -> Path:
 def backfill_binding(cfg: dict, system_id: str) -> Path:
     """Persist the **already calculated full** binding content (pure write-back entry).
 
-    Judgment (which fields to fill, whether webhook target is aligned) is handled by upper-layer repair: SDK gate
-    `update(action="repair")` self-judges and self-fills; this function is only responsible for writing back via `save_agent_config`.
+    Judgment (which fields to fill, whether the binding needs repair) is handled by upper-layer repair:
+    SDK gate `update(action="repair")` self-judges and self-fills; this function is only responsible for
+    writing back via `save_agent_config`.
     """
     return save_agent_config(cfg.get("agent_id", ""), cfg, system_id)
 
@@ -716,11 +722,6 @@ def _clean_agent_dir_name(addr: str) -> str:
     return re.sub(r"[^\w.\-]", "_", addr, flags=re.ASCII)
 
 
-def _agent_config_path(system_id: str, email: str) -> Path:
-    """Address key per-agent config path: systems/{sid}/{cleaned_addr}/agentmail.json."""
-    return _aimail_system_dir(system_id) / _clean_agent_dir_name(email) / "agentmail.json"
-
-
 def route_agent_for_email(registry: dict, email: str) -> str:
     """Recipient address → agent_id (exact match + persona prefix stripping: support.alice@… → alice@…).
 
@@ -739,20 +740,11 @@ def route_agent_for_email(registry: dict, email: str) -> str:
 def render_message(payload: dict) -> str:
     """Assemble the enriched AIMail payload into the agent input message.
 
-    Aligns with Hermes webhook.py empty template fallback rendering semantics
-    (json.dumps(payload, indent=2)[:4000]), keeping consistency across platforms.
+    Same rendering as the retired v1 Hermes webhook path: an empty template falls
+    back to ``json.dumps(payload, indent=2)[:4000]``, keeping the host input shape
+    consistent across platforms.
     """
     return json.dumps(payload, indent=2)[:4000]
-
-
-def _read_pointer(pointer: Path) -> dict:
-    """Read the {dir}/.aimail pointer ({system_id, email}). Returns {} when missing/corrupt."""
-    if pointer.is_file():
-        try:
-            return json.loads(pointer.read_text())
-        except Exception:
-            pass
-    return {}
 
 
 def _write_pointer(pointer: Path, system_id: str, email: str) -> None:
@@ -797,58 +789,6 @@ def _store_board_credential(board_id: str, gateway_url: str, token: str) -> None
             )
     except Exception:
         pass
-
-
-def _put_contact_profile(address: str, profile: str) -> dict:
-    from aimail_tools import _GatewayClient
-    config = _load_profile_config()
-    if not config:
-        return {"success": False, "error": "aimail not configured for this profile"}
-    client = _GatewayClient(config["gateway_url"], config["api_key"],
-                            identity=config.get("email", ""))
-
-    result = client.put_contact(address, profile)
-    if result.get("status") == 200:
-        return {"success": True}
-    error = result.get("error", f"HTTP {result.get('status')}")
-    return {"success": False, "error": f"Failed to store profile: {error}"}
-
-
-
-
-# ═══════════════════════════════════════════════════════════════
-# Gateway Preprocessor — inbound mail payload transformation
-# ═══════════════════════════════════════════════════════════════
-
-# ── Ping/pong interception (shared by Hermes + OpenClaw) ────────────
-# Single implementation: Hermes webhook preprocess, OpenClaw poll and
-# OpenClaw bridge all call handle_ping_pong() instead of each writing
-# their own copy — trigger conditions stay identical everywhere.
-#
-# PREFIX CONTRACT: gateway send.rs P0 interception matches
-# "__aimail_pong__:" (redirects pong to inbound instead of outbound SMTP).
-# Agent-side PONG_PREFIX MUST equal that exact string — otherwise the
-# pong goes out as a normal outbound email and never loops back to the
-# agent preprocess chain. PING_PREFIX is agent-side only (ping enters
-# via SMTP as a normal inbound mail; no gateway-side ping matching).
-PING_PREFIX = "__aimail_ping__:"
-PONG_PREFIX = "__aimail_pong__:"
-
-
-def is_ping(subject: str) -> bool:
-    return isinstance(subject, str) and subject.startswith(PING_PREFIX)
-
-
-def is_pong(subject: str) -> bool:
-    return isinstance(subject, str) and subject.startswith(PONG_PREFIX)
-
-
-def ping_id(subject: str) -> str:
-    return subject.split(":", 1)[1].strip() if is_ping(subject) else ""
-
-
-
-
 
 
 def resolve_system_id_for_email(email: str = "") -> str:
@@ -902,24 +842,6 @@ def aimail_log_path(email: str = "") -> Path:
     return aimail_home() / "systems" / sid / cleaned / "agentmail.log"
 
 
-
-
-
-
-
-
-# ═══════════════════════════════════════════════════════════════
-# Profile Hook System
-# ═══════════════════════════════════════════════════════════════
-
-_profile_hooks: Dict[str, List[Callable]] = {
-    "profile_created": [],
-    "profile_deleted": [],
-}
-
-
-# ── Hook: auto-register email on profile creation ──────────────
-
 def parse_aimail_persona(email: str, system_name: str = "") -> tuple:
     """Parse persona, profile, and system_name from an aimail address.
     
@@ -957,13 +879,12 @@ def parse_aimail_persona(email: str, system_name: str = "") -> tuple:
 
 # ── Board gateway URL registry ──
 _board_gateways: dict = {}
-_board_gateways_lock = threading.Lock()
 
 def _extract_board_gateway(payload: dict):
     """Extract board_id and gateway_url from board notification emails."""
     subject = payload.get("subject", "")
     body = payload.get("body", "")
-    # push payloads carry "from"; the pull body may carry only "sender".
+    # The pull body may carry only "sender"; older payloads also carried "from".
     from_addr = payload.get("from") or payload.get("sender") or ""
     if ".a2a@" not in from_addr and not subject.startswith("[A2A]"):
         return
@@ -1020,9 +941,10 @@ def plan_address_name(requested_name: str, *, agent_id: str, domain: str,
                       register_argv=()) -> dict:
     """Single source of truth for "naming" in registration orchestration (owner ruling 2026-10-02 P6-A / C1).
 
-    input = intent + mapping_layer_data(platform_registry(typed_constants): alias_table/registration_template argv —— by
-    CLI as mapping layer); all rules in SDK, CLI only "get plan → execute":
-      1. Validation: requested name must be atext-no-dot (raise ValueError if invalid, CLI _fail presents);
+    input = intent + mapping-layer data (the platform registry's typed constants: alias table and
+    registration-template argv, supplied by the host); all rules stay in the SDK, the host only
+    "gets the plan → executes it":
+      1. Validation: requested name must be atext-no-dot (raise ValueError if invalid; the caller presents it);
       2. Alias normalization: platform internal id (openclaw main / hermes default) is not address base name → "agent";
       3. Direct hit determination (F13 root): registration template contains {name}/{email} ⇒ registrar accepts address name → direct target
          (needs_rename=False); otherwise register with platform default name first, must rename after registration to close loop
@@ -1037,7 +959,7 @@ def plan_address_name(requested_name: str, *, agent_id: str, domain: str,
       target_email : final target address (email_for_agent(target_name))
     """
     name = requested_name or ""
-    # Verbatim equivalent to the old CLI: fullmatch on the **original request** (including empty string ⇒ invalid), message unchanged
+    # Matches the retired CLI verbatim: fullmatch on the **original request** (including empty string ⇒ invalid), message unchanged
     if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+", name):
         raise ValueError(f"illegal address name '{name}': must be atext-no-dot characters (no dot/space/@)")
     als = tuple(aliases or ())
@@ -1056,149 +978,6 @@ def plan_address_name(requested_name: str, *, agent_id: str, domain: str,
         "target_email": email_for_agent(target_name, domain, system_name,
                                         default_aliases=()),
     }
-
-
-def trigger_profile_hooks(event: str, profile_name: str, profile_dir: str) -> None:
-    """Lazy forward to the hermes adapter (patch entry point in host
-    profiles.py keeps importing aimail_base; AUDIT-1 P1-1 — the real
-    implementation lives in aimail_hermes, module-level import here would
-    create a cycle)."""
-    try:
-        from aimail.hermes import aimail_hermes as _ah  # pip form
-    except ImportError:
-        import importlib
-        _ah = importlib.import_module("aimail_hermes")  # repo form
-    return _ah.trigger_profile_hooks(event, profile_name, profile_dir)
-# ── Inbound notification (SDK → CLI, best-effort; ZERO bridge semantics) ──────
-# owner ruling 2026-09-28 (SDK de-bridging): routing/bridge = **CLI's environmental responsibility** (cli/bridge_wire.py).
-# SDK only reports the two facts it truly knows — every address of this host service, inbound "in service"/"stopped": 
-#     aimail address -a <addr> --inbound-live | --inbound-down
-# Contract (item-by-item isomorphic with TS side mail-core/src/inbound-notify.ts):
-#   · Binary parsing AIMAIL_BIN → ~/.aimail/bin/aimail → aimail in PATH; **none found ⇒ one line
-#     skip after debug** —— the machine SDK without CLI is still self-contained (binds/serves/self-registers as usual).
-#   · **argv passing (no shell)**, timeout 3–5s, non-0/exception ⇒ **continue after one log line**: never block
-#     host, no retry storm, never throw to caller.
-#   · Payload contains only address (zero-bridge semantics: no mention of bridge, no mention of port, no mention of protocol).
-
-INBOUND_NOTIFY_TIMEOUT = 4.0
-INBOUND_STATE_FLAG = {"live": "--inbound-live", "down": "--inbound-down"}
-
-
-def resolve_aimail_bin() -> str:
-    """AIMAIL_BIN → ~/.aimail/bin/aimail → PATH `aimail`; '' = no CLI on this machine."""
-    env = str(os.environ.get("AIMAIL_BIN") or "").strip()
-    if env:
-        return env
-    try:
-        canonical = aimail_home() / "bin" / "aimail"
-        if canonical.is_file():
-            return str(canonical)
-    except OSError:
-        pass
-    import shutil
-    return shutil.which("aimail") or ""
-
-
-def notify_inbound_state(email: str, state: str,
-                         timeout: float = INBOUND_NOTIFY_TIMEOUT, runner=None,
-                         url: str = "") -> dict:
-    """best-effort notify the environment master (CLI) of the inbound status of a certain address. **Never throws, never blocks the caller**. 
-
-    runner is the test injection point, signature ``(bin, args, timeout) -> (rc, detail)``; default uses
-    subprocess(argv, no shell). Returns ``{"state": "notified"|"no_cli"|"failed",
-    "email", "bin", "detail"}``.
-
-    ``url`` = the confirmed inbound URL (contract §4.3): the URL this listener **actually serves**. Only when the host knows its own
-    specific service address (loopback default is specific; wildcard binding is not) —— when non-empty, argv inserts ``--inbound-url <url>`` **before the status flag**
-    Insert ``--inbound-url <url>`` (flag is always the last item, verbatim compatible with the no-URL form).
-    """
-    addr = str(email or "").strip()
-    flag = INBOUND_STATE_FLAG.get(str(state))
-    if not addr or not flag:
-        return {"state": "failed", "email": addr, "bin": "",
-                "detail": f"bad notification payload (state={state!r})"}
-    binary = resolve_aimail_bin()
-    if not binary:
-        return {"state": "no_cli", "email": addr, "bin": "",
-                "detail": "no aimail CLI on this machine"}
-    # Confirmed URL (§4.3): inserted before the state flag ⇒ flag is always the last argv item; empty ⇒ form is verbatim identical to pre-§4.3.
-    confirmed = str(url or "").strip()
-    args = ["address", "-a", addr]
-    if confirmed:
-        args += ["--inbound-url", confirmed]
-    args.append(flag)
-    try:
-        if runner is not None:
-            rc, detail = runner(binary, args, timeout)
-        else:
-            import subprocess
-            proc = subprocess.run(  # noqa: S603 — argv, never a shell
-                [binary, *args], timeout=timeout,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            rc, detail = proc.returncode, ("exit %s" % proc.returncode if proc.returncode else "")
-        if rc:
-            return {"state": "failed", "email": addr, "bin": binary, "rc": rc,
-                    "detail": detail or f"exit {rc}"}
-        return {"state": "notified", "email": addr, "bin": binary, "rc": 0}
-    except Exception as e:  # noqa: BLE001 — notification is best-effort, never bubbles up
-        return {"state": "failed", "email": addr, "bin": binary, "detail": str(e)}
-
-
-def notify_inbound_for_system(state: str, system_id: str = "",
-                              timeout: float = INBOUND_NOTIFY_TIMEOUT,
-                              runner=None, url: str = "") -> list:
-    """Notify inbound state once for **each address** of this system (host hook payload). Never throws, no bindings ⇒ [].
-
-    ``url`` = confirmed inbound URL (§4.3), passed through to ``notify_inbound_state`` for each address.
-    """
-    rows = iter_agentmail_configs(system_id)
-    out = []
-    for c in rows:
-        email = str((c or {}).get("email") or "").strip()
-        if not email:
-            continue
-        out.append(notify_inbound_state(email, state, timeout=timeout, runner=runner, url=url))
-    return out
-
-
-def format_inbound_notify_line(outcome: dict, state: str) -> str:
-    """One-line English status for an inbound notification outcome."""
-    what = "inbound live" if state == "live" else "inbound down"
-    who = str((outcome or {}).get("email") or "")
-    st = str((outcome or {}).get("state") or "")
-    if st == "notified":
-        return f"{what} reported for {who} ({(outcome or {}).get('bin', '')})"
-    if st == "no_cli":
-        return (f"{what} not reported for {who}: no aimail CLI "
-                f"({(outcome or {}).get('detail') or 'not found'})")
-    return f"{what} not reported for {who}: {(outcome or {}).get('detail') or 'unknown'}"
-
-
-def inbound_notify_is_warning(outcome: dict) -> bool:
-    """True when the outcome deserves a warning line rather than an info line."""
-    return str((outcome or {}).get("state")) == "failed"
-
-
-def inbound_serving(target: str, timeout: float = 1.5) -> bool:
-    """Is the local receive endpoint reachable? A remote endpoint is unprobeable locally."""
-    t = (target or "").strip()
-    if not t:
-        return False
-    try:
-        from urllib.parse import urlparse
-        u = urlparse(t)
-        host = (u.hostname or "").strip("[]")
-        port = u.port or (443 if u.scheme == "https" else 80)
-    except Exception:
-        return False
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        return False
-    import socket
-    try:
-        with socket.create_connection((host, int(port)), timeout=timeout):
-            return True
-    except Exception:
-        return False
 
 
 def iter_agentmail_configs(system_id: str = "") -> list:
@@ -1235,24 +1014,27 @@ def iter_agentmail_configs(system_id: str = "") -> list:
 
 
 # ═══════════════════════════════════════════════════════════════
-# agent-scope scheduled polling entry (pull-entry) —— the last wire connected at the end of adapter install/initialization
+# Pull settings and stream/poll mode decisions
 # ═══════════════════════════════════════════════════════════════
-# Background: the agent-scope key redeemed via address-level activation code **cannot get push** —— the gateway writes for that address
-# `webhook_url = NULL` for that address, so it can only pull on a schedule. Library capabilities (pull_list/pull_ack/
-# start_polling, aimail_tools) have long existed but had **zero callers** ⇒ "agent autonomous access" was missing the last hop in production.
-# This section is that wire, shared by two adapters (hermes / deer-flow) with the same implementation, semantics aligned item-by-item with
-# TS mail-core `src/poll-entry.ts`:
+# The V2 pull entry itself is ``v2/system_pull.py``: one stream per (AgentSystemId, Gateway),
+# armed by ``aimail_agent.start_agent_level`` and by the host plugins' binding-created hooks.
+# What stays here is the shared configuration surface both languages agree on: the env names,
+# the numeric bounds, and the pure stream/poll state machine.
 #
-#   - **Enabled only for agent-level activation artifacts**: binding system_id starts with `shared_addr_`.
-#     This is a ready-made fact on the gateway side: address codes can only be redeemed under a
-#     `shared_addr_*` host system (a gateway-side guard rejects every other system_id at redemption),
-#     while platform registration/product creation paths **never** produce
-#     that prefix ⇒ system/bridge bindings (using push) will not be misjudged.
-#   - **No ack on failure / deduplication**: guaranteed by start_polling (on_email throws ⇒ no ack +
-#     re-fetch next round; dedup key = delivery id).
-#   - **Stoppable / configurable interval**: one loop per binding, stop() is idempotent; interval/batch/master switch via
-#     env (names same as TS: AIMAIL_PULL / AIMAIL_PULL_INTERVAL_MS / AIMAIL_PULL_LIMIT)
-#     or explicit override; thread daemon ⇒ stops on process exit (does not delay exit).
+#   - **Enabled only for agent-level activation artifacts**: the binding's system_id starts with
+#     `shared_addr_`. This is a gateway-side fact: address codes can only be redeemed under a
+#     `shared_addr_*` host system (a gateway-side guard rejects every other system_id at
+#     redemption), while platform registration/product-creation paths **never** produce that
+#     prefix.
+#   - **No ack on failure / deduplication**: owned by the shared client loop in
+#     ``v2/system_pull.py`` (an undelivered round is not acked and is re-fetched; the dedup key
+#     is the delivery id).
+#   - **Configurable**: interval/batch/master switch via env
+#     (AIMAIL_PULL / AIMAIL_PULL_INTERVAL_MS / AIMAIL_PULL_LIMIT) or explicit override; see
+#     ``resolve_agent_pull_settings``.
+#   - **The retired per-address pull entry** (one loop per binding, ``start_polling``) is gone:
+#     the gateway answers 410 for the per-address endpoint, so a profile without an
+#     AgentSystemId has no pull surface left.
 
 #: System id prefix for address-level activation artifacts (gateway-side fact, see above).
 AGENT_SCOPE_SYSTEM_PREFIX = "shared_addr_"
@@ -1302,15 +1084,6 @@ def pull_stream_backoff_secs(streak: int) -> int:
     if streak <= 0:
         return 0
     return min(1 << min(streak - 1, 5), 30)
-
-
-def pull_poll_backoff_secs(interval_s: int, failures: int) -> int:
-    """Poll failure backoff: interval_s * 2^failures, cap 300s (s).
-
-    Exact mirror of bridge ``poll_backoff_secs(poll_interval, failures)``:
-    ``interval * 2^failures``, cap 300s (no lower bound: interval 0 ⇒ backoff 0).
-    """
-    return min(max(0, int(interval_s)) * (1 << min(max(0, failures), 6)), 300)
 
 
 def pull_decide_next_mode(override_mode: str, probe, stream_fail_streak: int):
@@ -1462,7 +1235,6 @@ list_agent_scope_bindings = lambda system_id="": json.loads(  # noqa: E731
     _ffi.scan_agent_scope_bindings(str(aimail_home()), str(system_id or "")))
 
 
-
 def binding_config_path(cfg):  # carrier-allowed: reads the injected _config_path, computes no path rule
     """On-disk path of the binding — the ``_config_path`` injected when ``iter_agentmail_configs`` reads it in."""
     if not isinstance(cfg, dict):
@@ -1479,7 +1251,6 @@ def _write_binding_config(path, cfg) -> None:
 
 
 write_binding_config = _write_binding_config
-
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1521,7 +1292,7 @@ def binding_alive(cfg) -> dict:
     A running pull/stream loop re-checks this on every natural beat
     (poll interval / stream round): archived ⇒ the file is gone ⇒ stop;
     paused ⇒ stop. No cross-process hook is needed — the file itself is
-    the single source of truth a CLI in another process can rename.
+    the single source of truth another process (host or operator) can rename.
     """
     src = cfg if isinstance(cfg, dict) else {}
     p = binding_config_path(src)
@@ -1700,15 +1471,6 @@ def clear_pointer_if_email_match(profile_dir: str, email: str) -> dict:
     return {"cleared": True, "reason": "cleared", "path": str(ptr)}
 
 
-def pointer_view(profile_dir: str) -> dict:
-    """The profile's pointer as a dict (``{system_id, email}``), ``{}`` when
-    absent/corrupt — read-only, for the unified tool return shape."""
-    d = str(profile_dir or "").strip()
-    if not d:
-        return {}
-    return _read_pointer(Path(os.path.expanduser(d)) / POINTER_FILE)
-
-
 def find_binding_by_email(email: str) -> dict:
     """Locate every LOCAL trace of one address: the active binding AND its
     archive (if any). The directory name is the cleaned address (single rule
@@ -1746,104 +1508,6 @@ def find_binding_by_email(email: str) -> dict:
             archived_path = str(a)
     return {"active": active_cfg, "active_path": active_path,
             "archived_path": archived_path}
-
-
-
-class AgentPullHandle:
-    """Polling handle for a single binding (same shape as TS AgentPullHandle: stats queryable / stoppable / awaitable for exit)."""
-
-    def __init__(self, email: str, system_id: str, settings: dict,
-                 thread, stop_event) -> None:
-        self.email = email
-        self.system_id = system_id
-        self.started = True
-        self.reason = settings.get("reason", "")
-        self.interval_ms = settings.get("interval_ms", DEFAULT_PULL_INTERVAL_MS)
-        self.limit = settings.get("limit", DEFAULT_PULL_LIMIT)
-        self._thread = thread
-        self._stop_event = stop_event
-        self._stop_reason = ""  # "file" = the file-as-signal stopped it (archived/paused/missing)
-        self._stats: dict = {"pulled": 0, "acked": 0, "errors": 0}
-
-    def stop(self) -> None:
-        """Stop this loop (idempotent; can stop immediately even while sleeping)."""
-        self._stop_event.set()
-
-    def stats(self) -> dict:
-        """Current counter view (pulled is real-time, acked/errors are final values after loop ends)."""
-        return dict(self._stats)
-
-    def alive(self) -> bool:
-        return bool(self._thread.is_alive())
-
-    def join(self, timeout: Optional[float] = None) -> bool:
-        """Wait for loop exit; True = exited."""
-        self._thread.join(timeout)
-        return not self._thread.is_alive()
-
-    def __repr__(self) -> str:  # pragma: no cover - for diagnostics
-        return "<AgentPullHandle %s %s every %dms>" % (
-            self.email, self.reason, self.interval_ms)
-
-
-class _BindingWatchedStop:
-    """``stop_event`` proxy that makes the loop's OWN natural beats the
-    binding-file re-check (file-as-signal, no cross-process hook).
-
-    ``is_set()`` is true when the base event is set OR the binding file
-    no longer backs this loop: archived/missing (unbind renamed it away)
-    or paused (local lifecycle switch). The loop already calls ``is_set()``
-    on every round and between stream chunks (SSE heartbeat ≤15s), so the
-    release delay after a cross-process unbind is bounded by one natural
-    beat; ``wait()`` slices the sleep into ≤0.5s steps so a paused/archived
-    file also interrupts the interval sleep without a watcher thread.
-    """
-
-    def __init__(self, base_event, cfg, handle=None):
-        self._base = base_event
-        self._cfg = cfg
-        self._handle = handle
-
-    def is_set(self) -> bool:
-        if self._base.is_set():
-            return True
-        # File-as-signal applies ONLY to bindings with a known
-        # persistence path. A memory-constructed cfg (test seams, some
-        # adapters) has no file to watch — watching would stop it on the
-        # first beat (path unknown ⇒ "missing" ⇒ false file-signal).
-        if binding_config_path(self._cfg) is None:
-            return self._base.is_set()
-        try:
-            state = binding_alive(self._cfg).get("state")
-        except Exception:  # noqa: BLE001 — a re-check failure must not kill the loop
-            return self._base.is_set()
-        if state in ("archived", "missing", "paused"):
-            # Record WHY the loop is stopping: a file-signal stop is
-            # re-armable (resume / re-bind re-fires the hot-add hook);
-            # an explicit stop (runtime teardown, max_rounds test
-            # convergence) is not.
-            if self._handle is not None:
-                self._handle._stop_reason = "file"
-            return True
-        return self._base.is_set()
-
-    def wait(self, timeout=None) -> bool:
-        if timeout is None:
-            while True:
-                if self.is_set():
-                    return True
-                self._base.wait(0.5)
-        deadline = time.monotonic() + max(0.0, float(timeout))
-        while True:
-            if self.is_set():
-                return True
-            left = deadline - time.monotonic()
-            if left <= 0:
-                return self._base.is_set()
-            self._base.wait(min(0.5, left))
-
-    def set(self) -> None:
-        self._base.set()
 
 
 # ── binding-created hook: activate persistence → hot-add pull handle in same process (no restart needed) ──
@@ -1889,120 +1553,3 @@ def _fire_binding_created(cfg: dict) -> None:
             fn(dict(cfg))
         except Exception as e:  # noqa: BLE001 — hook failure does not drag down activation itself
             logger.warning("[aimail] binding-created hook failed: %s", e)
-
-
-def stop_agent_pull_entries(handles) -> None:
-    """Stop all handles when host service stops/process exits (idempotent)."""
-    for h in handles or []:
-        try:
-            h.stop()
-        except Exception:  # noqa: BLE001 — shutdown path does not raise
-            pass
-def _is_absolute_http_url(value: str) -> bool:
-    """Only an absolute http(s) URL can be delivered to: the gateway hands the stored
-    value straight to its HTTP client (a scheme-less ``host:port`` ⇒ builder error)."""
-    v = str(value or "").strip()
-    return v.startswith("http://") or v.startswith("https://")
-
-
-def resolve_register_webhook_url(gw: dict, local_webhook_url: str) -> str:
-    """webhook_host three states → address registration parameter webhook_url (SDK de-bridged, 2026-09-28 convergence).
-
-    Registration values have only three sources, determined in this order —— **only look at the `webhook_host` key**:
-
-      ① Key absent                      → local receiving endpoint for this binding (direct / standalone scenario)
-      ② Explicit empty value ("", "   ")         → empty registration value = pull (cloud does not callback; empty is not a defect)
-      ③ Deliverable absolute http(s) URL  → use it (push entry declared by environment master; when bridge is present
-                                      CLI has written bridge's external URL to webhook_host)
-      ③' Value not deliverable (bare host / host:port)→ **loud warning** + fallback to local endpoint: never register
-         a value that gateway cannot POST (measured builder error); deployments with bridge should register bridge's own
-         URL, not host:port.
-
-    · Third source `webhook_register_url` self-collected via bridge response **retired**: residual disk values always ignored
-      (the SDK does not write it either) — the registration value is no longer learned by the SDK from the bridge; bridge semantics do not belong to the SDK.
-    · webhook_url in agentmail.json is always the local receive endpoint (a different value from the registration value).
-    """
-    whh = gw.get("webhook_host") if isinstance(gw, dict) else None
-    if whh is None:
-        # Key absent = no environment-declared callback entry ⇒ direct/standalone scenario: register local endpoint.
-        return local_webhook_url
-    declared = str(whh).strip()
-    if not declared:
-        return ""                                    # ①/② explicit empty = pull
-    if _is_absolute_http_url(declared):
-        return declared                              # ③ push entry (must be deliverable URL)
-    logger.warning(
-        "[aimail] webhook_host %r is not an absolute http(s) URL — the cloud cannot "
-        "POST to it (builder error), so the local endpoint %r is registered instead. "
-        "For a bridged deployment register the bridge's own deliverable URL "
-        "(http://<host>/<bridge-route>), not a bare host:port.",
-        declared, local_webhook_url)
-    return local_webhook_url                         # ③' not deliverable ⇒ fallback to local endpoint
-
-
-# ═══════════════════════════════════════════════════════════════
-# manager resolution + registration/whitelist write hard gate (P1, owner decision 2026-09-30)
-# ═══════════════════════════════════════════════════════════════
-# Single contract env name: `AIMAIL_MANAGER_ADDRESS`.
-# (INTEGRATE_* names removed with no compatibility; historical bare name
-# `AIMAIL_MANAGER` retired 2026-10-17 owner ruling: treat as non-existent.)
-MANAGER_ENV_VARS = ("AIMAIL_MANAGER_ADDRESS",)
-
-
-class ManagerRequiredError(RuntimeError):
-    """Registration/whitelist write hard gate: manager resolution chain (explicit param → env name mutual recognition) completed but still empty.
-
-    Registering with empty value creates `value=''` manager whitelist line in gateway ⇒ outbound
-    `550 Sender not whitelisted`(deerflow J4e/J5-1 tested). owner ruling:
-    No silent degradation allowed, must fail loudly. Paths like deregistration/read-only that do not need manager do not go through this gate.
-    """
-
-
-def resolve_manager_address(manager_address: str = "") -> str:
-    """Explicit parameter → env name mutual recognition → return `''` if still empty (caller decides whether to raise an error)."""
-    v = str(manager_address or "").strip()
-    if v:
-        return v
-    for key in MANAGER_ENV_VARS:
-        e = str(os.environ.get(key) or "").strip()
-        if e:
-            return e
-    return ""
-
-
-def require_manager_address(manager_address: str = "", where: str = "register") -> str:
-    """Hard gate: if still empty after parsing ⇒ raise ManagerRequiredError(rc≠0, message specifies which part is missing)."""
-    v = resolve_manager_address(manager_address)
-    if not v:
-        raise ManagerRequiredError(
-            f"manager missing (not given via arg or env): {where} register/allowlist does not accept empty values — "
-            f"Please provide explicit parameters, or set env {' / '.join(MANAGER_ENV_VARS)}"
-            f"(Registration with '' is forbidden, otherwise whitelist line value='' ⇒ outbound 550 Sender not whitelisted)")
-    return v
-
-
-def _system_home_owned(system_home: str) -> str:
-    """Local ownership probe (pure file reads — NOT the activation protocol,
-    which lives once in the CLI): system_home -> owning sid (UNIQUE match
-    only; ambiguous -> '' so the CLI's authoritative decision is consulted)."""
-    if not system_home:
-        return ""
-    target = str(Path(system_home).expanduser()).rstrip("/")
-    base = aimail_home() / "systems"
-    found = ""
-    if not base.is_dir():
-        return ""
-    for d in sorted(base.iterdir()):
-        if not (d.is_dir() and (d / "aimail_gateway.json").is_file()):
-            continue
-        try:
-            cfg = json.loads((d / "aimail_gateway.json").read_text())
-        except Exception:
-            continue
-        sh = str(cfg.get("system_home", "") or "").rstrip("/")
-        if sh and sh == target:
-            if found:
-                return ""  # second owner -> ambiguous, don't guess
-            found = d.name
-    return found
-

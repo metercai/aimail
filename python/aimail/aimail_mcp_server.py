@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """aimail_mcp_server.py — Shared AIMail MCP server (stdio, fallback service).
 
-Exposes Hermes equivalent toolset (structured calls, replacing CLI method):
+Exposes Hermes equivalent toolset (structured calls, replacing the retired CLI method):
   send_mail / manage_contacts / contact_profile / set_contact_profile
-  email_summary / set_email_summary / board_*（A2A）
+  email_summary / set_email_summary / board_* (A2A)
 
  Platform-agnostic (promoted from tools/openclaw/ on 2026-08-18): any agent system only needs to follow the shared
 layout to land ~/.aimail/systems/{sid}/{cleaned_addr}/agentmail.json (register chain
 auto-writes), to reuse this service——does not import any platform adaptation layer, directly depends on shared core
-(aimail_base/aimail_tools/aimail_board)。
+(aimail_base/aimail_tools/aimail_board).
 
 agent context: env AIMAIL_AGENT_ID (configured in mcp.servers.<name>.env, default main).
 Each tool can also explicitly pass agentId parameter to override (when multiple agents share server).
@@ -85,8 +85,8 @@ def write_msg(obj):
 def _agent_ctx(agent_id: str = "") -> str:
     """Determine current agentId (explicit parameter > env) and switch context (shared set_agent_context).
 
-    system_id taken from env ``AIMAIL_SYSTEM_ID`` (written by install-mcp.sh via mcpServers.env,
-    supplied by the assembly step python/aimail/install.py::_assembly_env): multiple systems under the same home often have same-named
+    system_id taken from env ``AIMAIL_SYSTEM_ID`` (set in the host's MCP launch config,
+    ``mcpServers.env``): multiple systems under the same home often have same-named
     agent_id, pinning the system at install time prevents ``_scan_systems_for_agent``'s "first match by directory order"
     first match" picks a different address. If not found in the pinned system (binding moved/stale env) ⇒ **loud fallback** to
     full systems scan (i.e., original behavior of this function), one line warning on stderr (stdout is MCP protocol, no mixing allowed).

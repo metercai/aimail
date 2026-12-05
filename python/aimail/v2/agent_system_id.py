@@ -21,9 +21,6 @@ import platform
 import socket
 from typing import Callable, Optional
 
-#: Derivation seed. MUST match tssdk / bridge byte for byte.
-SEED = "aimail-agent-system-v1"
-
 #: Env seams (same names as tssdk, so both SDKs can be driven by one fixture).
 ENV_AGENT_SYSTEM_ID = "AIMAIL_AGENT_SYSTEM_ID"
 ENV_HARDWARE_FINGERPRINT = "AIMAIL_HARDWARE_FINGERPRINT"

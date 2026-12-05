@@ -268,7 +268,7 @@ class DeerFlowRuntime:
                                        run_body, headers={"Idempotency-Key": idem})
         if status in (200, 201) and isinstance(run, dict) and run.get("run_id"):
             run_id = str(run.get("run_id"))
-            # §8.3 "已投递" vs "宿主已接管": DeerFlow returns a durable run id and exposes a
+            # §8.3 "delivered" vs "the host has taken it over": DeerFlow returns a durable run id and exposes a
             # read-back for it, so ask the host what became of the run it just accepted. A healthy
             # record ⇒ ack; a terminal-failure status ⇒ raise (no ack), so the mail is retried.
             if _landing_verification_enabled():

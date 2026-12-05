@@ -92,7 +92,7 @@ def _await_if_needed(fn: Callable, arg: Any) -> Any:
 
 # ── Address-code failure feedback (design 2026-11-03 §1) ────────────────────
 # The gateway's raw HTTP status → a stable error_code + a behaviour hint, so
-# the agent stops instead of guessing (换参数/换路径). Only the
+# the agent stops instead of guessing (change the arguments or the path). Only the
 # network-unreachable class (status 0) is retryable. Codes + hints are
 # scenario-neutral — no base/advanced wording.
 _ACTIVATE_ERROR_MAP = {
@@ -366,9 +366,9 @@ class _GatewayClient:
            inbound endpoint any more (the gateway does not push, and the
            kernel's pull service hands mail to the host's own callback).
            Landing goes through the shared atomic writer
-           ``aimail_base.save_agent_config`` (tmp+rename+0600, parity with
-           TS mail-core saveBinding). ``domain`` is derived from the
-           address's @-part.
+           ``aimail_base.save_agent_config`` (the kernel's atomic 0600/0700
+           write, parity with TS mail-core saveBinding). ``domain`` is derived
+           from the address's @-part.
         2. ``~/.aimail/systems/{system_id}/aimail_gateway.json`` — the
            gateway connection file (gateway_url + system_id), only if
            absent (never overwrites an existing system's admin_key).
@@ -377,9 +377,8 @@ class _GatewayClient:
            + log naming read it). The filename is taken from
            ``aimail_contract.POINTER_FILE`` — never spelled out here.
 
-        After this returns success, the 6 tools / preprocess / pull all
-        read the key from the same files the register path produces —
-        no CLI involvement.
+        After this returns success, the tools / pull chain all read the key
+        from the same files the register path produces — no CLI involvement.
 
         ``agent_id`` defaults to the address local-part (the
         activateAddressCode flow has no separate agent concept — the
@@ -634,7 +633,8 @@ class _GatewayClient:
 # over automatic detection (see _agent_identity).
 # Explicit identity override: on multi-agent coexistence machines, "directory exists" detection misjudges (Hermes directory exists on
 # OpenClaw machines too, registry order causes OpenClaw process to be detected as hermes).
-# Platform adaptation layer (aimail_deerflow / aimail_hermes adapter) injects its own identity at import time.
+# The MCP fallback (env identity) and a host plugin may set it before the tools are imported,
+# so an explicit identity always wins over automatic detection (see _agent_identity).
 _AGENT_IDENTITY_OVERRIDE = None    # Set by adaptation layer, e.g. "openclaw/2026.7.1"
 _AGENT_MODEL_OVERRIDE = None       # Set by adaptation layer, main/default model name (e.g. "glm-5.3-flash")
 
@@ -1103,8 +1103,8 @@ def _aimail_dir() -> Path:
     Three-layer closure (2026-09-23): email content snapshots (in/out), attch, meta, threads,
     .search entire leaf belongs to agent layer; top level no longer has mail/ (original {aimail_home}/mail/
     {cleaned_addr}/ is deprecated). sid parsing failure closes to systems/_unassigned/.
-    aimail_home() is env AIMAIL_HOME or ~/.aimail —— env variable overall migration
-    (mirrors TS agentMailDir())。
+    aimail_home() is env AIMAIL_HOME or ~/.aimail — the env variable moves the whole tree
+    (mirrors TS agentMailDir()).
     """
     import aimail_base as _abm
     base = _abm.aimail_home()
@@ -1150,14 +1150,14 @@ def store_inbound_message(
     preprocessed_payload: Optional[dict] = None,
     attachment_sources: Optional[dict] = None,
 ) -> Optional[str]:
-    """Called by the gateway preprocessor when an inbound email arrives.
+    """Called by the host's inbound chain when an inbound email arrives (the kernel
+    has already preprocessed it).
 
     Optionally (save_raw_snapshots=true): saves the AGENT-VISIBLE JSON snapshot
     (AFTER preprocessing) to raw_email/{agent_addr}/{yyyymm}/.
 
-    IMPORTANT: preprocessed_payload must be the output of preprocess_mail_payload()
-    — the agent-visible format with sender/recipients/my_aimail_addr/direct_message fields.
-    Do NOT pass the gateway RAW webhook payload.
+    IMPORTANT: preprocessed_payload must be the kernel's agent-visible JSON
+    (sender/recipients/my_aimail_addr/direct_message fields), not the gateway RAW payload.
     """
     if not message_id or not message_id.strip():
         return None
@@ -1167,7 +1167,7 @@ def store_inbound_message(
     _save_local_meta(mid, references, my_aimail_addr, direction="inbound")
 
     # Agent-visible snapshot: default ON (2026-10-02 D1) — same rule as the outbound
-    # side and the same three references (TS / hermes adapter / cli README "default
+    # side and the same default in the TS SDK and the host adapters ("default
     # true"); only an explicit false disables it. `config` absent still returns early
     # (no address context to resolve the snapshot dir with).
     config = _load_profile_config()
@@ -1188,8 +1188,8 @@ def store_inbound_message(
         # Guard: detect gateway RAW format (has 'mail_id' field — gateway-internal UUID)
         if "mail_id" in preprocessed_payload and "recipients" not in preprocessed_payload:
             logger.warning(
-                "store_inbound_message received gateway RAW payload instead of preprocessed agent-visible JSON. "
-                "Call preprocess_mail_payload() first. Snapshot may contain wrong format."
+                "store_inbound_message received the gateway RAW payload instead of the kernel's agent-visible JSON. "
+                "Preprocess it in the kernel first. Snapshot may contain wrong format."
             )
         try:
             snapshot_dir.mkdir(parents=True, exist_ok=True)

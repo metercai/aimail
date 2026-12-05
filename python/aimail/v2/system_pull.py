@@ -39,7 +39,8 @@ def _ledger(name: str, **fields) -> str:
 
 
 class SystemPullHandle:
-    """Handle for one aggregate stream (shape mirrors the legacy ``AgentPullHandle``)."""
+    """Handle for one aggregate stream (shape mirrors the legacy per-address
+    handle, tssdk ``AgentPullHandle``)."""
 
     def __init__(self, agent_system_id: str, gateway_url: str, settings: dict) -> None:
         self.agent_system_id = agent_system_id
