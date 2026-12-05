@@ -15,6 +15,15 @@ HOST_RISK_ACCEPTED="owner 2026-11-25: openclaw 200=入队、无 run 查询；接
 OC_IMAGE="${OC_IMAGE:-aimail-host-openclaw:latest}"
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# s9's client #2: a second REAL process in the SAME container (its own client id — the kernel locks one
+# per process, C1.8). Same home ⇒ same binding; different process ⇒ real contention for the slot.
+slot_second_turn() {  # slot_second_turn <out>
+  local out="$1"
+  timeout 120 docker exec "l2oc-$$" bash -lc \
+    'export HOME=/app; openclaw agent --local --message "Reply with the single word: ready."' \
+    >"$out/s9_second.log" 2>&1 || true
+}
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"

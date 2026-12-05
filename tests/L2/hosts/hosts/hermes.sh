@@ -40,6 +40,15 @@ _hermes_bindings_count() {  # count from the evidence the container left behind
   cat "$1/bindings_count" 2>/dev/null || echo 0
 }
 
+# s9's client #2: a second REAL process in the SAME container (own client id, C1.8). Same home ⇒ same
+# binding, so the two processes genuinely contend for the mailbox slot.
+slot_second_turn() {  # slot_second_turn <out>
+  local out="$1"
+  timeout 120 docker exec "l2hermes-$$" bash -lc \
+    'export AIMAIL_HOME=/opt/data/.aimail HERMES_HOME=/opt/l2home; /opt/hermes/bin/hermes --yolo -z "Reply with the single word: ready."' \
+    >"$out/s9_second.log" 2>&1 || true
+}
+
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
