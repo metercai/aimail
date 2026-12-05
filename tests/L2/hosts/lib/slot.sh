@@ -15,6 +15,18 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   local out="$1" addr="$2" port="$3"
   local client="s9-$$-$RANDOM-$RANDOM"
 
+  # Precondition, checked before anything else: the live session must have armed the pull. Without
+  # `event: stream` in the product's own ledger there is no puller, so "no ack" would describe a
+  # delivery that never had a chance — the check must say that instead (measured 2026-12-05: dsh and
+  # pi both sent the probe into a session whose agentmail.log was empty).
+  local _w=0
+  while [ "$_w" -lt 30 ]; do ledger_has "$out/agentmail.log" stream && break; sleep 1; _w=$((_w + 1)); done
+  if ! ledger_has "$out/agentmail.log" stream; then
+    echo "slot_check: the live session never armed the pull (no event:stream in agentmail.log)" >>"$out/s9_inject.log"
+    printf '{"armed": false}\n' >"$out/s9_slot.json"
+    return 0
+  fi
+
   # Measurement mode (2026-12-01): instead of the single probe, run the three observations 附 C needs
   # (fan-out, ack ownership, reconnect replay) with several readers attached to this same live slot.
   if [ "${SLOT_EXPERIMENT:-0}" = "1" ]; then

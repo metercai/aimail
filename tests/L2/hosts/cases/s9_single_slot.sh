@@ -18,6 +18,12 @@ if [ ! -f "$_f" ]; then
   gap "S9 single slot — no s9_slot.json: the probe never ran (host hook or binding missing), C15 unproven"
   return 0 2>/dev/null || exit 0
 fi
+if grep -qa '"armed": false' "$_f" 2>/dev/null; then
+  # The live session never armed the pull, so nothing could have been delivered: say that instead of
+  # reporting a missing ack as if a puller had been there.
+  gap "S9 single slot — the live session never armed the pull (no event:stream in the product ledger), C15 was NOT exercised"
+  return 0 2>/dev/null || exit 0
+fi
 
 IFS='|' read -r _second_status _second_body _still_ok _probe_transport _pull_scope _in_before _in_after < <(python3 - "$_f" <<'PYJ'
 import json, sys
