@@ -325,7 +325,7 @@ export class MailHub {
       })
     }
     return {
-      mode: 'sse',
+      mode: 'stream',
       agentSystemId: this.agentSystemId,
       connected,
       streams: this.memberAddresses,

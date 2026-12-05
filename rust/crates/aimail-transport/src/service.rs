@@ -2230,7 +2230,9 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
         config.ping_timeout_ms = ping;
     }
     config.mode = match text_of("mode").as_str() {
-        "stream" => Mode::Stream,
+        // `sse` is the host-facing spelling of the stream mode (pi/dsh/openclaw report/ask for
+        // "sse"); the kernel owns the vocabulary, so the alias lives here instead of every SDK.
+        "stream" | "sse" => Mode::Stream,
         "poll" => Mode::Poll,
         _ => Mode::Auto,
     };
@@ -3735,5 +3737,14 @@ mod scenarios {
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
         assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
+    }
+
+    #[test]
+    fn config_json_accepts_the_host_sse_alias() {
+        let config = config_from_json(
+            &serde_json::json!({"base_url": "http://gw.test", "mode": "sse"}).to_string(),
+        )
+        .expect("config");
+        assert_eq!(config.mode, Mode::Stream);
     }
 }
