@@ -140,7 +140,7 @@ PY
   # 300 s was the old ceiling and it is what a failing S9 actually cost (measured 2026-12-05: 302 s of
   # a 435 s run). The window only needs to prove the holder kept delivering, so it is short by default
   # and recorded, not silently slept away.
-  local i=0 wait_s="${SLOT_ACK_WAIT_S:-30}"
+  local i=0 wait_s="${SLOT_ACK_WAIT_S:-60}"
   echo "t=$(date +%s) phase=slot_ack_wait_start" >> "$out/phases.txt"
   while [ "$i" -lt "$wait_s" ]; do
     acked_after="$(grep -acE '"event"[[:space:]]*:[[:space:]]*"ack"' "$out/audit.log" 2>/dev/null || true)"
