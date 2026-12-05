@@ -187,10 +187,10 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       --identity "$GW_SID" --system "$GW_SID" --addr "$addr" --sender "$_snd" \
       >>"$out/whitelist.json" 2>&1 || true
   done
+  echo "t=$(date +%s) phase=whitelist_done" >> "$out/phases.txt"
   grep -q '"ok": true' "$out/whitelist.json" || echo "whitelist failed: $(cat "$out/whitelist.json")" >>"$out/inject.log"
   python3 - "$addr" "$token" "$((GW_SMTP + 1))" <<'PY' >>"$out/inject.log" 2>&1
 import smtplib, sys
-  echo "t=$(date +%s) phase=whitelist_done" >> "$out/phases.txt"
 from email.message import EmailMessage
 addr, token, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr

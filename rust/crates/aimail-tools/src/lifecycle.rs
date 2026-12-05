@@ -466,6 +466,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                         json!({
                             "ts": host.now,
                             "src": "kernel",
+                            "success": false,
                             "event": "aimail-address-refused",
                             "action": "bind",
                             "reason": "second-address",
