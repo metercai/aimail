@@ -41,7 +41,7 @@ if [ "$_model" = "single" ]; then
 import glob, json, re, sys
 out = sys.argv[1]
 found = []
-for path in sorted(glob.glob(out + "/*.log")):
+for path in sorted(glob.glob(out + "/**/*.log", recursive=True)):
     try:
         text = open(path, encoding="utf-8", errors="replace").read()
     except Exception:

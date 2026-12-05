@@ -53,7 +53,10 @@ _ALL_HOSTS="dsh pi openclaw hermes deerflow"
 if [ "$QUICK" = 1 ]; then
   _STAGE_MAP="dsh:s1 s2 s3 s4 neg;pi:s1 s2 s3 s4 neg;openclaw:s1 s2 s3 s4 neg;hermes:s1 s2 s3 s4 neg;deerflow:s1 s2 s3 s4 neg"
 else
-  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s6 s7 s8 s9;pi:s1 s2 s3 s4 neg s6 s9;openclaw:s1 s2 s3 s4 neg s6 s8 s9;hermes:s1 s2 s3 s4 neg s6 s7 s8 s9;deerflow:s1 s2 s3 s4 neg s6 s7 s8 s9"
+  # s6/s7/s8 are gone (owner ruling 2026-12-04): the session mapping is defined by the SDK decision
+  # model plus the host's own callbacks, so a check that counts host-internal sessions re-judges a
+  # rule the contract no longer states. S1-S4, S9 and neg stay: they are the product surface.
+  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s9;pi:s1 s2 s3 s4 neg s9;openclaw:s1 s2 s3 s4 neg s9;hermes:s1 s2 s3 s4 neg s9;deerflow:s1 s2 s3 s4 neg s9"
 fi
 
 _hosts_for_run() {
