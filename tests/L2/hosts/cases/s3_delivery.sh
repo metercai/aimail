@@ -10,7 +10,10 @@
 set -uo pipefail
 CASE="S3 delivery"
 out="$1"
-audit="$out/audit.log"
+# The product's own file first: `agentmail.log` is what the SDK writes (pre-addr). `audit.log` was a
+# fixture-made copy of it; kept as a fallback only until the host scripts export the native name.
+audit="$out/agentmail.log"
+[ -f "$audit" ] || audit="$out/audit.log"
 
 # The probe is sent by the host adapter; wait for its own outcome line (fixture fact: did our SMTP
 # hand-off work?). A failed hand-off is a fixture GAP, never a product verdict.
