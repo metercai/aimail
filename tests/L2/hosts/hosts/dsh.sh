@@ -37,7 +37,7 @@ slot_kick() {
     URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
     [ -n "$URL" ] || { echo "slot_kick: no web url in the container"; exit 4; }
     printf "Check your AIMail mailbox now. If new mail arrives, read it and reply to the sender. Stay available and keep checking until this turn ends.\n" > /tmp/s9_prompt.txt
-    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=120 DSH_KEEPALIVE_TICKS=1 \
+    TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=120 DSH_KEEPALIVE_TICKS=1 \
       python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_prompt.txt
   '
 }
@@ -56,7 +56,7 @@ slot_kick_drain() {
     URL=$(cat /tmp/web2.log /tmp/web.log 2>/dev/null | grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" | tail -1)
     [ -n "$URL" ] || { echo "slot_kick_drain: no web url in the container"; exit 4; }
     printf "Check your AIMail mailbox now. A new mail may be waiting: read it and reply to the sender.\n" > /tmp/s9_drain.txt
-    DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=150 DSH_KEEPALIVE_TICKS=1 \
+    TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=150 DSH_KEEPALIVE_TICKS=1 \
       python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/s9_drain.txt
   '
 }
@@ -69,7 +69,7 @@ slot_second_turn() {  # slot_second_turn <out>
   [ -n "$url" ] || { printf 'no gateway_url in binding.json\n' >"$out/s9_second.log"; return 0; }
   printf 'Reply with the single word: ready.\n' >"$out/s9_second_prompt.txt"
   timeout 180 docker exec "l2dsh-$$" bash -lc \
-    "DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py '$url' /root/ws /out/s9_second_prompt.txt" \
+    "TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS=1 DSH_READ_SECS=90 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py '$url' /root/ws /out/s9_second_prompt.txt" \
     >"$out/s9_second.log" 2>&1 || true
 }
 
@@ -131,7 +131,7 @@ host_journey() {
         printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"unbind\",\"email\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH" >> /tmp/prompts.txt
         printf "If the binding for %s is still present, call aimail_address with exactly this JSON: {\"action\":\"unbind\",\"email\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH" "$AH" >> /tmp/prompts.txt
       fi
-      DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-100}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
+      TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-100}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
         python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/prompts.txt >/tmp/act.log 2>&1 || true
       # aggregate the per-turn snapshots
       python3 /opt/v2lib/dsh_state.py /out summarize > /out/journey_state 2>/dev/null || true
