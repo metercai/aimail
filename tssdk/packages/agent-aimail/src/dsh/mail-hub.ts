@@ -170,7 +170,18 @@ export class MailHub {
     // THIS AgentSystemId may supply the aggregate credential: a V1 key (no
     // ASID row at the gateway) would 403 the whole stream, and another
     // instance's binding must never be aggregated here.
-    const agentSystemId = await getAgentSystemId()
+    // The BINDING's agent_system_id is authoritative: it is the id the gateway registered the
+    // address under. The live `getAgentSystemId()` can drift across a host restart (measured
+    // 2026-12-06: the S1 process derived asid_585… from the dsh web profile, the restarted process
+    // fell back to asid_f7c97… from the OS home). Grouping by the live id then skipped the first
+    // address, the pull stream held the WRONG asid's slot, and the S9 second client on the
+    // binding's asid got 200. Prefer the active binding's id; fall back to the live derivation only
+    // when no V2 binding exists yet.
+    const liveAgentSystemId = await getAgentSystemId()
+    const firstV2 = bindings.find(
+      (b) => b.paused !== true && Boolean(b.api_key) && isV2AgentScopeBinding(b) && Boolean(b.agent_system_id),
+    )
+    const agentSystemId = firstV2?.agent_system_id ?? liveAgentSystemId
     this.agentSystemId = agentSystemId
     const v2ByGateway = new Map<string, AgentConfig[]>()
     const legacy: AgentConfig[] = []

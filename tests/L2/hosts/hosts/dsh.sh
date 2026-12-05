@@ -137,6 +137,10 @@ const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/core/tool-regi
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
 if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
+// The second address must join the FIRST address AgentSystemId group. The standalone node
+// process would otherwise derive the id from the OS home and write a different one (measured
+// 2026-12-06: first binding asid_585…, second asid_f7c97… → two slots, S9 probe 200).
+if (cfg && cfg.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = cfg.agent_system_id
 const r = await tool.handler({}, args)
 console.log(JSON.stringify(r))
 MJS
