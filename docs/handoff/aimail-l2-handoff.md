@@ -311,3 +311,38 @@ git 历史：`b2ec5ef0 fix(pull): rotate every 20 s so a delivery inserted mid-s
 是那一次）。内核迁移时按“网关只在开流时推信”的旧前提写回 20 s，而网关自 v1.0.19 已是事件驱动
 （`SSE-EVENT-DRIVEN`），这个前提不再成立。已改回 330 s（提交 `cf6efff2`），并把
 `pull_timing.json` 的 rotation 用例从 20 000 ms 移到 330 000 ms；`cargo xtask vectors` 273 全过。
+
+
+### 12.9 pull 生命周期共享 + SSE 超时修复（2026-12-06，goal round 1）
+
+**共享生命周期已落地**（提交 `0b5b2cf6`，推送）：`aimail_transport::pull_registry::PullRegistry`
+（binding-free，JSON-in/JSON-out，Send+Sync；new/configure/advance/feed/stop/stats/keys）。
+`configure` 是全量期望集 diff：新增才启动、移除才停止、**已存在永不重建**。napi（`aimail-node`）和
+pyo3（`aimail-py`）都是薄包装；tssdk `core/pull-supervisor.ts` 与 pysdk `v2/pull_supervisor.py` 是唯一
+driver；dsh/pi/openclaw/hermes/deerflow 共用。dsh `MailHub.reconcile` 按 key diff（只停移除、只启新增），
+hermes/deerflow 同样；旧的 `handles/stopAll` 生命周期删除。
+
+**dsh 的 31 s 重开流有两个叠加原因，都已修**：
+1. 宿主侧：dsh 的 `MailHub` 周期性 `reconcile` 先 `stopAll` 再重开（已改 diff；埋点确认重启后只有一个
+   hub/supervisor 实例，后续 reconcile 看到 `armed=[key]` 不再 arm）。
+2. **内核侧（真正根因）**：`HttpLink::open_stream` 把 `ping_timeout_ms`（30 s 读空闲预算）传给了
+   reqwest 的**整个请求（含 body）超时**，每 30 s 把健康 SSE 掐断 → 客户端主动重连（网关零 grace）→
+   探针可拿槽。修（`50567e22`）：请求总超时 = `STREAM_LIFE_MS`（330 s），`StreamResponse` 单独携带
+   idle，`read_chunk` 取 `min(剩余 life, idle)`；新增 `ChunkOutcome::Stalled`（映射 `PingTimeout`，
+   是失败不是 rotation）。修后 dsh 的流只在进程启动/重启时打开，31 s 重连消失。
+
+**S9 宿主探针（`L2_SLOT_SECOND=1`）实测**：
+- dsh 409（`occupied`，持有者 `fa7e…`）、pi 409、hermes 409；
+- openclaw 200：该轮 `S3` 正常但 `S9` 的 `first_still_ok=0`，且网关 `gateway_ready waited_s=240`
+  （适配器的 240 s 上限；镜像启动维护在并发下变慢），gateway 的 pull 在 S9 时未投递。属 openclaw
+  宿主/镜像时序，不是共享 core 的槽逻辑；待查 gateway 启动后的 pull arm。
+- deerflow 403 `anchor_mismatch`：探针只带了一个地址的 `X-Aimail-Anchor` claim，而网关要求该
+  AgentSystemId 下**每个**地址的 claim（多地址宿主）；属探针夹具限制，需让探针读全组 members。
+- 全量五台在 `L2_SLOT_SECOND=1` 下还被模型未派发拖红（dsh/pi/openclaw 的 S4 第二次 bind 只拿到 1 个
+  binding；openclaw S3 未进链），与生命周期无关；release 默认仍是 `L2_SLOT_SECOND=0`，C1.1 以网关级
+  `lease-conformance.sh` 为准（该表全 PASS）。
+
+**L0**：`PASS — all gates green`（含 py/node 绑定、99+6 transport、400 tssdk、297 pysdk、273 向量、
+freeze 7/7、core-boundary 新基线）。
+
+**仍未完成**：openclaw 的 gateway 启动后 pull 投递、deerflow 多地址探针 claim、五台一次全绿。
