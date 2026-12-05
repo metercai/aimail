@@ -179,12 +179,14 @@ PY
         pkill -f "openclaw gateway" 2>/dev/null; sleep 4
         setsid nohup openclaw gateway >/tmp/gw2.log 2>&1 &
         # A fixed sleep is wrong here: this image takes ~96s to finish its gateway startup
-        # (measured 2026-11-27: startup-maintenance total=96064ms), so 25s made the arming line
-        # look absent and S2/S3/S4-reconcile went RED for a host that arms fine. Wait for the
-        # plugin line itself, bounded.
+        # (measured 2026-11-27: startup-maintenance total=96064ms), and 317 s under a loaded
+        # five-host run (2026-12-06: startup.maintenance total=316990ms). The old 240 s ceiling
+        # wrote `ready` BEFORE the gateway armed, so S3 was delivered by the embedded agent and S9
+        # then probed a gateway pull that was not up (probe 200, first_still_ok=0). Wait for the
+        # actual pull arm, and allow 360 s for the slow startup.
         i=0; _gw_t0=$(date +%s)
-        while [ $i -lt 120 ]; do
-          grep -qaE "agent-aimail|aimail-pull" /tmp/gw2.log 2>/dev/null && break
+        while [ $i -lt 180 ]; do
+          grep -qaE "pull entry armed|agent-aimail|aimail-pull" /tmp/gw2.log 2>/dev/null && break
           i=$((i+1)); sleep 2
         done
         _ph gateway_ready "waited_s=$(( $(date +%s) - _gw_t0 ))"
