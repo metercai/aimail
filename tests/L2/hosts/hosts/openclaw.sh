@@ -218,6 +218,8 @@ PY
       mkdir -p /out/aimail-logs 2>/dev/null || true
       find /app/.aimail/systems -name 'agentmail.log' -exec cp {} /out/aimail-logs/ \; 2>/dev/null || true
       find /app/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null | tee -a /out/agentmail.log > /out/audit.log || true
+      # The second native file (pre-system): refusals and slot competition live here, and s9 reads it.
+      cat /app/.aimail/logs/aimail-*.log 2>/dev/null >> /out/aimail-system.log || true
       # The arming lines are written by the EMBEDDED agent turns (openclaw agent --local), not by
       # the gateway: measured 2026-11-27, rc held "[aimail-pull] system l2openc..." while gw2.log
       # did not exist. Grepping only the gateway logs made S2 flip green or red depending on which

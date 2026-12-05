@@ -59,6 +59,7 @@ host_journey() {
   if [ ! -f "$out/.audit-watch" ]; then
     : > "$out/.audit-watch"
     ( _w=0; while [ "$_w" -lt 900 ] && docker inspect "$name" >/dev/null 2>&1; do
+        docker exec "$name" bash -lc 'cat /app/.aimail/logs/aimail-*.log /root/.aimail/logs/aimail-*.log 2>/dev/null' 2>/dev/null | awk '!seen[$0]++' >> "$out/aimail-system.log" || true
         docker exec "$name" bash -lc 'find /app/.aimail /root/.aimail /opt/data/.aimail -name agentmail.log -exec cat {} +' 2>/dev/null | tee -a "$out/agentmail.log" > "$out/audit.log"
         sleep 3; _w=$((_w+3)); done ) >/dev/null 2>&1 &
   fi

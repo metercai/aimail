@@ -210,6 +210,8 @@ PY
       # Audit extract: the per-address SDK ledger, flattened so the cases can judge events
       # (ack/stream) from product logs instead of polling the gateway database.
       find /root/.aimail/systems -name agentmail.log -exec cat {} + 2>/dev/null | tee -a /out/agentmail.log > /out/audit.log || true
+      # The second native file (pre-system): refusals and slot competition live here, and s9 reads it.
+      cat /root/.aimail/logs/aimail-*.log 2>/dev/null >> /out/aimail-system.log || true
       tail -n 400 /tmp/web.log /tmp/web2.log > /out/host.log 2>/dev/null || true
       tail -n 300 /tmp/act.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1 &
