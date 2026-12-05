@@ -43,6 +43,15 @@ function definePluginEntry<T extends object & { configSchema?: unknown }>(entry:
 // 2026-11-25: all push-era / CLI-era switches are gone (no listener, no in-gateway route, no
 // `aimail` subcommand). A binding is created by an ACTIVATION CODE via `aimail_address`, and nothing
 // at startup can create one.
+// The pull service is a RESIDENT service: it belongs to the long-lived gateway, not to the
+// short-lived `openclaw agent --local` turn that only needs the tools. Arming it in the agent turn
+// created a SECOND client id on the same (AgentSystemId, Gateway); the gateway's probe then got 409
+// (`occupied`) and slept the 120 s poll lease, so S3/S9 never delivered (measured 2026-12-06:
+// step#1 was `idle 120000`). The agent turn still registers the 15 tools; it just must not own the
+// stream.
+const _hostArgv = process.argv.slice(1).join(' ').toLowerCase()
+const _embeddedAgentTurn = /\bagent\b/.test(_hostArgv) && !/\bgateway\b/.test(_hostArgv)
+
 const entry: OpenClawPluginDefinition = definePluginEntry({
   id: 'agent-aimail',
   name: 'AIMail',
@@ -182,7 +191,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // Binding comes from an ACTIVATION CODE (aimail_address bind), never from installing the plugin:
     // there is no eager default-agent bind any more (owner 2026-11-25: "no automatic default binding; every address needs an activation code").
     // What remains here is arming the pull entry for whatever bindings exist.
-    {
+    if (!_embeddedAgentTurn) {
       void (async () => {
         // Startup never creates a mailbox; an activation code does.
         // Pull entry: the push route is retired, so mail arrives by pulling the
@@ -217,6 +226,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // keeps every live group, so a new binding joins without stopping (and re-opening) a stream that
     // is already delivering.
     onBindingCreated(async () => {
+      if (_embeddedAgentTurn) return
       try {
         await startInboundPull(api, { log: (line: string) => console.error(line) })
       } catch { /* next restart retries */ }
