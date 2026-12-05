@@ -6,7 +6,6 @@
 #     -> restart (arm) -> wait for the injected mail to be acked.
 set -uo pipefail
 HOST_NAME=openclaw
-L2_LIVE_LOG="$out/host-live.log"   # where this host writes its own boot/armed log
 # Measured 2026-11-27: two binding files coexisted (b1=1, b2=2) under
 # /app/.aimail/systems/*/*/agentmail.json  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image — the multi-address layout. Declared explicitly so the
 # capability cannot be inherited from whichever host was sourced before this one.

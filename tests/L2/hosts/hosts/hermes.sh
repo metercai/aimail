@@ -26,7 +26,6 @@
 #   * BasePlatformAdapter.__init__(config, platform) / _mark_connected(*, listener_base).
 set -uo pipefail
 HOST_NAME=hermes
-L2_LIVE_LOG="$out/host-live.log"   # where this host writes its own boot/armed log
 HOST_ADDRESS_MODEL=single          # one profile = one address (contract §11.2)
 HOST_DELIVERY_CONFIRMATION=unconfirmed  # 附 E: pysdk 宿主，无落地确认；已实测 ack-未落地 ⇒ C17 仍受判
 HOST_SESSION_MODEL=deterministic-thread      # session id is derived from the thread root; a new id cannot occur

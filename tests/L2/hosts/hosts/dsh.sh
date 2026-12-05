@@ -12,7 +12,6 @@ HOST_DELIVERY_CONFIRMATION=probe      # 附 E: 会话注册表可查 + resume �
 # duration of that turn. C15's "第二个客户端 409" and "第一个不受影响" therefore cannot be observed
 # from outside a turn (measured 2026-12-01: pi's probe walked straight into a free slot, dsh refused
 # correctly but never acked the injected mail). The s9 case reads this instead of pretending either.
-L2_LIVE_LOG="$out/host-live.log"
 HOST_PULL_SCOPE=continuous   # MailHub.dispose() is the only stop: the arm lives with the process
 # dsh composes a profile tree (`mail tools: N`), which is what lets s1 judge "the plugin loaded".
 # No other host has that concept, so s1 asks for the declaration instead of assuming it everywhere.
