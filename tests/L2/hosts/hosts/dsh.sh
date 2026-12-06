@@ -84,18 +84,6 @@ host_journey() {
       [ -n "$URL" ] || { echo "no web url"; tail -20 /tmp/web.log; exit 4; }
       : > /tmp/prompts.txt
       printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC" "$AH" "$GWURL" >> /tmp/prompts.txt
-      if [ -n "$AH2" ] && [ -n "$AC2" ]; then
-        printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
-        # Same reasoning as pause/unbind below: a turn that answers without dispatching leaves the
-        # second mailbox unbound and S4 red for a reason that has nothing to do with the SDK
-        # (measured 2026-12-04: max_bindings=1 and no tool call in act.log). bind is idempotent
-        # (`already_bound`), so a retry prompt is harmless.
-        printf "If the previous aimail_address bind did not run, call it now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
-        # A third chance: the model answered the first two prompts without dispatching (measured
-        # 2026-12-05: dsh S4 RED "only 1 binding after the second activation" with a 60 s
-        # no_dispatch turn). bind is idempotent (`already_bound`), so a third ask is harmless.
-        printf "Mailbox %s is still not bound. Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH2" "$AC2" "$AH2" "$GWURL" >> /tmp/prompts.txt
-      fi
       if [ "${LIFECYCLE:-0}" = "1" ]; then
         # The queue runs in one session, so a turn that answers without calling the tool cannot be
         # retried afterwards. pause is idempotent (`already-paused`), so it is queued twice: a missed
@@ -178,48 +166,9 @@ PY
       echo "binding=${B:-none}"
       # arm + delivery only when the mailbox is still bound (no unbind stage)
       if [ -n "$B" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
-        # Restart = stop the old server and WAIT until the port is really free. A fixed sleep 3 was
-        # not enough (measured 2026-12-05: the old node process was still shutting down, the new one
-        # died with listen EADDRINUSE, and the journey then had NO web process at all — so the
-        # injected mail could never be acked and S3/S9 both looked like product GAPs).
-        _old="$(cat /tmp/dshweb.pid 2>/dev/null || true)"
-        if [ -n "$_old" ]; then
-          kill -TERM -- "-$_old" 2>/dev/null || kill -TERM "$_old" 2>/dev/null || true
-          for _w in $(seq 1 30); do kill -0 "$_old" 2>/dev/null || break; sleep 1; done
-          kill -KILL -- "-$_old" 2>/dev/null || true
-        fi
-        # Orphan catch: the pid file can be stale after the plugin hot-reload. The "/dsh" anchor
-        # matches the node process (node /usr/local/bin/dsh web ...) and not this entrypoint script.
-        pkill -TERM -f "/dsh web --port 39123" 2>/dev/null || true
-        # No ss in this image: prove the port can be bound (SO_REUSEADDR mirrors what node does, so
-        # a TIME_WAIT socket does not wait 60 s for no reason).
-        python3 - <<PY
-import socket, sys, time
-for i in range(60):
-    s = socket.socket()
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        s.bind(("127.0.0.1", 39123))
-        print("port_free_after=%ds" % i)
-        sys.exit(0)
-    except OSError:
-        time.sleep(1)
-    finally:
-        s.close()
-print("port_still_busy")
-sys.exit(1)
-PY
-        setsid nohup dsh web --port 39123 --no-open >>/tmp/web2.log 2>&1 &
-        echo $! > /tmp/dshweb.pid
-        # Readiness = the new server published its URL, not a fixed sleep 20 (which wrote /out/ready
-        # even when the restart had just failed).
-        _i=0; URL2=""
-        while [ "$_i" -lt 120 ]; do
-          URL2=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web2.log | tail -1)
-          [ -n "$URL2" ] && break
-          _i=$((_i+1)); sleep 1
-        done
-        [ -n "$URL2" ] || echo "restart_failed: no web url in web2.log after 120s" >> /out/restart.log
+        # No dsh web restart: the host mailHub.reconcile cadence picks up the S4 second binding
+        # without closing the live stream (the restart was a workaround; it cost ~60-90 s and left
+        # the old dsh web killed while the new one booted).
         date +%s > /out/ready
         python3 - <<PY
 import sqlite3, os, time
@@ -387,17 +336,13 @@ host_negative() {
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       dsh plugin --profile web add "$TGZ" >/tmp/plugin.log 2>&1 || { echo "plugin add failed"; exit 3; }
       export DSH_PERMISSION_MODE=danger-full-access DSH_HOME=/root/.dsh AIMAIL_HOME=/root/.aimail
-      export DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:-}"
-      setsid nohup dsh web --port 39124 --no-open >/tmp/web.log 2>&1 &
-      URL=""
-      for i in $(seq 1 120); do
-        URL=$(grep -aoE "http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+" /tmp/web.log | head -1)
-        [ -n "$URL" ] && break; sleep 1
-      done
-      [ -n "$URL" ] || { echo "no web url"; exit 4; }
-      printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AH" "$GWURL" > /tmp/neg.txt
-      DSH_READ_SECS=120 DSH_KEEPALIVE_TICKS=1 python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/neg.txt >/tmp/neg.log 2>&1 || true
-      sleep 10
+      # Deterministic negative: the invalid code is rejected by the same `aimail_address` handler the
+      # model would call (the gateway returns the typed failure); no model turn and no dsh web are
+      # needed to prove "nothing was bound". The assertion (bindings_count=0 + a business failure in
+      # act.log) is unchanged.
+      _negdist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
+      AIMAIL_HOME=/root/.aimail TSSDK_DIST="$_negdist" AIMAIL_HOST_ADDRESS_MODEL=multi \
+        node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
       ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
       tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1

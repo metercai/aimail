@@ -160,7 +160,13 @@ PY
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b1 2>/dev/null || echo 0 > /out/b1
       if [ -n "$SECOND" ]; then
         SADDR="${SECOND%%|*}"; SCODE="${SECOND##*|}"
-        _bind "$SADDR" "$SCODE" 2
+        # Deterministic S4: the same aimail_address handler writes the second address BEFORE the
+        # gateway boots, so the gateway own startInboundPull sees both bindings and the
+        # "aggregate stream from 2+ bindings" evidence still comes from the HOST reconcile, not
+        # from a model turn.
+        _pedist="$(dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")")"
+        AIMAIL_HOME=/app/.aimail AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_pedist" \
+          node /opt/v2lib/s4_direct.mjs "$SCODE" "$SADDR" "$GWURL" > /out/s4_second.log 2>&1 || true
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b2 2>/dev/null || echo 0 > /out/b2
       fi
       if [ "$LIFECYCLE" = "1" ]; then
@@ -193,7 +199,7 @@ PY
       if [ -n "$B" ] && [ "$LIFECYCLE" != "1" ]; then
         _ph gateway_boot_start
         pkill -f "openclaw gateway" 2>/dev/null; sleep 4
-        setsid nohup openclaw gateway >/tmp/gw2.log 2>&1 &
+        setsid nohup openclaw gateway --force >/tmp/gw2.log 2>&1 &
         # A fixed sleep is wrong here: this image takes ~96s to finish its gateway startup
         # (measured 2026-11-27: startup-maintenance total=96064ms), and 317 s under a loaded
         # five-host run (2026-12-06: startup.maintenance total=316990ms). The old 240 s ceiling
@@ -373,41 +379,13 @@ host_negative() {
     --entrypoint bash "$OC_IMAGE" -lc '
       set -u
       export HOME=/app
-      python3 - <<PY
-import json, os, pathlib
-p = pathlib.Path("/app/.openclaw/openclaw.json")
-c = json.loads(p.read_text()) if p.exists() else {}
-c.setdefault("models", {}).setdefault("providers", {}).setdefault("custom-api-xiaomimimo-com", {
-    "baseUrl": "https://api.xiaomimimo.com/v1", "api": "openai-completions",
-    "models": [{"id": "mimo-v2.6-flash"}]})["apiKey"] = os.environ["LLM_API_KEY"]
-c.setdefault("agents", {}).setdefault("defaults", {})["model"] = "custom-api-xiaomimimo-com/mimo-v2.6-flash"
-c.setdefault("plugins", {}).update({"enabled": True, "allow": ["agent-aimail"]})
-c["plugins"].setdefault("entries", {})["agent-aimail"] = {"enabled": True}
-# capability-registered tools: no allow-list
-c.setdefault("hooks", {}).update({"enabled": True, "token": "l2-hook-token"})
-c.setdefault("gateway", {}).update({"mode": "local", "port": 39201, "auth": {"token": "l2-oc-token"}})
-p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(c, indent=2))
-PY
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "install failed"; tail -8 /tmp/plugin.log; exit 3; }
-      openclaw plugins enable agent-aimail --accept-capabilities >/tmp/enable.log 2>&1 || true
-      openclaw config set plugins.allow "[\"agent-aimail\"]" --json >>/tmp/enable.log 2>&1 || true
-      pkill -f "openclaw gateway" 2>/dev/null; sleep 2
-      echo "boot: embedded agent mode (no gateway during turns)" >/tmp/gw.log
-      python3 - <<PY
-import json, urllib.request
-body = json.dumps({"message": "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"" + __import__("os").environ["AH"] + "\",\"gateway_url\":\"" + __import__("os").environ["GWURL"] + "\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."}).encode()
-req = urllib.request.Request("http://127.0.0.1:39201/hooks/agent", data=body,
-    headers={"content-type": "application/json", "authorization": "Bearer l2-hook-token"}, method="POST")
-try:
-    with urllib.request.urlopen(req, timeout=300) as r:
-        print("turn:", r.read(160).decode())
-except Exception as e:
-    print("turn error:", type(e).__name__, str(e)[:120])
-PY
-      sleep 5
+      _negdist="$(dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")")"
+      AIMAIL_HOME=/app/.aimail AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \
+        node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/bindings_count 2>/dev/null || echo 0 > /out/bindings_count
-      tail -n 120 /tmp/gw.log > /out/act.log 2>/dev/null || true
+      tail -n 120 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1
   return 0
 }

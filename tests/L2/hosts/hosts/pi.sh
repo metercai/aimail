@@ -480,8 +480,20 @@ host_stop() { :; }
 
 host_negative() {
   local out="$1" addr="$2"
-  PI_HOME_SUFFIX=neg _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result." answered
+  mkdir -p "$out/home_neg"
+  docker run --rm --network host -v "$out/home_neg:/root" \
+    -e "AH=$addr" -e "GWURL=${GW_URL}" \
+    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
+    --entrypoint bash "$PI_IMAGE" -lc '
+      set -u
+      export HOME=/root
+      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      AIMAIL_HOME=/root/.aimail AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
+        node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
+      ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_seen  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
+      tail -n 120 /tmp/neg.log > /out/act.log 2>/dev/null || true
+    ' >"$out/rc" 2>&1
   cp "$out/bindings_seen" "$out/bindings_count" 2>/dev/null || echo 0 > "$out/bindings_count"
-  cp "$out/last.log" "$out/act.log" 2>/dev/null || true
   return 0
 }

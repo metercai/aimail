@@ -29,6 +29,13 @@ export function agentHome(): string {
   return path.join(dshHome(), 'profiles', profile())
 }
 
+// The permanent host identity must not depend on plugin load order. `getAgentSystemId` reads
+// AIMAIL_AGENT_HOME before its cached/resolver state, and the tool graph can run the first
+// activation before the `apply` hooks install the resolver (measured 2026-12-06: the S1 activation
+// derived from the OS home while the later pull used the profile home, giving one host two
+// AgentSystemIds). Set the env seam at module load, which every import path and child process sees.
+if (!process.env.AIMAIL_AGENT_HOME) process.env.AIMAIL_AGENT_HOME = agentHome()
+
 export async function canonicalPath(p: string): Promise<string> {
   return await fs.realpath(p)
 }

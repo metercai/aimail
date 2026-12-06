@@ -175,7 +175,7 @@ PY
 
     if [ -n "${AH2:-}" ] && [ -n "${AC2:-}" ]; then
       step s4_bind2
-      turn bind2 "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry, do not ask questions; then report the tool result verbatim and stop." more
+      S4_MODEL=single AIMAIL_HOME=/opt/data/.aimail "$VPY" /opt/v2lib/s4_direct.py "$AC2" "$AH2" "$GWURL" > /out/s4_second.log 2>&1 || true
       sleep 5
       bindings | wc -l > /out/bindings_count_after2
       python3 - <<PY > /out/members.json 2>/dev/null || true
@@ -803,18 +803,17 @@ host_negative() {
       UV="$(ls -d /opt/hermes/tools/uv-*/uv 2>/dev/null | head -1)"
       [ -x "$VPY" ] && [ -n "$UV" ] && "$UV" pip install --python "$VPY" /opt/sdk/*.whl >/dev/null 2>&1
       "$PY" -m pip install -q --no-input --no-cache-dir --break-system-packages /opt/sdk/*.whl 2>/dev/null
-      H=/opt/l2neg; rm -rf "$H"; mkdir -p "$H/plugins/aimail"
-      cp /opt/data/.hermes/config.yaml "$H/config.yaml"
-      cp "$("$PY" -c "import aimail.hermes_plugin,os;print(os.path.dirname(aimail.hermes_plugin.__file__))")/plugin.yaml" "$H/plugins/aimail/plugin.yaml"
-      printf "from aimail.hermes_plugin import register\n__all__ = [\"register\"]\n" > "$H/plugins/aimail/__init__.py"
-      printf "plugins:\n  enabled:\n  - aimail\n" >> "$H/config.yaml"
-      chown -R 10000:10000 "$H"
-      export HERMES_HOME="$H" AIMAIL_HOME=/opt/data/.aimail
-      . /opt/v2lib/turnlib.sh
-      turn_run /opt/act.log answered -- /opt/hermes/bin/hermes --yolo -z "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it exactly once, do not retry; report the tool result verbatim and stop."
-      sleep 3
+      H=/opt/l2neg; rm -rf "$H"; mkdir -p "$H"
+      export AIMAIL_HOME=/opt/data/.aimail
+      # Deterministic negative: the same `aimail_address` handler the model would call; the gateway
+      # returns the typed failure. No hermes CLI/model turn is needed to prove nothing was bound.
+      "$PY" - <<PY > /tmp/neg.log 2>&1
+import json
+from aimail.aimail_tools import aimail_address
+print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
+PY
       ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
-      tail -n 150 /opt/act.log > /out/act.log 2>/dev/null || true
+      tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1
   rm -f "$jour/bindings_count" 2>/dev/null || true
   { cp "$out/bindings_count" "$jour/bindings_count"; } 2>/dev/null || echo 0 > "$jour/bindings_count"

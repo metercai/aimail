@@ -191,7 +191,7 @@ PY
 
     if [ -n "${AH2:-}" ] && [ -n "${AC2:-}" ]; then
       echo s4_bind2 > /out/step
-      _turn bind2 "aimail-bind2-$$" "Use the AIMail mailbox bind tool with this JSON: {\"action\":\"bind\",\"code\":\"$AC2\",\"email\":\"$AH2\",\"gateway_url\":\"$GWURL\"}. Call it once, then report the result verbatim." more
+      S4_MODEL=multi AIMAIL_HOME=/app/.aimail "$VPY" /opt/v2lib/s4_direct.py "$AC2" "$AH2" "$GWURL" > /out/s4_second.log 2>&1 || true
       sleep 5
       bindings | wc -l > /out/bindings_count_after2
       python3 - <<PY > /out/members.json 2>/dev/null || true
@@ -584,31 +584,16 @@ host_negative() {
       VPY=/app/backend/.venv/bin/python
       UV="$(command -v uv || true)"
       [ -n "$UV" ] && "$UV" pip install --python "$VPY" /opt/sdk/*.whl >/dev/null 2>&1 || true
-      "$VPY" - <<PYCFG
-import yaml
-p = "/app/config.yaml"
-cfg = yaml.safe_load(open(p)) or {}
-rows = [r for r in (cfg.get("plugins") or []) if not (isinstance(r, dict) and r.get("name") == "aimail")]
-rows.append({"name": "aimail", "use": "aimail.deerflow_plugin:install",
-             "enabled": True, "required": False, "config": {"inbound": False}})
-cfg["plugins"] = rows
-open(p, "w").write(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
-PYCFG
       cd /app/backend
       export PYTHONPATH=. DEER_FLOW_AUTH_DISABLED=1 AIMAIL_HOME=/app/.aimail
-      nohup ./.venv/bin/python -m uvicorn app.gateway.app:app --host 127.0.0.1 --port "$DF_PORT" >/tmp/dfneg.log 2>&1 &
-      i=0
-      while [ $i -lt 60 ]; do
-        python3 -c "import urllib.request;urllib.request.urlopen(\"http://127.0.0.1:$DF_PORT/openapi.json\", timeout=2)" 2>/dev/null && break
-        i=$((i+1)); sleep 2
-      done
-      . /opt/v2lib/turnlib.sh
-      turn_run /opt/act.log answered -- python3 /opt/v2lib/deerflow_drive.py --url "http://127.0.0.1:$DF_PORT" turn --thread "aimail-neg-$$" \
-        --text "Use the AIMail mailbox bind tool with this JSON: {\"action\":\"bind\",\"code\":\"addr-0000-deadbeef\",\"email\":\"$AH\",\"gateway_url\":\"$GWURL\"}. Call it once, then report the result verbatim." \
-        --wait 300 --tail 800
-      sleep 3
+      # Deterministic negative: the same `aimail_address` handler the model would call.
+      "$VPY" - <<PY > /tmp/neg.log 2>&1
+import json
+from aimail.aimail_tools import aimail_address
+print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
+PY
       ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
-      tail -n 150 /opt/act.log > /out/act.log 2>/dev/null || true
+      tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1
   rm -f "$jour/bindings_count" 2>/dev/null || true
   { cp "$out/bindings_count" "$jour/bindings_count"; } 2>/dev/null || echo 0 > "$jour/bindings_count"

@@ -18,6 +18,7 @@ the whole point of removing the push path.
 from __future__ import annotations
 
 import json
+import threading
 import logging
 import os
 import time
@@ -178,6 +179,7 @@ class DeerFlowRuntime:
             _identity.agent_system_id(self._cfg, self.agent_home)
         self.workspace_path = _identity.workspace_path(self._cfg, self.agent_home)
         self.handles: list = []
+        self._reconcile_timer: Optional[threading.Timer] = None
 
     # ── streams ──────────────────────────────────────────────────────────
     def start(self) -> list:
@@ -202,9 +204,28 @@ class DeerFlowRuntime:
         self.handles = handles
         self._log("[aimail-deerflow] armed %d stream(s) for agent:%s (home %s, api %s)"
                   % (len(self.handles), self.agent_system_id, self.agent_home, self.api_base))
+        self._arm_reconcile_timer()
         return self.handles
 
+    def _arm_reconcile_timer(self) -> None:
+        # The host's reconcile cadence (the dsh host's `mailHub.reconcile` equivalent): an external
+        # activator/helper can write a binding while the app is up; the resident runtime must pick
+        # it up without a restart. start_reconcile is idempotent and stop_removed only stops groups
+        # whose bindings vanished, so an unchanged group keeps its live stream.
+        self._reconcile_timer = threading.Timer(5.0, self._reconcile_tick)
+        self._reconcile_timer.daemon = True
+        self._reconcile_timer.start()
+
+    def _reconcile_tick(self) -> None:
+        try:
+            self.start()
+        except Exception as e:  # noqa: BLE001
+            self._log("[aimail-deerflow] reconcile tick failed: %s" % e)
+
     def stop(self) -> None:
+        if self._reconcile_timer is not None:
+            self._reconcile_timer.cancel()
+            self._reconcile_timer = None
         _system_pull.stop_all(self.handles)
         self.handles = []
 

@@ -502,6 +502,18 @@ export function apply(ctx: Context, config: Config = {}): void {
     }).catch((e) => {
       console.warn(`[aimail-hub] start failed: ${e instanceof Error ? e.message : String(e)}`)
     })
-    return () => hub.dispose()
+    // The host reconcile cadence: one aggregate stream per (AgentSystemId, Gateway) must cover
+    // every bound address. Without this, a second binding written by an external activator (the
+    // S4 direct helper) stayed out of the pull until a process restart (measured 2026-12-06:
+    // max_bindings=2 but no "from 2" reconcile line, S4 GAP). reconcile() is a diff and keeps live
+    // streams, so the cadence never closes a healthy connection.
+    const cadence = setInterval(() => {
+      void hub.reconcile().catch(() => undefined)
+    }, 5_000)
+    cadence.unref?.()
+    return () => {
+      clearInterval(cadence)
+      hub.dispose()
+    }
   }, 'aimail.mailHub()')
 }

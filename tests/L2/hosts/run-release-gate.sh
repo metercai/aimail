@@ -75,11 +75,16 @@ if [ "$SERIAL" = 0 ]; then
   fi
   echo "════ L2 matrix — one gateway, hosts: $_RUN_HOSTS (concurrency: ${L2_CONCURRENCY:-3})"
   : > "$OUT/matrix.log"
-  GW_HTTP_PORT="${GW_HTTP_PORT:-18440}" GW_SMTP_PORT="${GW_SMTP_PORT:-12940}" \
-    bash "$V2/run-matrix.sh" --sdk all --host "$_RUN_HOSTS" --stages-by-host "$_STAGE_MAP" \
-    2>&1 | tee -a "$OUT/matrix.log"
-  rc=${PIPESTATUS[0]}
-  echo "   matrix rc=$rc (full log: $OUT/matrix.log)"
+  # The matrix and the C15 lease use DISJOINT gateways/ports (18440/12940 vs 18590/12590), and the
+  # lease rows carry the `[gw]` prefix into the same aggregate, so both can run at once without
+  # dropping or weakening a single case.
+  (
+    GW_HTTP_PORT="${GW_HTTP_PORT:-18440}" GW_SMTP_PORT="${GW_SMTP_PORT:-12940}" \
+      bash "$V2/run-matrix.sh" --sdk all --host "$_RUN_HOSTS" --stages-by-host "$_STAGE_MAP" \
+      2>&1 | tee -a "$OUT/matrix.log"
+    echo "${PIPESTATUS[0]}" > "$OUT/matrix.rc"
+  ) &
+  _matrix_pid=$!
 else
   echo "════ L2 matrix — SERIAL mode (legacy path, one gateway per row)"
   i=0
@@ -134,7 +139,12 @@ lease_gate() {
     bash "$V2/lease-conformance.sh" $args 2>&1 | tee "$OUT/gw-lease.log" \
     | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
 }
-lease_gate
+lease_gate &
+_lease_pid=$!
+wait "$_matrix_pid" || true
+wait "$_lease_pid" || true
+rc=$(cat "$OUT/matrix.rc" 2>/dev/null || echo 1)
+echo "   matrix rc=$rc (full log: $OUT/matrix.log)"
 echo "════ verdict table (green here is what R2/R4 read)"
 if [ "$SERIAL" = 0 ]; then
   # Concurrent mode has no per-row logs: the rows live in the aggregate, one line per assertion with

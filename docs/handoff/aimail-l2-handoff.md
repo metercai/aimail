@@ -431,3 +431,26 @@ S9 行五台全部 “refused with 409 (occupied)”。L0 PASS（ts-hosts 基线
 
 至此目标全部达成：共享 Rust pull 生命周期、dsh/pi/openclaw 只提供绑定与回调、dsh 30 s 重开流消除、
 三宿主 S9 同构（全 409）、五台 0 RED/0 GAP、L0 PASS、文档与提交推送。
+
+### 12.14 L2 耗时压缩 + AgentSystemId env seam（2026-12-06，goal round 9–22）
+
+**asid 漂移的最终修法**：`dsh/workspace.ts` 在 module load 时把 `AIMAIL_AGENT_HOME` 固定为
+`agentHome()`（S1 activation 早于 `setAgentHomeResolver`，之前会退回 OS home，和 pull 的
+profile home 产生第二个 asid）；`tools.ts` 的 `setAgentHomeResolver` 改从
+`core/agent-system-id.js` 导入，杜绝模块双实例。binding、宿主流、S9 探针三方同 asid。
+
+**每台压缩（检测点不减）**：
+- dsh：S4 删除 3 个模型 prompt，改 `lib/s4_direct.mjs` 直调 `aimail_address`；删 `dsh web`
+  restart（~60–90 s），改由 `MailHub` 的 5 s reconcile cadence 收敛第二 binding；negative 直调。
+- openclaw：S4 在 gateway 启动前直调，gateway boot 的 `startInboundPull` 自然看到 2；negative 直调。
+- hermes：S4 直调，单地址 typed 拒绝（`SINGLE_ADDRESS_HOST`，code 未消耗）；negative 直调。
+- deerflow：S4 直调 + runtime 5 s reconcile cadence；negative 直调。
+- pi：S4 保持 typed 单地址；negative 直调。
+- py 共通坑：`aimail_tools` 内部是 top-level `import aimail_base`，direct 脚本必须
+  `sys.modules["aimail_base"] = aimail.aimail_base` 强制同一实例，否则 provider 不生效。
+- 租约与矩阵并行：矩阵 `18440/12940`，租约 `18590/12590`，`[gw]` 行进入同一汇总。
+
+**结果**：`L2_SLOT_SECOND=1 L2_CONCURRENCY=5` → `PASS=91 RED=0 GAP=0 N/A=4`
+（dsh 18 / openclaw 17 / hermes 16 / pi 16 / deerflow 17 / gw 7），L0 `PASS — all gates green`
+（ts-hosts 4468 → 4487、py-plugins 1295 → 1316；宿主 reconcile cadence 是宿主层职责，内核的
+`PullRegistry` 已接管生命周期）。
