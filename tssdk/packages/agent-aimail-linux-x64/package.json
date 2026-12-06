@@ -1,0 +1,23 @@
+{
+  "name": "agent-aimail-linux-x64",
+  "version": "0.6.2",
+  "description": "agent-aimail native kernel addon for linux-x64",
+  "license": "GPL-3.0-or-later",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/metercai/aimail.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

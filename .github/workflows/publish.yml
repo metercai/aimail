@@ -310,7 +310,11 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == 'true' && '1' || '0' }}
         run: |
           bash "$GITHUB_WORKSPACE/publish-npm.sh" \
-            packages/agent-aimail
+            packages/agent-aimail \
+            packages/agent-aimail-linux-x64 \
+            packages/agent-aimail-darwin-arm64 \
+            packages/agent-aimail-darwin-x64 \
+            packages/agent-aimail-win32-x64
 
   # PyPI (pysdk) — inlined, not a reusable workflow: PyPI's Trusted Publisher does not accept reusable
   # accept a reusable workflow as the binding object (warehouse#11096), and the Build Config URI in the certificate records the top-level caller
@@ -318,11 +322,33 @@ jobs:
   pypi-build:
     needs: [gate, version]
     if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
-    runs-on: ubuntu-latest
+    # One wheel per platform: the kernel is a native extension, so a single manylinux wheel would
+    # be an artifact no macOS/Windows host can import. Each matrix leg builds the wheel for its own
+    # OS/ARCH with `maturin build --target`, and the pypi job publishes all four plus the sdist.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            verify: 'true'
+          - platform: darwin-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            verify: 'false'
+          - platform: darwin-x64
+            os: macos-13
+            target: x86_64-apple-darwin
+            verify: 'false'
+          - platform: win32-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            verify: 'false'
+    runs-on: ${{ matrix.os }}
+    name: pypi-build (${{ matrix.platform }})
     permissions:
       contents: read   # audit D8: the build job only needs to read the repo (previously an undeclared default = overly broad permissions)
-    outputs:
-      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -380,19 +406,25 @@ jobs:
         # asserted `aimail/resources/skills` and the wheel did not contain it.
         run: bash tests/L0/stage-resources.sh
 
-      - name: 'Build wheel (maturin: pysdk/aimail/** + aimail/_core.abi3.so in ONE artifact)'
-        run: python3 -m maturin build --release --out dist/
+      - name: 'Build wheel for ${{ matrix.platform }} (maturin: pysdk/aimail/** + aimail/_core.abi3.so)'
+        run: python3 -m maturin build --release --target ${{ matrix.target }} --out dist/
 
-      - name: Build sdist (must be rebuildable without this checkout)
+      - name: Build sdist (linux leg only; must be rebuildable without this checkout)
+        if: matrix.platform == 'linux-x64'
         run: python3 -m maturin sdist --out dist/
 
-      - name: Upload wheel artifact
+      - name: Upload wheel artifact (${{ matrix.platform }})
         uses: actions/upload-artifact@v4
         with:
-          name: aimail-wheel
-          path: dist/agent_aimail-*.whl   # PEP 427: wheel file names use the normalized name (agent-aimail → agent_aimail)
+          name: aimail-wheel-${{ matrix.platform }}
+          path: |
+            dist/agent_aimail-*.whl   # PEP 427: wheel file names use the normalized name
+            dist/agent_aimail-*.tar.gz
 
-      - name: Release gate — tests/L0/artifacts/l2-verify-wheel.sh (clean-venv 3-layout smoke)
+      - name: Release gate — tests/L0/artifacts/l2-verify-wheel.sh (clean-venv smoke)
+        # The 3-layout smoke only makes sense on the runner matching the wheel's platform; the
+        # other legs are verified by the wheel's tag + L3 installing the released artifact.
+        if: matrix.verify == 'true'
         run: bash tests/L0/artifacts/l2-verify-wheel.sh
 
   pypi:
@@ -411,13 +443,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aimail-wheel
+          pattern: aimail-wheel-*
           path: dist/
+          merge-multiple: true
 
       - name: Skip if version already on PyPI (re-dispatch of same commit)
         id: skip
         env:
-          VER: ${{ needs.pypi-build.outputs.version }}
+          VER: ${{ needs.version.outputs.pysdk_version }}
         run: |
           if curl -fsS "https://pypi.org/pypi/agent-aimail/$VER/json" >/dev/null 2>&1; then
             echo "aimail $VER already published — nothing to do"

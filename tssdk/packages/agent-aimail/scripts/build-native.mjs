@@ -84,3 +84,23 @@ if (others.length) {
   process.exit(1)
 }
 process.stdout.write(`[build-native] ${source} -> dist/com/native/aimail_node.${triple}.node\n`)
+// Platform packages: each `agent-aimail-<os>-<arch>` ships the same addon under its own `dist/`,
+// so an install on that platform gets a binary without the optional dependency guessing. A leg
+// that built this triple writes the copy; legs that did not build it (different runner) leave the
+// platform package for its own leg's build step.
+{
+  const platformOf = {
+    'linux-x64-gnu': 'linux-x64',
+    'linux-arm64-gnu': 'linux-arm64',
+    'darwin-arm64': 'darwin-arm64',
+    'darwin-x64': 'darwin-x64',
+    'win32-x64-msvc': 'win32-x64',
+  }[triple]
+  if (platformOf) {
+    const dest = join(pkgDir, '..', `agent-aimail-${platformOf}`, 'dist', 'com', 'native')
+    mkdirSync(dest, { recursive: true })
+    copyFileSync(target, join(dest, `aimail_node.${triple}.node`))
+    process.stdout.write(`[build-native] ${target} -> ../agent-aimail-${platformOf}/dist/com/native/\n`)
+  }
+}
+
