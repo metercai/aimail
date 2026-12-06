@@ -54,7 +54,7 @@ grep -aE "^\[[a-z]+\] (RED|GAP)" /tmp/l2-run.log
 
 | 类别 | 内容 |
 |---|---|
-| 决策模型 | `tssdk/.../core/mapping.ts`（97 行）+ `python/aimail/v2/mapping.py`（58 行）同形：direct → followup → anchor-moved → new → last → no-session-reachable，各 6 条文量 |
+| 决策模型 | `tssdk/.../core/mapping.ts`（97 行）+ `pysdk/aimail/com/mapping.py`（58 行）同形：direct → followup → anchor-moved → new → last → no-session-reachable，各 6 条文量 |
 | 宿主钩子 | pi（单地址，兜底 `last-fallback`，成功即返回 id/随机 token）、openclaw（多地址，sessionKey 含地址，可 resume 可 create）；dsh 已有等价链（`deliverTo` / `deliverFresh` / `allowCreate`） |
 | 投递根因修复 | claim 双重哈希（403 `anchor_mismatch`）、ts `home` 指错目录（每封 skip）、skip 后死循环（`Step::Idle`）。效果：deerflow 13/1/4 → 26/0/1，pi 11/2/3 → 17/0/2 |
 | SSE | 去掉 20 s 客户端自轮换，`STREAM_LIFE_MS` 330 s（网关 `life_s=300` 先关），线级测试钉住 |
@@ -150,7 +150,7 @@ dsh 17 / pi 15 / openclaw 16 / hermes 15 / deerflow 16 / gw 7
 4. **读不存在的路径恒为 0 ⇒ 假阴性**（曾据此错误结论「网关单槽位失效」）。判定前先确认文件存在，否则写 `unknown`。
 5. **不要伪造 client id**（违反不变量 3），手编 id 等于伪造进程，测不出任何东西。
 6. **不要默认用「第二个真实进程」测槽位** —— 它会抢走 slot，第一进程必然停止投递；需显式 `L2_SLOT_SECOND=1`。
-7. **改 `.so` / `.node` 后必须重建再跑**：`cd rust && cargo build -p aimail-py -p aimail-node && cp target/debug/lib_core.so ../python/aimail/_core.abi3.so && cd ../tssdk && pnpm build`；否则跑的是旧内核（曾据此误判 S9）。
+7. **改 `.so` / `.node` 后必须重建再跑**：`cd rust && cargo build -p aimail-py -p aimail-node && cp target/debug/lib_core.so ../pysdk/aimail/_core.abi3.so && cd ../tssdk && pnpm build`；否则跑的是旧内核（曾据此误判 S9）。
 8. **杀跑测必须按进程组**：`kill -KILL -- -<pgid>`，并清容器；只看父进程会留下 `run-matrix.sh` / `smtp_sink.py` 孤儿继续跑。
 9. **端口会被残留占住**：用 `run-with-ports.sh`，不要手写固定端口。
 10. **`phases.txt` 只有 `turn_*` 时先别改代码** —— 先确认该阶段是否真的被执行（`_pi_delivery` 曾整段没进来）。
@@ -160,7 +160,7 @@ dsh 17 / pi 15 / openclaw 16 / hermes 15 / deerflow 16 / gw 7
 ## 9. 仓库状态
 
 - HEAD：`4cc78aa3`（夹具）+ `b100d89c`（L0/store）；本文档提交另计；工作树应保持干净
-- **不要提交**：`handoff.md`（根目录临时文件）、`python/aimail/resources/`、`tests/evidence/l2/*`（跑测产物）
+- **不要提交**：`handoff.md`（根目录临时文件）、`pysdk/aimail/resources/`、`tests/evidence/l2/*`（跑测产物）
 - 提交前必须 `bash tests/L0/run.sh` → `PASS — all gates green`（用 `grep -c` 校验，`grep -q "PASS"` 会漏掉 "FAIL"）
 - `check-core-boundary` 近两次因 mapping 搬进 SDK 上抬，理由已写进对应提交；删 `aimail-route` 时必须降回
 - 未完成的重构：删 `aimail-route`、`DeliveryRoute` 改事实字段、ABI 1.20
@@ -318,7 +318,7 @@ git 历史：`b2ec5ef0 fix(pull): rotate every 20 s so a delivery inserted mid-s
 **共享生命周期已落地**（提交 `0b5b2cf6`，推送）：`aimail_transport::pull_registry::PullRegistry`
 （binding-free，JSON-in/JSON-out，Send+Sync；new/configure/advance/feed/stop/stats/keys）。
 `configure` 是全量期望集 diff：新增才启动、移除才停止、**已存在永不重建**。napi（`aimail-node`）和
-pyo3（`aimail-py`）都是薄包装；tssdk `core/pull-supervisor.ts` 与 pysdk `v2/pull_supervisor.py` 是唯一
+pyo3（`aimail-py`）都是薄包装；tssdk `core/pull-supervisor.ts` 与 pysdk `com/pull_supervisor.py` 是唯一
 driver；dsh/pi/openclaw/hermes/deerflow 共用。dsh `MailHub.reconcile` 按 key diff（只停移除、只启新增），
 hermes/deerflow 同样；旧的 `handles/stopAll` 生命周期删除。
 

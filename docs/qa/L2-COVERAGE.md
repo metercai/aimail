@@ -95,7 +95,7 @@ bind 的 typed 结果，而不是指望模型把 JSON 抄进日志。
 - 第一版探针打的是 `/api/v1/admin/pending/stream`，网关回 **410 `pull_scope_retired`** —— 那个端点已退役，
   现行传输是 `POST /api/v1/agent-system/pending/stream`，且必须带 `X-Agent-System-Id` 与
   `X-Aimail-Anchor`（`email;sha256(anchor)`）。已按 SDK 的现行实现改正。
-  （顺带发现 `aimail_tools.py::PULL_STREAM_PATH` 仍写着退役端点；`v2/pull_client.py` 显式传了正确路径，
+  （顺带发现 `aimail_tools.py::PULL_STREAM_PATH` 仍写着退役端点；`com/pull_client.py` 显式传了正确路径，
   所以**投递路径不受影响**，但这是个会误导人的陈旧默认值，记为后续清理项。）
 - `lib/slot.sh::slot_check` 在**旅程内部**执行（watcher 与容器在 stage 判定时都已消失）：先探针，再注入一封，
   再有界等待一次新 ack。

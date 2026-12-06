@@ -31,7 +31,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
+sys.path.insert(0, os.path.join(REPO, "pysdk", "aimail"))
 
 STREAM_PATH = "/api/v1/agent-system/pending/stream"
 ACK_PATH = "/api/v1/agent-system/pending/ack"

@@ -32,13 +32,13 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, "python/aimail")  # same convention as the other L0 py suites (repo root CWD)
+sys.path.insert(0, "pysdk/aimail")  # same convention as the other L0 py suites (repo root CWD)
 
 from aimail.com import aimail_base  # noqa: E402
-import _contract_generated as gen  # noqa: E402
-from aimail.com.v2 import agent_system_id as v2_asid  # noqa: E402
-from aimail.com.v2 import anchor as v2_anchor  # noqa: E402
-from aimail.com.v2 import thread as v2_thread  # noqa: E402
+from aimail.com import _contract_generated as gen  # noqa: E402
+from aimail.com import agent_system_id as v2_asid  # noqa: E402
+from aimail.com import anchor as v2_anchor  # noqa: E402
+from aimail.com import thread as v2_thread  # noqa: E402
 
 _REPO = Path(__file__).resolve().parents[3]
 _VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
@@ -46,7 +46,7 @@ _VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
 #: Vector files this suite recomputes with the shipped Python.
 COVERED = {
     "hmac_v1.json": "v1 API signature (aimail_base.compute_api_signature)",
-    "ident.json": "anchor/thread identity (v2/anchor.py, v2/thread.py, v2/agent_system_id.py)",
+    "ident.json": "anchor/thread identity (com/anchor.py, com/thread.py, com/agent_system_id.py)",
     "did_constants.json": "mail-layer wire constants (_contract_generated.py from aimail-contract)",
     "preprocess_enrich.json": (
         "the pure enrichment core (aimail_base.parse_aimail_persona / _recipients_text / "
@@ -58,7 +58,7 @@ COVERED = {
 #: Printed on every run so the gap stays visible; never silently dropped.
 DECLARED_GAPS = {
     "tools.json": (
-        "L5: the 15 tool semantics still live in python/aimail/tools/aimail_tools.py; the Python side "
+        "L5: the 15 tool semantics still live in pysdk/aimail/tools/aimail_tools.py; the Python side "
         "recomputes them here once R5-L5 moves the semantics behind the kernel"
     ),
     "pull_timing.json": (

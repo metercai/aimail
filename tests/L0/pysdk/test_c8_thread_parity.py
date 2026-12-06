@@ -3,7 +3,7 @@
 
 C8 is a PRODUCT CONTRACT requirement (docs/aimail-host-sse-contract-v2.md §16 C8 / §9:
 "同 thread 复用 Session，新 thread 新 Session，空间 = 绑定的宿主空间"). Both SDKs implement it
-(tssdk runtime/session-router.ts, pysdk v2/thread.py) and both only had their own private
+(tssdk runtime/session-router.ts, pysdk com/thread.py) and both only had their own private
 unit expectations — a change on one side could silently break parity.
 
 This test reads tests/L0/contract/c8-thread-vectors.json, the single source of these cases, so the two
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from aimail.com.v2 import thread
+from aimail.com import thread
 
 REPO = Path(__file__).resolve().parents[3]
 VECTORS = json.loads((REPO / "tests/L0/contract/c8-thread-vectors.json").read_text())

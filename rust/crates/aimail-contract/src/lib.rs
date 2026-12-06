@@ -7,7 +7,7 @@
 //! kernel, the gateway and the four frontends must agree on byte for byte.
 //!
 //! OWNS: the tool spec (`tool-spec.json`, M1.9). The 15 tool definitions used to live in
-//! `python/aimail/tool-spec.json` and were projected by hand into four registration surfaces;
+//! `pysdk/aimail/tool-spec.json` and were projected by hand into four registration surfaces;
 //! the file now sits here and is embedded at compile time, so the Python copy is generated
 //! (`cargo xtask gen`) exactly like the naming shim, and the TypeScript codegen reads the
 //! generated copy — one text, one place to edit.
@@ -120,7 +120,7 @@ pub mod codes {
 
 /// The naming surface: four values, nothing else (contract §7.3 / §14).
 ///
-/// These moved here in M1.3 from `python/aimail/aimail_contract.py`, which used to be the source
+/// These moved here in M1.3 from `pysdk/aimail/aimail_contract.py`, which used to be the source
 /// and the TypeScript file a hand-maintained mirror. Both sides now import a shim generated from
 /// these constants (`cargo xtask gen`), and the L0 gate compares the shims — so "written once"
 /// is a mechanical property rather than a convention two files agree to honour.

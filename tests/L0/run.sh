@@ -117,7 +117,7 @@ fi
 #                        must reach 0 as that layer is absorbed, and `--update` refuses an increase
 #                        (locking in a regression is how the first M1 was signed off early).
 _cc_rc=0
-python3 tools/check-carrier.py --check || _cc_rc=$?
+python3 tests/L0/contract/check-carrier.py --check || _cc_rc=$?
 if [ "$_cc_rc" -ne 0 ]; then
   echo "[L0] FAIL: carrier ratchet rc=$_cc_rc (1=regression, 2=cannot-judge; fail-closed)"
   exit 1
@@ -181,12 +181,12 @@ fi
 # Core runtime modules: strict (no unused/undefined). Deploy-time patch
 # v2 runtime modules: strict (no unused/undefined). The whole v1 push/CLI surface (hermes adapter,
 # install.py, sdk_ops.py, deer-flow adapter, hosts registry) was retired on 2026-11-25.
-python3 -m pyflakes python/aimail/com/aimail_base.py python/aimail/tools/aimail_board.py python/aimail/tools/aimail_tools.py \
-  python/aimail/tools/aimail_mcp_server.py python/aimail/tools/aimail_agent.py python/aimail/com/aimail_contract.py \
-  python/aimail/com/_ffi.py \
-  python/aimail/com/v2/*.py python/aimail/hosts/hermes_plugin/*.py python/aimail/hosts/deerflow_plugin/*.py 2>/dev/null \
+python3 -m pyflakes pysdk/aimail/com/aimail_base.py pysdk/aimail/tools/aimail_board.py pysdk/aimail/tools/aimail_tools.py \
+  pysdk/aimail/tools/aimail_mcp_server.py pysdk/aimail/tools/aimail_agent.py pysdk/aimail/com/aimail_contract.py \
+  pysdk/aimail/com/_ffi.py \
+  pysdk/aimail/com/*.py pysdk/aimail/hosts/hermes_plugin/*.py pysdk/aimail/hosts/deerflow_plugin/*.py 2>/dev/null \
   || { echo "[L0] FAIL: pyflakes (core)"; exit 1; }
-for f in $(find python/aimail -name '*.py' -not -path '*__pycache__*'); do
+for f in $(find pysdk/aimail -name '*.py' -not -path '*__pycache__*'); do
   python3 -m py_compile "$f" || { echo "[L0] FAIL: py_compile $f"; exit 1; }
 done
 
@@ -206,7 +206,7 @@ echo "[L0] pytest scope: all $(ls tests/L0/pysdk/test_*.py | wc -l) suite(s) blo
 _par=""
 python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto"
 [ -n "$_par" ] || echo "[L0] pytest-xdist not installed — running serially (slower, same verdict)"
-PYTHONPATH="$PWD/python${PYTHONPATH:+:$PYTHONPATH}" python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
+PYTHONPATH="$PWD/pysdk${PYTHONPATH:+:$PYTHONPATH}" python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
 _pytest_rc=${PIPESTATUS[0]}
 [ "$_pytest_rc" -eq 0 ] || { echo "[L0] FAIL: pytest rc=$_pytest_rc"; exit 1; }
 
@@ -233,7 +233,7 @@ done
 echo "[L0] orphan-artifact guard: all lib/dist artifacts have corresponding src"
 
 # generated code (tool-spec.ts) must never be tracked — the canonical source is
-# rust/crates/aimail-contract/tool-spec.json (M1.9; the Python copy in python/aimail/ is
+# rust/crates/aimail-contract/tool-spec.json (M1.9; the Python copy in pysdk/aimail/ is
 # generated from it by `cargo xtask gen`), and the package copy is produced at
 # build/prepack time exactly like the staged resources/. A tracked copy would drift.
 tracked_gen=$(git ls-files "tssdk/packages/agent-aimail/src/generated" | wc -l)

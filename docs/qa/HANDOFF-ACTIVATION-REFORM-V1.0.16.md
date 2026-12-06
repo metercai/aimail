@@ -38,7 +38,7 @@
 
 ### 契约影响（测试侧已同步）
 - `/api/v1/public/email-verify/send` 与 `/check` **必须带 `name`**（缺 name → 400）。
-- 已更新夹具：`tests/host-acceptance/v2/lib/gw.py`、`tests/l3/dsh-v2.sh`、`tests/l3/journey-pi.sh`（都用提交时同一个 name）。
+- 已更新夹具：`tests/host-acceptance/com/lib/gw.py`、`tests/l3/dsh-v2.sh`、`tests/l3/journey-pi.sh`（都用提交时同一个 name）。
 
 ---
 

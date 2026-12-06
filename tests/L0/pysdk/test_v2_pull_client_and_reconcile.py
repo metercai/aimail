@@ -12,9 +12,9 @@ import pytest
 
 from aimail.com import aimail_base as base
 from aimail.tools import aimail_tools as tools
-from aimail.com.v2 import binding as binding_mod
-from aimail.com.v2 import pull_client as pull_client_mod
-from aimail.com.v2 import system_pull as system_pull_mod
+from aimail.com import binding as binding_mod
+from aimail.com import pull_client as pull_client_mod
+from aimail.com import system_pull as system_pull_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
 
 ASID = "asid_0123456789abcdef0123456789abcdef"
@@ -22,7 +22,7 @@ ASID = "asid_0123456789abcdef0123456789abcdef"
 
 def _cfg(**over):
     """A binding as the ACTIVATION chain writes it (provenance stamp included) — see
-    tests/L0/python/aimail/test_binding_provenance.py for the refusal rule this fixture satisfies."""
+    tests/L0/pysdk/aimail/test_binding_provenance.py for the refusal rule this fixture satisfies."""
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
@@ -124,7 +124,7 @@ def _seed(tmp_path, monkeypatch, cfgs):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     for cfg in cfgs:
         base.save_agent_config(str(cfg["email"]).split("@")[0], cfg, cfg["system_id"])
-        # activation records the anchor relation next to the binding (python/aimail/v2/anchor.py);
+        # activation records the anchor relation next to the binding (pysdk/aimail/com/anchor.py);
         # without it the binding is refused at arming — which is the point of the rule.
         
 

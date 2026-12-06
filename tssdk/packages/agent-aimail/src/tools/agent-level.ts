@@ -4,7 +4,7 @@
  * The prompt-driven path needs three things a host must not hand-roll: the
  * agent-level toolset, the skill file, and the pull loop that feeds the host's
  * inbound processing. They live here so every TypeScript host calls the same,
- * tested code. Python counterpart: `python/aimail/aimail_agent.py`.
+ * tested code. Python counterpart: `pysdk/aimail/aimail_agent.py`.
  *
  * Board tools ARE part of the toolset: an address-code mailbox can be a board
  * MEMBER — the invite mail carries its token and the inbound chain stores it

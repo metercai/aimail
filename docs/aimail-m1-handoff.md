@@ -10,7 +10,7 @@
 
 ## 背景（30 秒）
 
-M1 的实质是"**载体替换**"：契约行为由 `rust/` 唯一实现，`python/aimail` 与 `tssdk` 只剩业务对接
+M1 的实质是"**载体替换**"：契约行为由 `rust/` 唯一实现，`pysdk/aimail` 与 `tssdk` 只剩业务对接
 （宿主生命周期、会话写入、模型交互、配置读取、取消映射）。当前状态是：内核 crate 大体齐了，
 但**5 个面的行为仍在 py/ts 各自实现**，另有 **3 个面连内核实现都缺**（HTTP 客户端、binding 存储、
 富化管线与编排、pull 驱动）。台账曾把 M1.5–M1.9 勾成完成，根因是"出口标准比执行标准宽"——这点已在文档里修正。
@@ -67,7 +67,7 @@ python3 -c "import json;d=json.load(open('tests/evidence/l2/c15-slot/published-v
 
 - **契约字面值棘轮会咬文档**：新写的 Markdown 里不要出现端点路径、头名、binding 文件名等契约字面值
   （跑 `python3 tests/L0/contract/check-contract-single-source.py` 验证）。
-- **不要提交** `python/aimail/resources/`：它是 maturin 打包用的生成物，`.gitignore` 说明里写着"永不被提交"，
+- **不要提交** `pysdk/aimail/resources/`：它是 maturin 打包用的生成物，`.gitignore` 说明里写着"永不被提交"，
   提交了会让契约单源门禁 fail-closed。
 - **L0 目前不构建 `_core`**：R4 之前任何 FFI 改动都无法在 L0 验证——这是设计好的顺序，不要试图跳过 R4 直接接线。
 - **py 侧回调**：内核线程 `allow_threads` 后回调；回调内禁止再入内核（会死锁）。

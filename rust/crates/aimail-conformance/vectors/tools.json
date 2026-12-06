@@ -1,6 +1,6 @@
 {
-  "why": "M1.9 byte-compatibility for the mail tools: every `expected` below was produced by the SHIPPED Python (python/aimail/aimail_tools.py + aimail_board.py) before the Rust port, and a drift changes what a user's tool call does — a wrong board path, a silently clamped search, a summary refused with the wrong code. Regenerate with rust/crates/aimail-tools/scripts/gen-vectors.py; cases whose value depends on the clock or on randomness are fed a fixed value rather than skipped.",
-  "generated_by": "python/aimail/aimail_tools.py + python/aimail/aimail_board.py",
+  "why": "M1.9 byte-compatibility for the mail tools: every `expected` below was produced by the SHIPPED Python (pysdk/aimail/aimail_tools.py + aimail_board.py) before the Rust port, and a drift changes what a user's tool call does — a wrong board path, a silently clamped search, a summary refused with the wrong code. Regenerate with rust/crates/aimail-tools/scripts/gen-vectors.py; cases whose value depends on the clock or on randomness are fed a fixed value rather than skipped.",
+  "generated_by": "pysdk/aimail/aimail_tools.py + pysdk/aimail/aimail_board.py",
   "cases": [
     {
       "kind": "sanitize_message_id",

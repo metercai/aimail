@@ -180,7 +180,7 @@ jobs:
               if do_sdk:
                   py_new = bump_ver(py_old, bump)
                   sub("pyproject.toml", r'^version = ".*"', f'version = "{py_new}"', "pyproject version")
-                  sub("python/aimail/__init__.py", r'__version__ = ".*"', f'__version__ = "{py_new}"', "pysdk __version__")
+                  sub("pysdk/aimail/__init__.py", r'__version__ = ".*"', f'__version__ = "{py_new}"', "pysdk __version__")
                   npm_new = bump_ver(npm_old, bump)
                   sub("tssdk/packages/agent-aimail/package.json", r'"version": ".*"', f'"version": "{npm_new}"', "npm package version")
                   # L0 pins the release coordinate on purpose (a bump must be deliberate). The bump
@@ -336,7 +336,7 @@ jobs:
         id: check
         run: |
           py_ver=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          init_ver=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('python/aimail/__init__.py').read()).group(1))")
+          init_ver=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('pysdk/aimail/__init__.py').read()).group(1))")
           echo "pyproject=$py_ver  __init__=$init_ver"
           [ "$py_ver" = "$init_ver" ] || { echo "VERSION MISMATCH — bump both before publishing"; exit 1; }
           echo "version=$py_ver" >> "$GITHUB_OUTPUT"
@@ -353,11 +353,11 @@ jobs:
           # 2026-11-25, and the v2 plugins install with no runtime dependencies at all.
           python3 -m pip install --quiet pytest==9.1.1 pyflakes==3.4.0
           # pyflakes over the v2 runtime only — the v1 push/CLI surface is gone.
-          python3 -m pyflakes python/aimail/aimail_base.py python/aimail/aimail_board.py python/aimail/aimail_tools.py \
-            python/aimail/aimail_mcp_server.py python/aimail/aimail_agent.py python/aimail/aimail_contract.py \
-            python/aimail/_ffi.py \
-            python/aimail/v2/*.py python/aimail/hermes_plugin/*.py python/aimail/deerflow_plugin/*.py || exit 1
-          for f in $(find python/aimail -name '*.py' -not -path '*__pycache__*'); do
+          python3 -m pyflakes pysdk/aimail/aimail_base.py pysdk/aimail/aimail_board.py pysdk/aimail/aimail_tools.py \
+            pysdk/aimail/aimail_mcp_server.py pysdk/aimail/aimail_agent.py pysdk/aimail/aimail_contract.py \
+            pysdk/aimail/_ffi.py \
+            pysdk/aimail/com/*.py pysdk/aimail/hermes_plugin/*.py pysdk/aimail/deerflow_plugin/*.py || exit 1
+          for f in $(find pysdk/aimail -name '*.py' -not -path '*__pycache__*'); do
             python3 -m py_compile "$f" || exit 1
           done
 
@@ -373,14 +373,14 @@ jobs:
           toolchain: 1.98.1
 
       - name: Stage package resources (maturin packages whatever sits under python-source)
-        # `python/aimail/resources/` is a staged copy of the canonical repo-root `resources/`
+        # `pysdk/aimail/resources/` is a staged copy of the canonical repo-root `resources/`
         # (skills + board), gitignored and produced by the same stager the npm package uses.
         # Without this step the wheel builds fine and ships NO skills — a clean checkout, which
         # is every CI runner, has nothing to package. Found by the first dry-run: the verifier
         # asserted `aimail/resources/skills` and the wheel did not contain it.
         run: bash tests/L0/stage-resources.sh
 
-      - name: 'Build wheel (maturin: python/aimail/** + aimail/_core.abi3.so in ONE artifact)'
+      - name: 'Build wheel (maturin: pysdk/aimail/** + aimail/_core.abi3.so in ONE artifact)'
         run: python3 -m maturin build --release --out dist/
 
       - name: Build sdist (must be rebuildable without this checkout)

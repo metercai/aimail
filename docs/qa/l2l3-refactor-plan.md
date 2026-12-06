@@ -45,11 +45,11 @@ dsh / pi / openclaw（同构 tssdk）三宿主全绿；旧的 push/CLI/webhook �
 | `tests/sdk/release/` | tarball/wheel 发布件抽查 | 有用 | 归入 L3 前置步骤 |
 | `tests/agent-env/`（pins/docker/llm-config/set-llm-key） | 环境唯一真源 | **有用，保留并扩展** | 新增 `GATEWAY_VERSION`/`GATEWAY_SHA256` |
 | `tests/host-acceptance/harness.mjs` | **fake host context** 直调 SDK | 误用为 L2 | **降级**为 L1.5「SDK 直调负例」，不再计入 L2 |
-| `tests/host-acceptance/run-l2-local-gateway.sh`、`run-l2-two-gateways.sh`、`two-gateway-harness.mjs` | 网关侧隔离/聚合断言 | 部分有用 | 抽出网关侧 case，迁入 `v2/lib` |
+| `tests/host-acceptance/run-l2-local-gateway.sh`、`run-l2-two-gateways.sh`、`two-gateway-harness.mjs` | 网关侧隔离/聚合断言 | 部分有用 | 抽出网关侧 case，迁入 `com/lib` |
 | `tests/host-acceptance/run-l2-fixture.sh` | 旧 push 夹具 | **无用** | 删除 |
 | `tests/host-acceptance/run-m6-a34-pi.sh` | 一次性 pi 手测 | **无用** | 删除 |
 | `tests/host-acceptance/run-pi-l2-activation.sh`、`run-openclaw-l2-activation.sh`、`run-real-host-arming.sh`、`run-l2-dsh-real-host.sh` | 真实宿主碎片（B3/B4 期间产物） | 有用但零散 | **合并**为三个宿主适配器 |
-| `tests/host-acceptance/run-v2-release-gate.sh` | 现有 V2 总门禁（含 fake-host L2） | 结构可用、口径要改 | 重写为 `v2/run-matrix.sh` |
+| `tests/host-acceptance/run-v2-release-gate.sh` | 现有 V2 总门禁（含 fake-host L2） | 结构可用、口径要改 | 重写为 `com/run-matrix.sh` |
 | `tests/host-acceptance/HANDOFF-SSE-*.md` | 过程交接 | 历史价值 | 归档 `tests/host-acceptance/archive/` |
 | `tests/host-acceptance/HANDOFF-V2-QA-FINDINGS.md` | 当前 QA 结论真源 | **有用** | 保留（B1–B5 判定链） |
 | `tests/l3/run-l3.sh` | L3 六段式，含 hermes/dsh/pi 分支 + 取 `releases/latest` | 逻辑有用、**未钉版** | 拆 `run-v2.sh` / `run-legacy.sh`，钉版 + evidence |
@@ -89,7 +89,7 @@ legacy  hermes×4 / deerflow                   （执行但标红，不计结论
 ```
 
 **归属原则**
-- L2/L3 的**单一真源在 aimail 仓**（`tests/host-acceptance/v2/`、`tests/l3/`）；
+- L2/L3 的**单一真源在 aimail 仓**（`tests/host-acceptance/com/`、`tests/l3/`）；
   advanced 仓只保留 advanced 域测试；不得再出现两套宿主夹具。
 - 环境与版本唯一真源：`tests/agent-env/pins.env`（新增 gateway 钉版）。
 
@@ -100,7 +100,7 @@ legacy  hermes×4 / deerflow                   （执行但标红，不计结论
 ### 3.1 目录结构
 
 ```
-tests/host-acceptance/v2/
+tests/host-acceptance/com/
   VERSION                      # 夹具版本（语义化，变更需评审）
   lib/fixture.sh               # 起停 gateway+sink、/apply 公开取码、白名单、入站投递、清理
   lib/assert.sh                # 断言原语 + 结果口径（PASS/RED/GAP/SKIP_LEGACY）
@@ -234,7 +234,7 @@ SKIP_LEGACY   hermes/deerflow（未迁移 pysdk），打印但不计结论
 | LLM 抖动导致 turn 无响应 | 断言只比对 token 与 `llm_ms>0`；超时分级（120s/240s/300s 按宿主） |
 | 镜像构建慢 / 依赖漂移 | pnpm 预热 + 镜像 digest 固定；L2 用开发构建但记录 sha |
 | 删除误伤 | P0 出 `git rm --dry-run` 清单，逐项签字；删除与迁移分两个 commit |
-| 与开发并行改动冲突 | 夹具全部新增在 `v2/` 目录；旧文件只删除不原地改；分阶段 PR |
+| 与开发并行改动冲突 | 夹具全部新增在 `com/` 目录；旧文件只删除不原地改；分阶段 PR |
 
 ---
 

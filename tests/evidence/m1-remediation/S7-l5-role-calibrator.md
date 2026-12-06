@@ -29,8 +29,8 @@
 | `rust/crates/aimail-tools/src/calibrator.rs` | `WELCOME_PATH`、`welcome_body()`、`not_activated()`、`envelope()` + 3 个单测 |
 | `rust/bindings/aimail-py/src/lib.rs` | `tool_role_calibrator(base_url, api_key, identity, anchor="", timeout_ms=30_000)`，`py.allow_threads` 里发请求（D1 的 GIL 教训） |
 | `rust/bindings/aimail-node/src/lib.rs` | 同名导出，`AsyncTask`（libuv 线程），与 py 完全相同的一份 JSON |
-| `python/aimail/aimail_tools.py` | `role_calibrator()` 只剩读 config + 一次 `_ffi.tool_role_calibrator(...)` |
-| `python/aimail/_ffi.py` | 一行包装 |
+| `pysdk/aimail/aimail_tools.py` | `role_calibrator()` 只剩读 config + 一次 `_ffi.tool_role_calibrator(...)` |
+| `pysdk/aimail/_ffi.py` | 一行包装 |
 | `tests/L0/pysdk/test_role_calibrator.py`、`test_identity_header_contract.py` | 断言从「补丁 `_GatewayClient`」改为「补丁 `_ffi.tool_role_calibrator`」——那才是现在的接缝 |
 
 ABI 由 1.14 抬到 **1.15**（加法导出，minor）；`xtask::freeze` 的 `FFI_EXPORTS` 37 → **38**，

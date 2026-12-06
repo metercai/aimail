@@ -156,9 +156,9 @@ cd /home/ubuntu/aimail-gateway && cargo test --lib && cargo clippy --all-targets
 cd /home/ubuntu/aimail-advanced && cargo test email_notify
 
 # L2（已发布 pin）
-bash tests/host-acceptance/v2/run-matrix.sh --host all --stages "s1 s2 s3"
-bash tests/host-acceptance/v2/run-matrix.sh --host all --stages "s4 neg"
-bash tests/host-acceptance/v2/run-matrix.sh --host all --stages "s5"
+bash tests/host-acceptance/com/run-matrix.sh --host all --stages "s1 s2 s3"
+bash tests/host-acceptance/com/run-matrix.sh --host all --stages "s4 neg"
+bash tests/host-acceptance/com/run-matrix.sh --host all --stages "s5"
 
 # L3（verifier-only，published artifacts）
 bash tests/l3/run-v2.sh

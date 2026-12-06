@@ -36,27 +36,27 @@ RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
     (
         "http-client",
         re.compile(r"\b(urllib|import requests|from requests|fetch\(|EventSource|node:https)"),
-        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("pysdk/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "adapters must not build their own HTTP/SSE client (aimail-transport owns it)",
     ),
     (
         "signing",
         re.compile(r"\b(hmac\.|createHmac|sha256|Signer\b)"),
-        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("pysdk/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "adapters must not compute contract signatures/hashes (aimail-protocol owns them)",
     ),
     (
         "routing",
         re.compile(r"\b(in_reply_to|references)\b\s*[:=]"),
-        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("pysdk/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "routing priority is aimail-route's decision, not an adapter's",
     ),
 ]
 
 # Directories whose size is capped (design §8.3). Globs are repo-relative.
 GROUPS: list[tuple[str, tuple[str, ...], int]] = [
-    ("py-core", ("python/aimail/com/**/*.py", "python/aimail/tools/**/*.py"), 1200),
-    ("py-plugins", ("python/aimail/hosts/**/*.py",), 1000),
+    ("py-core", ("pysdk/aimail/com/**/*.py", "pysdk/aimail/tools/**/*.py"), 1200),
+    ("py-plugins", ("pysdk/aimail/hosts/**/*.py",), 1000),
     ("ts-core", ("tssdk/packages/agent-aimail/src/com/**/*.ts", "tssdk/packages/agent-aimail/src/tools/**/*.ts"), 1000),
     ("ts-runtime", ("tssdk/packages/agent-aimail/src/com/runtime/**/*.ts",), 300),
     ("ts-hosts", (
@@ -140,7 +140,7 @@ def main(argv: list[str]) -> int:
     targets = "--targets" in argv
     show_diff = "--show-diff" in argv
 
-    if not (repo / "python").is_dir() or not (repo / "tssdk").is_dir():
+    if not (repo / "pysdk").is_dir() or not (repo / "tssdk").is_dir():
         print(f"[boundary] CANNOT JUDGE: {repo} is not an aimail checkout", file=sys.stderr)
         return 2
     try:

@@ -3,7 +3,7 @@
 日期：2026-11-24
 交接方：开发（PI-Desktop / tssdk+pysdk 轨道）
 接收方：质检 / verifier
-范围：`docs/aimail-host-sse-contract-v2.md`（v2.3）+ `tests/host-acceptance/v2/`（L2 夹具）+ 两处产品字段
+范围：`docs/aimail-host-sse-contract-v2.md`（v2.3）+ `tests/host-acceptance/com/`（L2 夹具）+ 两处产品字段
 
 > **本文用途**：本轮按 owner 口径把契约的 §9（入站映射）与 §11（单/多地址判定）重写了，并同步改了部分夹具。
 > 剩下两条义务（C16/C17）缺宿主钩子，只能由质检继续。本文给出：现在真实状态、续做步骤（可直接执行）、
@@ -51,7 +51,7 @@ C16       无夹具（需要跨锚点场景），**未证明**
 
 新增验收项：**C16 锚点隔离 / C17 降级 / C18 判定可解释**（§16 表）。
 
-### 1.3 夹具（`tests/host-acceptance/v2/`）
+### 1.3 夹具（`tests/host-acceptance/com/`）
 
 | 文件 | 改动 | 影响 |
 |---|---|---|
@@ -99,7 +99,7 @@ C16       无夹具（需要跨锚点场景），**未证明**
 3. 跑：
 
 ```bash
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh --stages "s1 s4 s6 s7"
+bash tests/host-acceptance/com/run-matrix.sh --host dsh --stages "s1 s4 s6 s7"
 ```
 
 **判读**：`s7` 四条全 PASS = C17 成立；`acked=false` 或 `used==deleted` = **RED**（产品没有降级，会把
@@ -132,13 +132,13 @@ owner 的审批回信永久挂住）；没有 `s7_gone.json` = GAP（钩子没�
 
 ```bash
 # 三次独立旅程，别合并（见 GATE.md "Journey scoping"）
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh       --stages "s1 s2 s3 s4 s6"
-bash tests/host-acceptance/v2/run-matrix.sh --host openclaw  --stages "s1 s2 s3 s4 s6"
-bash tests/host-acceptance/v2/run-matrix.sh --host pi        --stages "s1 s2 s3 s4"
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh       --stages "s5"
+bash tests/host-acceptance/com/run-matrix.sh --host dsh       --stages "s1 s2 s3 s4 s6"
+bash tests/host-acceptance/com/run-matrix.sh --host openclaw  --stages "s1 s2 s3 s4 s6"
+bash tests/host-acceptance/com/run-matrix.sh --host pi        --stages "s1 s2 s3 s4"
+bash tests/host-acceptance/com/run-matrix.sh --host dsh       --stages "s5"
 # pysdk 两宿主（gated,不是 skipped）
-bash tests/host-acceptance/v2/run-matrix.sh --host hermes   --stages "s1 s2 s3 s4 neg" --sdk py
-bash tests/host-acceptance/v2/run-matrix.sh --host deerflow --stages "s1 s2 s3 s4 neg" --sdk py
+bash tests/host-acceptance/com/run-matrix.sh --host hermes   --stages "s1 s2 s3 s4 neg" --sdk py
+bash tests/host-acceptance/com/run-matrix.sh --host deerflow --stages "s1 s2 s3 s4 neg" --sdk py
 ```
 
 **必须满足**：`RED=0` 且 `GAP=0`（`SKIP_LEGACY=0`）。
@@ -184,7 +184,7 @@ bash tests/host-acceptance/v2/run-matrix.sh --host deerflow --stages "s1 s2 s3 s
 ### 4.4 发版顺序建议
 
 1. 提交本轮工作树改动。当前未跟踪的 `dist-piplug/`（质检已产出的 `aimail.pi-desktop-0.2.1.piplug` + sha256）、
-   `evidence/`、`tests/host-acceptance/v2/lib/racp_probe.mjs` 三个**不要**混进产品提交（前两个是工件/证据，
+   `evidence/`、`tests/host-acceptance/com/lib/racp_probe.mjs` 三个**不要**混进产品提交（前两个是工件/证据，
    第三个属探测工具，按质检自己的节奏收）；
 2. 打 tag → 质检出 `.piplug` 工件 + sha256；
 3. L0 → L2（§3 的 P3）→ 全绿后 owner 触发 npm/PyPI；
@@ -344,6 +344,6 @@ S 宿主"入站进当前会话"的实际落地。
 ## 7. 阅读顺序
 
 1. `docs/aimail-host-sse-contract-v2.md` §9（三条边）、§11（三层判定）、§16（C1–C18）
-2. `tests/host-acceptance/v2/GATE.md`（stage map + 已知项 `S7-HOOK-1/2`）
-3. `tests/host-acceptance/v2/cases/{s4_multiaddr,s6_threading,s7_session_gone}.sh`
+2. `tests/host-acceptance/com/GATE.md`（stage map + 已知项 `S7-HOOK-1/2`）
+3. `tests/host-acceptance/com/cases/{s4_multiaddr,s6_threading,s7_session_gone}.sh`
 4. `tssdk/packages/aimail-desktop-plugin/README.md`（打包约束与已知边界）

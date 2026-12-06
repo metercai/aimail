@@ -1,6 +1,6 @@
 //! The pull loop's two decisions: what interval to run at, and whether a failure is fatal.
 //!
-//! Transcribed from `python/aimail/v2/system_pull.py`'s `_run`. The loop itself is I/O (threads,
+//! Transcribed from `pysdk/aimail/com/system_pull.py`'s `_run`. The loop itself is I/O (threads,
 //! sleeps, sockets); what is worth transcribing into the kernel is the judgement around it, because
 //! both judgements show up as evidence lines that L2 asserts on.
 //!

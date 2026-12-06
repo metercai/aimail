@@ -102,7 +102,7 @@ def point_thread_at_foreign_anchor(aimail_home: str, foreign: str, wait_s: float
         return hits
 
     # pysdk keeps the same fact in its own edge record ({aimail_dir}/anchor/<xx>/<hash>.json,
-    # v2/thread.py): one anchor per thread root. Same setup, different layout — the driver must not
+    # com/thread.py): one anchor per thread root. Same setup, different layout — the driver must not
     # assume one SDK's file shape (that assumption is what left deerflow's C16 unprovable).
     # FIRST the KERNEL's edge file — the one it actually reads (`ThreadLedger::thread_edge_path`:
     # `<address>/anchor/<xx>/<sha256(root)>.json`, a sibling of `mail/`, NOT under it). The globs

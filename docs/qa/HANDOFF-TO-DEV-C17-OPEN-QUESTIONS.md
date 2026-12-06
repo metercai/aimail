@@ -21,7 +21,7 @@
 cd /home/ubuntu/aimail && set -a && . /home/ubuntu/.hermes/profiles/verifier/.env && set +a
 export LLM_API_KEY="$XIAOMI_API_KEY"
 GW_HTTP_PORT=18448 GW_SMTP_PORT=12948 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
 ```
 
 ### v6 实测输出（原文）

@@ -190,7 +190,7 @@ transcript。把它当 ack 依据，就等于把"我们记了账"当成"对方�
 
 - deerflow：已按 `runtime.py` 落地（与 ts 侧 dsh 同形：投递后回读，失败即 raise ⇒ 不 ack）；
 - hermes：`_bridge.deliver` 只有 `bool(event._gateway_accepted)`；按 A 口径它就是"宿主已接管"，不是落地 ⇒ 保持 `unconfirmed`；
-- pysdk 的 `v2/` 路由（`binding.py`/`thread.py`）本轮未改：它只决定投给哪个 chat/thread，不参与 ack 判定。
+- pysdk 的 `com/` 路由（`binding.py`/`thread.py`）本轮未改：它只决定投给哪个 chat/thread，不参与 ack 判定。
   按 owner 的裁定（无公开 API 即接受风险），**不需要**为 hermes 造文件级探针，因此"pysdk 同构"收敛为：
   deerflow 已具备回读（与 ts 侧同形），hermes 记 `RISK-ACCEPTED`，不再有未决项。
 
@@ -258,7 +258,7 @@ npx vitest run test/dsh/inbound-session-gone.test.ts   # 7 passed
 **给质检的重跑命令**（新构建）：
 
 ```bash
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
+bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
 # 期望：s7 四条 PASS
 # 容器内证据：grep -o '"event":"dispatch".*"reason":"[a-z-]*"' /root/.aimail/systems/*/*/agentmail.log | tail -5
 ```
@@ -282,7 +282,7 @@ bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 
 1. **鉴权不会把我们挡在外面**：`get_run` 带 `@require_permission("runs","read", owner_check=True)`，
    但认证入口 `_authenticate → get_optional_user_from_request` 在 `DEER_FLOW_AUTH_DISABLED=1` 时给的是
    合成 `admin` 用户（`auth_disabled.get_auth_disabled_user()`），而夹具在起 uvicorn 时正导出了
-   `DEER_FLOW_AUTH_DISABLED=1`（`tests/host-acceptance/v2/hosts/deerflow.sh:89/217/447`）。同一套装饰器
+   `DEER_FLOW_AUTH_DISABLED=1`（`tests/host-acceptance/com/hosts/deerflow.sh:89/217/447`）。同一套装饰器
    也守着我们早已在用的 `POST /runs`（`require_permission("runs","create", require_existing=True)`）——
    既然投递能成，回读同权。**若某部署开了鉴权**，我们的 POST 会先拿到 401/403 而 raise，与回读无关；
    那种情况下回读的 401/403 已被算作 `landing-unverified`，不会把信卡死。

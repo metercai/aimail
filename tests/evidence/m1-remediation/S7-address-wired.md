@@ -27,7 +27,7 @@
 
 ## 4. 为什么 L5 仍是 1
 
-`python/aimail/aimail_tools.py::aimail_address` 仍被判为「实现」而非胶水：它的函数体除一次内核调用外，还在 `added` 分支里做两件宿主动作（`_fire_binding_created` + `set_agent_context`），语句数超过胶水阈值（≤6）。这是**真实的宿主适配**（不是第二份契约），所以按门禁的 fail-closed 方向如实计数，不再靠改写代码去迎合阈值。若要把这 1 降到 0，需要把两个 hook 收成一个 `on_binding_added(doc)` 单调用 —— 记录为待办，不与本轮混做。
+`pysdk/aimail/aimail_tools.py::aimail_address` 仍被判为「实现」而非胶水：它的函数体除一次内核调用外，还在 `added` 分支里做两件宿主动作（`_fire_binding_created` + `set_agent_context`），语句数超过胶水阈值（≤6）。这是**真实的宿主适配**（不是第二份契约），所以按门禁的 fail-closed 方向如实计数，不再靠改写代码去迎合阈值。若要把这 1 降到 0，需要把两个 hook 收成一个 `on_binding_added(doc)` 单调用 —— 记录为待办，不与本轮混做。
 
 ## 5. 判据
 

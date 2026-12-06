@@ -4,7 +4,7 @@
 # The sink is the test double for the manager's mailbox: the gateway relays every external-domain
 # message (approvals for manager@…) into it. With a session-owned sink every agent shares one spool,
 # which is safe ONLY because each journey reads it by filtering its own address
-# (`spool_wait <email>` in dsh-v2/journey-*), never by position and never by truncating it.
+# (`spool_wait <email>` in dsh-com/journey-*), never by position and never by truncating it.
 set -uo pipefail
 
 l3_sink_start() {  # l3_sink_start <port> <spool> <log>

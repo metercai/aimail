@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0, "python/aimail")
+sys.path.insert(0, "pysdk/aimail")
 
 from aimail.com import aimail_base as base  # noqa: E402
 

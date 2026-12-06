@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """check-contract-single-source.py — AIMail agent-side contract "no drift" gate (L0).
 
-Single source of truth = the Python constant module ``python/aimail/aimail_contract.py`` (the naming surface is
+Single source of truth = the Python constant module ``pysdk/aimail/aimail_contract.py`` (the naming surface is
 four values; the release wheel has no repository around it, so a JSON "manifest" could only ever be a
 mirror with no consumer — it was deleted 2026-11-28 together with the contract/ directory). The prose
 statement lives in docs/aimail-host-sse-contract-v2.md. This script implements four rules:
@@ -61,7 +61,7 @@ REQUIRED_KEYS = (
 
 # ── Whitelist (files where literals are allowed; paths relative to repo root) ──────────────────────────────
 TS_CONTRACT = "tssdk/packages/agent-aimail/src/com/contract.ts"
-PY_CONTRACT = "python/aimail/com/aimail_contract.py"
+PY_CONTRACT = "pysdk/aimail/com/aimail_contract.py"
 BASELINE_REL = "tests/L0/contract/contract-literal-baseline.json"
 GATE_DIR = "tests/L0/contract/"          # The gate's own directory (including baseline) is whitelisted as a whole
 # Run artifacts, not documentation: an evidence log quotes whatever the host printed

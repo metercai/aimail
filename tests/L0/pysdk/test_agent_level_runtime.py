@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, "python/aimail")  # repo pysdk wins over any cli/ shadow
+sys.path.insert(0, "pysdk/aimail")  # repo pysdk wins over any cli/ shadow
 
 from aimail.tools import aimail_agent as A  # noqa: E402
 from aimail.com import aimail_base as base  # noqa: E402

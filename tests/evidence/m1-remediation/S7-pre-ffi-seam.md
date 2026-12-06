@@ -8,8 +8,8 @@
 ...                                                                      [100%]
 3 passed in 0.04s
 --- 2) staged 产物（gitignore）
-   -rwxr-xr-x 58171704 python/aimail/_core.abi3.so
-   .gitignore:48:python/aimail/_core.abi3.so	python/aimail/_core.abi3.so
+   -rwxr-xr-x 58171704 pysdk/aimail/_core.abi3.so
+   .gitignore:48:pysdk/aimail/_core.abi3.so	pysdk/aimail/_core.abi3.so
 --- 3) 全 pytest（含新套件）仍然全绿
 ...........                                                              [100%]
 443 passed in 47.02s

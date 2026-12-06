@@ -22,8 +22,8 @@ from aimail.hosts.deerflow_plugin import identity as identity_mod
 from aimail.hosts.deerflow_plugin import tools as tools_mod
 from aimail.hosts.deerflow_plugin import runtime
 from aimail.hosts.deerflow_plugin.runtime import DeerFlowRuntime, render_inbound
-from aimail.com.v2 import binding as binding_mod
-from aimail.com.v2 import thread as thread_mod
+from aimail.com import binding as binding_mod
+from aimail.com import thread as thread_mod
 
 
 # ── fake host API ───────────────────────────────────────────────────────────────

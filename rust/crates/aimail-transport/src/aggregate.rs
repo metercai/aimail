@@ -1,6 +1,6 @@
 //! Aggregate wiring: the three endpoints and the header are one decision, never three.
 //!
-//! Transcribed from `python/aimail/v2/pull_client.py`'s `is_aggregate_client`. The shipped comment
+//! Transcribed from `pysdk/aimail/com/pull_client.py`'s `is_aggregate_client`. The shipped comment
 //! says why this is a gate rather than a convention: *"the gateway authorizes the AgentSystemId
 //! per request, so a client that sets it on only one endpoint is broken by construction"*.
 //!

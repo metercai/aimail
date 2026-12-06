@@ -4,7 +4,7 @@
 //! against, so "deterministic" is not a preference: a drifting derivation moves a user's mail
 //! into a new session after an upgrade.
 //!
-//! The algorithms were **transcribed from the shipped Python** (`python/aimail/v2/*.py`), byte for
+//! The algorithms were **transcribed from the shipped Python** (`pysdk/aimail/com/*.py`), byte for
 //! byte, including the separators — the NUL in [`anchor_id`] exists because without it `"ab"+"c"`
 //! and `"a"+"bc"` would collide. The Python and TypeScript sides are thin adapters over these
 //! functions now, so they cannot drift; the vectors remain the historical record that the port

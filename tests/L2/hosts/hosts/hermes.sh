@@ -128,8 +128,8 @@ host_journey() {
     TURN_CEILING=420
     step() { echo "$1" > /out/step; }
     bindings() {
-      ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
-      ls /opt/data/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
+      ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from pysdk/aimail/aimail_contract.py
+      ls /opt/data/.aimail/systems/*/*/agentmail.json 2>/dev/null  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from pysdk/aimail/aimail_contract.py
     }
     _bcount() { bindings | wc -l; }
     wait_binding() { local i=0; while [ $i -lt "$1" ]; do bindings | head -1 | grep -q . && return 0; i=$((i+1)); sleep 2; done; return 1; }
@@ -818,7 +818,7 @@ import json
 from aimail.tools.aimail_tools import aimail_address
 print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
 PY
-      ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
+      ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from pysdk/aimail/aimail_contract.py
       tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1
   rm -f "$jour/bindings_count" 2>/dev/null || true

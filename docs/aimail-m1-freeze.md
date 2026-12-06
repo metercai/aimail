@@ -58,7 +58,7 @@ M1 的 FFI 面就是两个函数：`abi_version()` 与 `capabilities()`（`rust/
 `did-sign` / `did-verify` / `sealed-v1` / `did-http-auth`，值来源是 `aimail-contract::CAPABILITY_BITS`，
 不是就近硬写。
 
-Python 侧唯一入口是 `python/aimail/_ffi.py`（ABI 不匹配在 **import** 期就失败，F5）。
+Python 侧唯一入口是 `pysdk/aimail/_ffi.py`（ABI 不匹配在 **import** 期就失败，F5）。
 
 ## 4) 枚举
 
@@ -76,7 +76,7 @@ Python 侧唯一入口是 `python/aimail/_ffi.py`（ABI 不匹配在 **import** 
 | 线 | 值 / 位置 | 判据 |
 |---|---|---|
 | abi | `1.19`（`aimail-contract`） | 冻结检查比对 major=1/minor=19；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
-| 产品版本 | `pyproject.toml` 与 `python/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
+| 产品版本 | `pyproject.toml` 与 `pysdk/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
 | 协议版本 | **GAP**：`mailproto/anchorproto/httpsigproto/sealed` 的常量尚未落库 | 冻结检查只验协议规范文件存在，不假装有常量 |
 
 GAP 的处理：协议版本要等 M2 的字节实现（`aimail-protocol` 目前只有 `Content-v1` 头解析与用例），

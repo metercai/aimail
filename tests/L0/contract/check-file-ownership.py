@@ -11,7 +11,7 @@ owner layered adjudication (2026-09-28, inheriting Phase 1/2a's "SDK de-bridging
 This script turns that ruling into falsifiable static assertions —— each entry carries "filename literal + write call" **dual evidence**,
 Read-only (``open`` without write mode / ``read_text`` / ``json.load`` / ``.is_file()`` / ``glob``) is never judged:
 
-  (a) SDK surface (``python/aimail/**`` + ``tssdk/**``) **must not write** to ``aimail_gateway.json``.
+  (a) SDK surface (``pysdk/aimail/**`` + ``tssdk/**``) **must not write** to ``aimail_gateway.json``.
       SDK only reads it (gets gateway_url/admin_key/…) —— writing to it = SDK overstepping to manage environment for CLI.
   (b) CLI surface (``cli/**``) **must not write** to ``agentmail.json``.
       the CLI only reads it (the per-agent source of truth for SDK permissions) — writing it = the CLI overstepping to manage identity on behalf of the SDK.
@@ -58,7 +58,7 @@ BINDING_FILE_LITERALS = ("agentmail.json",)
 
 #: (Rule id, scan root, target filename literal, description)
 RULES = (
-    ("sdk-writes-gateway-config", "python/aimail/", GATEWAY_FILE_LITERALS),
+    ("sdk-writes-gateway-config", "pysdk/aimail/", GATEWAY_FILE_LITERALS),
     ("sdk-writes-gateway-config", "tssdk/", GATEWAY_FILE_LITERALS),
     ("cli-writes-agent-binding", "cli/", BINDING_FILE_LITERALS),
 )
@@ -414,8 +414,8 @@ def main(argv: list) -> int:
     args = ap.parse_args(argv[1:])
     root = Path(args.repo).resolve()
     # 2026-11-25: cli/ retired — pysdk stays a hard requirement, cli is only a requirement while it exists.
-    if not (root / "python/aimail").is_dir():
-        print(f"CANNOT JUDGE: {root} cannot find python/aimail/", file=sys.stderr)
+    if not (root / "pysdk/aimail").is_dir():
+        print(f"CANNOT JUDGE: {root} cannot find pysdk/aimail/", file=sys.stderr)
         return 2
     try:
         baseline = load_baseline(root)
@@ -454,7 +454,7 @@ def main(argv: list) -> int:
             stale.append((key, meta))
 
     print(f"[file-ownership] scanned {scanned} source file(s) — "
-          f"python/aimail/** + tssdk/** vs {'/'.join(GATEWAY_FILE_LITERALS)}, "
+          f"pysdk/aimail/** + tssdk/** vs {'/'.join(GATEWAY_FILE_LITERALS)}, "
           f"cli/** vs {'/'.join(BINDING_FILE_LITERALS)};   reads are ALWAYS allowed")
     if by_key:
         print(f"[file-ownership] {len(by_key)} baselined location(s) — GAP "

@@ -39,14 +39,14 @@ NUL 分隔是刻意的：否则 `sha256("ab"+"c") == sha256("a"+"bc")`。
 
 | 位置 | 改动 |
 |---|---|
-| `core/anchor-record.ts` / `pysdk/v2/anchor.py` | `anchorId(email, anchor)` = sha256(lower+NUL+anchor)；`anchorHeader(bindings)` 生成 `email;hash,…` |
+| `core/anchor-record.ts` / `pysdk/com/anchor.py` | `anchorId(email, anchor)` = sha256(lower+NUL+anchor)；`anchorHeader(bindings)` 生成 `email;hash,…` |
 | 激活 | TS `activateAddressCodePersist` → `activateAddressCode` body 带 `anchor_id`；Python `activate_address_code_persist` → `activate_address_code(anchor_id=…)`；`provision.activateAddressCode`（dsh 链路）同样带上 |
 | 宿主传递锚点 | dsh `address.ts` 用 `workspace.path`；pi 用会话 cwd；openclaw 用 agent workspace —— 都在**激活之前**传进去（原来只是事后回填） |
 | 每次拉取 | `buildAgentSystemClient(..., members)` / `build_agent_system_client(..., members)` 把 `X-Aimail-Anchor` 放进 `extra_headers`，SSE/长轮询/ack 三条腿共用同一个 client |
 | 拒绝处理 | 网关 403 `anchor_mismatch` 走既有 auth 三连 → `PullAuthError` → 该组成员记入"网关已拒绝"、不再布防 |
 
 **本地账本已删除**（2026-11-25，同日）：`anchor.json` / `writeAnchorRecord` / `judgeAnchor`（及其 Python 版）
-全部移除，SDK 只保留指纹计算（`core/anchor-id.ts` / `pysdk/v2/anchor.py` 的 `anchorId` / `anchor_id`）。
+全部移除，SDK 只保留指纹计算（`core/anchor-id.ts` / `pysdk/com/anchor.py` 的 `anchorId` / `anchor_id`）。
 理由：权威判定已经在网关，本地再存一份只是把"两个文件能被一起改"的问题搬家；剩下的本地检查只有
 激活章（`binding_source` / `activated_at`），它管的是"这份文件是不是激活产的"，与锚点无关。
 

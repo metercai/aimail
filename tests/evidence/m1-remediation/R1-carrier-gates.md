@@ -24,8 +24,8 @@ rc=0
 [carrier] symbols (D1 / G-I2) — the kernel owns HTTP, SSE, HMAC, FTS
   ✓ http-client: 16 hit(s) (baseline)
   ✗ sse-parse: 18 hit(s) > baseline 17 — incremental frame parsing is aimail-transport::sse's; a second parser is a second contract
-      python/aimail/aimail_tools.py: 7
-      python/aimail/v2/events.py: 1
+      pysdk/aimail/aimail_tools.py: 7
+      pysdk/aimail/com/events.py: 1
       tssdk/packages/agent-aimail/src/core/address-code.ts: 1
       tssdk/packages/agent-aimail/src/core/gateway.ts: 8
       tssdk/packages/agent-aimail/src/core/index.ts: 1
@@ -67,7 +67,7 @@ baseline regenerated rc=0
 --- 5) per-layer zero gate (R5 will run this per layer; layer 3 today is not zero yet)
       loop-ts:tssdk/packages/agent-aimail/src/core/gateway.ts: 2
       loop-ts:tssdk/packages/agent-aimail/src/dsh/mail-hub.ts: 1
-      loop:python/aimail/aimail_tools.py: 6
+      loop:pysdk/aimail/aimail_tools.py: 6
 [carrier] FAIL: 1 regression(s) — the SDK grew a contract behaviour back
 rc=1 (expected 1 until R5-L3 lands)
 ```

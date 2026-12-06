@@ -47,15 +47,15 @@
 
 **Python（`pysdk`）**
 - 删：`hermes/`、`deer-flow/`、`hosts/`、`install.py`、`sdk_ops.py`、`aimail_base.ensure_system`。
-- 新增：`v2/anchor.py`（`anchor_id`/`anchor_header`）。
+- 新增：`com/anchor.py`（`anchor_id`/`anchor_header`）。
 - 激活：`activate_address_code(... anchor_id=)` 发送；`activate_address_code_persist` 计算并带上。
-- 拉取：`v2/pull_client.build_agent_system_client(..., members)` 带 `X-Aimail-Anchor`。
-- 布防：`v2/binding.is_armable` 判激活章 + 网关否决集合（不再有本地锚点账本）。
+- 拉取：`com/pull_client.build_agent_system_client(..., members)` 带 `X-Aimail-Anchor`。
+- 布防：`com/binding.is_armable` 判激活章 + 网关否决集合（不再有本地锚点账本）。
 - deerflow：`runtime.py` 的落地回读（见主题 11）。
 - `pyproject.toml`：force-include 与 extras 同步（无 `install.py`/`deer-flow`/`hosts`；依赖只剩可选 docs）。
 
 **夹具 / 门禁**
-- 新增 `tests/host-acceptance/v2/cases/s8_anchor_isolation.sh` + `lib/s8_drive.py` + `hosts/dsh.sh` 的 `S8` 钩子；
+- 新增 `tests/host-acceptance/com/cases/s8_anchor_isolation.sh` + `lib/s8_drive.py` + `hosts/dsh.sh` 的 `S8` 钩子；
   `run-matrix.sh` 注册 `s8`；`GATE.md` 增 `s8`/`DSH-ONE-PATH`/`S8-HOOK-1` 行。
 - `tests/contract/check-legacy-push-scope.py` → **no-local-endpoint 门禁**：端点键/常量、监听符号、v2 面端点字面值、
   v1 路径（`pysdk/{hermes,deer-flow,hosts}`、`install.py`、`sdk_ops.py`）任一复现即红。
@@ -112,10 +112,10 @@ cargo test --offline --lib               # 期望 433 passed（anchor 表 3 + he
 
 ```bash
 cd /home/ubuntu/aimail
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s3 s6 s7 s8"
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host pi  --stages "s1 s2 s3 s6 s7"
-bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host hermes   --stages "s1 s7"
-bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host deerflow --stages "s1 s5 s7"
+bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s3 s6 s7 s8"
+bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host pi  --stages "s1 s2 s3 s6 s7"
+bash tests/host-acceptance/com/run-matrix.sh --sdk py --host hermes   --stages "s1 s7"
+bash tests/host-acceptance/com/run-matrix.sh --sdk py --host deerflow --stages "s1 s5 s7"
 ```
 
 | 阶段 / 宿主 | 期望 | 变化点（与上一轮相比） |
@@ -176,4 +176,4 @@ bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host deerflow --stages "s
 - push/CLI 残留清空：`docs/qa/KEEP-ONLY-SSE-V2-2026-11-25.md`
 - 绑定来路（激活章 + 网关否决）：`docs/qa/BINDING-PROVENANCE-2026-11-25.md`
 - **锚点跨仓见证（本文的核心）**：`docs/qa/ANCHOR-CROSS-REPO-2026-11-25.md`
-- 夹具口径：`tests/host-acceptance/v2/GATE.md`
+- 夹具口径：`tests/host-acceptance/com/GATE.md`

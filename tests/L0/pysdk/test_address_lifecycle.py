@@ -355,7 +355,7 @@ def test_one_entry_arms_one_stream_for_the_bound_addresses(env_home):
             on_email({"id": 1, "email": ADDR, "body": {"subject": "hi"}, "headers": {}})
             return {"pulled": 1, "acked": 1, "errors": 0}
 
-    from v2 import system_pull as _sp
+    from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
         agent_system_id=ASID, on_email=lambda _c, m: delivered.append(m),
         client_for=lambda _c: _GroupClient(), log=lambda _l: None)
@@ -402,7 +402,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
             done.append(True)
             return {"pulled": 1, "acked": 1, "errors": 0}
 
-    from v2 import system_pull as _sp
+    from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
         agent_system_id=ASID, on_email=lambda c, m: (delivered.append(m), None)[1],
         client_for=lambda _c: _GroupClient(), log=lambda _l: None)
@@ -447,7 +447,7 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
         def start_polling(self, on_email, interval=30.0, limit=20, stop_event=None, mode=None):
             return {"pulled": 0, "acked": 0, "errors": 0}
 
-    from v2 import system_pull as _sp
+    from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
         agent_system_id=ASID, on_email=lambda _c, _m: None,
         client_for=lambda _c: _Client(), log=lambda _l: None)

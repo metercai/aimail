@@ -135,7 +135,7 @@ root 比较** —— 目前 dsh/openclaw 的驱动解析得到 reason，但 root
 > 它们都不是产品缺陷，但没有一条能靠"读代码"发现 —— 只能跑。
 
 hermes 的 root GAP 追到了**产品面**：pysdk 不写逐封 `meta/{xx}/*.json`，也没有 dispatch 行
-（`_local_meta_path` 形状是对的，文件根本不存在）。**已补**：`v2/events.py` 新增 `log_dispatch`
+（`_local_meta_path` 形状是对的，文件根本不存在）。**已补**：`com/events.py` 新增 `log_dispatch`
 （status/reason/threadRoot/sessionId），hermes 与 deerflow 在投递成功后各写一条，并按同一路径写
 逐封 meta（`_save_local_meta`，失败不影响投递）。夹具改为从 dispatch 行的 `threadRoot` 取 root
 （最后两次投递 = 被回复的信 + 回信），meta 作兜底 —— 于是 root 从 GAP 变成**真 PASS**。

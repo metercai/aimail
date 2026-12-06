@@ -56,7 +56,7 @@ E1/E2 命中记录的 Session 已不存在
 | 3 | `reason` 含 `session-gone` | ❌ 空 |
 | 4 | thread root 未丢（回信仍属同一 thread） | ❌ 无从谈起（未落地） |
 
-`bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"` 复现。
+`bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"` 复现。
 
 ## 5. 修法建议（不替开发动手，仅给方向）
 

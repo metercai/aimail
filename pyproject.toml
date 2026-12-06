@@ -9,9 +9,9 @@ build-backend = "maturin"
 name = "agent-aimail"
 version = "0.4.2"
 description = "AIMail runtime SDK (Python): gateway client, platform adapters, resources. Provisioning tools stay in the aimail repository."
-# PyPI long description = the SDK-facing README (python/aimail/README.md). The repo
+# PyPI long description = the SDK-facing README (pysdk/aimail/README.md). The repo
 # root README stays the repository homepage.
-readme = "python/aimail/README.md"
+readme = "pysdk/aimail/README.md"
 requires-python = ">=3.9"
 license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "MeterCai" }]
@@ -59,7 +59,7 @@ Repository = "https://github.com/metercai/aimail"
 
 [tool.maturin]
 manifest-path = "rust/bindings/aimail-py/Cargo.toml"
-python-source = "python"            # package dir = python/aimail/
+python-source = "pysdk"            # package dir = pysdk/aimail/
 module-name = "aimail._core"        # lands in the wheel as aimail/_core.abi3.so
 bindings = "pyo3"
 features = ["pyo3/abi3-py39"]
@@ -67,7 +67,7 @@ features = ["pyo3/abi3-py39"]
 # otherwise "pip install agent-aimail" works here and fails on PyPI.
 # maturin honours .gitignore, so the staged in-package resource copy (gitignored on purpose:
 # the true source stays repo-root resources/) is added explicitly for the wheel.
-include = ["python/aimail/resources/**"]
+include = ["pysdk/aimail/resources/**"]
 sdist-include = ["rust/**", "resources/**/*", "resources/*", "COPYING", "README.md", "README_zh.md"]
 
 [project.scripts]

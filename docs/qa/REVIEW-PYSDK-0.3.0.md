@@ -54,7 +54,7 @@ deerflow `s1 s2 s3 s4 neg` PASS=15 / `s5` PASS=2；`inject.log` 均出现
 
 ### Q4 打包守护真的会咬（PASS）
 
-删掉 `pyproject.toml` 里 `pysdk/v2/outbound.py` 那一行 force-include 后：
+删掉 `pyproject.toml` 里 `pysdk/com/outbound.py` 那一行 force-include 后：
 `test_wheel_manifest.py` → **1 failed, 7 passed**；恢复后 → **8 passed**。
 即该测试不是空断言，漏打包会被它挡住。
 

@@ -1,6 +1,6 @@
 //! The SSE frame reader: bytes in, mail batches out, a bad frame never kills the stream.
 //!
-//! Transcribed from `python/aimail/aimail_tools.py`'s `SseReader`. The rules look fussy until one
+//! Transcribed from `pysdk/aimail/aimail_tools.py`'s `SseReader`. The rules look fussy until one
 //! of them is missing:
 //!
 //! * **chunk boundaries are unrelated to frame boundaries.** `feed` buffers and only returns what

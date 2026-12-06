@@ -891,13 +891,13 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 
 | 面 | 状态 | 证据 |
 |---|---|---|
-| AgentSystemId 派生与上报 | 已实现（ts + py） | `src/core/agent-system-id.ts`；`pysdk/v2/agent_system_id.py` |
-| 聚合投递（每 ASID+Gateway 一条） | 已实现 | `startSystemPull`（ts）、`pysdk/v2/system_pull.py` |
+| AgentSystemId 派生与上报 | 已实现（ts + py） | `src/core/agent-system-id.ts`；`pysdk/com/agent_system_id.py` |
+| 聚合投递（每 ASID+Gateway 一条） | 已实现 | `startSystemPull`（ts）、`pysdk/com/system_pull.py` |
 | stream / poll / auto 状态机 | 已实现 | `src/core/pull-contract.ts`、`address-code.ts::startPolling` |
 | 地址激活仅 code | 已实现 | `address-code.ts::activateAddressCode`、`pysdk/v2` |
 | 目录按 GatewaySystemId | 已实现 | `address-code.ts` 写 binding 路径 |
 | 映射三条边（E1/E2/E3） | 已实现 | `src/runtime/routing.ts`、`src/runtime/session-router.ts`、`src/desktop/inbox.ts` |
-| 出站索引 | 已实现 | `src/runtime/session-router.ts`、`pysdk/v2/outbound.py` |
+| 出站索引 | 已实现 | `src/runtime/session-router.ts`、`pysdk/com/outbound.py` |
 | 锚定能力三层判定 | 已实现（声明 + 探测） | `src/core/host-capabilities.ts` + 各宿主入口声明 |
 | 导入等价创建（§11.5） | 已实现 | `src/desktop/delivery.ts` |
 | 解绑/迁移 | 部分（本地归档 + move；远端注销需网关配合） | `address-code.ts::archiveBinding`、`aimailAddress(move)` |

@@ -9,7 +9,7 @@
 | `aimail_base.process_inbound_mail` | 32 | 包一层链 + ping/pong；内核已经接管（且 keepalive 由内核回复） |
 | `aimail_base.preprocess_mail_payload` | **306** | 13 步链，内核里已完整 |
 | `aimail_base.handle_ping_pong` / `send_pong` / `_log_ping_event` | 23 + 31 + 59 | 控制信处理与回包，见 `S7-pong-in-kernel.md` |
-| `v2/thread.py::resolve_session` | 32 | `new` / `followup` / `anchor-moved` 的决策，内核 `aimail-route` + `aimail-store::thread_ledger` 已有 |
+| `com/thread.py::resolve_session` | 32 | `new` / `followup` / `anchor-moved` 的决策，内核 `aimail-route` + `aimail-store::thread_ledger` 已有 |
 | `deerflow_plugin/runtime.py` 的链调用 + 内联路由 | ~20 | 改用 `mail["body"]` / `mail["session_id"]` / `mail["resolution"]` |
 | `hermes_plugin/runtime.py` 同上 | ~20 | 同上（`chat_id` 优先用内核的 session_id） |
 | `aimail_agent._default_inbound` | 6 | 直接把内核 payload 交给 `on_agent` |
@@ -52,7 +52,7 @@ py 的 `anchor` 证据行要写出被放弃的锚点，而内核的 `advance` JS
 
 ## 5. L4 剩下的 35 是什么
 
-* **措辞 9**：`v2/system_pull.py` 8 + `hermes_plugin/__init__.py` 1 —— 内核有模板、缺导出；
+* **措辞 9**：`com/system_pull.py` 8 + `hermes_plugin/__init__.py` 1 —— 内核有模板、缺导出；
 * **py 值 13**：`deerflow_plugin/runtime.py` 8、`hermes_plugin/runtime.py` 4、`aimail_tools.py` 1 —— 全是
   `session-gone`/`anchor-moved` 这类**证据词**（日志文本、`resolution` 比较），不是实现；
 * **ts 值 10**：`dsh/inbound.ts` 3、`openclaw/inbound.ts` 3、`pi/index.ts` 2、`poll-entry.ts` 1、

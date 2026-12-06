@@ -14,9 +14,9 @@ path that must stay behaviour-identical to the pull path (that duplication is ex
 missing E1 edge on dsh's shipped hub). So the absence is pinned here:
 
   1. the manifest declares no endpoint key;
-  2. neither mirror (`python/aimail/aimail_contract.py`, `tssdk/.../core/contract.ts`) defines one;
+  2. neither mirror (`pysdk/aimail/aimail_contract.py`, `tssdk/.../core/contract.ts`) defines one;
   3. no source file references a listener symbol, an inbound path/port or the retired notify channel;
-  4. `python/aimail/hermes/` (the v1 adapter) does not come back.
+  4. `pysdk/aimail/hermes/` (the v1 adapter) does not come back.
 
 Exit codes: 0 = clean, 1 = regression, 2 = cannot judge (manifest unreadable).
 """
@@ -33,7 +33,7 @@ REPO = Path(__file__).resolve().parents[3]
 FORBIDDEN_KEYS = ("inbound_path", "inbound_port", "hermes_inbound_path", "hermes_route_name")
 
 MIRRORS = (
-    "python/aimail/com/aimail_contract.py",
+    "pysdk/aimail/com/aimail_contract.py",
     "tssdk/packages/agent-aimail/src/com/contract.ts",
 )
 FORBIDDEN_CONSTS = ("INBOUND_PATH", "INBOUND_PORT", "HERMES_INBOUND_PATH", "HERMES_ROUTE_NAME")
@@ -50,19 +50,19 @@ FORBIDDEN_SYMBOLS = (
 FORBIDDEN_LITERALS = ("/aimail/inbound", "/webhooks/aimail-inbound")
 #: Whole v1 push/CLI surface that must not come back (2026-11-25 "keep only SSE-V2" ruling).
 V1_PATHS = (
-    "python/aimail/hermes",
-    "python/aimail/deer-flow",
-    "python/aimail/install.py",
-    "python/aimail/sdk_ops.py",
+    "pysdk/aimail/hermes",
+    "pysdk/aimail/deer-flow",
+    "pysdk/aimail/install.py",
+    "pysdk/aimail/sdk_ops.py",
 )
 
-SCAN_DIRS = ("python/aimail", "tssdk/packages/agent-aimail/src", "cli", "tests")
+SCAN_DIRS = ("pysdk/aimail", "tssdk/packages/agent-aimail/src", "cli", "tests")
 #: The endpoint LITERAL is only forbidden on the v2 face: the still-shipped v1 deer-flow adapter owns
 #: its in-process route string until that adapter retires (its own retirement task, not this gate).
 LITERAL_SCOPE = (
-    "python/aimail/com/v2",
-    "python/aimail/hosts/hermes_plugin",
-    "python/aimail/deerflow_plugin",
+    "pysdk/aimail/com",
+    "pysdk/aimail/hosts/hermes_plugin",
+    "pysdk/aimail/deerflow_plugin",
     "tssdk/packages/agent-aimail/src",
 )
 SCAN_SUFFIXES = {".py", ".ts", ".mjs", ".js", ".sh"}
@@ -71,11 +71,11 @@ SCAN_SUFFIXES = {".py", ".ts", ".mjs", ".js", ".sh"}
 ALLOW = {
     "tests/L0/contract/check-legacy-push-scope.py",
     # v1 deer-flow adapter + the tests that pin ITS behaviour (it keeps its own route literal).
-    "tests/L0/python/aimail/test_deerflow_inbound_route.py",
-    "tests/L0/python/aimail/test_bridge_route_side.py",
+    "tests/L0/pysdk/aimail/test_deerflow_inbound_route.py",
+    "tests/L0/pysdk/aimail/test_bridge_route_side.py",
     # the retirement pins: they must be able to spell the old names out.
-    "tests/L0/python/aimail/test_legacy_surface_pin.py",
-    "tests/L0/python/aimail/test_wheel_manifest.py",
+    "tests/L0/pysdk/aimail/test_legacy_surface_pin.py",
+    "tests/L0/pysdk/aimail/test_wheel_manifest.py",
     "tests/L0/artifacts/l2-verify-wheel.sh",
 }
 

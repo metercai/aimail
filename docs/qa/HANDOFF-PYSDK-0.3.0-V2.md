@@ -50,12 +50,12 @@ SSE-V2 的目标形态（契约 §5/§9）：**每 `(AgentSystemId, Gateway)` �
 
 | 文件 | 行 | 职责 |
 |---|---|---|
-| `pysdk/v2/agent_system_id.py` | 132 | AgentSystemId 派生（宿主 home → 稳定 id）+ seam |
-| `pysdk/v2/binding.py` | 159 | V1/V2 判定、分组（每 ASID+Gateway 一组）、逐投递重读 |
-| `pysdk/v2/pull_client.py` | 64 | 与 tssdk 同形的 SSE/long-pull 客户端薄层 |
-| `pysdk/v2/system_pull.py` | 230 | reconcile：建/停聚合流；`SSE reconcile: N … from M binding(s)` |
-| `pysdk/v2/thread.py` | 110 | thread root（`references[0]→in_reply_to→message_id`）、`chat_id`/`thread_id` 派生、followup/new |
-| `pysdk/v2/outbound.py` | 187 | **P4**：出站 Message-ID → thread root alias（回复追溯） |
+| `pysdk/com/agent_system_id.py` | 132 | AgentSystemId 派生（宿主 home → 稳定 id）+ seam |
+| `pysdk/com/binding.py` | 159 | V1/V2 判定、分组（每 ASID+Gateway 一组）、逐投递重读 |
+| `pysdk/com/pull_client.py` | 64 | 与 tssdk 同形的 SSE/long-pull 客户端薄层 |
+| `pysdk/com/system_pull.py` | 230 | reconcile：建/停聚合流；`SSE reconcile: N … from M binding(s)` |
+| `pysdk/com/thread.py` | 110 | thread root（`references[0]→in_reply_to→message_id`）、`chat_id`/`thread_id` 派生、followup/new |
+| `pysdk/com/outbound.py` | 187 | **P4**：出站 Message-ID → thread root alias（回复追溯） |
 | `pysdk/hermes_plugin/{__init__,plugin.yaml,adapter,runtime,identity,tools}` | 706 | hermes 插件（entry point `hermes_agent.plugins`） |
 | `pysdk/deerflow_plugin/{__init__,runtime,identity,tools}` | 380 | deerflow 扩展（entry point `deerflow.extensions`） |
 
@@ -65,13 +65,13 @@ SSE-V2 的目标形态（契约 §5/§9）：**每 `(AgentSystemId, Gateway)` �
 |---|---|
 | `pysdk/aimail_base.py` (+64) | `is_v1_agent_scope_binding` / `is_v2_agent_scope_binding` 拆分（V1 只看 `shared_addr_*` 前缀）；`set_binding_context_provider` / `get_binding_context` 宿主 seam |
 | `pysdk/aimail_tools.py` (+195) | `_GatewayClient` 支持路径/额外头；`_deliver_batches` 支持 `skip`（不 ack 不报错）且**失败改为 warning 而非静默计数**；激活带 `X-Agent-System-Id`；persist 写 `agent_system_id`/`workspace_path`；单地址拒绝（C1）；`_record_outbound_alias`（P4） |
-| `pyproject.toml` | 版本 → **0.3.0**；新增 `v2/*`、`*_plugin/*`、`v2/outbound.py` 的 force-include；**移除** patch 时代 5 个模块 |
+| `pyproject.toml` | 版本 → **0.3.0**；新增 `com/*`、`*_plugin/*`、`com/outbound.py` 的 force-include；**移除** patch 时代 5 个模块 |
 | `pysdk/__init__.py` | `__version__ = "0.3.0"` |
 | `pysdk/README.md` | 重写：安装 = `pip install agent-aimail`（无 CLI/patch/端口）+ 0.3.0 breaking 清单 |
 
 ### 2.3 门禁夹具（新增）
 
-`tests/host-acceptance/v2/`：`hosts/hermes.sh`、`hosts/deerflow.sh`、`lib/pysdk.sh`、`lib/deerflow_drive.py`、`lib/deerflow_probe_ext.py`、`lib/deerflow-env-gate.sh`；**无任何宿主 patch**（原 `lib/hermes-host-patch.py` 已于 2026-11-24 删除，见 §5.6）；
+`tests/host-acceptance/com/`：`hosts/hermes.sh`、`hosts/deerflow.sh`、`lib/pysdk.sh`、`lib/deerflow_drive.py`、`lib/deerflow_probe_ext.py`、`lib/deerflow-env-gate.sh`；**无任何宿主 patch**（原 `lib/hermes-host-patch.py` 已于 2026-11-24 删除，见 §5.6）；
 `tests/agent-env/`：`docker/rebuild-deerflow-base.sh`、`Dockerfile.deerflow`、`set-llm-key.sh`、`llm-config.py`、`audit-hosts.sh`、`README.md`；`.github/workflows/host-images.yml`。
 
 ### 2.4 门禁**用例自身**被改过（请质检重点审查，§7-Q3）
@@ -100,7 +100,7 @@ pytest tests/sdk            → 522 passed / 0 failed
 | `test_v2_outbound.py` | 18 | P4 回复追溯：存取/幂等/LRU/损坏降级、回复命中原始 thread、链式与环、新邮件新 thread、跨 binding 不串、出站头形状 |
 | `test_hermes_plugin.py` | 15 | 装载/工具注册/装卸、运行时投递与拒绝、**回复我们的回复留在同一 session**（走真实 runtime） |
 | `test_deerflow_plugin.py` | 9 | 扩展装载、工具面、run 提交与幂等、拒绝必须抛错 |
-| `test_wheel_manifest.py` | 8 | **打包守护**：每个 `v2/`、`*_plugin/` 模块必须在 force-include 表；legacy 五个不得在表内但文件必须在；目标必须在 `aimail/` 下；无悬空源 |
+| `test_wheel_manifest.py` | 8 | **打包守护**：每个 `com/`、`*_plugin/` 模块必须在 force-include 表；legacy 五个不得在表内但文件必须在；目标必须在 `aimail/` 下；无悬空源 |
 
 ## 4. 门禁与证据（三宿主）
 
@@ -125,17 +125,17 @@ set -a; . ~/.hermes/profiles/verifier/.env; set +a    # 只载入环境，不回
 export LLM_API_KEY="$XIAOMI_API_KEY"
 cd /home/ubuntu/aimail
 GW_HTTP_PORT=18210 GW_SMTP_PORT=12710 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host hermes --stages "s1 s2 s3 s4 neg"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk py --host hermes --stages "s1 s2 s3 s4 neg"
 
 # deerflow（pysdk）—— s5 必须单独一轮（LIFECYCLE=1 会跳过邮件注入，见 GATE.md）
 GW_HTTP_PORT=18210 GW_SMTP_PORT=12710 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host deerflow --stages "s1 s2 s3 s4 neg"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk py --host deerflow --stages "s1 s2 s3 s4 neg"
 GW_HTTP_PORT=18210 GW_SMTP_PORT=12710 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk py --host deerflow --stages "s5"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk py --host deerflow --stages "s5"
 
 # dsh 回归（tssdk，用另一组端口避免与上并行冲突）
 GW_HTTP_PORT=18220 GW_SMTP_PORT=12720 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s3 s4 neg"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s2 s3 s4 neg"
 
 # 单测 + 发布门禁
 python3 -m pytest tests/sdk -q
@@ -194,7 +194,7 @@ bash tests/sdk/l0-gate-tests.sh          # 期望最后一行：═══ [L0] P
 
 ### 5.5 打包陷阱：新模块静默不进 wheel
 
-- 现象：加了 `v2/outbound.py` 但忘了 `pyproject.toml` 的 **hand-maintained force-include 表** ⇒ 容器内 `cannot import name 'outbound' from 'v2'` ⇒ hermes `s1/s2/s3` 全红（`plugin_doctor: registrations: 0 tool(s)`）。
+- 现象：加了 `com/outbound.py` 但忘了 `pyproject.toml` 的 **hand-maintained force-include 表** ⇒ 容器内 `cannot import name 'outbound' from 'com'` ⇒ hermes `s1/s2/s3` 全红（`plugin_doctor: registrations: 0 tool(s)`）。
 - 修法：补表 + 新增 `tests/sdk/test_wheel_manifest.py`（8 项）把"漏打包"和"legacy 回流"都钉在单测。
 - 复核点：删掉任意一行 force-include 后跑该测试应立刻红。
 
@@ -240,7 +240,7 @@ L2 hermes s5                    → PASS=2                              （无 p
 | # | 缺口 | 影响 | 开发侧说明 |
 |---|---|---|---|
 | **G-1** | **C8 "回复我们的回复"缺宿主侧实机证据** | 契约 C8 的一半只有单测 + runtime 级用例（同一 `chat_id`），无 `s6` 夹具阶段 | 需要一个能拿到我方出站 Message-ID 的夹具步骤（先让 agent 发一封，再注入对它带回信的邮件）。建议作为 0.3.0 **发布后**补测项，或由质检决定是否阻断 |
-| **G-2** | legacy 未物理删除 | `§6.8` 原计划删除 `register_profiles.py`、下线 `install.py`/`sdk_ops.py` 写操作、下线 `aimail_hermes.py` replay 三函数；实际改为**移出 wheel + 显式开关可达** | 删除会牵动 `install.py` 的 legacy 命令与 `hosts/registry.py` 的 `register_module` 数据，且入站路径已全走 `v2/*`。**请质检裁定是否可接受** |
+| **G-2** | legacy 未物理删除 | `§6.8` 原计划删除 `register_profiles.py`、下线 `install.py`/`sdk_ops.py` 写操作、下线 `aimail_hermes.py` replay 三函数；实际改为**移出 wheel + 显式开关可达** | 删除会牵动 `install.py` 的 legacy 命令与 `hosts/registry.py` 的 `register_module` 数据，且入站路径已全走 `com/*`。**请质检裁定是否可接受** |
 | **G-3** | PyPI 上传未执行 | 发布物只到 wheel，未进索引 | `scripts/` 内**没有** pysdk 发布脚本（只有 `publish-npm.sh` 给 tssdk）；发布方式/账号/凭据需 owner 决定 |
 | **G-4** | `aimail-agent` console script 仍在 wheel | G1"无 SDK 自带 CLI"的字面判定 | 它是 agent 运行时入口（scenario 1），不是安装 CLI；门禁全程只用 `pip install` + entry point。请质检确认口径 |
 | **G-5** | 敏感信息（C11） | **无机器断言**：门禁 S1 只断言 binding `has_key=true`（密钥落 0600 文件），不检查日志卫生；我本轮是人工翻了 `host.log`/`turn_*.log` 未见 raw key / 激活 code 原文 | 建议质检把"日志不含密钥/code"做成可执行断言（本轮**未做**）。抽查命令：`grep -iE "raw_key|addr-[0-9a-f]{4}-" /tmp/aimail-l2-*/<host>/host.log` |
@@ -281,7 +281,7 @@ L2 hermes s5                    → PASS=2                              （无 p
 |---|---|
 | 版本 | `0.3.0`（`pyproject.toml` + `pysdk/__init__.py` 双处一致） |
 | 产物 | `agent_aimail-0.3.0-py3-none-any.whl`（本地构建；本轮最后一份在 `/tmp/wh030/`，重建：`PIP_NO_BUILD_ISOLATION=1 python3 -m pip wheel . -w <dir> --no-deps`） |
-| 内容校验 | `v2/` 7 模块 + 两插件 + 两 entry point 齐全；patch 时代 5 模块不在包内 |
+| 内容校验 | `com/` 7 模块 + 两插件 + 两 entry point 齐全；patch 时代 5 模块不在包内 |
 | 变更说明 | `pysdk/README.md`（PyPI 长描述）"0.3.0 — breaking" 段 |
 
 ### 8.2 breaking 面（发版说明必须覆盖）
@@ -317,7 +317,7 @@ L2 hermes s5                    → PASS=2                              （无 p
 
 1. 本文 §0/§6/§7 —— 结论、缺口、复验清单
 2. `docs/pysdk-v2-sse-refactor-plan.md` **§15**（15.1 E 轨道 … 15.11 无 patch 更正）—— 每个缺陷/误判的定位过程与证据
-3. `tests/host-acceptance/v2/GATE.md` —— 门禁定义（s1..s5/neg 各自断言什么、journey 拆分规则）
+3. `tests/host-acceptance/com/GATE.md` —— 门禁定义（s1..s5/neg 各自断言什么、journey 拆分规则）
 4. `docs/aimail-host-sse-contract-v2.md` —— 契约原文（C1–C13 的出处）
 5. `pysdk/README.md` —— 对外安装与 breaking 说明
 

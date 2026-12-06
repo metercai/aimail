@@ -43,7 +43,7 @@ pub struct Address {
 
 /// Parse an aimail address into persona / profile / system name.
 ///
-/// Parity: `python/aimail/aimail_base.py::parse_aimail_persona` (and the TS mirror
+/// Parity: `pysdk/aimail/aimail_base.py::parse_aimail_persona` (and the TS mirror
 /// `core/preprocess.ts::parseAimailPersona`). The cases pinned in `preprocess_enrich.json` are the
 /// ones in that function's docstring plus the degenerate inputs (`""`, no `@`, four parts).
 #[must_use]

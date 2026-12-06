@@ -1,7 +1,7 @@
 # C16 处置决定：不签 N/A，按"已修 + 可判"收口
 
 日期：2026-11-25 ｜ 状态：**已决定并已实现**（L2 证据待质检用 `s8` 采集）
-相关：契约 v2.3 §9.2 I2 / §9.3 / §16 C16；`tests/host-acceptance/v2/GATE.md`
+相关：契约 v2.3 §9.2 I2 / §9.3 / §16 C16；`tests/host-acceptance/com/GATE.md`
 
 ## 1. 决定
 
@@ -52,10 +52,10 @@ if (sessionId) { if (await alive(input, sessionId)) return { kind: 'direct', ses
 
 ## 5. 夹具 `s8`（dsh 已实现，其余宿主 GAP 跟踪）
 
-- `tests/host-acceptance/v2/lib/s8_drive.py`：发信 A → 记录会话 → **把 thread 指针的 `workspace_path`
+- `tests/host-acceptance/com/lib/s8_drive.py`：发信 A → 记录会话 → **把 thread 指针的 `workspace_path`
   改成外来锚点但保留 `session_id`**（会话仍存活，所以只有锚点检查能拦住）→ 回信 →
   采集 `acked / moved / edge / moved_from / rewritten / used / leaks`。
-- `tests/host-acceptance/v2/cases/s8_anchor_isolation.sh`：判 ack、`anchor-moved`、被弃边、**leak**（落进外来
+- `tests/host-acceptance/com/cases/s8_anchor_isolation.sh`：判 ack、`anchor-moved`、被弃边、**leak**（落进外来
   锚点会话 = 直接红）、`used ≠ foreign`；`rewritten=0` 或缺证据一律 GAP。
 - 接线：`run-matrix.sh` 增加 `s8`（opt-in，默认 stages 不变）、`hosts/dsh.sh` 增加 `S8` 钩子。
 
@@ -65,9 +65,9 @@ if (sessionId) { if (await alive(input, sessionId)) return { kind: 'direct', ses
 cd tssdk/packages/agent-aimail
 npx tsc --noEmit -p tsconfig.json            # clean
 npx vitest run                               # 568 passed (64 files)
-python3 -m py_compile tests/host-acceptance/v2/lib/s8_drive.py    # ok
-bash -n tests/host-acceptance/v2/cases/s8_anchor_isolation.sh     # ok
-bash -n tests/host-acceptance/v2/hosts/dsh.sh                     # ok
+python3 -m py_compile tests/host-acceptance/com/lib/s8_drive.py    # ok
+bash -n tests/host-acceptance/com/cases/s8_anchor_isolation.sh     # ok
+bash -n tests/host-acceptance/com/hosts/dsh.sh                     # ok
 ```
 
 **没跑**：`s8` 的 L2 实跑（需要网关 + dsh 镜像 + LLM key 的完整 journey，约 15–25 分钟）。
@@ -75,7 +75,7 @@ bash -n tests/host-acceptance/v2/hosts/dsh.sh                     # ok
 
 ## 7. 剩余
 
-- 质检在 dsh 上跑 `bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s8"`
+- 质检在 dsh 上跑 `bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s8"`
   并把 `/out/s8_anchor.json` 归档。
 - 其余宿主若也要 C16 证据，需各自实现 `host_s8_anchor_isolation` 的驱动（openclaw 的锚点是
   sessionKey 前缀白名单，语义等价但要单独实现；deerflow 的锚点是 thread 表 + 地址 owner）。

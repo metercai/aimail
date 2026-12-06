@@ -13,8 +13,8 @@ import threading
 import pytest
 
 from aimail.com import _ffi
-from aimail.com.v2 import pull_supervisor as supervisor
-from aimail.com.v2 import system_pull
+from aimail.com import pull_supervisor as supervisor
+from aimail.com import system_pull
 
 
 @pytest.fixture(autouse=True)

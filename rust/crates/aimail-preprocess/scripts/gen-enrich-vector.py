@@ -205,7 +205,7 @@ def main() -> int:
             "nobody notices. The three host-injected ctx values (SOUL/skills/toolset) are pinned at "
             "their un-injected fallback: the values themselves stay on the host (inventory §2.1)."
         ),
-        "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
+        "generated_by": "pysdk/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
         "cases": cases,
     }
     OUT.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

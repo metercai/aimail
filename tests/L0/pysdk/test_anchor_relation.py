@@ -16,10 +16,10 @@ import hashlib
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk/aimail"))
 
-import aimail.com.v2.anchor as A  # noqa: E402
-import aimail.com.v2.pull_client as pc  # noqa: E402
+import aimail.com.anchor as A  # noqa: E402
+import aimail.com.pull_client as pc  # noqa: E402
 
 WS_A = "/work/project-a"
 WS_B = "/work/project-b"
@@ -83,9 +83,9 @@ def test_aggregate_client_omits_the_header_when_nothing_to_claim():
 def test_activation_sends_the_anchor_id_and_no_record_is_written():
     """The claim is registered with the gateway; nothing local is written alongside the binding."""
     here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.join(here, "..", "..", "..", "python/aimail")  # tests/L0/pysdk -> repo root -> python/aimail/
+    root = os.path.join(here, "..", "..", "..", "pysdk/aimail")  # tests/L0/pysdk -> repo root -> pysdk/aimail/
     tools = open(os.path.join(root, "tools", "aimail_tools.py"), encoding="utf-8").read()
     assert 'body["anchor_id"]' in tools
-    anchor_src = open(os.path.join(root, "com", "v2", "anchor.py"), encoding="utf-8").read()
+    anchor_src = open(os.path.join(root, "com", "anchor.py"), encoding="utf-8").read()
     for gone in ("write_anchor_record", "judge_anchor", "ANCHOR_RECORD_NAME"):
         assert gone not in anchor_src, f"the local anchor ledger is back: {gone}"

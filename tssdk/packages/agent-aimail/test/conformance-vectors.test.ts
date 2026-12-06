@@ -93,7 +93,7 @@ const DECLARED_CASE_GAPS: Record<string, string> = {
  */
 const DECLARED_KIND_GAPS: Record<string, string> = {
   chat_id:
-    'the hermes host session key is derived in v2/thread.py only (deerflow/desktop use their own ' +
+    'the hermes host session key is derived in com/thread.py only (deerflow/desktop use their own ' +
     'ids); no TypeScript implementation exists, so nothing can be recomputed on this side',
 }
 
@@ -197,7 +197,7 @@ function computeIdentCase(c: Case, index: number): unknown {
       )
     case 'chat_id':
       throw new Error(
-        `ident.json#${index}: chat_id is the hermes host session key (v2/thread.py); ` +
+        `ident.json#${index}: chat_id is the hermes host session key (com/thread.py); ` +
           'no TypeScript implementation exists, so it cannot be recomputed here',
       )
     default:

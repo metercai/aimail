@@ -45,11 +45,11 @@ Updated 1 path from the index
 .[I5-py] GAP entry_results.json: M2: entry-side header parsing is DID mail-layer behaviour; no SDK implementation exists before the M2 trust loop
 [I5-py] GAP sealed_refuse.json: M2: sealed-v1 refusal is DID mail-layer behaviour; no SDK implementation exists before M2
 [I5-py] GAP slot_policy.json: L3: the slot decision table belongs to aimail-transport::slot; the Python side has the backoff numbers but no slot state machine, so a recomputation today would assert against a different implementation than the one that will ship
-[I5-py] GAP tools.json: L5: the 15 tool semantics still live in python/aimail/aimail_tools.py; the Python side recomputes them here once R5-L5 moves the semantics behind the kernel
+[I5-py] GAP tools.json: L5: the 15 tool semantics still live in pysdk/aimail/aimail_tools.py; the Python side recomputes them here once R5-L5 moves the semantics behind the kernel
 [I5-ts] GAP entry_results.json: M2: entry-side header parsing is DID mail-layer behaviour; no SDK implementation before the M2 trust loop
-[I5-ts] GAP ident.json#11 (thread_root): thread_root with payload.in_reply_to empty and only an "In-Reply-To" HEADER: v2/thread.py and the kernel read headers case-insensitively; runtime/session-router.ts reads the lower-case key only. Fixed by deleting threadRoot in R5-L1 (the SDK calls the kernel instead), not by growing the adapter now — the ts-runtime size ratchet only allows decreases
+[I5-ts] GAP ident.json#11 (thread_root): thread_root with payload.in_reply_to empty and only an "In-Reply-To" HEADER: com/thread.py and the kernel read headers case-insensitively; runtime/session-router.ts reads the lower-case key only. Fixed by deleting threadRoot in R5-L1 (the SDK calls the kernel instead), not by growing the adapter now — the ts-runtime size ratchet only allows decreases
 [I5-ts] GAP ident.json#12 (thread_root): thread_root with empty References and only a "Message-ID" header: same root cause as #11 — the TS rule has no Message-ID header fallback. Same owner: R5-L1
-[I5-ts] GAP ident.json (kind chat_id): the hermes host session key is derived in v2/thread.py only (deerflow/desktop use their own ids); no TypeScript implementation exists, so nothing can be recomputed on this side
+[I5-ts] GAP ident.json (kind chat_id): the hermes host session key is derived in com/thread.py only (deerflow/desktop use their own ids); no TypeScript implementation exists, so nothing can be recomputed on this side
 [I5-ts] GAP sealed_refuse.json: M2: sealed-v1 refusal is DID mail-layer behaviour; no SDK implementation before M2
 [I5-ts] GAP slot_policy.json: L3: the slot decision table belongs to aimail-transport::slot; the TS side has the backoff numbers (core/pull-contract.ts) but no slot state machine
 [I5-ts] GAP tools.json: L5: the 15 tool semantics still live in src/core/tools.ts; the TS side recomputes them here once R5-L5 moves the semantics behind the kernel

@@ -11,8 +11,8 @@
 ```text
 === L2 收尾：目录与写盘统一（py 私有目录 + ts meta/address-code）— evidence (2026-12-02T22:02:49Z) ===
 --- 1) 新导出 ensure_private_dir（两侧），调用点改用它
-python/aimail/aimail_base.py:591:def _ensure_private_dir(d: Path, mode: Optional[int]) -> None:
-python/aimail/aimail_base.py:595:    _ffi.ensure_private_dir(str(d))
+pysdk/aimail/aimail_base.py:591:def _ensure_private_dir(d: Path, mode: Optional[int]) -> None:
+pysdk/aimail/aimail_base.py:595:    _ffi.ensure_private_dir(str(d))
 tssdk/packages/agent-aimail/src/core/meta.ts:212:      kernel().ensurePrivateDir(attchDir)
 tssdk/packages/agent-aimail/src/core/meta.ts:246:    kernel().ensurePrivateDir(snapshotDir)
 tssdk/packages/agent-aimail/src/core/meta.ts:292:    kernel().ensurePrivateDir(snapshotDir)

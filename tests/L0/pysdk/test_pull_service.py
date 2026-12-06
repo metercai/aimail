@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "aimail"))
+sys.path.insert(0, str(ROOT / "pysdk"))
+sys.path.insert(0, str(ROOT / "pysdk" / "aimail"))
 
 from aimail.com import _ffi  # noqa: E402
 from aimail.tools import aimail_tools  # noqa: E402

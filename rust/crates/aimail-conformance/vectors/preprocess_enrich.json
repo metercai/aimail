@@ -1,6 +1,6 @@
 {
   "why": "S5: the enrichment pipeline decides what the model is told about a mail (persona, recipients, template fields, ctx). The expectations here were produced by the shipped Python (`parse_aimail_persona`, `_recipients_text`, `fill_template`, `build_ctx`) before the port, so a drift is one failing case with a name rather than a behaviour change nobody notices. The three host-injected ctx values (SOUL/skills/toolset) are pinned at their un-injected fallback: the values themselves stay on the host (inventory §2.1).",
-  "generated_by": "python/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
+  "generated_by": "pysdk/aimail/aimail_base.py::{parse_aimail_persona,_recipients_text,fill_template,build_ctx,header_addrs,base_email,aimed_facts}",
   "cases": [
     {
       "kind": "persona",

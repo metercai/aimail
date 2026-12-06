@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify-wheel.sh — build the aimail wheel and smoke-test it in a clean venv
-# (three layouts: repo python/aimail/ is exercised implicitly by the build; pip
+# (three layouts: repo pysdk/aimail/ is exercised implicitly by the build; pip
 # site-packages is the target here; bundle layout is covered by
 # `cli/runtime_bundle.py check` at deploy time).
 #
@@ -48,8 +48,8 @@ modules = [
     "aimail.aimail_mcp_server", "aimail.tools.aimail_agent", "aimail.aimail_contract",
     "aimail.tool_spec", "aimail._ffi", "aimail._contract_generated",
     "aimail._resources_release", "aimail._aimail_bootstrap",
-    "aimail.v2.binding", "aimail.v2.anchor", "aimail.v2.thread",
-    "aimail.v2.events", "aimail.v2.agent_system_id",
+    "aimail.com.binding", "aimail.com.anchor", "aimail.com.thread",
+    "aimail.com.events", "aimail.com.agent_system_id",
     "aimail.hosts.hermes_plugin", "aimail.hosts.deerflow_plugin",
 ]
 for m in modules:

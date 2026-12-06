@@ -1,6 +1,6 @@
 //! The audit ledger: one JSON object per line, appended, never rewritten.
 //!
-//! Ported from the shipped `python/aimail/aimail_base.py::_append_email_log` (the Python writer was
+//! Ported from the shipped `pysdk/aimail/aimail_base.py::_append_email_log` (the Python writer was
 //! retired when this crate took over). The file sits in the address directory and is the SDK's own
 //! record — L2's verdict reads from it, so a lost or truncated line is not cosmetic: it makes a
 //! delivery unprovable.

@@ -29,8 +29,8 @@
 
 | 位置 | 删了什么 |
 |---|---|
-| `python/aimail/aimail_tools.py` | activation 时的本地生成（`existing_binding_webhook_secret() or new_webhook_secret()`）、`activate_address_code_persist` 往网关同步 secret 的整段（约 68 行，含两条诊断路径）、只服务该同步的 `list_system_domains` / `update_system_domain` 两个客户端方法、docstring 里那段说明 |
-| `python/aimail/aimail_base.py` | `WEBHOOK_SECRET_HEX_BYTES`、`new_webhook_secret`、`existing_binding_webhook_secret`、`import secrets` |
+| `pysdk/aimail/aimail_tools.py` | activation 时的本地生成（`existing_binding_webhook_secret() or new_webhook_secret()`）、`activate_address_code_persist` 往网关同步 secret 的整段（约 68 行，含两条诊断路径）、只服务该同步的 `list_system_domains` / `update_system_domain` 两个客户端方法、docstring 里那段说明 |
+| `pysdk/aimail/aimail_base.py` | `WEBHOOK_SECRET_HEX_BYTES`、`new_webhook_secret`、`existing_binding_webhook_secret`、`import secrets` |
 | `rust/crates/aimail-store/src/binding.rs` | `persistable()` 里「`webhook_secret` 紧跟 `api_key`」的特例。现在只剩一条规则：`_` 前缀是调用方簿记、不落盘，其余字段按键序原样保留。**旧文件若仍带该字段，位置不变**（内核不再认识这个名字，也不会丢它） |
 | `tssdk/.../src/core/types.ts` | `AgentConfig.webhook_url` / `webhook_secret` 两个可选字段 |
 | 测试 | 删 `test_activation_secret_converges.py`（整份，主题就是那个同步）、`test_reactivation_reuses_the_landed_secret…`、provision/replay 相关的 6 条；`test_activate_address_code_persist.py` 改为断言**绑定里没有任何 `webhook*` 字段**、网关只被调用一次；`test_address_lifecycle.py` 的 fixture 去掉该键 |
@@ -58,6 +58,6 @@
    route 补 E1；
 2. 三个宿主回调（dsh / pi / openclaw）删掉自己的预处理与路由，只保留「映射到会话 + 投递」；
 3. 删 `preprocess.ts`(857 行) / `runtime/routing.ts` / `session-router.ts` / py `preprocess_inbound`
-   / `v2/thread.py::resolve_session` 与 deerflow·hermes 的内联路由（L4 的 22+16）；
+   / `com/thread.py::resolve_session` 与 deerflow·hermes 的内联路由（L4 的 22+16）；
 4. 内核导出 reconcile/ledger 行渲染，删宿主措辞模板（L4 的 9）；
 5. L5：每个工具一个导出，宿主只留胶水。

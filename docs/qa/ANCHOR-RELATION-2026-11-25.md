@@ -30,7 +30,7 @@ owner 指出：**激活绑定的核心语义是地址与锚点（dsh 里是 work
 
 ## 2. 现在的机制：锚点记录（binding 之外的第二个副本）
 
-`core/anchor-record.ts`（TS）/ `pysdk/v2/anchor.py`（Py）在地址目录下写一个独立文件
+`core/anchor-record.ts`（TS）/ `pysdk/com/anchor.py`（Py）在地址目录下写一个独立文件
 `systems/<sid>/<cleanAddr>/anchor.json`（0600、tmp+rename）：
 
 ```json

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "python/aimail"))
+sys.path.insert(0, str(REPO / "pysdk/aimail"))
 
 os.environ.setdefault("AIMAIL_HOME", "")
 
@@ -38,7 +38,7 @@ def _ledger(home: Path, email: str) -> list[dict]:
 
 
 def test_log_event_writes_a_timestamped_ledger_line(home):
-    from v2 import events
+    from aimail.com import events
 
     events.log_event("agent@test.local", "ack", ids=2, acked=2, transport="poll-or-stream")
     events.log_event("agent@test.local", "stream", streams=1, bindings=1, transport="sse")
@@ -50,7 +50,7 @@ def test_log_event_writes_a_timestamped_ledger_line(home):
 
 
 def test_ledger_is_written_regardless_of_log_level(home, monkeypatch):
-    from v2 import events
+    from aimail.com import events
 
     monkeypatch.setenv("AIMAIL_LOG_LEVEL", "error")
     events.log_event("a@test.local", "dispatch", status="delivered", id=7)
@@ -58,7 +58,7 @@ def test_ledger_is_written_regardless_of_log_level(home, monkeypatch):
 
 
 def test_host_log_is_gated(monkeypatch, capsys):
-    from v2 import events
+    from aimail.com import events
 
     monkeypatch.setenv("AIMAIL_LOG_LEVEL", "info")
     events.host_log("debug", "per-poll detail")
@@ -73,7 +73,7 @@ def test_host_log_is_gated(monkeypatch, capsys):
 
 
 def test_level_defaults_and_rejects_unknown(monkeypatch):
-    from v2 import events
+    from aimail.com import events
 
     monkeypatch.delenv("AIMAIL_LOG_LEVEL", raising=False)
     assert events.log_level() == "info"

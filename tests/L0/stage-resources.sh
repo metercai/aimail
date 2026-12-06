@@ -26,6 +26,6 @@ echo "staged: agent-aimail ← $REPO/resources"
 # mapping — it packages whatever sits under python-source. So the package copy is staged here, the
 # same way the npm package stages its own. Runtime reads repo-root resources/ in a checkout
 # (_resources_release._is_repo_checkout) and this copy in an installed wheel.
-node "$STAGER" --dest "$REPO/python/aimail/resources" >/dev/null \
+node "$STAGER" --dest "$REPO/pysdk/aimail/resources" >/dev/null \
   || { echo "✗ stage-resources: python package staging failed" >&2; exit 1; }
-echo "staged: python/aimail/resources ← $REPO/resources"
+echo "staged: pysdk/aimail/resources ← $REPO/resources"

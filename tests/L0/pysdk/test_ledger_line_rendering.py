@@ -21,7 +21,7 @@ def _line(name, fields):
     import sys
 
     here = os.path.dirname(os.path.abspath(__file__))
-    pkg = os.path.join(here, "..", "..", "..", "python", "aimail")
+    pkg = os.path.join(here, "..", "..", "..", "pysdk", "aimail")
     if pkg not in sys.path:
         sys.path.insert(0, pkg)
     from aimail.com import _ffi

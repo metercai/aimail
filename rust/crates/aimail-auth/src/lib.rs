@@ -1,4 +1,4 @@
-//! The v1 HMAC request signature — transcribed from `python/aimail/aimail_base.py`, not redesigned.
+//! The v1 HMAC request signature — transcribed from `pysdk/aimail/aimail_base.py`, not redesigned.
 //!
 //! This is the one signing scheme that is **already in production**: every gateway verifies these
 //! two headers today. So the only acceptable outcome for M1.5's port is byte equality with the

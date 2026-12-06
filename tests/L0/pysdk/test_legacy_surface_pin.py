@@ -4,9 +4,9 @@ Measured on agent_aimail-0.3.0-py3-none-any.whl (2026-11-24) and then revised tw
 the v1 hermes adapter left first (owner go-ahead), then the CLI-era installer, the door-ops entry and
 the v1 deer-flow adapter left with the "keep only SSE-V2" ruling.
 
-  absent  : python/aimail/hermes/ (adapter + patchers), python/aimail/install.py, python/aimail/sdk_ops.py,
-            python/aimail/deer-flow/ (inbound router + manage + install scripts), 
-  present : the v2 runtime — flat core modules, v2/, hermes_plugin/, deerflow_plugin/
+  absent  : pysdk/aimail/hermes/ (adapter + patchers), pysdk/aimail/install.py, pysdk/aimail/sdk_ops.py,
+            pysdk/aimail/deer-flow/ (inbound router + manage + install scripts), 
+  present : the v2 runtime — flat core modules, com/, hermes_plugin/, deerflow_plugin/
   scripts : aimail-agent (the activate/pull bootstrap helper the v2 plugins import)
 
 This test keeps the doc and the tree from drifting apart: any retired module coming back fails here.
@@ -14,7 +14,7 @@ This test keeps the doc and the tree from drifting apart: any retired module com
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SDK = ROOT / "python/aimail"
+SDK = ROOT / "pysdk/aimail"
 
 #: Gone from the tree AND the wheel: the whole v1 push/CLI surface.
 RETIRED = (
@@ -28,7 +28,7 @@ PRESENT = (
     "com/aimail_base.py",
     "com/aimail_contract.py",
     "tools/aimail_agent.py",
-    "com/v2/__init__.py",
+    "com/__init__.py",
     "hosts/hermes_plugin/__init__.py",
     "hosts/deerflow_plugin/__init__.py",
 )

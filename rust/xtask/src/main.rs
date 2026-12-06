@@ -201,7 +201,7 @@ fn generated() -> Vec<Generated> {
     let root = repo_root();
     vec![
         Generated {
-            path: root.join("python/aimail/com/_contract_generated.py"),
+            path: root.join("pysdk/aimail/com/_contract_generated.py"),
             body: python_shim(),
         },
         Generated {
@@ -212,7 +212,7 @@ fn generated() -> Vec<Generated> {
         // package copy is generated so `tool_spec.py`, the MCP server, the hermes adapter and
         // the wheel all keep reading the same path without a second authored copy.
         Generated {
-            path: root.join("python/aimail/tools/tool-spec.json"),
+            path: root.join("pysdk/aimail/tools/tool-spec.json"),
             body: aimail_contract::tool_spec_json().to_string(),
         },
     ]

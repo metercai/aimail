@@ -39,7 +39,7 @@
 | 层 | 谁校验 | 何时 | 怎么 |
 |---|---|---|---|
 | **① 网关（权威）** | 网关 | **每次拉取 / 每次 ack** | 用绑定里的 `api_key` 做 HMAC/身份认证：key 有效？属于这个 agent-system？过期了吗？地址由 key 决定，不信文件里的 `email` |
-| **② SDK 本地（自洽）** | SDK 运行时（TS `poll-entry` / Py `v2/binding`） | **布防时**（启动、re-arm、热加）+ **每封投递重读时** | 纯本地 JSON 判定：§7.1 七字段齐备 + `binding_source == "activate-address-code"` + `activated_at` 可解析 |
+| **② SDK 本地（自洽）** | SDK 运行时（TS `poll-entry` / Py `com/binding`） | **布防时**（启动、re-arm、热加）+ **每封投递重读时** | 纯本地 JSON 判定：§7.1 七字段齐备 + `binding_source == "activate-address-code"` + `activated_at` 可解析 |
 | **③ 网关裁定回灌（新增）** | 网关说、SDK 执行 | 拉取出现 **auth-fatal（401/403 连续 3 次）** 时 | 该组所有地址记入本进程"网关已拒绝"集合 ⇒ **不再布防**、该地址的投递记 `skip: unproven`，日志要求重新激活 |
 
 要点：**章是"自洽标记"，不是签名**。凡是有文件写权限的人都能补上这两行；真正无法伪造的是 ①——
@@ -61,7 +61,7 @@
 | 语言 | 位置 | 行为 |
 |---|---|---|
 | TS | `core/poll-entry.ts::v2Pool`（`startAgentPullEntries` 选 V2 绑定的唯一入口） | 校验 `core/binding-provenance.ts`：①§7.1 七个字段齐备（email/gateway_url/domain/system_id/agent_system_id/api_key/agent_id）②`binding_source == activate-address-code` ③`activated_at` 是可解析时间戳 |
-| Python | `pysdk/v2/binding.py::is_armable` | 同一套 `binding_provenance()`；同一份字段表 |
+| Python | `pysdk/com/binding.py::is_armable` | 同一套 `binding_provenance()`；同一份字段表 |
 
 失败时：**一律不布防**（**没有开关、没有兼容模式**——尚未发版，不存在"老版本写的合法绑定"；
 缺章只可能是手写文件或写入方 bug，两种情况都必须拒），并打一条**带原因的日志**（每个地址一次）：

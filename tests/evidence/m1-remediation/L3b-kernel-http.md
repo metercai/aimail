@@ -20,7 +20,7 @@ ABI 1.6 → **1.7**，FFI 32 → **34**，`cargo xtask freeze` PASS，clippy 0 w
 
 试着把 py `_request` / `_probe_stream` / `_stream_round` / `download_attachment` 换成内核调用后：
 
-- `PYTHONPATH=python/aimail pytest tests/L0/pysdk -q` 从 **55 秒 443 全绿** 变成 **挂住**；
+- `PYTHONPATH=pysdk/aimail pytest tests/L0/pysdk -q` 从 **55 秒 443 全绿** 变成 **挂住**；
 - 单个流用例 `test_stream_primary_delivers_and_acks` 跑满 **60 秒** 且 `got == []`，假服务器那一侧
   抛出 "Exception occurred during processing of request"。
 
@@ -32,7 +32,7 @@ ABI 1.6 → **1.7**，FFI 32 → **34**，`cargo xtask freeze` PASS，clippy 0 w
 | `tests/L0/pysdk` 的假 SSE 服务器 | 按 urllib 的请求形状写（HTTP/1.0、无 gzip、无 keep-alive 行为假设） | reqwest 的请求形状不同，服务端抛异常、帧发不出来 |
 
 这就是"一次改两层"的代价：传输换了，测试的注入点也必须换，否则要么静默不测，要么真连网络等超时。
-**回滚范围只是适配层那一层**（`git checkout python/aimail/aimail_tools.py`），内核侧全部保留——
+**回滚范围只是适配层那一层**（`git checkout pysdk/aimail/aimail_tools.py`），内核侧全部保留——
 它们是纯加法、有单测、且是后续必须的东西。
 
 ## 下一步（L3b-2）的具体做法

@@ -5,14 +5,14 @@ This file replaces ``test_wheel_manifest.py``. That test parsed hatchling's
 because 38 hand-written rows could drift from the tree, and a missing row failed LATE, inside
 a real host, as ``cannot import name 'outbound'``.
 
-Since M1.1 the wheel is built by maturin from ``python/aimail/``, so there is no table to
+Since M1.1 the wheel is built by maturin from ``pysdk/aimail/``, so there is no table to
 drift: the file set of the package directory *is* the file set of the wheel. That is a
 stronger property than the one the old test checked, and it is judged here directly on the
 built artifact, because "config says so" was never the thing that shipped.
 
 Three assertions (design §9.2.1):
 
-1. ``aimail/**`` in the wheel == ``python/aimail/**`` in the tree (no more, no less);
+1. ``aimail/**`` in the wheel == ``pysdk/aimail/**`` in the tree (no more, no less);
 2. ``aimail/_core.<abi>.so`` (or ``.pyd``) is present, ``import aimail._ffi`` works and
    ``abi_version()`` is readable — i.e. the native half really loads;
 3. the wheel's platform tag is not ``any`` — a pure-Python wheel would install everywhere and
@@ -39,14 +39,14 @@ if _CARGO_BIN not in os.environ.get("PATH", ""):
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-PKG = REPO / "python" / "aimail"
+PKG = REPO / "pysdk" / "aimail"
 SKIP_SUFFIXES = (".pyc",)
 
 
 def _tree_files() -> set[str]:
     """Every file the source package owns, as wheel-relative paths.
 
-    ``python/aimail/resources/`` is excluded on purpose: it is a *staged* copy of the repo-root
+    ``pysdk/aimail/resources/`` is excluded on purpose: it is a *staged* copy of the repo-root
     ``resources/`` (maturin cannot rename a directory into the package the way hatchling's
     force-include could), so it is judged against its source instead of against the tree.
     """
@@ -62,7 +62,7 @@ def _tree_files() -> set[str]:
         if staged in path.parents:
             continue
         out.add("aimail/" + path.relative_to(PKG).as_posix())
-    assert out, "python/aimail/ produced no files; the package directory is wrong"
+    assert out, "pysdk/aimail/ produced no files; the package directory is wrong"
     return out
 
 
@@ -126,10 +126,10 @@ def test_wheel_ships_exactly_the_package_tree(wheel: Path) -> None:
     missing = expected - shipped
     extra = shipped - expected - native
     assert not missing, (
-        "the wheel is missing files that exist in python/aimail/ "
+        "the wheel is missing files that exist in pysdk/aimail/ "
         f"(a host would fail to import them): {sorted(missing)}"
     )
-    assert not extra, f"the wheel ships files that are not in python/aimail/: {sorted(extra)}"
+    assert not extra, f"the wheel ships files that are not in pysdk/aimail/: {sorted(extra)}"
 
 
 def test_the_staged_copy_is_generated_not_committed() -> None:
@@ -140,7 +140,7 @@ def test_the_staged_copy_is_generated_not_committed() -> None:
     forbids. This asserts the line is not crossed.
     """
     tracked = subprocess.run(
-        ["git", "ls-files", "--", "python/aimail/resources"],
+        ["git", "ls-files", "--", "pysdk/aimail/resources"],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -148,7 +148,7 @@ def test_the_staged_copy_is_generated_not_committed() -> None:
     )
     assert tracked.returncode == 0, tracked.stderr
     assert not tracked.stdout.strip(), (
-        "python/aimail/resources/ is committed; it is a staged copy of repo-root resources/ "
+        "pysdk/aimail/resources/ is committed; it is a staged copy of repo-root resources/ "
         f"and must stay generated: {tracked.stdout.split()[:5]}"
     )
 

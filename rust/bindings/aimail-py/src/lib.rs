@@ -5,7 +5,7 @@
 //! changed:
 //!
 //! * [`abi_version`] — the pair the Python side asserts at import (rule F5). A wheel whose
-//!   ABI major does not match what `python/aimail/_ffi.py` expects must fail loudly at import,
+//!   ABI major does not match what `pysdk/aimail/_ffi.py` expects must fail loudly at import,
 //!   not half-work at call time.
 //! * [`capabilities`] — the four feature bits (rule F24), all `false` for the whole of M1. They
 //!   exist now so the four frontends agree on the shape before M2/M3 switch behaviour on.

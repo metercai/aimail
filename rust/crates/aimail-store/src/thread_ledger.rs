@@ -1,6 +1,6 @@
 //! The thread ledger: which anchor this thread's session was created under.
 //!
-//! Transcribed from `python/aimail/v2/thread.py`. Layout: `{aimail_dir}/anchor/<xx>/<hash(root)>.json`
+//! Transcribed from `pysdk/aimail/com/thread.py`. Layout: `{aimail_dir}/anchor/<xx>/<hash(root)>.json`
 //! with `{root, anchor, workspace_path, session_id, updated_at}`.
 //!
 //! This exists because the session id alone cannot answer "may I reuse this session?". After a

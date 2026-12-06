@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Load the kernel extension in a **source checkout** (prerequisite for S7).
 
-`python/aimail/_ffi.py` imports the *installed* layout (`aimail/_core.<abi>.so`), which is right for a
+`pysdk/aimail/_ffi.py` imports the *installed* layout (`aimail/_core.<abi>.so`), which is right for a
 wheel — a wrong-ABI or missing extension must fail at import, not at the first call. A checkout has no
 such file, so anything that routes through the FFI (which is what S7 makes the SDK do) needs the
 cdylib staged next to the package first.
@@ -22,7 +22,7 @@ import shutil
 from pathlib import Path
 
 #: The package directory the extension is staged into.
-PACKAGE = Path(__file__).resolve().parents[3] / "python" / "aimail"
+PACKAGE = Path(__file__).resolve().parents[3] / "pysdk" / "aimail"
 
 #: The ABI tag the staged name uses. `abi3` is what pyo3's `abi3-py39` produces, and it is what the
 #: wheel carries, so the source checkout and the installed package agree on the import path.

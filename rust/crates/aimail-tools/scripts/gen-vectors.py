@@ -3,7 +3,7 @@
     python3 rust/crates/aimail-tools/scripts/gen-vectors.py \
         > rust/crates/aimail-conformance/vectors/tools.json
 
-Every `expected` is whatever `python/aimail/aimail_tools.py` / `aimail_board.py` returned for
+Every `expected` is whatever `pysdk/aimail/aimail_tools.py` / `aimail_board.py` returned for
 that `input` — nothing here is hand-written, and nothing is compared against the Rust side.
 A case whose value depends on the clock or on randomness is given a fixed value (uuid4 pinned,
 `now` supplied) instead of being skipped: a skipped case is the one that breaks silently.
@@ -704,13 +704,13 @@ for case in ADDRESS_CASES:
 doc = {
     "why": (
         "M1.9 byte-compatibility for the mail tools: every `expected` below was produced by the "
-        "SHIPPED Python (python/aimail/aimail_tools.py + aimail_board.py) before the Rust port, "
+        "SHIPPED Python (pysdk/aimail/aimail_tools.py + aimail_board.py) before the Rust port, "
         "and a drift changes what a user's tool call does — a wrong board path, a silently "
         "clamped search, a summary refused with the wrong code. Regenerate with "
         "rust/crates/aimail-tools/scripts/gen-vectors.py; cases whose value depends on the clock "
         "or on randomness are fed a fixed value rather than skipped."
     ),
-    "generated_by": "python/aimail/aimail_tools.py + python/aimail/aimail_board.py",
+    "generated_by": "pysdk/aimail/aimail_tools.py + pysdk/aimail/aimail_board.py",
     "cases": cases,
 }
 

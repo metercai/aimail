@@ -105,19 +105,19 @@ fail-closed 不借用别人的 bot。
 
 | 现状 | 位置 | 为什么会挡住乙 |
 | --- | --- | --- |
-| AgentSystemId 由 **profile home** 派生 | `pysdk/hermes_plugin/identity.py:50` → `v2/agent_system_id.py:39` | 每个 profile 得到不同 asid ⇒ 每个 profile 一条 SSE。若按"机器 home"派生，则一个网关只有一条 SSE |
+| AgentSystemId 由 **profile home** 派生 | `pysdk/hermes_plugin/identity.py:50` → `com/agent_system_id.py:39` | 每个 profile 得到不同 asid ⇒ 每个 profile 一条 SSE。若按"机器 home"派生，则一个网关只有一条 SSE |
 | `workspace_path`（锚点）在 `register(ctx)` 时**一次性**解析 | `pysdk/hermes_plugin/__init__.py:141`、`runtime.py:70` | re-home 之后 turn 跑在 B 的 scope 里，但插件仍拿 A 的 home 作为锚点 ⇒ 记录/锚点都会错。必须**按事件**解析（`get_hermes_home()` / ctx 作用域） |
 | 入站事件 `user_id = chat_id = aimail:<thread hash>` | `pysdk/hermes_plugin/adapter.py:160-172` | `profile_routes` 需要能按**地址**匹配；地址没出现在任何可匹配字段里 ⇒ 无法按地址路由。地址应放在 `user_id`（服务型入站的"sender"），`chat_id` 保留线程键 |
 | C1 单地址检查读整个 `AIMAIL_HOME` | `pysdk/aimail_tools.py` | multiplex 网关下"一个 agent 系统多地址"是常态；该检查应只在**非 multiplex（单 profile）**时生效 |
 | `HOST_ADDRESS_MODEL=single` 写死 | `tests/L2/hosts/hosts/hermes.sh:29` | 这是**网关属性**（`gateway.multiplex_profiles`），不是宿主常量：单 profile 网关是 S，multiplex 网关是 M |
-| 插件 pull/reconcile 遍历 home 里所有 binding；`_ADAPTERS` 模块级 | `hermes_plugin/__init__.py`、`v2/system_pull` | 单 SSE 下这反而是对的（一条流拉全部 ASID 内的地址）；但 binding 变化的重挂要按 **ASID** 作用域，避免多 gateway 场景互相影响 |
+| 插件 pull/reconcile 遍历 home 里所有 binding；`_ADAPTERS` 模块级 | `hermes_plugin/__init__.py`、`com/system_pull` | 单 SSE 下这反而是对的（一条流拉全部 ASID 内的地址）；但 binding 变化的重挂要按 **ASID** 作用域，避免多 gateway 场景互相影响 |
 
 ## 建议的落地顺序（乙）
 
 1. **身份**：AgentSystemId 改为"机器级"（网关 launch home），使一个网关 = 一个 asid = 一条 SSE。
 2. **事件字段**：入站 `user_id` = 邮箱地址；`chat_id` 继续承载线程键（C8 语义不变）。
 3. **锚点按事件解析**：投递时用当前 runtime scope 的 home（= 路由目标 profile 的 workspace）作为锚点，
-   与 `v2/thread.py` 里已实现的"每 thread 记录锚点 + 失配则 `anchor-moved`"配合，C16 自动成立。
+   与 `com/thread.py` 里已实现的"每 thread 记录锚点 + 失配则 `anchor-moved`"配合，C16 自动成立。
 4. **C1 与能力位**：按 `gateway.multiplex_profiles` 决定 S/M；multiplex 时 hermes 是 M（多地址）。
 5. **夹具**：S8 的"迁移"改成**改一条 `profile_routes` 规则**（地址 user_id → 新 profile），
    断言同一封回信在 B 的 session 里被处理、旧 thread 记 `anchor-moved`；不再起第二条流。

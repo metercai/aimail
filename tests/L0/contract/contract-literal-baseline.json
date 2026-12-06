@@ -4,23 +4,23 @@
  "tracked_files": 2145,
  "hits": 95,
  "files": {
-  "python/aimail/com/_contract_generated.py": {
+  "pysdk/aimail/com/_contract_generated.py": {
    "agent_skill_name": 2,
    "binding_file": 1,
    "pointer_file": 1
   },
-  "python/aimail/com/aimail_base.py": {
+  "pysdk/aimail/com/aimail_base.py": {
    "agent_skill_name": 1,
    "binding_file": 12,
    "pointer_file": 6
   },
-  "python/aimail/tools/aimail_board.py": {
+  "pysdk/aimail/tools/aimail_board.py": {
    "agent_skill_name": 1
   },
-  "python/aimail/tools/aimail_mcp_server.py": {
+  "pysdk/aimail/tools/aimail_mcp_server.py": {
    "binding_file": 1
   },
-  "python/aimail/tools/aimail_tools.py": {
+  "pysdk/aimail/tools/aimail_tools.py": {
    "agent_skill_name": 1,
    "binding_file": 5
   },

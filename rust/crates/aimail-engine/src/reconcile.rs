@@ -2,7 +2,7 @@
 //!
 //! `start_reconcile` is the one entry a host adapter calls on load, on binding-created and after
 //! pause/resume/unbind: it decides how many streams to arm, from how many bindings, and prints the
-//! line the L2 gate greps. Both SDKs implement it (py `v2/system_pull.py::start_reconcile`, ts
+//! line the L2 gate greps. Both SDKs implement it (py `com/system_pull.py::start_reconcile`, ts
 //! `core/poll-entry.ts::startAgentSystemGroups`) and both get the *counting* slightly differently:
 //! `streams` counts groups that have a representative, `bindings` counts the deduped active
 //! bindings — two numbers that look interchangeable and are not. That is why this is ported as a
@@ -86,7 +86,7 @@ impl Reconcile {
     }
 }
 
-/// Decide what to arm (parity: `v2/system_pull.py::start_reconcile`).
+/// Decide what to arm (parity: `com/system_pull.py::start_reconcile`).
 ///
 /// * `active` — armable, deduped bindings (drives the `from N binding(s)` count);
 /// * `groupable` — the same set *including paused* rows, so an all-paused group is reported

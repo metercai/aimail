@@ -551,7 +551,7 @@ fn versions(root: &Path) -> Finding {
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.
     let pyproject = read_version(&root.join("pyproject.toml"), "version = \"");
-    let python_init = read_version(&root.join("python/aimail/__init__.py"), "__version__ = \"");
+    let python_init = read_version(&root.join("pysdk/aimail/__init__.py"), "__version__ = \"");
     match (pyproject.as_deref(), python_init.as_deref()) {
         (Some(product), Some(init)) => finding.expect("python package version", product, init),
         _ => finding.require(
@@ -594,7 +594,7 @@ fn switches(root: &Path) -> Finding {
     let roots = [
         "rust/crates",
         "rust/bindings",
-        "python/aimail",
+        "pysdk/aimail",
         "tssdk/packages/agent-aimail/src",
     ];
     let mut scanned = 0usize;

@@ -421,7 +421,7 @@ pysdk/
 | P7 skills | mirrors resolveWorkspaceSkillSourcePlan (86 local) | mirrors FileSystemSkillProvider.roots (32 local) | `~/.pi/agent/skills/` (0 local) | imports host `tools/skills_tool` (147 local) | `systems/{sid}/{cleaned}/skills/` |
 | P8 resources | `~/.openclaw/skills/agentmail/` | `<dshHome>/skills/agentmail/` | `~/.pi/agent/skills/agentmail/` | shipped in the wheel (`resources/`), released by the plugin | — |
 | P9 injection | in index.ts register | in inbound.ts startup | in index.ts | `hermes_plugin/adapter.py` (host plugin API) | aimail_deerflow.py:193-195 (`set_agent_context`) |
-| P10 pull | startAgentPullEntries | same | same | aggregate pull via `pysdk/v2/system_pull.py` | — |
+| P10 pull | startAgentPullEntries | same | same | aggregate pull via `pysdk/com/system_pull.py` | — |
 
 ## 4. New-Host Onboarding Checklist
 

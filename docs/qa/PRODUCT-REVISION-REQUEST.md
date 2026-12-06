@@ -3,7 +3,7 @@
 - 日期：2026-11-23（第二次修订：REQ-1 结案改写、新增 REQ-13、补齐 L2 自检包与门禁口径）
 - 范围：**`tssdk/packages/agent-aimail`（dsh / pi / openclaw 三宿主）与 `aimail-gateway`**
 - 明确不含：pysdk 的 SSE-V2 改造（hermes / deerflow 在 L2 中计为 `SKIP_LEGACY`，不参与判定）
-- 最终目标：**tssdk 三宿主通过 L2（`tests/host-acceptance/v2/`）**。L3 不在本文件范围，也不在开发职责内。
+- 最终目标：**tssdk 三宿主通过 L2（`tests/host-acceptance/com/`）**。L3 不在本文件范围，也不在开发职责内。
 - 执行纪律：验证方不改 `src/`；每项修完按"判据"在框架内自测，再交回复验（新 SHA，全量重跑）
 
 ---
@@ -48,11 +48,11 @@ B. 同一封信发到正确入站口 12661（= GW_SMTP+1）：
 ```
 
 **真因（夹具缺陷，验证方责任，已修）**
-`tests/host-acceptance/v2/lib/gw.sh:63` 网关入站 `[smtp] bind = smtp+1`；`:70` `[relay] smtp_server = smtp`；
+`tests/host-acceptance/com/lib/gw.sh:63` 网关入站 `[smtp] bind = smtp+1`；`:70` `[relay] smtp_server = smtp`；
 `:83` sink 也起在 `smtp`。而宿主侧注入写的是裸 `$GW_SMTP`：
 ```diff
-- tests/host-acceptance/v2/hosts/dsh.sh:89      python3 - "$addr" "$token" "$GW_SMTP"
-- tests/host-acceptance/v2/hosts/openclaw.sh:103 同上
+- tests/host-acceptance/com/hosts/dsh.sh:89      python3 - "$addr" "$token" "$GW_SMTP"
+- tests/host-acceptance/com/hosts/openclaw.sh:103 同上
 + 两处改为 "$((GW_SMTP + 1))"（容器侧 :18 / :19 本来就正确）
 ```
 
@@ -121,13 +121,13 @@ docker images | grep aimail-host-          # dsh / pi / openclaw 三个宿主镜
 
 命令：
 ```bash
-bash tests/host-acceptance/v2/run-matrix.sh --host all --stages "s1 s2 s3 s4 s5 neg"
+bash tests/host-acceptance/com/run-matrix.sh --host all --stages "s1 s2 s3 s4 s5 neg"
 # 单宿主：--host dsh|pi|openclaw
 
 # s3 与 s5 必须分两次跑（s5 的 pause/unbind 会拆掉绑定，runner 因此在含 s5 的那次旅程里
 # 不做入站注入 —— 这是设计，不是夹具坏了）：
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh --stages "s1 s2 s3 s4 neg"   # 投递证据
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh --stages "s5"                 # 生命周期
+bash tests/host-acceptance/com/run-matrix.sh --host dsh --stages "s1 s2 s3 s4 neg"   # 投递证据
+bash tests/host-acceptance/com/run-matrix.sh --host dsh --stages "s5"                 # 生命周期
 ```
 
 预期（gateway v1.0.12 起）：

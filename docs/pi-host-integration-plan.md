@@ -2,7 +2,7 @@
 
 状态：**待审批**（尚未修改任何实现代码）
 起草：2026-11-24 · 适用：`tssdk/packages/agent-aimail`（TS/npm）、`docs/aimail-host-sse-contract-v2.md`
-本文取代此前 v1/v2/v3 迭代稿（已删除，避免多版本并存与"打补丁式"阅读）。
+本文取代此前 v1/com/v3 迭代稿（已删除，避免多版本并存与"打补丁式"阅读）。
 
 ---
 

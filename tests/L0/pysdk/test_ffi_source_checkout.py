@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 _REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(_REPO / "python"))
+sys.path.insert(0, str(_REPO / "pysdk"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core_stage import STAGED_NAME, stage_core  # noqa: E402
@@ -54,7 +54,7 @@ def test_the_capability_bits_are_still_all_off(ffi) -> None:
 
 
 def test_the_staged_extension_is_not_committed() -> None:
-    staged = _REPO / "python" / "aimail" / STAGED_NAME
+    staged = _REPO / "pysdk" / "aimail" / STAGED_NAME
     if not staged.is_file():
         pytest.skip("nothing staged in this run")
     tracked = subprocess.run(

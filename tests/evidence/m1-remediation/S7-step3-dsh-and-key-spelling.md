@@ -50,4 +50,4 @@
 
 1. **openclaw**：把 `session_key` 与内核 `session_id` 的关系定下来（最省的做法：内核账本额外记 `session_key`，或 openclaw 用 `session_id` 作为 key 的来源），删 `decideInboundDelivery` + `processInboundMail`；
 2. **pi**：确认它只需要「payload 到手就 `sendUserMessage`」，删 `deliverPiInbound` 里的链；
-3. 之后才可删 `preprocess.ts`(857)、`runtime/routing.ts`、`runtime/session-router.ts`、py `preprocess_inbound`、`v2/thread.py::resolve_session` —— 现在它们还有两个调用者，删了会把 pi/openclaw 打空。
+3. 之后才可删 `preprocess.ts`(857)、`runtime/routing.ts`、`runtime/session-router.ts`、py `preprocess_inbound`、`com/thread.py::resolve_session` —— 现在它们还有两个调用者，删了会把 pi/openclaw 打空。

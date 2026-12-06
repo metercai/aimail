@@ -1,6 +1,6 @@
 //! Outbound aliases: `message_id → thread root` for the mails **this binding** sent.
 //!
-//! Transcribed from `python/aimail/v2/outbound.py`. The file is `{aliases: {mid: root}, order: [mid, …]}`:
+//! Transcribed from `pysdk/aimail/com/outbound.py`. The file is `{aliases: {mid: root}, order: [mid, …]}`:
 //! `aliases` answers the lookup, `order` decides what to drop when the index is full. Keeping both
 //! in one map would lose the recency order — a `BTreeMap` sorts by id, and "oldest" is not a key.
 //!

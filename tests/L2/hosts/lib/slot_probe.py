@@ -25,7 +25,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))  # tests/L2/hosts/lib -> repo root
-sys.path.insert(0, os.path.join(REPO, "python", "aimail"))
+sys.path.insert(0, os.path.join(REPO, "pysdk", "aimail"))
 
 # Current transport (the per-address/system-scope endpoints answer 410 `pull_scope_retired`):
 # agent-system stream, with an agent-scope key plus X-Agent-System-Id and X-Aimail-Anchor.
@@ -92,7 +92,7 @@ def main() -> int:
                 for e, w in pairs
             )
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "python"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "pysdk"))
         from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
 
         headers.update(compute_api_signature(api_key, "GET", STREAM_PATH, b"") or {})

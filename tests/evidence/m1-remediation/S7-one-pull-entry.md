@@ -86,7 +86,7 @@ pi/openclaw/hermes/deerflow 都有结果。差异不在内核，在 driver。
 
 ## 6. 仍未同构：py 的入口还是 pre-V2
 
-`python/aimail/aimail_base.py::start_agent_pull_entries` 与 ts 的 `startAgentPull` **不是同一套逻辑**：它对
+`pysdk/aimail/aimail_base.py::start_agent_pull_entries` 与 ts 的 `startAgentPull` **不是同一套逻辑**：它对
 每个 binding 起一条 `start_agent_pull_entry`（`_GatewayClient.start_polling`，`identity=email`），而 ts 侧按
 `(AgentSystemId, Gateway)` 分组合并成一条聚合流。py 缺的、ts 有的：
 

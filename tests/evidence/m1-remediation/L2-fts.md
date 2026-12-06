@@ -8,7 +8,7 @@
 | 位置 | 之前 | 现在 |
 |---|---|---|
 | `rust/crates/aimail-store/src/search.rs` | 从 py 转写的一半实现（只有 scope + 单关键词，命中 4 个字段，无 `att_text`/`thread_id`） | 全量：schema、upsert、查询、命中归因、片段、无索引时的扫盘回退、JSON 契约面 |
-| `python/aimail/aimail_tools.py` | `_search_index_path` / `_open_search_index` / `_index_snapshot_record` / `_make_snippet` / `_fts_query` / `_scan_snapshot_files` / `search_mail` 全部自建 | 三个薄封装（索引一行、查一次、把 JSON 交回 dict） |
+| `pysdk/aimail/aimail_tools.py` | `_search_index_path` / `_open_search_index` / `_index_snapshot_record` / `_make_snippet` / `_fts_query` / `_scan_snapshot_files` / `search_mail` 全部自建 | 三个薄封装（索引一行、查一次、把 JSON 交回 dict） |
 | `tssdk/.../core/search.ts` | 357 行：`node:sqlite` + 自建 schema + 自建查询 + 自建扫盘 | 129 行：只留附件文本收集、路径、两个调用点 |
 
 `fts-index` 符号组 **10 → 0**（这是 D1 第一个真正归零的组）。余下的 1 个命中在最后也被清掉——

@@ -1,7 +1,7 @@
 /**
  * AGENT_TOOL_DEFS contract tests — SSOT parity (2026-11-03).
  *
- * Single source of truth: `python/aimail/tool-spec.json` (repo root). The TS SDK
+ * Single source of truth: `pysdk/aimail/tool-spec.json` (repo root). The TS SDK
  * projects it in two steps at build time:
  *   1. scripts/gen-tool-spec.mjs codegens `src/generated/tool-spec.ts`
  *   2. tool-registry.ts flattens it into the adapter-facing AGENT_TOOL_DEFS shape
@@ -10,7 +10,7 @@
  *   - the flattened AGENT_TOOL_DEFS must equal the spec (per-param mapping)
  * Drift anywhere in the chain turns L0 red. The Python side pins its two
  * projections (MCP TOOLS, hermes schemas) against the same file in
- * tests/L0/python/aimail/test_tool_spec_sot.py — three projections, one text.
+ * tests/L0/pysdk/aimail/test_tool_spec_sot.py — three projections, one text.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'

@@ -15,7 +15,7 @@
 | pi | 7/7 ✅¹ | 2/2 ✅¹ | — | 单地址拒绝 ✅¹ | — | 2/2 ✅¹ | ¹ 仅当 `typebox` 声明为 peer（REQ-11）；当前发布配置下红 |
 | openclaw | 7/7 ✅ | ❌ 未 arm | — | — | — | — | 插件加载/注册正常，拉取未建立 |
 
-`PASS/RED/GAP/SKIP_LEGACY` 口径见 `tests/host-acceptance/v2/GATE.md`；`RED>0 或 GAP>0` ⇒ 退出码非 0。
+`PASS/RED/GAP/SKIP_LEGACY` 口径见 `tests/host-acceptance/com/GATE.md`；`RED>0 或 GAP>0` ⇒ 退出码非 0。
 
 **L3**：代码就绪（钉版 + sha256、宿主版本断言、dsh×4 判定 / hermes `SKIP_LEGACY`），**单格尚未实跑**；
 按 Owner 规则 **L3 仅由验证方在发版后执行，开发不得运行、不得以 L3 作为交付依据**。

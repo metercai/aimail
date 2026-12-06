@@ -19,7 +19,7 @@ from aimail.hosts.hermes_plugin import identity as identity_mod
 from aimail.hosts.hermes_plugin import tools as tools_mod
 from aimail.hosts.hermes_plugin.adapter import build_adapter_class
 from aimail.hosts.hermes_plugin.runtime import HermesRuntime, render_inbound
-from aimail.com.v2 import thread as thread_mod
+from aimail.com import thread as thread_mod
 
 ASID = "asid_0123456789abcdef0123456789abcdef"
 
@@ -284,7 +284,7 @@ def test_runtime_keeps_a_reply_to_our_reply_in_the_same_session(home):
     """
     from pathlib import Path
 
-    from v2 import outbound
+    from aimail.com import outbound
 
     bridge = FakeBridge()
     rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)

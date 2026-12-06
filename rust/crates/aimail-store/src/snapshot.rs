@@ -1,6 +1,6 @@
 //! Raw mail snapshots: `{yyyymm}/{in,out}-<safe>.json`, plus the switch that turns them off.
 //!
-//! Transcribed from `python/aimail/aimail_tools.py`. Three things in here are the difference
+//! Transcribed from `pysdk/aimail/aimail_tools.py`. Three things in here are the difference
 //! between "works" and "silently loses a user's mail":
 //!
 //! * **the month directory is local time**, not UTC. The shipped Python uses

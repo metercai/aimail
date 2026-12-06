@@ -175,11 +175,11 @@ pysdk 现在的入站是“V1 地址级 long-pull + 本地 HTTP replay”：
 | C1 | 单地址宿主拒绝第二地址 | 仅 deer-flow 有 notion，无强制 | 宿主能力声明（hermes=`single`、deerflow=`multi`），`single` 在 bind 时本地拒绝 | 单测 + L2 S4（两宿主） |
 | C2 | 仅靠地址激活码绑定，返回 GatewaySystemId | 满足（`activate_address_code`） | 保留；补 `X-Agent-System-Id` | 单测 + L2 S1 |
 | C3 | 目录 `systems/<GatewaySystemId>/<addr>` | 满足 | 保留 | 单测 |
-| C4 | ASID 同机稳定，home/硬件变化生成新 ID | **缺失** | 新增 `pysdk/v2/agent_system_id.py`（§5.1） | 单测 |
-| C5 | 单 Gateway 聚合：只聚合本 ASID 激活地址，一条 SSE | **缺失**（每 binding 一条） | `v2/binding.py` 分组 + `v2/system_pull.py` | 单测 + L2 S4 |
+| C4 | ASID 同机稳定，home/硬件变化生成新 ID | **缺失** | 新增 `pysdk/com/agent_system_id.py`（§5.1） | 单测 |
+| C5 | 单 Gateway 聚合：只聚合本 ASID 激活地址，一条 SSE | **缺失**（每 binding 一条） | `com/binding.py` 分组 + `com/system_pull.py` | 单测 + L2 S4 |
 | C6 | 多 Gateway 各一条 SSE，不混 pending/ack | **缺失** | 按 `gateway_url` 分组，client per group | 单测 + 双 Gateway L2 |
 | C7 | 同 Gateway 下不同 GatewaySystemId 正确路由 | 部分（按地址） | 投递时 `gateway_url + recipient` 查 binding（fresh） | 单测 |
-| C8 | 同 thread followup，新 thread 新 session，空间 = cwd | **缺失**（本地 replay） | `v2/thread.py` + 宿主 session 映射（hermes chat_id / deerflow thread_id） | L2 S3 + 真实宿主 |
+| C8 | 同 thread followup，新 thread 新 session，空间 = cwd | **缺失**（本地 replay） | `com/thread.py` + 宿主 session 映射（hermes chat_id / deerflow thread_id） | L2 S3 + 真实宿主 |
 | C9 | 成功投递后才 ack；miss/paused 不 ack | **语义错误**（replay 成功即 ack；无 skip） | ack 判据 = 宿主确认（hermes `_gateway_accepted`；deerflow run 记录已建） | 单测 + L2 S3 |
 | C10 | 重启：有 binding 即 arm；无 binding 0 SSE | 满足但依赖 pointer | 启动即 reconcile（无需 pointer），无 binding 输出既有 “no agent-scope binding” 行 | L2 S2 |
 | C11 | 安全：无 raw key/code 日志；外部预写不算激活 | 部分（F1 曾回传 raw_key） | 日志脱敏 + 不回传 raw_key；只认激活返回的 binding | 单测 + L0 |
@@ -188,8 +188,8 @@ pysdk 现在的入站是“V1 地址级 long-pull + 本地 HTTP replay”：
 | §7.1 | binding 必填字段（含 `agent_system_id`、`workspace_id/path`） | 缺 `agent_system_id`、`workspace_*`；多 `webhook_*` | 写契约字段；`webhook_*` 仅 legacy 读兼容 | L2 S1 |
 | §8.1 | 认证用 Gateway 签发的 ASID 凭据 | 地址 key + `X-Api-Identity` 有，ASID 头无 | client 支持路径/额外头覆盖；聚合 client 唯一构造函数 | 单测 |
 | §8.2 | 心跳/退避重连；重连后不重复建 session/ack | pysdk 已有成熟状态机 | 复用 `start_polling`（已与 tssdk parity） | 单测（既有） |
-| §8.4 | status `{mode,agentSystemId,gateways[]}` | 无 | `v2/status.py` 写 `<aimail_home>/state/sse-status.json` | 单测 |
-| §9.1-9.9 | 路由 10 步 | 无 | `v2/delivery.py` 编排（§5.5） | 单测 + L2 |
+| §8.4 | status `{mode,agentSystemId,gateways[]}` | 无 | `com/status.py` 写 `<aimail_home>/state/sse-status.json` | 单测 |
+| §9.1-9.9 | 路由 10 步 | 无 | `com/delivery.py` 编排（§5.5） | 单测 + L2 |
 | §11 | 单/多地址宿主能力矩阵 | 未声明 | 能力声明表（§6.1 hermes=single / §7.1 deerflow=multi） | 文档 + L2 S4 |
 | §12 | 混合态 S0..S10 均可启动 | 部分 | reconcile 容错：单 binding/单 Gateway 失败不影响其它 | 单测 |
 | §13 | pause/resume/unbind/move | 满足（文件即信号） | 保留，补 reconcile 触发 | L2 S5 |
@@ -237,9 +237,9 @@ pysdk 现在的入站是“V1 地址级 long-pull + 本地 HTTP replay”：
 core  ←  v2  ←  hosts
 ```
 
-- `v2/*` 不 import 任何宿主模块；
-- `hosts/*` 只允许 import `v2/*` + `core`；
-- `core` 不得 import `v2/*`；ASID 通过**参数注入**（`agent_system_id=`）进入 core 的激活/persist 路径。
+- `com/*` 不 import 任何宿主模块；
+- `hosts/*` 只允许 import `com/*` + `core`；
+- `core` 不得 import `com/*`；ASID 通过**参数注入**（`agent_system_id=`）进入 core 的激活/persist 路径。
 
 ### 4.3 业务闭环（V2，两宿主同构）
 
@@ -261,7 +261,7 @@ SSE（aggregate，X-Agent-System-Id）
 
 ## 5. 共享 V2 模块详细设计
 
-### 5.1 `v2/agent_system_id.py`
+### 5.1 `com/agent_system_id.py`
 
 ```text
 derive(agent_home, hardware_fingerprint)
@@ -276,7 +276,7 @@ derive(agent_home, hardware_fingerprint)
 6. 不落盘为“身份文件”（契约 §5.1：ASID 不是 secret），只在 binding 里出现；
 7. reconcile 时与 binding 的 `agent_system_id` 比对，不一致 ⇒ 跳过 + 告警 `skip binding <addr>: agent_system_id <x> != <y> (re-activate)`。
 
-### 5.2 `v2/binding.py`
+### 5.2 `com/binding.py`
 
 ```python
 is_v1_agent_scope(cfg)      # system_id.startswith("shared_addr_")   ← 保留，仅过渡
@@ -291,7 +291,7 @@ is_agent_scope_binding(cfg) # is_v1 or is_v2      ← B1 修法的 pysdk 版
 
 硬规则：建流阶段的分组是**快照**，投递阶段必须 `fresh_target` 重新查（tssdk P0-6/P0-7）。
 
-### 5.3 `v2/pull_client.py`
+### 5.3 `com/pull_client.py`
 
 ```python
 def build_agent_system_client(gateway_url, api_key, agent_system_id, identity) -> _GatewayClient
@@ -302,13 +302,13 @@ def build_agent_system_client(gateway_url, api_key, agent_system_id, identity) -
 - `_GatewayClient` 只加两个能力（**唯一改动点**）：`stream_path`/`pending_path`/`ack_path` 可覆盖、`extra_headers` 合并到每个请求（含 SSE GET 与长拉取）；
 - 禁止任何模块自建 V1 路径的聚合流（B2 的教训）。
 
-### 5.4 `v2/system_pull.py`
+### 5.4 `com/system_pull.py`
 
 - 每流一个 daemon 线程，复用 `_GatewayClient.start_polling`（auto/stream/poll、ping 30s、read 90s、hold 50s、退避 1..30s、3 次降级）；
 - `stats` 实时可读；认证连续 3 次 401/403 ⇒ 该流 fatal 停止（其它 Gateway 不受影响）；
 - `on_email` 返回 `PullDeliveryResult`（含 `skip`），`start_polling` 的投递/ack 循环需升级支持 `skip`。
 
-### 5.5 `v2/delivery.py`（编排层，宿主调一次）
+### 5.5 `com/delivery.py`（编排层，宿主调一次）
 
 | 步 | 动作 | 失败时 |
 |---|---|---|
@@ -325,7 +325,7 @@ def build_agent_system_client(gateway_url, api_key, agent_system_id, identity) -
 
 预处理结果 `None`（ping/pong 被管线吞掉）⇒ **算 accepted**，但不建 session、不写 meta（必须单测，否则 ping 邮件永久 pending）。
 
-### 5.6 `v2/ack.py`（唯一出口）
+### 5.6 `com/ack.py`（唯一出口）
 
 | 情形 | ack |
 |---|---|
@@ -338,7 +338,7 @@ def build_agent_system_client(gateway_url, api_key, agent_system_id, identity) -
 
 要点：只 ack 本次 accepted 的 id；只用该组 client（多 Gateway 不交叉）；ack 失败不回滚已投递事实（由 §5.8 幂等吸收）；**fail-closed**（拿不到宿主确认证据即不 ack）。
 
-### 5.7 `v2/thread.py` + 宿主 session 映射
+### 5.7 `com/thread.py` + 宿主 session 映射
 
 - `thread_root(headers)` 与 `session-router.ts` 逐字同规则；
 - thread meta：`<aimail_home>/systems/<GatewaySystemId>/<clean_addr>/mail/threads/<first2>/<tid>.json`，字段 `{thread_root, session_id, workspace_path, gateway_url, updated_at}`（不含 key/正文）；
@@ -354,7 +354,7 @@ def build_agent_system_client(gateway_url, api_key, agent_system_id, identity) -
 3. **thread 级**：`thread_root → session_id/thread_id` 映射；
 4. **宿主级**：hermes 由 `chat_id` 决定 session（重复投递进同一 session）；deerflow 由 `Idempotency-Key: aimail:<message_id>` 去重（宿主原生，§2.5）。
 
-### 5.9 `v2/status.py`
+### 5.9 `com/status.py`
 
 `<aimail_home>/state/sse-status.json`（0600），内容严格按契约 §8.4；每 Gateway 一行；无 key/code/正文；每 30s 与每次 reconcile 刷新。
 
@@ -472,7 +472,7 @@ def register(ctx) -> None:
 
 ### 6.8 删除/降级清单（Hermes）
 
-`ensure_config.py`（webhook 分支）、`patch_webhook.py`（移出 wheel）、`register_profiles.py`（删除）、`aimail_hermes.py` 的 replay 三函数（由 `v2/*` 替代）、`toolsets.py`（由 `register_tool` 替代）、`install.py`/`sdk_ops.py` 写操作（主路径移除；只留只读）、binding 的 `webhook_*` 字段（不再写）、`aimail_system`（不注册）。
+`ensure_config.py`（webhook 分支）、`patch_webhook.py`（移出 wheel）、`register_profiles.py`（删除）、`aimail_hermes.py` 的 replay 三函数（由 `com/*` 替代）、`toolsets.py`（由 `register_tool` 替代）、`install.py`/`sdk_ops.py` 写操作（主路径移除；只留只读）、binding 的 `webhook_*` 字段（不再写）、`aimail_system`（不注册）。
 
 ---
 
@@ -577,7 +577,7 @@ delivery
 | `_ACTIVE_AGENT_CONFIG` / `AIMAIL_AGENT_EMAIL` 进程全局 | `contextvars` 或显式传 cfg |
 | `multitask_strategy="reject"` | 不依赖该策略；用宿主 `Idempotency-Key` + accepted/ack 对齐 |
 | 工具经 MCP server 注册（`install-mcp.sh`） | 扩展 `ModelTool` 注册（MCP 保留为兼容面，不进 V2 门禁） |
-| 无 ASID / 无聚合 | 复用 `v2/*`，与 hermes 同核心 |
+| 无 ASID / 无聚合 | 复用 `com/*`，与 hermes 同核心 |
 
 ### 7.6 单例与多租户
 
@@ -634,7 +634,7 @@ host ∈ {hermes, deerflow}
 | 起宿主 | 宿主默认启动 | uvicorn（venv 解释器）+ `DEER_FLOW_AUTH_DISABLED=1` |
 | 发 prompt | 宿主会话（web/URL） | `lib/deerflow_drive.py`：`POST /api/threads` → `POST /api/threads/{tid}/runs`（同一 thread 多轮） |
 | 取 binding | `<profile home>/.aimail/...` | `/app/.aimail/...`（`AIMAIL_HOME` 显式导出） |
-| arm 证据 | `SSE reconcile` 行 | 同（同一份 `v2/*` 代码） |
+| arm 证据 | `SSE reconcile` 行 | 同（同一份 `com/*` 代码） |
 | 注入/ack | 网关 SMTP+1 → `pending_deliveries` 归零 | 同 |
 
 夹具硬性规则（沿用已踩过的坑）：装 wheel/tarball 而非解包目录；内层 `bash -lc '…'` 不得含单引号；多轮 prompt 同一会话；等待按状态变化；断言只 grep 契约级日志行。
@@ -678,13 +678,13 @@ P0 ─┬───┤                              ├─→ P5 deerflow 门禁
 
 | Phase | 内容 | 工期 | 退出判据 |
 |---|---|---|---|
-| **P0** 事实锁定与探针 | hermes 探针（§8.4）+ deerflow 探针（§7.7 D1-D5 + §8.4）；`v2/` 骨架；两宿主版本 pin 记录 | 1 天 | 探针全绿；D1/D3/D5 有结论 |
+| **P0** 事实锁定与探针 | hermes 探针（§8.4）+ deerflow 探针（§7.7 D1-D5 + §8.4）；`com/` 骨架；两宿主版本 pin 记录 | 1 天 | 探针全绿；D1/D3/D5 有结论 |
 | **P1** 共享 V2 核心 | §5.1–5.6 + `_deliver_batches` 支持 skip + 激活带 ASID 头 + persist 写 ASID/workspace | 3–4 天 | ✅ **已完成**（交付记录见文末 §15）：`pytest tests/sdk` **441 passed**（含 26 项 V2 单测）；L0 gate PASS；wheel 校验 PASS |
 | **P2** hermes 插件 | §6.3–6.5（adapter/runtime/tools/identity）+ wheel entry point | 4–5 天 | ✅ **代码完成**（见 §15.4）：`hermes_plugin/` 6 文件 + wheel entry point + 13 项单测；真实宿主的“装→启用→bind→收信→ack”闭环随 P3 夹具一起验（需要 runs 宿主机） |
 | **P3** hermes 门禁 | `lib/pysdk.sh` + `hosts/hermes.sh` + `--sdk py` + `s4` 宿主能力化 | 2–3 天 | hermes 三轮 `RED=0 GAP=0 SKIP_LEGACY=0` |
 | **E**（可并行，尽早启动）| §7.1 E1–E9：基础镜像可重建、pin、CI 分支、干净度审计、journey driver | 3–5 天 | 干净镜像能跑一轮真实 agent turn（模型真的调了测试工具） |
 | **P5** deerflow 产品 | §7.3–7.5：扩展（tools/runtime）+ SSE→run 投递 + `hosts/deerflow.sh` | 5–6 天 | deerflow 三轮 `RED=0 GAP=0 SKIP_LEGACY=0` |
-| **P4** 回复追溯 | `v2/outbound.py` + `send_mail`/`adapter.send` 接入 + 未知引用策略 | 2 天 | 外部回复命中原 thread；新邮件新 session/thread |
+| **P4** 回复追溯 | `com/outbound.py` + `send_mail`/`adapter.send` 接入 + 未知引用策略 | 2 天 | 外部回复命中原 thread；新邮件新 session/thread |
 | **P6** legacy 移除与发版 | §6.8 清理 + 版本 `0.2.9 → 0.3.0` + README/发布说明 + L0/wheel/L2 全绿 | 2 天 | §13 全勾 |
 
 关键路径：P1 → P2 → P3；E 与 P1/P2 并行，是 P5 的前置。总工期约 **3 周**（单人串行约 4 周）。
@@ -820,7 +820,7 @@ V1 per-address pull 与 V2 aggregate SSE 不得同时消费同一地址：V2 bin
 
 | 文件 | 动作 |
 |---|---|
-| `pysdk/v2/{__init__,agent_system_id,binding,pull_client,system_pull,delivery,thread,outbound,ack,status}.py` | 新增 |
+| `pysdk/com/{__init__,agent_system_id,binding,pull_client,system_pull,delivery,thread,outbound,ack,status}.py` | 新增 |
 | `pysdk/hermes_plugin/**` | 新增（plugin/adapter/runtime/identity/tools） |
 | `pysdk/deerflow_plugin/**` | 新增（install/tools/runtime/identity） |
 | `pysdk/aimail_tools.py` | 改：client 路径/头覆盖、`skip` 语义、激活带 ASID 头、persist 写 ASID/workspace 且不再写 webhook |
@@ -919,17 +919,17 @@ bash tests/L2/hosts/lib/deerflow-env-gate.sh        # 需要 LLM_API_KEY
 
 ### 15.2 P1（共享 V2 核心）—— 完成
 
-新增 `pysdk/v2/`（`agent_system_id` / `binding` / `pull_client` / `system_pull`），并改造：
+新增 `pysdk/com/`（`agent_system_id` / `binding` / `pull_client` / `system_pull`），并改造：
 
 | 改动 | 落点 | 回归 |
 |---|---|---|
-| 聚合 client 唯一构造函数（聚合三路径 + `X-Agent-System-Id` 三条腿都带） | `v2/pull_client.py` | B2 回归：`test_aggregate_client_carries_paths_and_header`；legacy client 路径不变 |
+| 聚合 client 唯一构造函数（聚合三路径 + `X-Agent-System-Id` 三条腿都带） | `com/pull_client.py` | B2 回归：`test_aggregate_client_carries_paths_and_header`；legacy client 路径不变 |
 | V2 判定 = `agent_system_id` 存在（V1 前缀保留） | `aimail_base.is_v2_agent_scope_binding` | B1 回归：`test_v2_binding_is_agent_scope_even_without_v1_prefix` |
-| 分组 = `(asid, gateway_url)`，rep = 首个 active，all-paused 不建流，foreign ASID 跳过 | `v2/binding.py` + `v2/system_pull.start_reconcile` | `SSE reconcile` 行断言 |
+| 分组 = `(asid, gateway_url)`，rep = 首个 active，all-paused 不建流，foreign ASID 跳过 | `com/binding.py` + `com/system_pull.start_reconcile` | `SSE reconcile` 行断言 |
 | delivery 新增 `skip`（paused/unknown 不 ack、不算 error、下轮重评） | `aimail_tools._deliver_batches` | `test_delivery_acks_accepted_only_and_leaves_skips_pending` |
 | 激活带 `X-Agent-System-Id`；persist 写 `agent_system_id`/`workspace_path`，V2 不再生成 webhook secret | `aimail_tools.activate_address_code(_persist)` | 既有 441 项全绿（V1 两参 seam 不变） |
 | 空值不再回写云端 domain（防 V2 绑定向网关推空 webhook 覆盖旧配置） | `aimail_tools` 激活对账段 | 既有 activation 测试全绿 |
-| wheel 打包 `aimail/v2/*` | `pyproject.toml` force-include | `tests/L0/artifacts/l2-verify-wheel.sh` PASS |
+| wheel 打包 `aimail/com/*` | `pyproject.toml` force-include | `tests/L0/artifacts/l2-verify-wheel.sh` PASS |
 
 验证命令与结果：
 
@@ -1074,7 +1074,7 @@ bash tests/L2/hosts/run-matrix.sh --sdk py --host hermes --stages "s5"
 2. s1/s4/s5/neg 稳定绿；
 3. s2/s3 待 R17 有宿主侧支持后再判。
 bash tests/L0/run.sh           → PASS（51 passed + 契约 + 文档一致性 + zero-bridge）
-bash tests/L0/artifacts/l2-verify-wheel.sh → PASS（wheel 含 aimail/v2/*）
+bash tests/L0/artifacts/l2-verify-wheel.sh → PASS（wheel 含 aimail/com/*）
 ```
 
 已知环境噪声（与本轮无关）：`test_atomic_write_private_keeps_host_dir_mode_when_none`
@@ -1129,13 +1129,13 @@ S1 仍 RED，原因已定位且已修**夹具假设**：宿主自己决定监听
 `src/core/api/activation.rs` 文案，与本次改动无关）；顺带修掉一个 umask 敏感的测试
 （`mkdir(mode=…)` 被 runner 的 `umask 077` 削成 0700，改用显式 `os.chmod`）。
 
-### 15.9 P4 回复追溯（`v2/outbound.py`）—— 代码完成
+### 15.9 P4 回复追溯（`com/outbound.py`）—— 代码完成
 
 **问题（一句话）**：外部方回复"我们的回复"时，`References[0]` 是**我们自己分配的 Message-ID**，
 而 `thread_root` 取 `references[0]` ⇒ 每一轮往返都换一个 thread root ⇒ 每封回复都开新 session
 （契约 C8 直接破）。
 
-**落地**：新增 `pysdk/v2/outbound.py`（与 tssdk `runtime/session-router.ts` 对齐）
+**落地**：新增 `pysdk/com/outbound.py`（与 tssdk `runtime/session-router.ts` 对齐）
 
 | 机制 | 行为 |
 |---|---|
@@ -1159,8 +1159,8 @@ S1 仍 RED，原因已定位且已修**夹具假设**：宿主自己决定监听
 Message-ID 的夹具步骤），故 C8 的**宿主侧**证据仍等 P6 时补；当前结论是产品代码路径已被单测钉死。
 
 **打包陷阱（本轮真红一次，已加守护测试）**：`pyproject.toml` 用**显式** `force-include` 表做
-`pysdk/x.py → aimail/x.py` 改名，新增 `pysdk/v2/outbound.py` 时忘了加行 ⇒ wheel 里没有该模块 ⇒
-容器内插件装载失败（`cannot import name 'outbound' from 'v2'`）⇒ hermes L2 `s1/s2/s3` 全红
+`pysdk/x.py → aimail/x.py` 改名，新增 `pysdk/com/outbound.py` 时忘了加行 ⇒ wheel 里没有该模块 ⇒
+容器内插件装载失败（`cannot import name 'outbound' from 'com'`）⇒ hermes L2 `s1/s2/s3` 全红
 （`plugin_doctor: registrations: 0 tool(s)`）。修复后 `s1 s2 s3` 回到 **PASS=12 RED=0**。
 新增 `tests/L0/pysdk/test_wheel_manifest.py`（5 项）：断言 `pysdk/v2`、`pysdk/hermes_plugin`、
 `pysdk/deerflow_plugin` 下**每个模块**都在 force-include 表里，且目标都在 `aimail/` 下、无悬空源文件——
@@ -1171,7 +1171,7 @@ Message-ID 的夹具步骤），故 C8 的**宿主侧**证据仍等 P6 时补；
 | 动作 | 结果 |
 |---|---|
 | 版本 | `pyproject.toml` + `pysdk/__init__.py` → **0.3.0** |
-| wheel | `agent_aimail-0.3.0-py3-none-any.whl`：`v2/` 7 模块齐全、两个 entry point（`hermes_agent.plugins` / `deerflow.extensions`）、**不含** patch 时代模块 |
+| wheel | `agent_aimail-0.3.0-py3-none-any.whl`：`com/` 7 模块齐全、两个 entry point（`hermes_agent.plugins` / `deerflow.extensions`）、**不含** patch 时代模块 |
 | legacy 出仓（仅移出 wheel，源码留树供审计） | `hermes/patch_webhook.py`、`patch_profiles.py`、`ensure_config.py`、`register_profiles.py`、`toolsets.py` |
 | 守护测试 | `tests/L0/pysdk/test_wheel_manifest.py` 增至 8 项：每个 `pysdk/v2`、`pysdk/*_plugin` 模块必须在 force-include 表；legacy 五个**不得**在表内但文件必须存在；`hermes/aimail_hermes.py`（registry 数据引用）必须仍在 |
 | 干净安装冒烟 | 新建 venv 装 wheel：`aimail.__version__ == 0.3.0`、`v2.*` 可导入、两个插件可导入、`aimail.hermes.patch_webhook` **ModuleNotFoundError** |
@@ -1187,7 +1187,7 @@ Message-ID 的夹具步骤），故 C8 的**宿主侧**证据仍等 P6 时补；
 **未做（诚实记录）**：`G5c` tssdk dsh **实机** L2 回归未跑（`--sdk ts --host dsh`，需要跑 tssdk 打包 + dsh 容器，
 约 10 分钟）；L0 的 tssdk `pnpm build` + vitest 已绿。`§6.8` 里"删除 `register_profiles.py`"与"`install.py`/`sdk_ops.py`
 写操作下线"这两条按**移出 wheel + 显式开关可达**处置，文件未物理删除（删除会牵动 `install.py` 的 legacy 命令与
-`hosts/registry.py` 的 `register_module` 数据）；`aimail_hermes.py` 的 replay 三函数同理保留，实际入站路径已全走 `v2/*`。
+`hosts/registry.py` 的 `register_module` 数据）；`aimail_hermes.py` 的 replay 三函数同理保留，实际入站路径已全走 `com/*`。
 
 ### 15.11 更正 R17：宿主本就支持插件平台，无 patch 门禁复跑全绿
 

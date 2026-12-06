@@ -46,7 +46,7 @@
 ### 1.3 请求复验
 
 ```bash
-bash tests/host-acceptance/v2/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4 s6"
+bash tests/host-acceptance/com/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4 s6"
 ```
 
 **期望**：`s6` 全 PASS（回复不新建会话、会话计数不增长、新 thread +1）；`host.log` 中出现
@@ -139,12 +139,12 @@ cd .. && python3 -m pytest tests/sdk -q    # 期望 531 passed
 bash tests/sdk/l0-gate-tests.sh            # 期望 [L0] PASS
 
 # 2) C8 复验（openclaw）
-bash tests/host-acceptance/v2/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4 s6"
+bash tests/host-acceptance/com/run-matrix.sh --host openclaw --stages "s1 s2 s3 s4 s6"
 
 # 3) C17 复验
-bash tests/host-acceptance/v2/run-matrix.sh --host openclaw --stages "s1 s4 s6 s7"   # s7 期望 N/A（admission-only）
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh      --stages "s1 s2 s3 s4 s6" # 回归
-bash tests/host-acceptance/v2/run-matrix.sh --host dsh      --stages "s7"             # 驱动你已接：补上 reason 后应 4 PASS
+bash tests/host-acceptance/com/run-matrix.sh --host openclaw --stages "s1 s4 s6 s7"   # s7 期望 N/A（admission-only）
+bash tests/host-acceptance/com/run-matrix.sh --host dsh      --stages "s1 s2 s3 s4 s6" # 回归
+bash tests/host-acceptance/com/run-matrix.sh --host dsh      --stages "s7"             # 驱动你已接：补上 reason 后应 4 PASS
 ```
 
 **判读规矩（与 GATE.md 一致）**：`RED>0` 或 `GAP>0` ⇒ 不通过；`N/A` 只是"该义务对宿主不适用"，**不得**被用来掩盖跑不起来的检查（那是 GAP）。

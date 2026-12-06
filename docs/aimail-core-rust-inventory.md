@@ -24,7 +24,7 @@
 | PY核心 | `pysdk/aimail_base.py` | 3311 | 预处理、配置、绑定生命周期、pull 入口、注入点 |
 | PY核心 | `pysdk/aimail_tools.py` | 2877 | `_GatewayClient`（215–1206）+ 15 工具语义 + 本地 meta/search |
 | PY核心 | `pysdk/aimail_board.py` | 171 | board 6 工具 |
-| PY v2 | `pysdk/v2/*.py` | 1120 | agent_system_id / anchor / binding / pull_client / system_pull / thread / outbound / events |
+| PY v2 | `pysdk/com/*.py` | 1120 | agent_system_id / anchor / binding / pull_client / system_pull / thread / outbound / events |
 | PY 适配 | `pysdk/hermes_plugin/*` + `deerflow_plugin/*` | 1531 | 两个宿主适配（含各自内联的投递/路由） |
 | PY 其他 | `aimail_agent.py` / `aimail_mcp_server.py` / `tool_spec.py` / `gateway_api.py` / `aimail_contract.py` / `__init__.py` / 两个 bootstrap | 1380 | agent-level 组装、MCP 外壳、spec 投影、契约常量 |
 | TS 核心 | `tssdk/.../src/core/*.ts` | 7776 | 含 `generated/tool-spec.ts` 394 行 |
@@ -60,14 +60,14 @@
 | 项 | 现状位置（两侧） | 判定 |
 |---|---|---|
 | 命名面 4 值（skill/toolset 名、binding/pointer 文件名） | `pysdk/aimail_contract.py`；`src/core/contract.ts` | 下沉（唯一常量表） |
-| 6 个聚合/单键端点 | `v2/pull_client.py`；`core/pull-contract.ts`、`core/agent-system-client.ts`、`core/gateway.ts` | 下沉 |
-| 头名（`X-Api-Identity`/`X-Api-Timestamp`/`X-Api-Signature`/`X-Agent-System-Id`/`X-Aimail-Anchor`/`X-Aimail-Client`） | `aimail_base.py:31-62`、`aimail_tools.py:236-254`、`v2/anchor.py`；`core/api-signature.ts`、`core/anchor-id.ts`、`core/gateway.ts` | 下沉 |
+| 6 个聚合/单键端点 | `com/pull_client.py`；`core/pull-contract.ts`、`core/agent-system-client.ts`、`core/gateway.ts` | 下沉 |
+| 头名（`X-Api-Identity`/`X-Api-Timestamp`/`X-Api-Signature`/`X-Agent-System-Id`/`X-Aimail-Anchor`/`X-Aimail-Client`） | `aimail_base.py:31-62`、`aimail_tools.py:236-254`、`com/anchor.py`；`core/api-signature.ts`、`core/anchor-id.ts`、`core/gateway.ts` | 下沉 |
 | pull 数值（hold 50s、HTTP 65s、read 90s、ping 30s、re-probe 600s、interval 30s、limit 20/200、ack ≤500、`AUTH_FATAL_STREAK=3`、backoff 序列） | `aimail_base.py:1991-2071`；`core/pull-contract.ts`（151 行） | 下沉 |
 | 激活码错误码映射（`_ACTIVATE_ERROR_MAP` 等） | `aimail_tools.py:172-214`；`core/address-code.ts`、`core/tools.ts` | 下沉 |
-| binding 必填字段集 + `binding_source`/`activated_at` 戳 | `v2/binding.py:38-56`；`core/binding-provenance.ts`（88 行） | 下沉 |
+| binding 必填字段集 + `binding_source`/`activated_at` 戳 | `com/binding.py:38-56`；`core/binding-provenance.ts`（88 行） | 下沉 |
 | ping/pong 前缀 | `aimail_base.py:1020-1032`；`core/preprocess.ts:54-55` | 下沉 |
-| skip/refusal 原因词表（`paused`/`unknown`/`no-binding`/`anchor-moved`/`session-gone`/`host-refused`/`no-target`） | `v2/binding.py:29-30`、`v2/thread.py`；`core/poll-entry.ts`、`runtime/routing.ts` | 下沉 |
-| 审计行模板（`SSE reconcile` / `aggregate agent:` / `skip %s:` / `ack %d id(s)` / `auth fatal` 等） | `v2/system_pull.py:44-53`；`core/poll-entry.ts`、`dsh/mail-hub.ts` | 下沉（字节级，见设计文档 §7.2） |
+| skip/refusal 原因词表（`paused`/`unknown`/`no-binding`/`anchor-moved`/`session-gone`/`host-refused`/`no-target`） | `com/binding.py:29-30`、`com/thread.py`；`core/poll-entry.ts`、`runtime/routing.ts` | 下沉 |
+| 审计行模板（`SSE reconcile` / `aggregate agent:` / `skip %s:` / `ack %d id(s)` / `auth fatal` 等） | `com/system_pull.py:44-53`；`core/poll-entry.ts`、`dsh/mail-hub.ts` | 下沉（字节级，见设计文档 §7.2） |
 | 15 工具语义 spec（`tool-spec.json`） | `pysdk/tool-spec.json` + `tool_spec.py`；`src/generated/tool-spec.ts`（394 行，build 生成） | 下沉（唯一 JSON 编译进内核，两侧改由 FFI 读） |
 
 合计约 **1.6k 行**（含生成的 394 行 TS）。
@@ -76,11 +76,11 @@
 
 | 项 | 现状（两侧） | 判定 |
 |---|---|---|
-| `AgentSystemId` 派生 + 硬件指纹 + 三个 env seam | `v2/agent_system_id.py`（132）；`core/agent-system-id.ts`（100） | 下沉（纯函数） |
-| 锚点标识 `sha256(lower(email)+NUL+anchor)` 与 `X-Aimail-Anchor` 组装 | `v2/anchor.py`（53）；`core/anchor-id.ts`（56） | 下沉 |
+| `AgentSystemId` 派生 + 硬件指纹 + 三个 env seam | `com/agent_system_id.py`（132）；`core/agent-system-id.ts`（100） | 下沉（纯函数） |
+| 锚点标识 `sha256(lower(email)+NUL+anchor)` 与 `X-Aimail-Anchor` 组装 | `com/anchor.py`（53）；`core/anchor-id.ts`（56） | 下沉 |
 | 地址清洗（`cleanAddr` / `_clean_agent_dir_name`）、`systemIdForEmail` 扫描 | `aimail_base.py:879-895`；`core/config.ts:17-40` | 下沉 |
-| thread root / 直接父消息 / message-id 规范化 | `v2/thread.py:46-70`；`runtime/session-router.ts`（98） | 下沉 |
-| 确定性会话键（hermes `chat_id`、deerflow `thread_id`、desktop `externalId`） | `v2/thread.py:71-118`；`runtime/session-router.ts`、`desktop/inbox.ts` | 下沉（同一派生规则，三个值域） |
+| thread root / 直接父消息 / message-id 规范化 | `com/thread.py:46-70`；`runtime/session-router.ts`（98） | 下沉 |
+| 确定性会话键（hermes `chat_id`、deerflow `thread_id`、desktop `externalId`） | `com/thread.py:71-118`；`runtime/session-router.ts`、`desktop/inbox.ts` | 下沉（同一派生规则，三个值域） |
 | board_id 派生 `sha256(lower(addr))[:20]` | `aimail_board.py`；`core/board.ts` | 下沉 |
 
 合计约 **0.7k 行**。
@@ -92,7 +92,7 @@
 | v1 HMAC 三头签名（base string 规则） | `aimail_base.py:31-62`；`core/api-signature.ts`（50）；网关/bridge 另有 Rust 实现 | 下沉 |
 | SSE 增量帧解析（`\n\n` 边界、坏帧跳过、`: ping`） | `aimail_tools.py:107-166`；`core/gateway.ts`（`SseParser`） | 下沉 |
 | HTTP 客户端（错误信封归一、`{status, error, ...body}`、超时、`X-Aimail-Client` 进程稳定 id） | `aimail_tools.py:215-305`；`core/gateway.ts:1-200` | 下沉 |
-| 聚合客户端唯一构造函数（端点 + 聚合头 + 锚点头 + 成员解析） | `v2/pull_client.py`（81）；`core/agent-system-client.ts`（124） | 下沉 |
+| 聚合客户端唯一构造函数（端点 + 聚合头 + 锚点头 + 成员解析） | `com/pull_client.py`（81）；`core/agent-system-client.ts`（124） | 下沉 |
 | pull 状态机（auto 探测、连续失败才降级、健康轮重置 streak、ping 超时、300s 轮换、poll 自持间隔、10 分钟重探） | `_GatewayClient.start_polling`（181 行）+ `aimail_base.py:2017-2071`；`core/pull-contract.ts` + `core/address-code.ts::startPolling` | 下沉（含决策函数与状态机本体） |
 | ack 分片 ≤500、`{acked:N}` 语义、越权 id 静默 0 | `aimail_tools.py:875-885`、`1040-1206`；`core/address-code.ts::pullAck` | 下沉 |
 | 错误分类（401/403 致命、409 单槽、429 限流、403 `anchor_*` 三态） | 散落两侧 pull 循环 | 下沉，成为**唯一的错误类型** |
@@ -104,14 +104,14 @@
 | 项 | 现状（两侧） | 判定 |
 |---|---|---|
 | `~/.aimail` 路径布局 + 0700/0600 + 原子写 | `aimail_base.py:824-858`、`919-940`；`core/config.ts`（230） | 下沉 |
-| binding 读写/扫描/去重/按 `(asid,gateway)` 分组/代表地址 | `v2/binding.py`（249）+ `aimail_base.py:1928-2016`；`core/config.ts`、`core/poll-entry.ts::startAgentSystemGroups` | 下沉 |
-| armable 判定（V2 标记 + key + paused + 归属 + 网关拒绝记忆 + provenance） | `v2/binding.py:118-160`；`core/poll-entry.ts::isV2AgentScopeBinding`、`core/binding-provenance.ts` | 下沉 |
+| binding 读写/扫描/去重/按 `(asid,gateway)` 分组/代表地址 | `com/binding.py`（249）+ `aimail_base.py:1928-2016`；`core/config.ts`、`core/poll-entry.ts::startAgentSystemGroups` | 下沉 |
+| armable 判定（V2 标记 + key + paused + 归属 + 网关拒绝记忆 + provenance） | `com/binding.py:118-160`；`core/poll-entry.ts::isV2AgentScopeBinding`、`core/binding-provenance.ts` | 下沉 |
 | pause/resume/archive/restore/unbind/pointer 收敛 | `aimail_base.py:2337-2600`；`core/address-code.ts:976-1436` | 下沉 |
 | 本地 meta / thread summary / inbound-outbound 快照 | `aimail_tools.py:1998-2060`、`2340-2434`；`core/meta.ts`（312） | 下沉 |
-| 出站别名索引（`outbound-aliases.json`，reply-to-our-reply 回溯） | `v2/outbound.py`（187）；`runtime/session-router.ts::recordOutboundAlias/resolveThreadRoot` | 下沉 |
+| 出站别名索引（`outbound-aliases.json`，reply-to-our-reply 回溯） | `com/outbound.py`（187）；`runtime/session-router.ts::recordOutboundAlias/resolveThreadRoot` | 下沉 |
 | 本地全文检索（snapshot + FTS5/trigram，降级为扫描） | `aimail_tools.py:2553-2877`；`core/search.ts`（357） | 下沉（引擎侧用 rusqlite） |
-| 审计台账（`agentmail.log` 每地址一行 JSON）<!-- contract-allowed: 引用现有账本文件名，值由命名面常量定义 --> | `v2/events.py`（63）+ `aimail_base.py:1129-1205`；`core/log.ts`（92） | 下沉 |
-| 每 thread 锚点台账（py 独有 `anchor/<xx>/<root>.json`，ts 用 meta 的 `workspace_path`） | `v2/thread.py:132-219` | 下沉并**统一为一份** |
+| 审计台账（`agentmail.log` 每地址一行 JSON）<!-- contract-allowed: 引用现有账本文件名，值由命名面常量定义 --> | `com/events.py`（63）+ `aimail_base.py:1129-1205`；`core/log.ts`（92） | 下沉 |
+| 每 thread 锚点台账（py 独有 `anchor/<xx>/<root>.json`，ts 用 meta 的 `workspace_path`） | `com/thread.py:132-219` | 下沉并**统一为一份** |
 
 合计约 **2.4k 行**。
 
@@ -131,8 +131,8 @@
 | 项 | 现状（两侧） | 判定 |
 |---|---|---|
 | E1 直属（`In-Reply-To`，缺失取 `References` 末项；只在 outbound 记录命中时成立） | TS：`runtime/session-router.ts::directReplySession` + `runtime/routing.ts`；PY：**无共享实现**（hermes 内联、deerflow 内联，且都不做 outbound 命中校验） | 下沉 |
-| E2 thread（root → 该锚点内 active 会话） | TS：`runtime/routing.ts`；PY：`v2/thread.py::resolve_session` | 下沉 |
-| C16 锚点隔离 + `anchor-moved` 记账（放弃哪条边、来自哪个锚点） | TS：`routing.ts`（`AnchorMove`）+ `dsh/inbound.ts` 日志；PY：`v2/thread.py` 返回 `moved_from`，hermes 打印 | 下沉（含日志行） |
+| E2 thread（root → 该锚点内 active 会话） | TS：`runtime/routing.ts`；PY：`com/thread.py::resolve_session` | 下沉 |
+| C16 锚点隔离 + `anchor-moved` 记账（放弃哪条边、来自哪个锚点） | TS：`routing.ts`（`AnchorMove`）+ `dsh/inbound.ts` 日志；PY：`com/thread.py` 返回 `moved_from`，hermes 打印 | 下沉（含日志行） |
 | C17 `session-gone`（探测会话存在性→重挂 thread→投递→才 ack） | TS：`routing.ts` 的 `sessionExists` 端口 + `kind:'gone'`；PY：**没有该概念**（hermes 无探测、deerflow 靠 404 文本 `_detail`） | 下沉（端口 `SessionProbe`） |
 | ack 闸门（Target 且投递成功 ⇒ ack；Refusal ⇒ 不 ack） | TS：`startPolling` 回调语义；PY：`system_pull._deliver` + `binding.accepted_result/skip_result` | 下沉（引擎统一） |
 
@@ -142,10 +142,10 @@
 
 | 项 | 现状（两侧） | 判定 |
 |---|---|---|
-| 绑定→分组→每组一条流→reconcile 统计行 | `v2/system_pull.py`（273）+ `aimail_base.py:2643-2867`；`core/poll-entry.ts`（610）、`core/system-pull.ts`（140）、`dsh/mail-hub.ts`（561） | 下沉 |
-| 逐封重新读 binding（pause/archive 立刻生效）+ skip 语义 | `v2/binding.py::fresh_target`；`core/poll-entry.ts::freshDeliveryTarget/deliverySkipCheck` | 下沉 |
+| 绑定→分组→每组一条流→reconcile 统计行 | `com/system_pull.py`（273）+ `aimail_base.py:2643-2867`；`core/poll-entry.ts`（610）、`core/system-pull.ts`（140）、`dsh/mail-hub.ts`（561） | 下沉 |
+| 逐封重新读 binding（pause/archive 立刻生效）+ skip 语义 | `com/binding.py::fresh_target`；`core/poll-entry.ts::freshDeliveryTarget/deliverySkipCheck` | 下沉 |
 | hot-add（激活后不重启即挂流） | `aimail_base.py:2956-2981`；`core/binding-hooks.ts`（59） | 下沉 |
-| 网关拒绝后的进程内停用（不再重试死 key） | `v2/binding.py`（`_REFUSED_BY_GATEWAY`）；`core/poll-entry.ts` | 下沉 |
+| 网关拒绝后的进程内停用（不再重试死 key） | `com/binding.py`（`_REFUSED_BY_GATEWAY`）；`core/poll-entry.ts` | 下沉 |
 | §8.4 状态面（mode/asid/gateways/lastEventAt/lastError） | 两侧都薄 | 下沉（统一结构） |
 
 合计约 **1.0k 行**。
@@ -212,13 +212,13 @@
    `detail == "thread not found"` 文本区分“线程已删”和“路由不存在”（`deerflow_plugin/runtime.py::_detail`），
    hermes 完全没有判据 —— 同一契约条款，两个 SDK 的证据强度不同。
 3. **同语义两套存储**：thread→session 的锚点归属，TS 记在 `core/meta.ts` 的 `workspace_path`，
-   PY 另立 `anchor/<xx>/<root>.json` 台账（`v2/thread.py:132-219`）。
+   PY 另立 `anchor/<xx>/<root>.json` 台账（`com/thread.py:132-219`）。
 4. **预处理靠人肉同步**：PY `preprocess_mail_payload`（约 408 行）与 TS `processInboundMail`（349 行）
    步骤逐条对应，注释互相写 “mirror Python …”，B1/B2/附件/board 任一处改动都要两边改。
 5. **同名函数三份**：`activateAddressCode` 在 `core/address-code.ts`、`core/provision.ts`、`core/tools.ts`（re-export）各有一份。
 6. **常量靠跨语言测试兜底**：`pull-contract.ts` 与 `aimail_base.py` 的数字、决策函数由
    `test/core/pull-stream-state-machine.test.ts` 起子进程跑 Python 逐项 diff —— 说明“同一份契约写了两遍，只能事后比对”。
-7. **日志行是字节级契约却两侧各自维护**：`v2/system_pull.py:44-53` 的 5 条模板 vs `core/poll-entry.ts`/`dsh/mail-hub.ts` 的行内字面值，L2 门禁靠 grep。
+7. **日志行是字节级契约却两侧各自维护**：`com/system_pull.py:44-53` 的 5 条模板 vs `core/poll-entry.ts`/`dsh/mail-hub.ts` 的行内字面值，L2 门禁靠 grep。
 8. **渲染信封重复**：`INBOUND_MARKER` + `render_inbound` 在 hermes/deerflow 各一份（38 + 22 行）。
 9. **确定性会话键三处派生**：`chat_id_for`（12 hex）、`thread_id_for`（uuid5）、desktop `externalId`（消息 id/正文指纹）。
 10. **single-source 门禁已经是“双语镜像”模式**：`check-contract-single-source.py` 规则 (a) 比对
@@ -274,7 +274,7 @@
 | O2 | **对齐**：与网关/CLI 侧 Rust 收敛同一套契约事实；具体 15 项清单与归属见设计文档 **附录 D** | 附录 D |
 | O3 | **退役 provisioning**：无任何保留价值，且与契约 §3.1/§15 冲突；精确删除/收编清单见设计文档 **附录 E**（含两个顺带修掉的缺陷） | 附录 E、阶段 P0.6 |
 | O4 | **共用端口实现、入口分离**（PI-Desktop 与 pi 同一套 `SessionPort` 实现，两个宿主入口） | 设计文档 §5.3 |
-| O5 | **maturin 单 wheel**（否掉独立 `aimail-core`）：代价是 `pysdk/` → `python/aimail/` 重构 + 15 个文件路径替换；收益是一个分发物、无版本 lockstep 双维护 | 设计文档 §9.2/§9.2.1、阶段 P0.5 |
+| O5 | **maturin 单 wheel**（否掉独立 `aimail-core`）：代价是 `pysdk/` → `pysdk/aimail/` 重构 + 15 个文件路径替换；收益是一个分发物、无版本 lockstep 双维护 | 设计文档 §9.2/§9.2.1、阶段 P0.5 |
 
 > 对 O5 的反向记录：独立 wheel 的唯一真实优势是“不重构源码树”，以及“内核可被非 aimail 的 Python 项目单独复用”；
 > 后者在本项目里没有需求，前者用 P0.5 一次性付清即可。

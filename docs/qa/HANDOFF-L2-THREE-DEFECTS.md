@@ -7,7 +7,7 @@
 ## 复现方式（一条命令，四宿主）
 ```bash
 GW_BIN=/home/ubuntu/aimail-gateway/target/release/aimail-gateway \
-bash tests/host-acceptance/v2/run-release-gate.sh --only dsh,deerflow,pi
+bash tests/host-acceptance/com/run-release-gate.sh --only dsh,deerflow,pi
 ```
 
 ---

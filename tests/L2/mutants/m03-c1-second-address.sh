@@ -6,7 +6,7 @@
 # that is the difference between a judged refusal and a log line that happens to contain a word.
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-TARGET="python/aimail/aimail_tools.py"
+TARGET="pysdk/aimail/aimail_tools.py"
 OUT="${MUTANT_OUT:-/tmp/l2-mutants/m03}"
 mkdir -p "$OUT"
 BACKUP="$(mktemp)"

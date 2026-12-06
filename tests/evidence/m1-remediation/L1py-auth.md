@@ -13,11 +13,11 @@
 1
 --- 2) 门禁把「调用点」和「实现」分开计数后，真实实现只剩 4 处
   ✓ hmac-sign: 4 hit(s) (baseline)
-      python/aimail/aimail_base.py: 1
+      pysdk/aimail/aimail_base.py: 1
       tssdk/packages/agent-aimail/src/core/api-signature.ts: 2
       tssdk/packages/agent-aimail/src/core/preprocess.ts: 1
   ✓ fts-index: 10 hit(s) (baseline)
-      python/aimail/aimail_tools.py: 5
+      pysdk/aimail/aimail_tools.py: 5
 --- 3) 层 1 从 17 降到 15（剩下的是 ident 半边 + 入站 hmac + ts 侧）
   ✓ layer 1 [L1 ident/auth (aimail-ident + aimail-auth)]: 15 hit(s) (baseline)
 [carrier] PASS (ratchet holds) — D1/D2 NOT met: 174 hit(s) left; they must reach 0 by R5's last layer before R7 re-signs

@@ -54,9 +54,9 @@
 
 ## 5. L4 剩下的 41 在哪
 
-* **py 路由 22**：`deerflow_plugin/runtime.py` 8、`hermes_plugin/runtime.py` 5、`v2/thread.py` 7、`v2/events.py` 2 —— py 宿主还在跑自己的 `resolve_session`；
+* **py 路由 22**：`deerflow_plugin/runtime.py` 8、`hermes_plugin/runtime.py` 5、`com/thread.py` 7、`com/events.py` 2 —— py 宿主还在跑自己的 `resolve_session`；
 * **ts 10**：`dsh/inbound.ts` 3、`openclaw/inbound.ts` 3、`pi/index.ts` 2、`poll-entry.ts` 1、`dsh/mail-hub.ts` 1 —— 这些是**值**（`session-gone` 的 detail 文本、`delivery.resolution` 的比较）而非宿主实现，门禁按行计数；
-* **措辞 9**：`v2/system_pull.py` 8 + `hermes_plugin/__init__.py` 1 —— 内核有模板、缺导出。
+* **措辞 9**：`com/system_pull.py` 8 + `hermes_plugin/__init__.py` 1 —— 内核有模板、缺导出。
 
 下一步就是把 py 那 22 处（`preprocess_inbound` + `resolve_session` + 两个插件的内联路由）删掉，
 再导出 reconcile/ledger 行渲染收掉措辞 9。

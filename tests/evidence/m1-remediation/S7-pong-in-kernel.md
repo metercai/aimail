@@ -51,6 +51,6 @@
 ## 6. 下一步（第 3 步最后一截）
 
 py 宿主仍在跑自己的链：`aimail_base.process_inbound_mail` / `preprocess_mail_payload` 与
-`v2/thread.py::resolve_session`，加上 deerflow/hermes 两个插件的内联路由（L4 的 22 处）。删掉它们
+`com/thread.py::resolve_session`，加上 deerflow/hermes 两个插件的内联路由（L4 的 22 处）。删掉它们
 之后 py 宿主就只剩「拿 `mail["body"]` 交给宿主会话」这一件事；`send_pong` 也可以一起消失——
 它已经是内核的了。

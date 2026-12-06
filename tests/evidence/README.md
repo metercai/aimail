@@ -1,6 +1,6 @@
 # tests/evidence/ — run artifacts kept as an audit trail
 
-These are outputs of the L2 host matrix (`tests/host-acceptance/v2/run-matrix.sh`) and of the L3
+These are outputs of the L2 host matrix (`tests/host-acceptance/com/run-matrix.sh`) and of the L3
 bootstrap matrix, kept here so a verdict can be re-read without a CI login. They are data, not
 code: nothing imports them, and deleting a directory never changes a gate.
 
@@ -24,7 +24,7 @@ lands in the repository without anyone copying files around.
 
 ## Rules
 
-1. **No credentials.** `tests/host-acceptance/v2/lib/evidence.sh` sanitises `binding.json` before
+1. **No credentials.** `tests/host-acceptance/com/lib/evidence.sh` sanitises `binding.json` before
    writing; the one file that slipped through (a `webhook_secret`, 2026-11-23) is redacted. Do not
    paste a raw key here by hand.
 2. **Verdicts live in the logs, not in the summary.** `run.json` says what ran; the `.log` files

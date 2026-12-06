@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python/aimail"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "pysdk/aimail"))
 
-from aimail.com.v2 import outbound  # noqa: E402
-from aimail.com.v2 import thread  # noqa: E402
+from aimail.com import outbound  # noqa: E402
+from aimail.com import thread  # noqa: E402
 
 
 def _binding(home: Path, addr: str = "agent@test.local") -> dict:

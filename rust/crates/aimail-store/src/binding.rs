@@ -13,7 +13,7 @@
 //! What is *not* here: deciding what a key means (the host keystore, F20) and pulling mail
 //! (aimail-transport). This module answers four questions the loop asks, and nothing else —
 //! "may this file arm", "how do bindings group", "who represents a group", "where does this
-//! delivery go right now" — because each of them is answered twice today (py `v2/binding.py`,
+//! delivery go right now" — because each of them is answered twice today (py `com/binding.py`,
 //! ts `core/poll-entry.ts`) and the two answers drift.
 
 #![forbid(unsafe_code)]

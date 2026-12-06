@@ -4,7 +4,7 @@
  * Semantic text (names, descriptions, parameter descriptions) comes from
  * the shared AIMail tool registry in @aimail/mail-core (single source of
  * truth, parity-tested against the shared tool spec in
- * python/aimail/aimail_mcp_server.py). No MCP service is used by this TS adapter.
+ * pysdk/aimail/aimail_mcp_server.py). No MCP service is used by this TS adapter.
  * This adapter only:
  *   - iterates AGENT_TOOL_DEFS, translating each entry to a dsh defineTool
  *   - binds execution: exec.agent.id (dsh session uuid) → ctx.mail.resolveCtx

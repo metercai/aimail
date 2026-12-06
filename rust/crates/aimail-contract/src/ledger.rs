@@ -5,7 +5,7 @@
 //! The pull loop's log lines are asserted by the L2/L3 gates and by five host fixtures
 //! (`SSE reconcile: … gateway stream(s) from … binding(s)`, `ack N id(s)`,
 //! `skip <addr>: <reason> (mail stays pending)`, …). Today both SDKs spell them out
-//! themselves (python `v2/system_pull.py`, TS `core/poll-entry.ts` + each host's hub), so a
+//! themselves (python `com/system_pull.py`, TS `core/poll-entry.ts` + each host's hub), so a
 //! wording change on one side is a contract drift nobody notices until a fixture goes red.
 //!
 //! The shape here is deliberately awkward for a caller: [`LedgerTemplate`] has a **private**
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn render_matches_the_shipped_python_lines_byte_for_byte() {
-        // The Python constants these replaced (python/aimail/v2/system_pull.py, now retired).
+        // The Python constants these replaced (pysdk/aimail/com/system_pull.py, now retired).
         // Pinned here so a wording change is a compile-time-visible contract edit, not a log diff
         // in an incident.
         assert_eq!(

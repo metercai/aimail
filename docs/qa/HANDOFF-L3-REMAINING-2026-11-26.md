@@ -67,7 +67,7 @@ cd /home/ubuntu/aimail
 set -a; . ~/.hermes/profiles/verifier/.env; set +a
 export LLM_API_KEY="$XIAOMI_API_KEY"
 GW_HTTP_PORT=18720 GW_SMTP_PORT=13120 \
-  bash tests/host-acceptance/v2/run-matrix.sh --sdk none --host hermes --stages "s1"
+  bash tests/host-acceptance/com/run-matrix.sh --sdk none --host hermes --stages "s1"
 ```
 对照（应 PASS）：同样命令把 `--sdk none` 换成 `--sdk py`。
 

@@ -36,7 +36,7 @@ system-pull/runtime routing…）、`hosts/`（`activate/detect/registry`：宿�
 | `_aimail_bootstrap.py` 的 adapter-dir 白名单 | 扁平适配目录已不存在 |
 
 保留的 Python 面：`aimail_base.py`/`aimail_tools.py`/`aimail_board.py`/`aimail_mcp_server.py`/
-`aimail_agent.py`/`aimail_contract.py`/`_resources_release.py`/`_aimail_bootstrap.py`/`v2/`/
+`aimail_agent.py`/`aimail_contract.py`/`_resources_release.py`/`_aimail_bootstrap.py`/`com/`/
 `hermes_plugin/`/`deerflow_plugin/`。
 
 ## 3. 测试与流水线
@@ -74,7 +74,7 @@ npx tsc --noEmit -p tsconfig.json       # clean
 python -m pip wheel . -w /tmp/whl3      # 构建成功
 ```
 
-wheel 解包实测：只剩 v2 模块（`aimail/aimail_*.py`、`aimail/v2/*`、`aimail/hermes_plugin/*`、
+wheel 解包实测：只剩 v2 模块（`aimail/aimail_*.py`、`aimail/com/*`、`aimail/hermes_plugin/*`、
 `aimail/deerflow_plugin/*`）；`aimail.install`/`aimail.sdk_ops`/`aimail.hosts.registry`/
 `aimail.deer-flow.manage`/`aimail.hermes.aimail_hermes` 均 `ModuleNotFoundError`；
 `Requires-Dist` 只剩 docs extra 可选依赖。

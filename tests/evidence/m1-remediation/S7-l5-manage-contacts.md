@@ -25,7 +25,7 @@ py 发 `GET /whitelists/check?...` 而 ts 发 `POST` 这种分叉。`Call` 由 `
 
 | 位置 | 删除 |
 |---|---|
-| `python/aimail/aimail_tools.py` | `manage_contacts` 主体 78 行（4 条分支、两个 `_GatewayClient` 实例）→ 15 行胶水 |
+| `pysdk/aimail/aimail_tools.py` | `manage_contacts` 主体 78 行（4 条分支、两个 `_GatewayClient` 实例）→ 15 行胶水 |
 | `_GatewayClient` | `check_whitelist_value`、`update_whitelist_by_value`、`delete_whitelist_by_value`（各带上自己的 URL 与状态判断） |
 | 适配层副作用 | 不再构造 identity/超时，不再 `result.pop("status")` |
 

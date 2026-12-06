@@ -45,5 +45,8 @@ PLATFORM-BOUNDARY-PLAN.md
 
 # The kernel extension a source checkout stages for tests (tests/L0/pysdk/core_stage.py). It is a
 # build product that lives inside the package directory; the wheel ships its own copy.
-python/aimail/_core.abi3.so
-python/aimail/_core.abi3.pyd
+pysdk/aimail/_core.abi3.so
+pysdk/aimail/_core.abi3.pyd
+
+# stray anchor ledger written with an empty AIMAIL_HOME
+/None/

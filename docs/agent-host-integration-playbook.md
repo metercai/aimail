@@ -158,7 +158,7 @@ tssdk / pysdk 同时服务多个宿主，识别不能靠单一"猜"，而是四�
 |---|---|---|---|
 | **L0 入口装载** | 谁把我加载起来？ | **宿主自己的 loader 决定**（entry point / 插件目录 / 插件中心），SDK 不猜 | `hermes_agent.plugins`、`deerflow.extensions`、pi 扩展目录、PI-Desktop 插件中心 |
 | **L1 断言** | 我声明自己是 X，环境真的是 X 吗？ | `activateHost(declared)` + `detectHost()`：强信号 = 宿主 SDK 可解析；弱信号 = `$HOME/<configDir>` 存在；**多宿主并存时 `verified=false`，只告警不误判** | tssdk `hosts/activate.ts:52-66`、`hosts/detect.ts` |
-| **L2 实例身份（AgentSystemId）** | 我是哪个实例？ | 由**宿主 home**（profile / 数据目录）+ 机器指纹派生 `sha256`；可用 `AIMAIL_AGENT_SYSTEM_ID` / `AIMAIL_HARDWARE_FINGERPRINT` / `AIMAIL_AGENT_HOME` 覆盖；宿主插件通过 `set_agent_home_resolver` 注入 home | pysdk `v2/agent_system_id.py:29-90`；tssdk `core/agent-system-id.ts:73` |
+| **L2 实例身份（AgentSystemId）** | 我是哪个实例？ | 由**宿主 home**（profile / 数据目录）+ 机器指纹派生 `sha256`；可用 `AIMAIL_AGENT_SYSTEM_ID` / `AIMAIL_HARDWARE_FINGERPRINT` / `AIMAIL_AGENT_HOME` 覆盖；宿主插件通过 `set_agent_home_resolver` 注入 home | pysdk `com/agent_system_id.py:29-90`；tssdk `core/agent-system-id.ts:73` |
 | **L3 对外身份** | 网关侧看到谁？ | `X-AIMail-Agent: <platform>/<version>`；版本用 `--version` 探测，探测不到就是 `unknown/unknown`（**不猜、不伪造**） | pysdk `aimail_tools.py:1173-1212`（`_AGENT_DETECTORS`） |
 | **L4 能力画像** | 这个宿主能做 M 还是只能 S？ | 宿主声明 `address_model`（single/multi）；新宿主需再声明**会话能力**（可创建 / 可稳定唤起） | `set_binding_context_provider`；契约 §11 |
 

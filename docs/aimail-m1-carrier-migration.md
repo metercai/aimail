@@ -14,7 +14,7 @@
 
 | 类别 | 内容 |
 |---|---|
-| 载体 | maturin 单 wheel；`pysdk/` → `python/aimail/`；napi 平台包；CLI 预留（不在本里程碑交付） |
+| 载体 | maturin 单 wheel；`pysdk/` → `pysdk/aimail/`；napi 平台包；CLI 预留（不在本里程碑交付） |
 | 内核 | `aimail-{contract,types,ident,auth,store,transport,preprocess,route,tools,host,engine,conformance}` |
 | 地基 | 总纲 §5 的 24 项（类型 / 端口 / 存储 / 证据 / 能力位 / 向量）——**只加不改** |
 | 门禁 | 生成物闸门、边界闸门、向量闸门、字面值棘轮、行数上限 |
@@ -163,7 +163,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 |---|---|---|---|---|---|
 | **M1.0** | — | 基线记录 `tests/evidence/baseline/2026-11-30/`（`meta.json` + `l0.txt`） | 验收 §0.1 的三行数字与本机一致 | 一条"没有回归"的对照线；L3 的两条未闭红成为上限 | 无（只读） |
 | **M1.0'** | — | **did-sdk 减法版本**：删除 `src/did_signature.rs`、`sign_with_did_key`、`verify_did_signature_header`、`keyvault-core::signing_input::did_signature_v1`、bindings（py/node）两个方法、example 与相关测试；`rust/Cargo.toml` 与 `COMPATIBILITY.md` 钉 tag+rev | 代码文件（`.rs/.py/.ts/.js/.json`）里 `DID-Signature-v1.` 与 `did_signature` **0 命中**（只在文档历史说明中出现）；`cargo test --workspace` 绿且只少掉邮件面那几条测试；aimail 侧 `cargo tree` 拿不到邮件面符号 | M2 的签/验只有一套字节可依（规范 §3） | 上游 revert 到 v0.2.1（本仓无耦合，M1.4 尚未开始） |
-| **M1.1** | P0.5 | `python/aimail/`、maturin 后端、15 处路径替换、`test_wheel_layout.py`、CI matrix | `pip install ./dist/*.whl` 后 `aimail._core.abi_version() == (1,0)`；sdist 无网可重建；六宿主能加载空壳 | 后续所有 DID 代码的落点（`aimail-crypto` 以后也编进同一个 wheel） | 回退 hatchling 一个发布周期 |
+| **M1.1** | P0.5 | `pysdk/aimail/`、maturin 后端、15 处路径替换、`test_wheel_layout.py`、CI matrix | `pip install ./dist/*.whl` 后 `aimail._core.abi_version() == (1,0)`；sdist 无网可重建；六宿主能加载空壳 | 后续所有 DID 代码的落点（`aimail-crypto` 以后也编进同一个 wheel） | 回退 hatchling 一个发布周期 |
 | **M1.2** | P0.6 | 删除 `register/deregister/rename/cleanup/manager` 家族与 `gateway_api.py`；**例外**：`list_system_domains`/`update_system_domain` 在 `activate_address_code_persist` 里是活路径（附录 E §19.1a），本步不删 | 附录 E §19.1a 的"删"列符号 grep 归零；`check-legacy-push-scope` 绿；激活路径行为不变（L2 激活用例绿） | 去掉"服务商可代用户签名"的路径依赖（G3 的前提） | 单独回滚，与主链无耦合 |
 | **M1.3** | P0 / P1 | workspace、`aimail-contract`、`aimail-conformance`、`xtask gen|vectors` | `cargo xtask gen --check`、`xtask vectors --check` 绿；两侧 shim 变生成物 | 契约字面值单源（DID 头名/错误码的唯一出处） | 回退本步；下游未开始 |
 | **M1.4** | P0 | 见 §4.3 的 a–g 七组 | 每组自带单测/向量；diff 审查确认"只加不改" | **DID 全部静态面**：`BodyForm`/`Binding` 5 字段/`Reason` 14+4/`Keystore`/`AnchorResolver`/密钥目录/nonce/`DeliverOutcome`/`AuthScheme`/审计行/能力位/四组向量 | 回退本步（尚未被下游调用） |
@@ -241,7 +241,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 |---|---|---|---|---|
 | M1.0 | ✅ | 基线钉死（L0/L2/L3 + 6 条判定规则） | `tests/evidence/baseline/2026-11-30/`、验收 §0.1 | `f70432ed` |
 | M1.0' | ✅ | did-sdk 邮件面删除（−459 行）、0.3.0 | 代码文件 0 命中；did-sdk `c2c69ce` | `8b2e17c5` 起 |
-| M1.1 | ✅ | maturin 单 wheel；`pysdk/`→`python/aimail/`；`_core` 可导入 | wheel 布局门禁 5 条；sdist 离线重建 | `f1e7be01` |
+| M1.1 | ✅ | maturin 单 wheel；`pysdk/`→`pysdk/aimail/`；`_core` 可导入 | wheel 布局门禁 5 条；sdist 离线重建 | `f1e7be01` |
 | M1.2 | ✅ | provisioning 退役（−1133 行） | L2 s1 `PASS=31 RED=0`（`…T180218Z-*`） | `87c5fd71` |
 | M1.3 | ✅ | `xtask gen/vectors`、命名面单源、边界 ratchet | L0 内四条门禁；咬合测试已验 | `2d495d1` / `6029b955` / `f46dd970` |
 | M1.4 | ✅ 24/24 | F1–F14、F16–F24 全部落地（F15 不在清单内：只在设计文档 §crate 归属里作 `aimail-protocol` 字节项出现） | 逐条判据见 `docs/aimail-m1-freeze.md` §1/§4/§8；`cargo test` 183 例 + 向量 194 例。补两处缺口：`VerdictPolicy` 默认 `Off` 与 `AuthScheme` 线值/往返（此前只有定义，没人断言） | `f99ef0d0`… / `95d018b8` |
@@ -249,7 +249,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 | M1.6 | ✅ | binding / alias / thread 台账 / snapshot / 台账 / FTS | 249 份现场 binding 往返；store 34 测试 | `b5116559`…`fe78861c` |
 | M1.7 | ✅ | SSE 分帧、聚合接线、节奏、计数、ack 决策 | transport 33 测试 | `5b01e107`…`af2e422e` |
 | M1.8 | ✅ | 路由决策表（binding/paused/anchor/edge/alive 优先级）+ 投递链（`Dropped` 三态、skip 不产生 outcome、ack 闸门）+ **C16/C17 证据行**（`RouteDecision::evidence_line`） | route 7 / engine 7 测试（含两条证据行的逐字格式） | `442dd4f9` / `7e3d3bd9` / `df1dfa1f` |
-| M1.8 | ⬜ M2 | 适配器改为调内核决策（`hermes/deerflow` 的 `v2/thread.resolve` 走 FFI 并删除各自 C16/C17 措辞）：需 `aimail-py` 导出 route 面（abi minor），且 L0 必须先能构建 `_core` | 现由两处适配器各自实现，措辞与内核格式不同 | — |
+| M1.8 | ⬜ M2 | 适配器改为调内核决策（`hermes/deerflow` 的 `com/thread.resolve` 走 FFI 并删除各自 C16/C17 措辞）：需 `aimail-py` 导出 route 面（abi minor），且 L0 必须先能构建 `_core` | 现由两处适配器各自实现，措辞与内核格式不同 | — |
 | M1.9 | 🟡 | 预处理管线（四阶段、吞掉终止、策略门控） | preprocess 5 测试 | `f082fce5` |
 | M1.9 | ✅ 15/15 | `aimail-tools`：tool spec 单源迁入 `aimail-contract`（Python 副本由 `xtask gen` 生成）；15 工具语义全齐 —— board 6 / contacts 3 / summary 2 / search 1 / send / role_calibrator / `aimail_address` 生命周期（bind 三态顺序、单地址宿主在花码前拒绝、pause/resume/unbind 原因表、激活七类错误码） | `cargo xtask vectors` → `tools.json` 154 例（全部由已发布 Python 生成，其中 address 24 例）+ crate 58 单测 | `d3536a4e` / `655711aa` / `284255a0` |
 | **M1.11** | **载体接线（补）** | `aimail-node`(napi) 新建；`aimail-py` 导出 ident/auth/route/engine/preprocess/tools/pull 最小面；ABI minor 1.0→1.1；两侧改调内核并**删除旧实现**（循环/路由/证据行/binding 路径权限）；L0 增加构建 `_core` 与两条冒烟 | 出口三判据：I2 符号棘轮归零、旧实现 grep 归零、4 平台可装可 import（见 §5.1） | 载体替换真正落地；此前 M1.5–M1.9 只完成内核侧 | 按层回退（ident/auth → store → transport → route/engine → tools） |
@@ -293,7 +293,7 @@ M1.10 收口与冻结（冻结声明签字、ABI 落定、双轨开关删除）
 ```text
 [ ] `pip install ./dist/*.whl` 与 `npm i <tgz>` 在 7 平台矩阵可装、可 import/require
 [ ] sdist 在"无网 + 无 git + 有 rust 工具链"容器可重建出同样 wheel
-[ ] wheel 内 aimail/** == python/aimail/**（不多不少）；tag 非 any
+[ ] wheel 内 aimail/** == pysdk/aimail/**（不多不少）；tag 非 any
 [ ] `cargo test --workspace` / `xtask gen --check` / `xtask vectors --check` 绿
 [ ] 契约字面值只出现在 rust/crates/aimail-contract（及 message 中标注的行）
 [ ] 适配层行数达标（设计文档 §8.3 上限）

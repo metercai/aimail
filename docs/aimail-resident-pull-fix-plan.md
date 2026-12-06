@@ -22,7 +22,7 @@
 - P2 **连接是长连接**：SSE 靠心跳保活持续；只有可观测的不稳定（读超时 / 传输错误 / 异常关闭）才回退 long-poll，并带退避。
 - P3 **订阅变更不重启服务**：本地成员集即时更新 → claim 重解算 → 开新流 ready → 关旧流（重叠交接，无收件空窗）。成员集为空时服务存活待命。
 - P4 **一次性的宿主不合格**：不能常驻的宿主，pull/push 都无法支持，判定直接 RED，不用 fixture 顺序去掩盖。
-- P5 不通过改名/隐藏规避 ratchet；gate 只允许收紧；每次提交前 L0 全绿；`python/aimail/resources/` 永不入 git。
+- P5 不通过改名/隐藏规避 ratchet；gate 只允许收紧；每次提交前 L0 全绿；`pysdk/aimail/resources/` 永不入 git。
 
 ## 2. 改动清单
 
@@ -45,7 +45,7 @@
 |---|---|---|---|
 | B1 | 挂载点上移到进程：arm 在插件/模块初始化期，停止只在进程退出 / `dispose()` | `tssdk/.../pi/index.ts`（去掉 `session_shutdown` 收摊语义）、其他 ts 宿主入口同改 | 单测：session 结束后 pull 仍在 |
 | B2 | 绑定新增/解绑改为**热更新**：更新成员集 → 重解算 claim → 交接；删除 `stop → start` | `core/poll-entry.ts`、`pi/index.ts`（`onBindingCreated`）、`core/system-pull.ts` | 单测：变更期间服务不重启、无空窗 |
-| B3 | py 侧：先定位当前停止路径（turn/session 触发），改到 import 期 arm + `atexit` 释放 | `python/aimail/aimail_agent.py`、`v2/system_pull` | 单测 + 运行证据：turn 之间仍有 stream |
+| B3 | py 侧：先定位当前停止路径（turn/session 触发），改到 import 期 arm + `atexit` 释放 | `pysdk/aimail/aimail_agent.py`、`com/system_pull` | 单测 + 运行证据：turn 之间仍有 stream |
 | B4 | session 事件降级为「成员集信号」，不再持有启停权 | 两端 | 单测 |
 | B5 | 清理一切 per-turn arm/disarm 双路；保持「一个 `gw_url` ⇒ 一个服务」「每 SDK 一个入口」 | 两端 | 入口计数测试 |
 | B6 | 单测：绑定变更不重启、解绑后服务存活、成员集为空不退出 | 两端测试目录 | `pytest` / `vitest` |

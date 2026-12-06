@@ -2,7 +2,7 @@
 
 判据：`cargo xtask vectors`（ident.json 20 例，含新增两条字符串形态）+ 全 pytest 443 + L0 全绿；层 1 命中 17 → 15 → 11 → **10**。
 
-K1 修法：`aimail_ident::thread_root` 的 `first_ref` 对**字符串**按空白取首项并去 `<>`（与 Python `_first_ref` 同义），两条新向量把「单引用 / 多引用字符串」钉住；`v2/thread.py` 的 `thread_root` 随后才改调内核。
+K1 修法：`aimail_ident::thread_root` 的 `first_ref` 对**字符串**按空白取首项并去 `<>`（与 Python `_first_ref` 同义），两条新向量把「单引用 / 多引用字符串」钉住；`com/thread.py` 的 `thread_root` 随后才改调内核。
 
 **过程中暴露的一个脚手架缺陷**：`core_stage.py` 只在 cdylib 比 staged 副本**更新**时才复制，而 `cargo test -p aimail-ident` 并不会重建 cdylib —— 于是第一次跑全 pytest 时用的是**旧内核**，两条新用例红。重跑 `cargo build -p aimail-py` 后全绿。L0 的顺序（先 build 再 pytest）掩盖了这一点，单文件跑 pytest 时更明显。教训：改内核后必须重建扩展再跑 SDK 侧测试，这条已写进本节，下一轮可考虑让 `core_stage` 用 `cargo build` 的产物指纹而不是 mtime。
 

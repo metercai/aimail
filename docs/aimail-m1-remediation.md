@@ -63,7 +63,7 @@ git log --oneline -3                      # 期望含 743ba251（本计划）或
 grep -rn "pub trait " rust/crates/aimail-host/src/lib.rs            # 期望只有 DID 面四个 trait
 grep -rn "pub fn run" rust/crates/aimail-transport/src/pull.rs      # 期望无输出（驱动不存在）
 grep -rn "SessionPort\|ClockPort\|LedgerPort\|ContextPort" rust/    # 期望无输出
-grep -c "def _stream_round" python/aimail/aimail_tools.py           # 期望 1（旧实现还在）
+grep -c "def _stream_round" pysdk/aimail/aimail_tools.py           # 期望 1（旧实现还在）
 grep -rn "for (;;)" tssdk/packages/agent-aimail/src/core/address-code.ts | wc -l   # 期望 1
 ```
 
@@ -90,9 +90,9 @@ grep -rn "for (;;)" tssdk/packages/agent-aimail/src/core/address-code.ts | wc -l
 | 5 | 内核 | 无 `pull::run` | `rust/crates/aimail-transport/src/pull.rs` |
 | 6 | 内核 | 缺 clock/ledger/session/context 端口 | `rust/crates/aimail-host/src/lib.rs` |
 | 7 | 内核 | 引擎只有决策映射 | `rust/crates/aimail-engine/src/lib.rs` |
-| 8 | 内核 | store 无 binding；两侧自管路径/权限 | `python/aimail/aimail_base.py`、`tssdk/.../core/address-code.ts` |
+| 8 | 内核 | store 无 binding；两侧自管路径/权限 | `pysdk/aimail/aimail_base.py`、`tssdk/.../core/address-code.ts` |
 | 9 | 内核 | preprocess 只有阶段枚举 | `rust/crates/aimail-preprocess/src/lib.rs` |
-| 10 | 旧实现 | py 两套循环 | `aimail_tools._stream_round`、`v2/system_pull.py` |
+| 10 | 旧实现 | py 两套循环 | `aimail_tools._stream_round`、`com/system_pull.py` |
 | 11 | 旧实现 | ts 循环 | `core/address-code.ts::startPolling`、`core/gateway.ts::streamRound` |
 | 12 | 旧实现 | 签名各一份 | py `aimail_base`；ts `core/api-signature.ts` |
 | 13 | 旧实现 | 证据行措辞各自实现 | `deerflow_plugin/runtime.py`、`openclaw/inbound.ts` |
@@ -132,9 +132,9 @@ grep -rn "for (;;)" tssdk/packages/agent-aimail/src/core/address-code.ts | wc -l
 # 1) 绿基线
 python3 tools/check-carrier.py --check && bash tests/L0/run.sh      # 全绿
 # 2) 人为注入必须变红（临时改、事后还原）
-printf '\n# sse_probe = "text/event-stream"\n' >> python/aimail/v2/events.py
+printf '\n# sse_probe = "text/event-stream"\n' >> pysdk/aimail/com/events.py
 python3 tools/check-carrier.py --check || echo "RED as expected"
-git checkout python/aimail/v2/events.py
+git checkout pysdk/aimail/com/events.py
 # 3) I5 双侧红：把 py 侧某个向量期望值故意写错 → pytest 红；ts 侧同理 → vitest 红
 ```
 **证据**：`tests/evidence/m1-remediation/R1-*.log`（含"红一次 + 回绿"两段输出）。
@@ -208,9 +208,9 @@ cargo xtask freeze                          # ABI 表面清单同步且绿
 
 | 层 | py 侧要改/删 | ts 侧要改/删 |
 |---|---|---|
-| L1 ident/auth | `v2/anchor.py`、`v2/thread.py`、`v2/agent_system_id.py`、`aimail_base` 的签名 | `core/anchor-id.ts`、`runtime/session-router.ts`、`core/api-signature.ts` |
-| L2 store | `v2/binding.py`、`aimail_base` 的路径/权限/原子写 | `core/config.ts`、`core/address-code.ts` 的路径与 mode |
-| L3 transport | `aimail_tools._stream_round`、`v2/system_pull.py` 的循环 | `core/address-code.ts::startPolling`、`core/gateway.ts::streamRound` |
+| L1 ident/auth | `com/anchor.py`、`com/thread.py`、`com/agent_system_id.py`、`aimail_base` 的签名 | `core/anchor-id.ts`、`runtime/session-router.ts`、`core/api-signature.ts` |
+| L2 store | `com/binding.py`、`aimail_base` 的路径/权限/原子写 | `core/config.ts`、`core/address-code.ts` 的路径与 mode |
+| L3 transport | `aimail_tools._stream_round`、`com/system_pull.py` 的循环 | `core/address-code.ts::startPolling`、`core/gateway.ts::streamRound` |
 | L4 route/engine | `hermes_plugin`/`deerflow_plugin` 内联路由与证据行措辞 | `runtime/routing.ts`、`dsh/inbound.ts`、`openclaw/inbound.ts` 的措辞 |
 | L5 tools | `aimail_tools` 15 工具语义 | `core/tools.ts`、`core/search.ts`、`core/board.ts` 等 |
 
@@ -370,7 +370,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 | 2026-12-03 | v59 | **L5 第二刀**：`role_calibrator` 下沉——`aimail-tools::calibrator`（`WELCOME_PATH`/`welcome_body`/`not_activated`/`envelope`）、transport 的 `signed_headers_for` 成为公开的唯一签名规则、两绑定各一导出（py `allow_threads`、napi `AsyncTask`）、py 适配层只剩读 config。ABI **1.15**、FFI 37→**38**。**门禁再校准**：`body_is_glue` 改按括号深度折续行（原本数物理行，把 4 条语句的委托读成 8 条）；L5 10→**9**、胶水 4→**5**、py-core 6494→**6451**；L0 PASS |
 | 2026-12-03 | v58 | **门禁按实现校准**：L4 只计第二份实现/措辞（`session-gone` 等契约词汇不再算）→ **0**；L5 增加「胶水」判定（≤6 语句且调内核）并单列计数；L2 因此 6→3。**L5 第一刀**：`email_summary`/`set_email_summary` 的线程解析与读写进 `aimail-tools::summary`，FFI 加两导出、ABI **1.14**；L5 11→**10**、tools 单测 52→**55**；L0 PASS |
 | 2026-12-03 | v57 | 审计行归内核：新增 FFI `ledger_line(name, fields)`（py+napi）、契约补 `PULL_DISABLED`（9 条模板）、5 个 py 常量与 4 处 ts 模板删除；宿主只决定「这行写哪里」。L4 35→**14**（余下全是证据词与契约取值，无决策代码）、FFI 34→**35**、ABI **1.13**、py-core 6489→**6476**；L0 PASS |
-| 2026-12-03 | v56 | 第 3 步 py 收尾：删 `process_inbound_mail`/`preprocess_mail_payload`（306 行）/`handle_ping_pong`/`send_pong`/`_log_ping_event`/`v2/thread.py::resolve_session`，两个插件与 `aimail_agent` 改吃内核 payload 与 `session_id`/`resolution`；补 `moved_from` 字段（两绑定 + parseStep + 投递字典）供宿主证据行 → ABI **1.12**。py-core 6961→**6489**、L4 41→**35**、pytest 335；freeze 7 面 hold、L0 PASS |
+| 2026-12-03 | v56 | 第 3 步 py 收尾：删 `process_inbound_mail`/`preprocess_mail_payload`（306 行）/`handle_ping_pong`/`send_pong`/`_log_ping_event`/`com/thread.py::resolve_session`，两个插件与 `aimail_agent` 改吃内核 payload 与 `session_id`/`resolution`；补 `moved_from` 字段（两绑定 + parseStep + 投递字典）供宿主证据行 → ABI **1.12**。py-core 6961→**6489**、L4 41→**35**、pytest 335；freeze 7 面 hold、L0 PASS |
 | 2026-12-03 | v55 | 修一个静默回归：**内核吞掉 ping 之后没人回 pong**（py 的 `send_pong` 只在被删的链里、ts 一直没有）。`Link` 增加 `send`（keepalive 的回复半边，宿主看不见这封信，只能由内核回）、`Intercepted::Ping` 带 `reply_to`、`HttpLink` 走签名的 `POST /api/v1/send`，脚本 link 记录并可用 `link_sends()` 断言；新增用例（永不 Deliver + intercepted=1 + pong 主题/收件人 + ledger）。transport 91→**92**；无 FFI/ABI 变更；L0 PASS |
 | 2026-12-03 | v54 | 第 3 步收尾：**三个宿主都只做映射+投递**——openclaw 的 `session_key` 归属定案（宿主选、内核记；`PullDeliveryResult.accepted.session_id` 回传实际用的 key）、pi 只 `sendUserMessage`；**删宿主两套链**：`processInboundMail` 及专属 helper、`runtime/routing.ts`、`runtime/session-router.ts` 与其用例，`threadRoot` 改调内核。ts-core 7001→**6433**、ts-runtime 473→209、ts-hosts 4482→4409、L4 45→**41**；vitest 383+14；L0 PASS |
 | 2026-12-03 | v53 | 第 3 步上段：**dsh 只做映射+投递**（删 `processInboundMail`/`decideInboundDelivery` 调用，消费 `step.session_id/resolution/thread_root`；`_role_prompt` 由内核写进 payload）；顺带修掉**两个绑定 key 拼写不同**的契约裂缝（napi 输出 camelCase、pyo3 snake_case ⇒ ts 侧每处强转都读到 `undefined`，id 变 0、会话 id 从不回传）——统一为 snake_case，新增 `parseStep` 与一条防回归用例。ts-core 7042→**7001**、ts-hosts 4488→4482、L4 47→**45**；pi/openclaw 留案（会话模型不同，见证据） |
@@ -471,7 +471,7 @@ pi 的 s9 自己启动 live rpc 会话（此前从未启动，探针进空槽）
 
 ### 15.4 纪律执行情况
 
-- 本轮的**产品代码改动只有注释级**：`python/aimail/deerflow_plugin/runtime.py` 与
+- 本轮的**产品代码改动只有注释级**：`pysdk/aimail/deerflow_plugin/runtime.py` 与
   `tssdk/.../openclaw/inbound.ts` 各加 `carrier-allowed:` 行内豁免（说明"这是宿主本地 API，
   不是契约传输"），用来让 D1 的符号棘轮不把宿主本地调用算成漂移。没有改任何行为。
 - 未改 `tests/L2/`，未改网关仓库，未改 L0 夹具。
@@ -545,22 +545,22 @@ S5 是最后一块"补件"（量最大：py 约 408 行 / ts 869 行），进门
 
 ### 16.4 S7-L1 进门条件（ident/auth 层）—— ✅ 已解决（方案 1 落地）
 
-**2026-12-02 更新**：选方案 1 并落地——`tests/L0/pysdk/core_stage.py` 在 pytest 之前把 `lib_core.so` 复制成 `python/aimail/_core.abi3.so`（`.gitignore` 忽略），conftest 调用它，新套件 `test_ffi_source_checkout.py` 钉住「checkout 里 `_ffi` 可 import + ABI 一致 + 产物未被跟踪」。证据 `S7-pre-ffi-seam.md`。**TS 侧仍缺同样的缝**：`agent-aimail` 还没有 `native` 入口（§10 D-1 的平台子包命名），所以 L1 的 ts 半边要等 S8 的打包决策，py 半边可以先做。
+**2026-12-02 更新**：选方案 1 并落地——`tests/L0/pysdk/core_stage.py` 在 pytest 之前把 `lib_core.so` 复制成 `pysdk/aimail/_core.abi3.so`（`.gitignore` 忽略），conftest 调用它，新套件 `test_ffi_source_checkout.py` 钉住「checkout 里 `_ffi` 可 import + ABI 一致 + 产物未被跟踪」。证据 `S7-pre-ffi-seam.md`。**TS 侧仍缺同样的缝**：`agent-aimail` 还没有 `native` 入口（§10 D-1 的平台子包命名），所以 L1 的 ts 半边要等 S8 的打包决策，py 半边可以先做。
 
 <details><summary>原始三条路径（保留作为决策记录）</summary>
 
 S7 的每一层都是同一套四步（改调用 → 删旧实现 → `--layer N --check` 归零 → `--update` 锁定 → L2 字节比对），
 但 **L1 有一个前置**，不解决会连 pytest 都跑不起来：
 
-`python/aimail/_ffi.py` 用 `from . import _core` 加载扩展，这是**安装后的布局**（`aimail/_core.abi3.so`）。
+`pysdk/aimail/_ffi.py` 用 `from . import _core` 加载扩展，这是**安装后的布局**（`aimail/_core.abi3.so`）。
 在源码 checkout 里没有这个文件，`import _ffi` 直接抛 `CoreUnavailable`。而 L1 的第一步就是让
-`v2/anchor.py`、`v2/thread.py`、`aimail_base.compute_api_signature` 改调 `_ffi` —— 于是 435 个 pytest 会在
+`com/anchor.py`、`com/thread.py`、`aimail_base.compute_api_signature` 改调 `_ffi` —— 于是 435 个 pytest 会在
 collection 阶段就红。
 
 三条可选路径（**按推荐顺序**，都要在 L1 的第一个提交里定下来并在 §14 记一行）：
 
 1. **L0 里 stage 一份**：`tests/L0/stage-core.sh` 在 pytest 之前把 `rust/target/debug/lib_core.so` 复制成
-   `python/aimail/_core.abi3.so`（gitignore），与仓库既有的 `tests/L0/stage-resources.sh` 同构。优点：pytest 与
+   `pysdk/aimail/_core.abi3.so`（gitignore），与仓库既有的 `tests/L0/stage-resources.sh` 同构。优点：pytest 与
    wheel 走同一条 import 路径；缺点：需要在 L0 末尾清理，且要核查 `test_wheel_layout.py` 的
    `CoreUnavailable` 断言不会因 staged 文件改变语义。
 2. **`_ffi` 加 dev-load seam**：环境变量（如 `AIMAIL_CORE_LIB`）存在时按路径 `spec_from_file_location` 加载。
@@ -572,7 +572,7 @@ L1 的删除清单（`--layer 1` 的 17 处命中就是它）：
 
 | 侧 | 改调用 | 删掉 |
 |---|---|---|
-| py | `v2/anchor.py::anchor_id/anchor_header`、`v2/thread.py::thread_root/chat_id_for/thread_id_for`、`v2/agent_system_id.py::derive_agent_system_id`、`aimail_base::compute_api_signature` | 上列函数体（保留薄封装名，避免调用点全改） |
+| py | `com/anchor.py::anchor_id/anchor_header`、`com/thread.py::thread_root/chat_id_for/thread_id_for`、`com/agent_system_id.py::derive_agent_system_id`、`aimail_base::compute_api_signature` | 上列函数体（保留薄封装名，避免调用点全改） |
 | ts | `core/anchor-id.ts::anchorId/anchorHeader`、`core/api-signature.ts::computeApiSignature`、`runtime/session-router.ts::threadRoot` | 同上；顺带消掉 I5 里 `ident.json#11/#12` 两条声明式偏差（R1 记录的那两个 TS 差异） |
 
 **顺序纪律**：先删旧实现再改调用会红一片，所以是"改调用 → 立刻删 → 跑 `--layer 1 --check`"。若某一步让
@@ -584,4 +584,4 @@ L1 的删除清单（`--layer 1` 的 17 处命中就是它）：
 
 | # | 偏差 | 后果 | 修法（下一步） |
 |---|---|---|---|
-| K1 | `aimail_ident::thread_root` 对**字符串形态**的 `references` 不按空白切分、也不去尖括号 | 网关发字符串形态时，每封回信都落进新线程 | ✅ **已修**（2026-12-02）：`first_ref` 切分去括号 + `ident.json` 两条字符串形态用例 + `v2/thread.py` 改调内核；证据 `K1-thread-root.md` |
+| K1 | `aimail_ident::thread_root` 对**字符串形态**的 `references` 不按空白切分、也不去尖括号 | 网关发字符串形态时，每封回信都落进新线程 | ✅ **已修**（2026-12-02）：`first_ref` 切分去括号 + `ident.json` 两条字符串形态用例 + `com/thread.py` 改调内核；证据 `K1-thread-root.md` |

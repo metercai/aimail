@@ -1,6 +1,6 @@
 //! The gateway's HTTP surface: one client, one error envelope, one client id (R3-a).
 //!
-//! Today both SDKs build this themselves — `python/aimail/aimail_tools.py::_GatewayClient._request`
+//! Today both SDKs build this themselves — `pysdk/aimail/aimail_tools.py::_GatewayClient._request`
 //! and `tssdk/.../core/gateway.ts` — and the two agree on the *shape* only because an L0 test spawns
 //! Python from TypeScript to diff them (`test/core/pull-stream-state-machine.test.ts`). That is the
 //! cost of two implementations; this module is the one the loop will use.

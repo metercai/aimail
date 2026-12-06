@@ -22,7 +22,7 @@ ts `verifySignature` 的 `createHmac` 行加 `carrier-allowed:` 并写明理由�
   ✓ hmac-sign: 0 hit(s) (baseline)
   ✓ layer 1 [L1 ident/auth (aimail-ident + aimail-auth)]: 2 hit(s) (baseline)
 [carrier] PASS (ratchet holds) — D1/D2 NOT met: 127 hit(s) left; they must reach 0 by R5's last layer before R7 re-signs
-   layer1 remaining: {'ident:python/aimail/v2/thread.py': 1, 'auth:python/aimail/aimail_tools.py': 1}
+   layer1 remaining: {'ident:pysdk/aimail/com/thread.py': 1, 'auth:pysdk/aimail/aimail_tools.py': 1}
 --- 4) 522 vitest / L0
       Tests  522 passed | 3 skipped (525)
 

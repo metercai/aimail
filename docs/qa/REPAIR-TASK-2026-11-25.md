@@ -37,14 +37,14 @@ ack 之后网关不再重投 ⇒ owner 的审批回信永久消失。
    `deerflow`：thread 表有该行 · `openclaw`：`openclaw sessions --json` 含该 id；
 3. ack 与"落地"绑定：仅在目标会话确认写入后返回 Target；否则 `Refusal(no-target)` ⇒ **不 ack**；
 4. 记账写进插件 dispatch 日志（`agentmail.log` 的 `reason` 字段）；
-5. `pysdk` 同构（`pysdk/v2/` 路由 + 邮箱回退）；
+5. `pysdk` 同构（`pysdk/com/` 路由 + 邮箱回退）；
 6. 单测：
    - 索引里有、存储里没有 ⇒ `kind==='new'` 且 `reason==='session-gone'`；
    - 宿主拒绝写入 ⇒ 不 ack（不得进入 `delivered`）。
 
 **验收（我会重跑）**
 ```
-bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
+bash tests/host-acceptance/com/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 s7"
 → S7 四条全 PASS：acked=true · used 为新会话 · reason 含 session-gone · thread root 未丢
 ```
 退回件全文：`docs/qa/DEFECT-C17-SESSION-GONE.md`
@@ -66,7 +66,7 @@ bash tests/host-acceptance/v2/run-matrix.sh --sdk ts --host dsh --stages "s1 s6 
 并在日志里区分 `resolved_from=binding|default`。
 
 **说明**：openclaw 的 C8 另一部分（同 thread 复用会话）经四组实验确认是**宿主能力缺口**
-（同一 caller key 连发两次仍产生两个会话），不属本次修复范围；见 `tests/host-acceptance/v2/GATE.md`
+（同一 caller key 连发两次仍产生两个会话），不属本次修复范围；见 `tests/host-acceptance/com/GATE.md`
 的 s6 小节。
 
 ---

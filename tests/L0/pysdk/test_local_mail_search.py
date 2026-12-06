@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail", "hermes"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk/aimail"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk/aimail", "hermes"))
 
 from aimail.tools import aimail_tools  # noqa: E402
 

@@ -6,7 +6,7 @@
 # must say "no ack for it followed". If this mutant stays green, s3's ack assertion is decorative.
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-TARGET="python/aimail/aimail_tools.py"
+TARGET="pysdk/aimail/aimail_tools.py"
 OUT="${MUTANT_OUT:-/tmp/l2-mutants/m01}"
 mkdir -p "$OUT"
 BACKUP="$(mktemp)"

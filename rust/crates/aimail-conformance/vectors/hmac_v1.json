@@ -1,6 +1,6 @@
 {
-  "why": "M1.5: the v1 HMAC signature is in production TODAY — every gateway verifies it. These expectations come from the shipped python/aimail/aimail_base.py compute_api_signature. The Rust port must reproduce them exactly, or the port breaks every live client.",
-  "generated_by": "python/aimail/aimail_base.py::compute_api_signature",
+  "why": "M1.5: the v1 HMAC signature is in production TODAY — every gateway verifies it. These expectations come from the shipped pysdk/aimail/aimail_base.py compute_api_signature. The Rust port must reproduce them exactly, or the port breaks every live client.",
+  "generated_by": "pysdk/aimail/aimail_base.py::compute_api_signature",
   "cases": [
     {
       "key": "k-1",

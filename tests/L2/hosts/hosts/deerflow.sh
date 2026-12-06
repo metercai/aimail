@@ -140,7 +140,7 @@ PYCFG
     fi
 
     AP="$(cat /out/api_port 2>/dev/null || echo "$DF_PORT")"
-    bindings() { ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null; }  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
+    bindings() { ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null; }  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from pysdk/aimail/aimail_contract.py
     . /opt/v2lib/turnlib.sh
     TURN_CEILING=300
     _bcount() { bindings | wc -l; }
@@ -592,7 +592,7 @@ import json
 from aimail.tools.aimail_tools import aimail_address
 print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
 PY
-      ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py
+      ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from pysdk/aimail/aimail_contract.py
       tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true
     ' >"$out/rc" 2>&1
   rm -f "$jour/bindings_count" 2>/dev/null || true

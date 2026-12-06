@@ -2,7 +2,7 @@
 #
 # These tests pin SDK-side behaviors the release must keep: v1 signature
 # protocol, check JSON/probe semantics, binding-file ownership, and the
-# hermes patch byte-round-trip. They run against the repo sources (python/aimail/)
+# hermes patch byte-round-trip. They run against the repo sources (pysdk/aimail/)
 # — no install needed.
 import os
 import sys

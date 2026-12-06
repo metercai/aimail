@@ -36,7 +36,7 @@
 所以：
 - **dsh 红**：它登记了锚点行（bind 走 core 直传 `workspacePath`），且自建 hub 不带头 ⇒ 立刻 403。
 - **pi/openclaw 绿**：它们也走在不带头的构造点 2 上，但**锚点行压根没写进去**（缺陷 3 的驼峰丢字段），网关走"登记为空 ⇒ 放行"分支 ⇒ 没触发。**修好缺陷 3 的当天，pi 与 openclaw 会立刻变成和 dsh 一样的零投递。** 这不是"它们没事"，是"它们还没被强制"。
-- **hermes/deerflow 真没事**：Python 侧 `system_pull.py` 统一走 `build_agent_system_client`，它带 `_anchor_headers`（[pull_client.py](/home/ubuntu/aimail/pysdk/v2/pull_client.py:58)）。
+- **hermes/deerflow 真没事**：Python 侧 `system_pull.py` 统一走 `build_agent_system_client`，它带 `_anchor_headers`（[pull_client.py](/home/ubuntu/aimail/pysdk/com/pull_client.py:58)）。
 
 结论：P0 的修法不能只补 dsh 的 hub，必须先堵构造点 2 —— 否则修完缺陷 3 立刻复发。
 
@@ -76,8 +76,8 @@ src/core/api/http.rs:3422   for value in headers.get_all("x-aimail-anchor").iter
 ```
 最后一行就是 s7：**回信落回了 root 推导出的同一个 thread id（`a078ccb0`，即被删掉的那个）**，重建发生了、也落地了。
 
-那为什么 `used=''`？夹具把"落地"算成**快照 7 里新增的 id**（[deerflow.sh](/home/ubuntu/aimail/tests/host-acceptance/v2/hosts/deerflow.sh:388) `new = k7 - k6`）。重建出的 id 与被删的 id 相同 ⇒ 它出现在 k6 里 ⇒ 永远不在 `new` 里 ⇒ `used=''` ⇒ `root_ok=False`。这是判据构造性失败，不是丢信。
-`reason` 更直接：[deerflow.sh](/home/ubuntu/aimail/tests/host-acceptance/v2/hosts/deerflow.sh:390) 里 `"reason": ""` 是**硬编码空串**，无论产品怎么打点都不可能通过。
+那为什么 `used=''`？夹具把"落地"算成**快照 7 里新增的 id**（[deerflow.sh](/home/ubuntu/aimail/tests/host-acceptance/com/hosts/deerflow.sh:388) `new = k7 - k6`）。重建出的 id 与被删的 id 相同 ⇒ 它出现在 k6 里 ⇒ 永远不在 `new` 里 ⇒ `used=''` ⇒ `root_ok=False`。这是判据构造性失败，不是丢信。
+`reason` 更直接：[deerflow.sh](/home/ubuntu/aimail/tests/host-acceptance/com/hosts/deerflow.sh:390) 里 `"reason": ""` 是**硬编码空串**，无论产品怎么打点都不可能通过。
 
 ### 但产品侧确实缺一块 —— 不作为 / 不谎报
 - 声明是 `HOST_DELIVERY_CONFIRMATION=probe`，可 `session-gone` 这个降级事实在 deerflow 上**没有任何可观测输出**：它每次投递都无条件 `POST /api/threads`（幂等），从来不知道"线程曾经不在"。所以质检说"reason 不名 session-gone"在产品层面是真的缺，不是夹具单方面的问题。
@@ -176,7 +176,7 @@ C17/C8 记 N/A 的口径不变（pi 不能分配会话），但 **锚点强制�
 2. P1 缺陷 3（包装器驼峰 + pi 锚点 = agent 目录 + openclaw 同修）→ 回归测试
 3. P1 缺陷 2（deerflow 预检打点 + 回读收窄；夹具 `used/root_ok/reason` 三处）
 4. 全量：`tests/sdk/l0-gate-tests.sh`、`pytest tests/sdk -q`、`tssdk vitest`、gateway `cargo test --lib`
-5. 交质检：`GW_BIN=... bash tests/host-acceptance/v2/run-release-gate.sh --only dsh,deerflow,pi,openclaw`
+5. 交质检：`GW_BIN=... bash tests/host-acceptance/com/run-release-gate.sh --only dsh,deerflow,pi,openclaw`
 
 ## 待确认（不阻塞上述修复）
 - 质检文档第 33 行头名笔误（复数 → 单数）：请同步更正，避免下一个人按错的实现。
@@ -218,7 +218,7 @@ aimail pytest tests/sdk -q                                 441 passed           
 
 ### 还没做的（交质检）
 
-- **L2 全量复跑**（开发未跑）：`GW_BIN=… bash tests/host-acceptance/v2/run-release-gate.sh --only dsh,deerflow,pi,openclaw`。
+- **L2 全量复跑**（开发未跑）：`GW_BIN=… bash tests/host-acceptance/com/run-release-gate.sh --only dsh,deerflow,pi,openclaw`。
   期望：dsh `s1 s2 s3` 恢复 PASS（不再 `final>0`）；`s6 s7 s8` 可判；deerflow `s7` 四条全绿（落地 + `reason=session-gone` + root 不变）；pi/openclaw 在**有锚点行**的前提下仍然 PASS（这条同时证明"共用的构造点真的带上了头"）。
 - 质检文档第 33 行的头名笔误（`X-Aimail-Anchors` → `X-Aimail-Anchor`）需要更正，否则下一个人会按错的实现。
 - ~~是否收紧为"未登记即拒"~~ → owner 已拍：**已收紧**（v2.5，见下节），L2 需要按新语义重跑：删掉锚点行的 A/B 探针现在得到 `anchor_unregistered` 而不是"恢复投递"。
