@@ -12,8 +12,8 @@ vi.mock('@deepseek-ai/dsh-tools', () => ({
   defineTool: (spec: unknown) => spec,
 }))
 
-import { AGENT_TOOL_DEFS } from '../../src/core/index.js'
-import { apply } from '../../src/dsh/tools.js'
+import { AGENT_TOOL_DEFS } from '../../src/com/index.js'
+import { apply } from '../../src/hosts/dsh/tools.js'
 
 describe('dsh-aimail tool registration', () => {
   it('apply() registers every AGENT_TOOL_DEFS entry exactly once', () => {

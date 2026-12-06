@@ -20,8 +20,8 @@ import {
   readLocalMeta,
   resolveThreadId,
   stampSessionMeta,
-} from '../../src/core/meta.js'
-import { cleanAddr } from '../../src/core/config.js'
+} from '../../src/com/meta.js'
+import { cleanAddr } from '../../src/com/config.js'
 
 const EMAIL = 'agent1@token.tm'
 

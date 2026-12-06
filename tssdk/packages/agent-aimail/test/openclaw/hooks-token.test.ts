@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { ensureHooksWiring, hooksPath, resolveAgentId } from '../../src/openclaw/identity.js'
+import { ensureHooksWiring, hooksPath, resolveAgentId } from '../../src/hosts/openclaw/identity.js'
 
 let home = ''
 const cfgDir = () => path.join(home, '.openclaw')

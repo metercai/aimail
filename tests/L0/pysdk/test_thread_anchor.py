@@ -12,7 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "python/aimail"))
 
-from v2 import thread  # noqa: E402
+from aimail.com.v2 import thread  # noqa: E402
 
 
 def test_anchor_of_is_sha256_of_email_nul_workspace():

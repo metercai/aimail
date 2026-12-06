@@ -24,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-import aimail_base as base
-from aimail_base import (
+from aimail.com import aimail_base as base
+from aimail.com.aimail_base import (
     BINDING_FILE,
     POINTER_FILE,
 )
@@ -123,7 +123,7 @@ class _NoNetwork:
 def test_bind_idempotent_never_calls_gateway(env_home):
     """D3 mode ①: an existing active binding ⇒ already_bound, 0 gateway
     calls, a supplied code is NOT consumed, the key is untouched."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     p = _write_binding(home, key="sk-keep-me")
     before = p.read_text()
@@ -141,7 +141,7 @@ def test_bind_idempotent_never_calls_gateway(env_home):
 def test_bind_restores_archive_without_code(env_home):
     """D3 mode ②: unbound (archived) + no code ⇒ restore by rename,
     0 gateway calls, pointer written to the executing profile."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     a = _write_binding(home, key="sk-restored", archive=True)
     assert a.is_file() and not a.with_name(BINDING_FILE).is_file()
@@ -166,7 +166,7 @@ def test_bind_restores_archive_without_code(env_home):
 
 def test_bind_cloud_activation_requires_code_and_gateway(env_home):
     """D3 mode ③: nothing local + no code ⇒ not-bound (never guessed)."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     (home / "systems").mkdir(parents=True, exist_ok=True)
 
@@ -183,7 +183,7 @@ def test_bind_cloud_activation_requires_code_and_gateway(env_home):
 def test_pause_resume_local_only(env_home):
     """D4: pause/resume flip the local flag; no gateway call; idempotent
     states reported; resume re-fires the hot-add hook."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     p = _write_binding(home)
 
@@ -211,7 +211,7 @@ def test_pause_resume_local_only(env_home):
 
 
 def test_pause_resume_refuse_when_not_bound(env_home):
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     (home / "systems").mkdir(parents=True, exist_ok=True)
 
@@ -228,7 +228,7 @@ def test_pause_resume_refuse_when_not_bound(env_home):
 def test_unbind_archives_and_clears_this_profile_pointer(env_home):
     """D2 + pointer ruling: unbind archives (key bytes survive) and clears
     ONLY this profile's pointer when its email matches."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     p = _write_binding(home, key="sk-survivor")
     ptr_a = _write_pointer(env_home["a"], email=ADDR)
@@ -261,7 +261,7 @@ def test_unbind_archives_and_clears_this_profile_pointer(env_home):
 
 
 def test_unbind_clears_pointer_only_on_email_match(env_home):
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     p = _write_binding(home)
     # pointer points at ANOTHER mailbox of the same profile
@@ -278,7 +278,7 @@ def test_pointer_belongs_to_executing_profile_via_resolver(env_home,
     """The agent-visible schema has NO profile parameter: the pointer goes
     to the executing profile resolved by the injected resolver
     (hermes: HERMES_PROFILE_DIR → get_hermes_home() → ~/.hermes)."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     _write_binding(home, key="sk-resolver", archive=True)
 
@@ -292,7 +292,7 @@ def test_pointer_belongs_to_executing_profile_via_resolver(env_home,
 
 
 def test_bad_action_and_missing_email(env_home):
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     assert aimail_address("explode", email=ADDR)["reason"] == "bad-action"
     assert aimail_address("pause", email="")["reason"] == "missing-email"
 
@@ -313,7 +313,7 @@ def test_bind_no_local_trace_no_code_is_no_activation_context(env_home):
     """Tool level: nothing local + no code ⇒ NO_ACTIVATION_CONTEXT (retryable
     False). The envelope carries the stable code + a behaviour hint — the LLM
     must not retry or try other paths."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     r = aimail_address("bind", email=ADDR)
 
     assert r["success"] is False
@@ -325,7 +325,7 @@ def test_bind_no_local_trace_no_code_is_no_activation_context(env_home):
 
 def test_bind_no_activation_context_writes_nothing(env_home):
     """④ no write on the failure path: no binding, no archive, no pointer."""
-    from aimail_tools import aimail_address
+    from aimail.tools.aimail_tools import aimail_address
     r = aimail_address("bind", email=ADDR, profile_home=str(env_home["a"]))
 
     assert r["success"] is False

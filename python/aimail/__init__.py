@@ -91,7 +91,7 @@ def core_dir() -> str:
 
         import sys, aimail
         sys.path.insert(0, aimail.core_dir())
-        import aimail_base
+        from .com import aimail_base
 
     In an installed wheel the flat modules are force-included into the package
     dir, so this equals ``root()``. In a raw repo checkout python/aimail/ is the
@@ -104,7 +104,7 @@ def core_dir() -> str:
 
 def _resources_root() -> str:
     """SDK resource root (single-source closed loop) —— see _resources_release.resources_root."""
-    from _resources_release import resources_root  # flat import: core directory is already on sys.path
+    from .com._resources_release import resources_root  # flat import: core directory is already on sys.path
     return resources_root()
 
 
@@ -120,7 +120,7 @@ def board_role_prompt_dir() -> str:
 
 def mcp_server_path() -> str:
     """Path of the platform-agnostic MCP server entry script."""
-    return _os.path.join(root(), "aimail_mcp_server.py")
+    return _os.path.join(root(), "tools", "aimail_mcp_server.py")
 
 
 # ── Unified core bootstrap + re-export ────────────────────────────────────
@@ -138,16 +138,17 @@ def _resolve_core_dir() -> str:
     back to ``root()`` (best effort) if none match.
     """
     here = root()
-    # 1. installed / repo pysdk layout: core modules are flat siblings here.
-    if _os.path.isfile(_os.path.join(here, "aimail_base.py")):
-        return here
+    com = _os.path.join(here, "com")
+    # 1. installed / repo layout: the shared core lives in com/.
+    if _os.path.isfile(_os.path.join(com, "aimail_base.py")):
+        return com
     # 2. explicit override.
     env = _os.environ.get("AIMAIL_RUNTIME_DIR", "").strip()
     if env:
         d = _os.path.expanduser(env)
         if _os.path.isfile(_os.path.join(d, "aimail_base.py")):
             return d
-    return here
+    return com
 
 
 def _import_core():
@@ -156,18 +157,16 @@ def _import_core():
     use — no dual-module identity problem). Returns (base, tools, board, api).
     """
     core = _resolve_core_dir()
-    if core not in _sys.path:
-        _sys.path.insert(0, core)
     # Reuse the single-source runtime bootstrap so any entry-point layout
     # (adapter subdirs, env override) is handled consistently.
     try:
-        import _aimail_bootstrap as _b
+        from .com import _aimail_bootstrap as _b
         _b.ensure_core(core)
     except Exception:
         pass  # core already on path from the insert above; bootstrap is glue.
-    import aimail_base as _base
-    import aimail_tools as _tools
-    import aimail_board as _board
+    from .com import aimail_base as _base
+    from .tools import aimail_tools as _tools
+    from .tools import aimail_board as _board
     return _base, _tools, _board
 
 

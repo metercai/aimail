@@ -17,7 +17,6 @@ crate-type = ["cdylib"]
 aimail-contract.workspace = true
 aimail-ident.workspace = true
 aimail-auth.workspace = true
-aimail-route.workspace = true
 aimail-transport.workspace = true
 aimail-types.workspace = true
 aimail-store.workspace = true

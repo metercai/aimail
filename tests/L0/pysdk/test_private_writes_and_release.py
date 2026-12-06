@@ -12,9 +12,9 @@ import stat
 import sys
 from pathlib import Path
 
-import aimail_base as base
-import aimail_mcp_server as mcp
-import _resources_release as rr
+from aimail.com import aimail_base as base
+from aimail.tools import aimail_mcp_server as mcp
+from aimail.com import _resources_release as rr
 
 
 def _mode(p: Path) -> int:

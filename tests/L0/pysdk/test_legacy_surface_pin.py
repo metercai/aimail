@@ -5,7 +5,7 @@ the v1 hermes adapter left first (owner go-ahead), then the CLI-era installer, t
 the v1 deer-flow adapter left with the "keep only SSE-V2" ruling.
 
   absent  : python/aimail/hermes/ (adapter + patchers), python/aimail/install.py, python/aimail/sdk_ops.py,
-            python/aimail/deer-flow/ (inbound router + manage + install scripts), python/aimail/hosts/
+            python/aimail/deer-flow/ (inbound router + manage + install scripts), 
   present : the v2 runtime — flat core modules, v2/, hermes_plugin/, deerflow_plugin/
   scripts : aimail-agent (the activate/pull bootstrap helper the v2 plugins import)
 
@@ -20,18 +20,17 @@ SDK = ROOT / "python/aimail"
 RETIRED = (
     "hermes",
     "deer-flow",
-    "hosts",
     "install.py",
     "sdk_ops.py",
 )
 #: The v2 surface that must exist (a missing one means the wheel cannot deliver mail at all).
 PRESENT = (
-    "aimail_base.py",
-    "aimail_contract.py",
-    "aimail_agent.py",
-    "v2/__init__.py",
-    "hermes_plugin/__init__.py",
-    "deerflow_plugin/__init__.py",
+    "com/aimail_base.py",
+    "com/aimail_contract.py",
+    "tools/aimail_agent.py",
+    "com/v2/__init__.py",
+    "hosts/hermes_plugin/__init__.py",
+    "hosts/deerflow_plugin/__init__.py",
 )
 
 

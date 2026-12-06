@@ -33,8 +33,8 @@ REPO = Path(__file__).resolve().parents[3]
 FORBIDDEN_KEYS = ("inbound_path", "inbound_port", "hermes_inbound_path", "hermes_route_name")
 
 MIRRORS = (
-    "python/aimail/aimail_contract.py",
-    "tssdk/packages/agent-aimail/src/core/contract.ts",
+    "python/aimail/com/aimail_contract.py",
+    "tssdk/packages/agent-aimail/src/com/contract.ts",
 )
 FORBIDDEN_CONSTS = ("INBOUND_PATH", "INBOUND_PORT", "HERMES_INBOUND_PATH", "HERMES_ROUTE_NAME")
 
@@ -52,7 +52,6 @@ FORBIDDEN_LITERALS = ("/aimail/inbound", "/webhooks/aimail-inbound")
 V1_PATHS = (
     "python/aimail/hermes",
     "python/aimail/deer-flow",
-    "python/aimail/hosts",
     "python/aimail/install.py",
     "python/aimail/sdk_ops.py",
 )
@@ -61,8 +60,8 @@ SCAN_DIRS = ("python/aimail", "tssdk/packages/agent-aimail/src", "cli", "tests")
 #: The endpoint LITERAL is only forbidden on the v2 face: the still-shipped v1 deer-flow adapter owns
 #: its in-process route string until that adapter retires (its own retirement task, not this gate).
 LITERAL_SCOPE = (
-    "python/aimail/v2",
-    "python/aimail/hermes_plugin",
+    "python/aimail/com/v2",
+    "python/aimail/hosts/hermes_plugin",
     "python/aimail/deerflow_plugin",
     "tssdk/packages/agent-aimail/src",
 )

@@ -60,8 +60,8 @@ REQUIRED_KEYS = (
 )
 
 # ── Whitelist (files where literals are allowed; paths relative to repo root) ──────────────────────────────
-TS_CONTRACT = "tssdk/packages/agent-aimail/src/core/contract.ts"
-PY_CONTRACT = "python/aimail/aimail_contract.py"
+TS_CONTRACT = "tssdk/packages/agent-aimail/src/com/contract.ts"
+PY_CONTRACT = "python/aimail/com/aimail_contract.py"
 BASELINE_REL = "tests/L0/contract/contract-literal-baseline.json"
 GATE_DIR = "tests/L0/contract/"          # The gate's own directory (including baseline) is whitelisted as a whole
 # Run artifacts, not documentation: an evidence log quotes whatever the host printed

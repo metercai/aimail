@@ -33,7 +33,7 @@ from core_stage import STAGED_NAME, stage_core  # noqa: E402
 def ffi():
     if stage_core() is None:
         pytest.skip("no cdylib built yet (cargo build -p aimail-py) — L0 always builds it")
-    import aimail._ffi as module  # noqa: PLC0415
+    from aimail.com import _ffi as module  # noqa: PLC0415
 
     return module
 

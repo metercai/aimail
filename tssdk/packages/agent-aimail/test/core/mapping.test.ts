@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideMapping, type MappingFacts, type MappingHooks } from '../../src/core/mapping'
+import { decideMapping, type MappingFacts, type MappingHooks } from '../../src/com/mapping'
 
 const facts = (over: Partial<MappingFacts> = {}): MappingFacts => ({
   address: 'a@test.local',

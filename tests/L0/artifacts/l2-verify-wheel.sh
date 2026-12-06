@@ -45,12 +45,12 @@ import aimail
 # the verifier still listed the retired module and failed on a wheel that was correct).
 modules = [
     "aimail.aimail_base", "aimail.aimail_tools", "aimail.aimail_board",
-    "aimail.aimail_mcp_server", "aimail.aimail_agent", "aimail.aimail_contract",
+    "aimail.aimail_mcp_server", "aimail.tools.aimail_agent", "aimail.aimail_contract",
     "aimail.tool_spec", "aimail._ffi", "aimail._contract_generated",
     "aimail._resources_release", "aimail._aimail_bootstrap",
     "aimail.v2.binding", "aimail.v2.anchor", "aimail.v2.thread",
     "aimail.v2.events", "aimail.v2.agent_system_id",
-    "aimail.hermes_plugin", "aimail.deerflow_plugin",
+    "aimail.hosts.hermes_plugin", "aimail.hosts.deerflow_plugin",
 ]
 for m in modules:
     importlib.import_module(m)

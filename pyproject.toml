@@ -71,11 +71,11 @@ include = ["python/aimail/resources/**"]
 sdist-include = ["rust/**", "resources/**/*", "resources/*", "COPYING", "README.md", "README_zh.md"]
 
 [project.scripts]
-aimail-agent = "aimail.aimail_agent:main"
+aimail-agent = "aimail.tools.aimail_agent:main"
 
 # Entry points kept verbatim: the host loads plugins from these groups, so `pip install`
 # IS the install (no CLI, no patch).
 [project.entry-points."hermes_agent.plugins"]
-aimail = "aimail.hermes_plugin:register"
+aimail = "aimail.hosts.hermes_plugin:register"
 [project.entry-points."deerflow.extensions"]
-aimail = "aimail.deerflow_plugin:install"
+aimail = "aimail.hosts.deerflow_plugin:install"

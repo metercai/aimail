@@ -12,7 +12,6 @@ members = [
     "crates/aimail-transport",
     "crates/aimail-ident",
     "crates/aimail-auth",
-    "crates/aimail-route",
     "crates/aimail-engine",
     "crates/aimail-preprocess",
     "crates/aimail-tools",
@@ -37,7 +36,6 @@ aimail-protocol = { path = "crates/aimail-protocol" }
 aimail-transport = { path = "crates/aimail-transport" }
 aimail-ident = { path = "crates/aimail-ident" }
 aimail-auth = { path = "crates/aimail-auth" }
-aimail-route = { path = "crates/aimail-route" }
 aimail-engine = { path = "crates/aimail-engine" }
 aimail-preprocess = { path = "crates/aimail-preprocess" }
 aimail-tools = { path = "crates/aimail-tools" }

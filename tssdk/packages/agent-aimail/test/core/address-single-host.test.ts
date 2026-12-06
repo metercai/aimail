@@ -3,10 +3,10 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { BINDING_FILE } from '../../src/core/contract.js'
-import { aimailAddress } from '../../src/core/address-code.js'
-import { setAddressModel } from '../../src/core/host-capabilities.js'
-import { setProfileDirResolver } from '../../src/core/index.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
+import { aimailAddress } from '../../src/com/address-code.js'
+import { setAddressModel } from '../../src/com/host-capabilities.js'
+import { setProfileDirResolver } from '../../src/com/index.js'
 
 /**
  * Contract §11.3 / C1 — a single-address host must REFUSE a second address

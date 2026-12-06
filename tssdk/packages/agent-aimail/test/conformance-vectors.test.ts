@@ -19,12 +19,12 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { kernel } from '../src/native.js'
-import { deriveAgentSystemId } from '../src/core/agent-system-id.js'
-import { anchorHeader, anchorId } from '../src/core/anchor-id.js'
-import { computeApiSignature } from '../src/core/api-signature.js'
-import * as gen from '../src/core/contract-generated.js'
-import { normalizeMessageId } from '../src/core/tools.js'
+import { kernel } from '../src/com/native.js'
+import { deriveAgentSystemId } from '../src/com/agent-system-id.js'
+import { anchorHeader, anchorId } from '../src/com/anchor-id.js'
+import { computeApiSignature } from '../src/com/api-signature.js'
+import * as gen from '../src/com/contract-generated.js'
+import { normalizeMessageId } from '../src/tools/tools.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const VECTORS = path.resolve(HERE, '../../../../rust/crates/aimail-conformance/vectors')

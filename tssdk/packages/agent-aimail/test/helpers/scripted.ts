@@ -8,7 +8,7 @@
  * `interval_ms` is 1, not 0: the state machine clamps 0 to its 30 s default (correct for production,
  * fatal for a test).
  */
-import { kernel, type KernelPullService } from '../../src/native.js'
+import { kernel, type KernelPullService } from '../../src/com/native.js'
 
 export const SCRIPT_CONFIG = {
   base_url: 'http://127.0.0.1:1',

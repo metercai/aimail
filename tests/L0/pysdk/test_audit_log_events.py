@@ -29,7 +29,7 @@ def home(tmp_path, monkeypatch):
 
 
 def _ledger(home: Path, email: str) -> list[dict]:
-    import aimail_base as abm
+    from aimail.com import aimail_base as abm
 
     path = Path(abm.aimail_log_path(email))
     if not path.exists():
@@ -87,8 +87,8 @@ def test_delivery_path_writes_dispatch_and_ack(home):
     The ack line is the kernel's now; the host still had to answer, which is what `feed` carries.
     """
     import json as _json
-    import _ffi
-    import aimail_tools as tools
+    from aimail.com import _ffi
+    from aimail.tools import aimail_tools as tools
 
     client = tools._GatewayClient("http://127.0.0.1:1", "", identity="agent@test.local")
     service = _ffi.PullService.scripted(

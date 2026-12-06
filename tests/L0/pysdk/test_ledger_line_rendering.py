@@ -24,7 +24,7 @@ def _line(name, fields):
     pkg = os.path.join(here, "..", "..", "..", "python", "aimail")
     if pkg not in sys.path:
         sys.path.insert(0, pkg)
-    import _ffi
+    from aimail.com import _ffi
 
     return _ffi.ledger_line(name, fields)
 

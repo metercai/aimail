@@ -83,7 +83,7 @@ BINDING="$OUT/binding.json"
 if ! python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
 import json, os, sys
 sys.path.insert(0, os.path.join(os.getcwd(), "python", "aimail"))
-from aimail_tools import _GatewayClient
+from aimail.tools.aimail_tools import _GatewayClient
 
 gw, code, addr, home, dst = sys.argv[1:6]
 res = _GatewayClient(gw, "").activate_address_code_persist(

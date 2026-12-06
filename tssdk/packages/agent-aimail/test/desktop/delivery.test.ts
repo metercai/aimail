@@ -8,7 +8,7 @@ import {
   importExternalId,
   sessionTitle,
   type DesktopHostApi,
-} from '../../src/desktop/delivery.js'
+} from '../../src/hosts/desktop/delivery.js'
 
 /**
  * PI-Desktop delivery port (plan §4 `./desktop` face, contract §11.5).

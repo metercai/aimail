@@ -88,7 +88,7 @@ host_journey() {
     else
       "$VPY" -m pip install --no-input --no-cache-dir "/opt/sdk/$WHL" >/tmp/pip.log 2>&1 || true
     fi
-    "$VPY" -c "import aimail.deerflow_plugin as d; print(d.PLUGIN_ID)" > /out/plugin_import 2>&1
+    "$VPY" -c "import aimail.hosts.deerflow_plugin as d; print(d.PLUGIN_ID)" > /out/plugin_import 2>&1
 
     # extension record: `use:` is a dotted module path the host imports itself
     "$VPY" - <<PYCFG
@@ -96,7 +96,7 @@ import yaml
 p = "/app/config.yaml"
 cfg = yaml.safe_load(open(p)) or {}
 rows = [r for r in (cfg.get("plugins") or []) if not (isinstance(r, dict) and r.get("name") == "aimail")]
-rows.append({"name": "aimail", "use": "aimail.deerflow_plugin:install",
+rows.append({"name": "aimail", "use": "aimail.hosts.deerflow_plugin:install",
              "enabled": True, "required": False, "config": {"inbound": True}})
 cfg["plugins"] = rows
 open(p, "w").write(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
@@ -262,7 +262,7 @@ PYINJ
   # The table has no window guarantee (a row is visible ~7 ms after the email commits, and a run that
   # reads it in between reports "acked" for a host that never pulled). The watcher is started BEFORE
   # the second boot because the ack happens the instant the extension loads.
-  ledger_watch_start "$name" "$out" /app/.aimail/systems /root/.aimail/systems
+  ledger_watch_start "$name" "$out" /app/.aimail/systems /app/.aimail
   _ackwatch_pid=""
 
   # Kill the phase-1 listener by PROCESS NAME from outside the container: `$!` inside the exec body
@@ -589,7 +589,7 @@ host_negative() {
       # Deterministic negative: the same `aimail_address` handler the model would call.
       "$VPY" - <<PY > /tmp/neg.log 2>&1
 import json
-from aimail.aimail_tools import aimail_address
+from aimail.tools.aimail_tools import aimail_address
 print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
 PY
       ls /app/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py

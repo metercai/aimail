@@ -54,7 +54,7 @@ function buildDebug() {
   })
 }
 
-const into = join(pkgDir, 'dist', 'native')
+const into = join(pkgDir, 'dist', 'com', 'native')
 mkdirSync(into, { recursive: true })
 const triple = platformTriple()
 const target = join(into, `aimail_node.${triple}.node`)
@@ -77,10 +77,10 @@ copyFileSync(source, target)
 const others = readdirSync(into).filter((f) => f.startsWith('aimail_node.') && f !== `aimail_node.${triple}.node`)
 if (others.length) {
   console.error(
-    `[build-native] FAIL: dist/native already holds another platform's addon (${others.join(', ')}).\n` +
+    `[build-native] FAIL: dist/com/native already holds another platform's addon (${others.join(', ')}).\n` +
       '  One package carries exactly one platform: a tarball with two binaries is a tarball that\n' +
       '  silently ships the wrong one.',
   )
   process.exit(1)
 }
-process.stdout.write(`[build-native] ${source} -> dist/native/aimail_node.${triple}.node\n`)
+process.stdout.write(`[build-native] ${source} -> dist/com/native/aimail_node.${triple}.node\n`)

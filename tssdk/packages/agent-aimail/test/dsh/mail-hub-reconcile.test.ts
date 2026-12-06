@@ -35,17 +35,17 @@ const h = vi.hoisted(() => {
   return { starts, startAgentPull }
 })
 
-vi.mock('../../src/core/index.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/core/index.js')>()
+vi.mock('../../src/com/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/com/index.js')>()
   return {
     ...actual,
     startAgentPull: h.startAgentPull as unknown as typeof actual.startAgentPull,
   }
 })
 
-import { MailHub } from '../../src/dsh/mail-hub.js'
-import { BINDING_FILE } from '../../src/core/contract.js'
-import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
+import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
+import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 
 const ASID = 'as-dsh-reconcile'
 let home = ''

@@ -45,7 +45,7 @@ describe('openclaw-aimail op-path stdout cleanliness (Contract §4.1(2))', () =>
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     process.env.AIMAIL_TRANSPORT = 'push'
-      const mod = (await import('../../src/openclaw/index.js')) as {
+      const mod = (await import('../../src/hosts/openclaw/index.js')) as {
       default?: { register?: (api: unknown) => void }
     }
     const entry = mod.default

@@ -11,7 +11,7 @@
  * A reply is the same `{status, …fields}` JSON the kernel itself produces: the HTTP status stays
  * authoritative over the body, which is what `GatewayClient.request` re-parses.
  */
-import { setKernelForTests, kernel, type KernelNative } from '../../src/native.js'
+import { setKernelForTests, kernel, type KernelNative } from '../../src/com/native.js'
 
 /** One call the code under test made, as the tests want to inspect it. */
 export interface KernelCall {

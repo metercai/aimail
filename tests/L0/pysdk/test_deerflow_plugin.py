@@ -16,14 +16,14 @@ import types
 
 import pytest
 
-import aimail_base as base
-from deerflow_plugin import install
-from deerflow_plugin import identity as identity_mod
-from deerflow_plugin import tools as tools_mod
-from deerflow_plugin import runtime
-from deerflow_plugin.runtime import DeerFlowRuntime, render_inbound
-from v2 import binding as binding_mod
-from v2 import thread as thread_mod
+from aimail.com import aimail_base as base
+from aimail.hosts.deerflow_plugin import install
+from aimail.hosts.deerflow_plugin import identity as identity_mod
+from aimail.hosts.deerflow_plugin import tools as tools_mod
+from aimail.hosts.deerflow_plugin import runtime
+from aimail.hosts.deerflow_plugin.runtime import DeerFlowRuntime, render_inbound
+from aimail.com.v2 import binding as binding_mod
+from aimail.com.v2 import thread as thread_mod
 
 
 # ── fake host API ───────────────────────────────────────────────────────────────
@@ -174,9 +174,9 @@ def test_deliver_creates_thread_then_run_with_idempotency_key(home, monkeypatch)
             return 200, {"thread_id": payload["thread_id"]}
         return 200, {"run_id": "run-1", "status": "pending"}
 
-    monkeypatch.setattr("deerflow_plugin.runtime._post", fake_post)
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", fake_post)
     # Post-delivery read-back (landing verification): the run record is healthy.
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (200, {"run_id": "run-1", "status": "pending"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     payload = {"subject": "Hi", "from": "x@ext", "body": "b", "message_id": "<m1@ext>"}
@@ -202,8 +202,8 @@ def test_deliver_raises_when_the_run_is_refused(home, monkeypatch):
             return 200, {"thread_id": payload["thread_id"]}
         return 500, {"error": "boom"}
 
-    monkeypatch.setattr("deerflow_plugin.runtime._post", fake_post)
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", fake_post)
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (200, {"run_id": "run-1", "status": "pending"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     with pytest.raises(RuntimeError):
@@ -229,8 +229,8 @@ def test_deliver_reads_back_the_run_before_acking(home, monkeypatch):
     cfg = _seed(home, monkeypatch)
     calls = []
     gets = []
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post(calls))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post(calls))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: gets.append(url) or (200, {"status": "running"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     res = rt.deliver(cfg, {"id": 11, "email": "a@test.local", "headers": {},
@@ -245,8 +245,8 @@ def test_deliver_reads_back_the_run_before_acking(home, monkeypatch):
 def test_deliver_does_not_ack_a_run_the_host_marked_failed(home, monkeypatch):
     """A run row exists but is terminal-failed: the mail did not land ⇒ raise (no ack)."""
     cfg = _seed(home, monkeypatch)
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (200, {"status": "failed"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     with pytest.raises(RuntimeError) as e:
@@ -257,8 +257,8 @@ def test_deliver_does_not_ack_a_run_the_host_marked_failed(home, monkeypatch):
 
 def test_deliver_does_not_ack_when_the_read_back_errors(home, monkeypatch):
     cfg = _seed(home, monkeypatch)
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (500, {"error": "boom"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     with pytest.raises(RuntimeError) as e:
@@ -271,8 +271,8 @@ def test_missing_read_back_route_falls_back_with_a_visible_marker(home, monkeypa
     """Older host without the route: accept, but log that landing was not verified."""
     cfg = _seed(home, monkeypatch)
     logs = []
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (404, {"error": "no route"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home), log=logs.append)
     res = rt.deliver(cfg, {"id": 14, "email": "a@test.local", "headers": {},
@@ -284,12 +284,12 @@ def test_missing_read_back_route_falls_back_with_a_visible_marker(home, monkeypa
 def test_landing_verification_can_be_disabled(home, monkeypatch):
     cfg = _seed(home, monkeypatch)
     monkeypatch.setenv("AIMAIL_DEERFLOW_VERIFY_LANDING", "0")
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
 
     def boom(url, timeout=30.0):
         raise AssertionError("read-back must not run when verification is disabled")
 
-    monkeypatch.setattr("deerflow_plugin.runtime._get", boom)
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get", boom)
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     assert rt.deliver(cfg, {"id": 15, "email": "a@test.local", "headers": {},
                             "body": {"message_id": "<m15@x>"}})["status"] == "accepted"
@@ -299,8 +299,8 @@ def test_landing_verification_can_be_disabled(home, monkeypatch):
 def test_deliver_does_not_ack_host_terminal_failure_statuses(home, monkeypatch, status):
     """DeerFlow's RunStatus spells failure as timeout/interrupted too, not just error."""
     cfg = _seed(home, monkeypatch)
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (200, {"status": status}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     with pytest.raises(RuntimeError) as e:
@@ -314,8 +314,8 @@ def test_unreadable_read_back_accepts_on_admission(home, monkeypatch, code):
     """No read grant (auth-scoped deployment) must not strand the mail: accept, but log it."""
     cfg = _seed(home, monkeypatch)
     logs = []
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get",
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get",
                         lambda url, timeout=30.0: (code, {"detail": "nope"}))
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home), log=logs.append)
     res = rt.deliver(cfg, {"id": 17, "email": "a@test.local", "headers": {},
@@ -329,7 +329,7 @@ def test_unreadable_read_back_accepts_on_admission(home, monkeypatch, code):
 
 def test_thread_probe_tells_a_deleted_thread_from_a_missing_route(monkeypatch):
     """404 naming the thread = gone; a generic 404 (no route) or an auth refusal = unknown."""
-    from deerflow_plugin import runtime as runtime_mod
+    from aimail.hosts.deerflow_plugin import runtime as runtime_mod
 
     monkeypatch.setattr(runtime_mod, "_get",
                         lambda url, timeout=30.0: (404, {"detail": "Thread not found"}))
@@ -353,8 +353,8 @@ def test_deliver_records_session_gone_when_the_thread_was_deleted(home, monkeypa
         seen.append(url)
         return (200, {"status": "running"}) if "/runs/" in url else (404, {"detail": "Thread not found"})
 
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get", fake_get)
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get", fake_get)
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home), log=logs.append)
     res = rt.deliver(cfg, {"id": 21, "email": "a@test.local", "headers": {},
                            "body": {"message_id": "<m21@x>"}})
@@ -373,8 +373,8 @@ def test_deliver_does_not_ack_a_run_that_is_missing_after_admission(home, monkey
     def fake_get(url, timeout=30.0):
         return (200, {"thread_id": "t"}) if "/runs/" not in url else (404, {"detail": "Run not found"})
 
-    monkeypatch.setattr("deerflow_plugin.runtime._post", _run_ok_post([]))
-    monkeypatch.setattr("deerflow_plugin.runtime._get", fake_get)
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._post", _run_ok_post([]))
+    monkeypatch.setattr("aimail.hosts.deerflow_plugin.runtime._get", fake_get)
     rt = DeerFlowRuntime({"api_base": "http://api"}, agent_home=str(home))
     with pytest.raises(RuntimeError) as e:
         rt.deliver(cfg, {"id": 22, "email": "a@test.local", "headers": {},

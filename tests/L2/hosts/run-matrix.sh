@@ -70,6 +70,7 @@ fi
 TS_SDK_DIR="$WORK/ts-sdk"
 if [ "$need_ts" = 1 ]; then
   mkdir -p "$TS_SDK_DIR"
+  rm -f "$TS_SDK_DIR"/*.tgz
   echo "── building dev SDK (pnpm build + pack)"
   # Never swallow the reason: a frozen-lockfile mismatch or a tsc error must be readable in the log,
   # otherwise the only output is "GAP: dev SDK build failed" (hit 2026-11-23).

@@ -45,7 +45,6 @@ name = "aimail-engine"
 version = "0.0.0"
 dependencies = [
  "aimail-contract",
- "aimail-route",
  "aimail-store",
  "aimail-transport",
  "aimail-types",
@@ -79,7 +78,6 @@ dependencies = [
  "aimail-auth",
  "aimail-contract",
  "aimail-ident",
- "aimail-route",
  "aimail-store",
  "aimail-tools",
  "aimail-transport",
@@ -121,22 +119,12 @@ dependencies = [
  "aimail-host",
  "aimail-ident",
  "aimail-preprocess",
- "aimail-route",
  "aimail-store",
  "aimail-tools",
  "aimail-transport",
  "aimail-types",
  "pyo3",
  "serde_json",
-]
-
-[[package]]
-name = "aimail-route"
-version = "0.0.0"
-dependencies = [
- "aimail-contract",
- "aimail-types",
- "serde",
 ]
 
 [[package]]
@@ -171,7 +159,6 @@ dependencies = [
  "aimail-host",
  "aimail-ident",
  "aimail-preprocess",
- "aimail-route",
  "aimail-store",
  "aimail-types",
  "reqwest",

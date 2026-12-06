@@ -26,7 +26,7 @@ import pytest
 
 sys.path.insert(0, "python/aimail")  # repo pysdk wins over any cli/ shadow
 
-from aimail_tools import _GatewayClient  # noqa: E402
+from aimail.tools.aimail_tools import _GatewayClient  # noqa: E402
 
 # The stable failure classes (design §1.3). Kept independent of the
 # implementation on purpose (gate expectation must not read product data).

@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail", "hermes"))
 
-import aimail_tools  # noqa: E402
+from aimail.tools import aimail_tools  # noqa: E402
 
 AGENT = "agent.probe@test.local"
 CFG = {

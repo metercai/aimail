@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { createMailTools } from '../../src/openclaw/tools.js'
+import { createMailTools } from '../../src/hosts/openclaw/tools.js'
 
 describe('openclaw plugin manifest tool contract', () => {
   it('contracts.tools exactly covers the tools the factory registers', () => {

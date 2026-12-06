@@ -10,13 +10,13 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 const processInboundMail = vi.fn()
-vi.mock('../../src/core/preprocess.js', () => ({
+vi.mock('../../src/com/preprocess.js', () => ({
   processInboundMail: (...args: unknown[]) => processInboundMail(...args),
 }))
 
-import { BINDING_FILE } from '../../src/core/contract.js'
-import { startAgentLevel } from '../../src/core/agent-level.js'
-import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
+import { startAgentLevel } from '../../src/tools/agent-level.js'
+import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 
 let tmp: string
 let prevHome: string | undefined

@@ -34,11 +34,11 @@ import pytest
 
 sys.path.insert(0, "python/aimail")  # same convention as the other L0 py suites (repo root CWD)
 
-import aimail_base  # noqa: E402
+from aimail.com import aimail_base  # noqa: E402
 import _contract_generated as gen  # noqa: E402
-from v2 import agent_system_id as v2_asid  # noqa: E402
-from v2 import anchor as v2_anchor  # noqa: E402
-from v2 import thread as v2_thread  # noqa: E402
+from aimail.com.v2 import agent_system_id as v2_asid  # noqa: E402
+from aimail.com.v2 import anchor as v2_anchor  # noqa: E402
+from aimail.com.v2 import thread as v2_thread  # noqa: E402
 
 _REPO = Path(__file__).resolve().parents[3]
 _VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
@@ -58,7 +58,7 @@ COVERED = {
 #: Printed on every run so the gap stays visible; never silently dropped.
 DECLARED_GAPS = {
     "tools.json": (
-        "L5: the 15 tool semantics still live in python/aimail/aimail_tools.py; the Python side "
+        "L5: the 15 tool semantics still live in python/aimail/tools/aimail_tools.py; the Python side "
         "recomputes them here once R5-L5 moves the semantics behind the kernel"
     ),
     "pull_timing.json": (

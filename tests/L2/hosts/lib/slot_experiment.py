@@ -54,7 +54,7 @@ class Reader:
         self._resp = None
 
     def _headers(self) -> dict:
-        from aimail_base import compute_api_signature
+        from aimail.com.aimail_base import compute_api_signature
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")
@@ -131,7 +131,7 @@ class Reader:
 
     def ack(self, ids: list[int]) -> int:
         body = json.dumps({"ids": ids}).encode()
-        from aimail_base import compute_api_signature
+        from aimail.com.aimail_base import compute_api_signature
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")
@@ -158,7 +158,7 @@ class Reader:
         `X-Aimail-Client`. E6 passes the SSE holder's own id (the combination the contract describes:
         one client, two transports); E7 passes a stranger's id."""
         body = json.dumps({"limit": limit, "timeout_ms": timeout_ms}).encode()
-        from aimail_base import compute_api_signature
+        from aimail.com.aimail_base import compute_api_signature
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")

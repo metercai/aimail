@@ -17,10 +17,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { aimailAddressTool } from '../../src/core/tools.js'
-import { anchorId } from '../../src/core/anchor-id.js'
-import { BINDING_FILE } from '../../src/core/contract.js'
-import { setProfileDirResolver } from '../../src/core/index.js'
+import { aimailAddressTool } from '../../src/tools/tools.js'
+import { anchorId } from '../../src/com/anchor-id.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
+import { setProfileDirResolver } from '../../src/com/index.js'
 
 const EMAIL = 'pi@test.local'
 const ANCHOR = '/home/u/.pi/agent'

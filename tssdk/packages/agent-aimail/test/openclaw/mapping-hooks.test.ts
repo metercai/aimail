@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { decideMapping } from '../../src/core/mapping'
-import { openclawHooks, openclawSessionKey, type OpenclawSessions } from '../../src/openclaw/mapping-hooks'
+import { decideMapping } from '../../src/com/mapping'
+import { openclawHooks, openclawSessionKey, type OpenclawSessions } from '../../src/hosts/openclaw/mapping-hooks'
 
 const facts = (over: Record<string, unknown> = {}) => ({
   address: 'a@test.local',

@@ -86,7 +86,6 @@ def main() -> int:
         "thread_root": lambda: module.thread_root('{"references": ["<r1>"]}', "{}"),
         "chat_id": lambda: module.chat_id("root-1", ""),
         "sign_v1": lambda: module.sign_v1("k-1", "GET", "/api/v1/whoami", "", 1765144656000),
-        "route_decide": lambda: module.route_decide(True, True, True, "none", None, None, None),
         "evidence_line": lambda: module.evidence_line("session-gone", "t1", "/w", "s0", "s1"),
         "fill_template": lambda: module.fill_template("hi {{A}}", '{"A":"there"}'),
         "contacts_path": lambda: module.contacts_path(["a@x.test"]),
@@ -108,8 +107,6 @@ def main() -> int:
             "did-http-auth",
         }:
             fail(f"capabilities() = {value!r}")
-        if name == "route_decide" and not str(value).startswith("{"):
-            fail(f"route_decide() = {value!r}, expected a JSON object")
     print(f"  ✓ {len(calls)} further export(s) answered on their happy path")
 
     # The inbound service: one object, five calls, no transport in Python. The scripted link is the

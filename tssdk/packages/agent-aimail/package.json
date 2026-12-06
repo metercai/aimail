@@ -18,54 +18,62 @@
       "types": "./dist/hosts/index.d.ts",
       "default": "./dist/hosts/index.js"
     },
-    "./core": {
-      "types": "./dist/core/index.d.ts",
-      "default": "./dist/core/index.js"
-    },
-    "./mail": {
-      "types": "./dist/mail/index.d.ts",
-      "default": "./dist/mail/index.js"
-    },
     "./openclaw": {
-      "types": "./dist/openclaw/index.d.ts",
-      "default": "./dist/openclaw/index.js"
+      "types": "./dist/hosts/openclaw/index.d.ts",
+      "default": "./dist/hosts/openclaw/index.js"
     },
     "./dsh": {
-      "types": "./dist/dsh/index.d.ts",
-      "default": "./dist/dsh/index.js"
+      "types": "./dist/hosts/dsh/index.d.ts",
+      "default": "./dist/hosts/dsh/index.js"
     },
     "./pi": {
-      "types": "./dist/pi/index.d.ts",
-      "default": "./dist/pi/index.js"
+      "types": "./dist/hosts/pi/index.d.ts",
+      "default": "./dist/hosts/pi/index.js"
     },
     "./desktop": {
-      "types": "./dist/desktop/index.d.ts",
-      "default": "./dist/desktop/index.js"
+      "types": "./dist/hosts/desktop/index.d.ts",
+      "default": "./dist/hosts/desktop/index.js"
     },
     "./package.json": "./package.json",
-    "./runtime": {
-      "types": "./dist/runtime/index.d.ts",
-      "default": "./dist/runtime/index.js"
-    },
     "./mail-service": {
-      "types": "./dist/dsh/mail-service.d.ts",
-      "default": "./dist/dsh/mail-service.js"
+      "types": "./dist/hosts/dsh/mail-service.d.ts",
+      "default": "./dist/hosts/dsh/mail-service.js"
     },
     "./tools": {
-      "types": "./dist/dsh/tools.d.ts",
-      "default": "./dist/dsh/tools.js"
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.js"
     },
     "./inbound": {
-      "types": "./dist/dsh/inbound.d.ts",
-      "default": "./dist/dsh/inbound.js"
+      "types": "./dist/hosts/dsh/inbound.d.ts",
+      "default": "./dist/hosts/dsh/inbound.js"
     },
     "./mail-hub": {
-      "types": "./dist/dsh/mail-hub.d.ts",
-      "default": "./dist/dsh/mail-hub.js"
+      "types": "./dist/hosts/dsh/mail-hub.d.ts",
+      "default": "./dist/hosts/dsh/mail-hub.js"
     },
-    "./native": {
-      "types": "./dist/native.d.ts",
-      "default": "./dist/native.js"
+    "./com": {
+      "types": "./dist/com/index.d.ts",
+      "default": "./dist/com/index.js"
+    },
+    "./hosts/dsh": {
+      "types": "./dist/hosts/dsh/index.d.ts",
+      "default": "./dist/hosts/dsh/index.js"
+    },
+    "./hosts/openclaw": {
+      "types": "./dist/hosts/openclaw/index.d.ts",
+      "default": "./dist/hosts/openclaw/index.js"
+    },
+    "./hosts/pi": {
+      "types": "./dist/hosts/pi/index.d.ts",
+      "default": "./dist/hosts/pi/index.js"
+    },
+    "./hosts/desktop": {
+      "types": "./dist/hosts/desktop/index.d.ts",
+      "default": "./dist/hosts/desktop/index.js"
+    },
+    "./com/native": {
+      "types": "./dist/com/native.d.ts",
+      "default": "./dist/com/native.js"
     }
   },
   "scripts": {
@@ -111,12 +119,12 @@
   },
   "pi": {
     "extensions": [
-      "./dist/pi/index.js"
+      "./dist/hosts/pi/index.js"
     ]
   },
   "openclaw": {
     "extensions": [
-      "./dist/openclaw/index.js"
+      "./dist/hosts/openclaw/index.js"
     ],
     "install": {
       "npmSpec": "agent-aimail",

@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python/aimail"))
 
-import v2.binding as B  # noqa: E402
+import aimail.com.v2.binding as B  # noqa: E402
 from _anchor import ANCHOR_PATH  # noqa: E402
 
 

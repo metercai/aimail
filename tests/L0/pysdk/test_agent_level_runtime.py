@@ -23,10 +23,10 @@ import pytest
 
 sys.path.insert(0, "python/aimail")  # repo pysdk wins over any cli/ shadow
 
-import aimail_agent as A  # noqa: E402
-import aimail_base as base  # noqa: E402
-import aimail_contract as contract  # noqa: E402
-from aimail_mcp_server import TOOLS  # noqa: E402
+from aimail.tools import aimail_agent as A  # noqa: E402
+from aimail.com import aimail_base as base  # noqa: E402
+from aimail.com import aimail_contract as contract  # noqa: E402
+from aimail.tools.aimail_mcp_server import TOOLS  # noqa: E402
 
 REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "SKILL.md"
 SID = "shared_addr_abc123"

@@ -5,10 +5,10 @@ address via the unified POST /api/v1/system/welcome endpoint (agent branch —
 `to` derived from the key, body `to` ignored). One gateway call, no local
 state. Requires activation first (agent-scope binding present).
 """
-import aimail_agent as A
-import aimail_base as ab
-import aimail_mcp_server as m
-import aimail_tools as T
+from aimail.tools import aimail_agent as A
+from aimail.com import aimail_base as ab
+from aimail.tools import aimail_mcp_server as m
+from aimail.tools import aimail_tools as T
 
 
 def test_role_calibrator_registered_in_agent_toolset():

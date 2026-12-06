@@ -26,8 +26,8 @@ import {
   type AgentConfig,
   type GatewayResponse,
   type RequestClient,
-} from '../../src/core/index.js'
-import { startInboundPull } from '../../src/openclaw/inbound.js'
+} from '../../src/com/index.js'
+import { startInboundPull } from '../../src/hosts/openclaw/inbound.js'
 
 const ASID = 'asid_ptr_0001'
 const GW = 'http://127.0.0.1:9'

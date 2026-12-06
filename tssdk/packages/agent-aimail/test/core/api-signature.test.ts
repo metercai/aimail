@@ -7,7 +7,7 @@
  * produce the same value for the same inputs — this test guards the TS side.
  */
 import { describe, it, expect } from 'vitest'
-import { computeApiSignature, sha256Hex } from '../../src/core/api-signature.js'
+import { computeApiSignature, sha256Hex } from '../../src/com/api-signature.js'
 
 const RAW_KEY = '0123456789abcdef0123456789abcdef'
 const TS = '1756000000000'

@@ -20,8 +20,8 @@ import {
   resetPullSupervisorForTests,
   statsGroup,
   stopGroup,
-} from '../../src/core/pull-supervisor.js'
-import { kernel, type KernelNative } from '../../src/native.js'
+} from '../../src/com/pull-supervisor.js'
+import { kernel, type KernelNative } from '../../src/com/native.js'
 
 function hasRegistry(): boolean {
   try {

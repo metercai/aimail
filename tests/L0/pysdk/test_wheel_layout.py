@@ -31,6 +31,11 @@ import sys
 import zipfile
 from pathlib import Path
 
+# cargo lives under ~/.cargo/bin on the L0 runner; pytest's PATH may not include it.
+_CARGO_BIN = os.path.expanduser("~/.cargo/bin")
+if _CARGO_BIN not in os.environ.get("PATH", ""):
+    os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + _CARGO_BIN
+
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
@@ -167,7 +172,7 @@ def test_native_module_is_inside_and_importable(wheel: Path, tmp_path: Path) -> 
     assert install.returncode == 0, f"pip install of the built wheel failed:\n{install.stderr}"
 
     probe = (
-        "import aimail, aimail._ffi as ffi;"
+        "import aimail, aimail.com._ffi as ffi;"
         "v = ffi.abi_version();"
         "caps = ffi.capabilities();"
         "assert isinstance(v, tuple) and len(v) == 2, v;"
@@ -208,11 +213,11 @@ def test_retired_v1_sources_stay_out_of_the_tree_and_the_wheel(wheel: Path) -> N
     """The v1 host layer and its patchers must not come back (kept from the old manifest test)."""
     with zipfile.ZipFile(wheel) as archive:
         shipped = {n for n in archive.namelist() if n.startswith("aimail/")}
-    assert not any(n.startswith(("aimail/hosts/", "aimail/hermes/")) for n in shipped), (
+    assert not any(n.startswith(("aimail/hermes/",)) for n in shipped), (
         "retired v1 host sources are back in the wheel: "
-        f"{sorted(n for n in shipped if n.startswith(('aimail/hosts/', 'aimail/hermes/')))}"
+        f"{sorted(n for n in shipped if n.startswith(('aimail/hermes/',)))}"
     )
-    assert (PKG / "hermes_plugin" / "__init__.py").is_file()
-    assert (PKG / "deerflow_plugin" / "__init__.py").is_file()
-    assert "aimail/hermes_plugin/__init__.py" in shipped
-    assert "aimail/deerflow_plugin/__init__.py" in shipped
+    assert (PKG / "hosts" / "hermes_plugin" / "__init__.py").is_file()
+    assert (PKG / "hosts" / "deerflow_plugin" / "__init__.py").is_file()
+    assert "aimail/hosts/hermes_plugin/__init__.py" in shipped
+    assert "aimail/hosts/deerflow_plugin/__init__.py" in shipped

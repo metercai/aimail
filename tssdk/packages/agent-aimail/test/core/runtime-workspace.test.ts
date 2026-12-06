@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { pinWorkspaceToBinding } from '../../src/runtime/index.js'
-import { loadAgentConfig, saveAgentConfig, AIMAIL_HOME } from '../../src/core/index.js'
+import { pinWorkspaceToBinding } from '../../src/com/runtime/index.js'
+import { loadAgentConfig, saveAgentConfig, AIMAIL_HOME } from '../../src/com/index.js'
 
 let home: string
 let prev: string | undefined

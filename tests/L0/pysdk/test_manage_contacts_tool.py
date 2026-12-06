@@ -6,8 +6,8 @@ wording and the approval body — are the kernel's now, so these tests split the
 `role_calibrator` ones: the kernel's own tests pin the bodies and the envelopes, and here we check
 the order (refuse before calling) plus what the adapter hands over.
 """
-import aimail_base as ab
-import aimail_tools as T
+from aimail.com import aimail_base as ab
+from aimail.tools import aimail_tools as T
 
 
 def test_an_unconfigured_profile_is_refused_by_the_kernel_without_a_request():

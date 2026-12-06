@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { toTypeBoxParam, toTypeBoxParams } from '../../src/core/typebox-params.js'
-import type { MailToolParam } from '../../src/core/tool-registry.js'
+import { toTypeBoxParam, toTypeBoxParams } from '../../src/tools/typebox-params.js'
+import type { MailToolParam } from '../../src/tools/tool-registry.js'
 
 /**
  * REQ-11: tool parameter schemas are plain JSON Schema, not TypeBox objects.

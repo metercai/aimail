@@ -14,7 +14,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { deliverToAgent } from '../../src/openclaw/inbound.js'
+import { deliverToAgent } from '../../src/hosts/openclaw/inbound.js'
 
 const TOKEN = 'stub-hook-token'
 const AGENTS = ['main']
@@ -145,7 +145,7 @@ describe('dispatch contract (/hooks/agent) — L1', () => {
 
   it('a caller sessionKey without opt-in is refused, and the reason survives (S1d/S1e pin)', async () => {
     // Simulate "someone added the caller key back": stub returns 400 per docs, adapter must surface the host's reason.
-    const { hooksPath } = await import('../../src/openclaw/identity.js')
+    const { hooksPath } = await import('../../src/hosts/openclaw/identity.js')
     expect(hooksPath()).toBe('/hooks')
     const res = await fetch(`http://127.0.0.1:${port}/hooks/agent`, {
       method: 'POST',

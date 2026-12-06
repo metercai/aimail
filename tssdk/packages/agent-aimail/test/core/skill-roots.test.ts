@@ -11,7 +11,7 @@ import { beforeAll, beforeEach, afterAll, describe, it, expect } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { listSkillNames, combineSkillNames } from '../../src/core/skill-roots.js'
+import { listSkillNames, combineSkillNames } from '../../src/com/skill-roots.js'
 
 let home: string
 

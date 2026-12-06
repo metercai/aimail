@@ -2,7 +2,7 @@ import { describe, expect, test, beforeAll, afterAll } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { releaseResources, releaseAllSystems, AIMAIL_HOME } from '../../src/core/index.js'
+import { releaseResources, releaseAllSystems, AIMAIL_HOME } from '../../src/com/index.js'
 
 /** Board layout expected by the preprocess chain after release. */
 const EXPECTED_DIRS = ['role_prompt']   // 2026-09-25: zh/soul dirs removed (no consumer)

@@ -9,7 +9,7 @@ import { beforeAll, beforeEach, afterAll, describe, it, expect } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { findProjectRoot, resolveDshHome, resolveDshSkillRoots } from '../../src/dsh/skills.js'
+import { findProjectRoot, resolveDshHome, resolveDshSkillRoots } from '../../src/hosts/dsh/skills.js'
 
 let home: string
 const saved = { DSH_HOME: '', DSH_AGENTS_HOME: '', DSH_BUNDLED_SKILL_DIR: '' } as Record<string, string | undefined>
@@ -92,7 +92,7 @@ describe('resolveDshSkillRoots', () => {
 
   it('populated roots enumerate to the available-skill list', async () => {
     // (imported lazily to keep this file focused on the resolver)
-    const { combineSkillNames } = await import('../../src/core/skill-roots.js')
+    const { combineSkillNames } = await import('../../src/com/skill-roots.js')
     await fs.mkdir(path.join(home, '.dsh', 'skills'), { recursive: true })
     await fs.mkdir(path.join(home, '.agents', 'skills'), { recursive: true })
     await mkSkill(path.join(home, '.dsh', 'skills'), 'user-dsh-skill')

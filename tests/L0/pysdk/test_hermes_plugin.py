@@ -7,19 +7,19 @@ surface the plugin is allowed to touch — `register_platform`, `register_tool`,
 `_gateway_accepted` — and assert the plugin's behaviour through it. That is also how the
 ack rule is pinned: a host that does NOT set the flag must never produce an ack.
 """
-from aimail_contract import AGENT_TOOLSET_NAME, BINDING_FILE
+from aimail.com.aimail_contract import AGENT_TOOLSET_NAME, BINDING_FILE
 import asyncio
 import types
 
 import pytest
 
-import aimail_base as base
-from hermes_plugin import PLATFORM_NAME, is_connected, register
-from hermes_plugin import identity as identity_mod
-from hermes_plugin import tools as tools_mod
-from hermes_plugin.adapter import build_adapter_class
-from hermes_plugin.runtime import HermesRuntime, render_inbound
-from v2 import thread as thread_mod
+from aimail.com import aimail_base as base
+from aimail.hosts.hermes_plugin import PLATFORM_NAME, is_connected, register
+from aimail.hosts.hermes_plugin import identity as identity_mod
+from aimail.hosts.hermes_plugin import tools as tools_mod
+from aimail.hosts.hermes_plugin.adapter import build_adapter_class
+from aimail.hosts.hermes_plugin.runtime import HermesRuntime, render_inbound
+from aimail.com.v2 import thread as thread_mod
 
 ASID = "asid_0123456789abcdef0123456789abcdef"
 
@@ -339,7 +339,7 @@ def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
         handle = types.SimpleNamespace(started=True, stop=lambda: armed.append("stopped"))
         return [handle]
 
-    monkeypatch.setattr("hermes_plugin.runtime._system_pull.start_reconcile", _fake_reconcile)
+    monkeypatch.setattr("aimail.hosts.hermes_plugin.runtime._system_pull.start_reconcile", _fake_reconcile)
     handles = rt.reconcile()
     assert armed[0] == ASID and len(handles) == 1
     rt.stop()
@@ -362,7 +362,7 @@ def test_reply_answers_as_the_mailbox_that_received(home, monkeypatch):
     while its reply died twice with "aimail not configured for this profile" — the operator saw
     nothing and the mail looked answered. The session's own address is the only honest source.
     """
-    import aimail_tools
+    from aimail.tools import aimail_tools
     _seed_binding(email="owner@test.local")
     Adapter = build_adapter_class(FakeBaseAdapter, event_module=fake_event_module)
     adapter = Adapter(None)
@@ -379,7 +379,7 @@ def test_reply_answers_as_the_mailbox_that_received(home, monkeypatch):
 
     monkeypatch.setattr(aimail_tools, "send_mail", fake_send_mail)
     res = asyncio.run(adapter.send("aimail:abc", "the answer", to="ext@example.com"))
-    assert getattr(res, "ok", False) is True
+    assert getattr(res, "ok", False) is True, getattr(res, "detail", "")
     assert (seen["cfg"] or {}).get("email") == "owner@test.local", seen["cfg"]
     # §6.6: the reply is still threaded onto the mail it answers.
     assert seen["message_id"] == "<m1@ext>"

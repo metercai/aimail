@@ -90,7 +90,10 @@ host_journey() {
       echo "L3: SDK install skipped (the host installs the published package itself)" >/tmp/pip.log
     else
     if [ -x "$VPY" ] && [ -n "$UV" ]; then
-      "$UV" pip install --python "$VPY" "/opt/sdk/$WHL" >/tmp/pip-venv.log 2>&1 || true
+      "$UV" pip install --python "$VPY" --force-reinstall "/opt/sdk/$WHL" >/tmp/pip-venv.log 2>&1 || {
+        echo "venv wheel install failed"; tail -5 /tmp/pip-venv.log; exit 3; }
+      "$VPY" -c "import aimail, aimail.hosts.hermes_plugin" >/dev/null 2>&1 || {
+        echo "venv aimail import failed"; exit 3; }
     fi
     "$PY" -m pip install -q --no-input --no-cache-dir --break-system-packages "/opt/sdk/$WHL" 2>/tmp/pip.log || {
       echo "wheel install failed"; tail -5 /tmp/pip.log; exit 3; }
@@ -115,7 +118,7 @@ host_journey() {
     # Two independent facts, both from the host itself:
     #   plugin_doctor  → the manifest validates and register() produced N tool registrations
     #   plugin_list    → the host discovered the package through the pip entry point
-    PLUGDIR="$("$PY" -c "import aimail.hermes_plugin,os;print(os.path.dirname(aimail.hermes_plugin.__file__))")"
+    PLUGDIR="$("$PY" -c "import aimail.hosts.hermes_plugin,os;print(os.path.dirname(aimail.hosts.hermes_plugin.__file__))")"
     { /opt/hermes/bin/hermes plugins doctor "$PLUGDIR" 2>&1 | tail -4; } > /out/plugin_doctor 2>&1
     { /opt/hermes/bin/hermes plugins list --user --plain 2>&1 | grep -iE "aimail" | head -3; } > /out/plugin_list 2>&1
     echo "mail tools: $(grep -o "registrations: [0-9][0-9]*" /out/plugin_doctor | head -1 | tr -dc "0-9")" >> /out/host.log
@@ -203,6 +206,8 @@ PY
     echo phase1_done > /out/phase1
   ' >"$out/phase1.log" 2>&1 || true
 
+  ledger_watch_start "l2hermes-$$" "$out" /opt/data/.aimail
+
   # ── host: whitelist + inject while the host is DOWN (no stream attached yet) ──────
   if [ "$(cat "$out/binding_path" 2>/dev/null || echo 'binding=none')" != "binding=none" ] \
      && [ "${LIFECYCLE:-0}" != "1" ]; then
@@ -249,6 +254,7 @@ PYINJ
   if [ -f "$out/phase2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
     l2_wait_ack "$out" 180 || true
   fi
+  ledger_watch_stop "$out"
 
   # ── s8: ONE stream, multiplexed routing (C16 + the prerequisite the owner asked to prove) ──────
   # Model (owner ruling 2026-11-29, confirmed in the host source): ONE gateway = ONE agent system =
@@ -304,7 +310,7 @@ PYR
       # Diagnostics a failed reload needs (no second run to find out): which gateway process serves,
       # and whether the DEPLOYED SDK resolves the route table we just wrote.
       docker exec "$name" bash -lc 'pgrep -af "gateway" 2>/dev/null | head -5' >"$out/s8_gw_proc.txt" 2>&1 || true
-      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; python3 -c "import aimail.hermes_plugin.identity as i; print(\"machine=\", i.machine_home(), \"multiplex=\", i.multiplexed(), \"route=\", i.route_profile(\"l2hermes@test.local\"))" 2>&1 | tail -3' >"$out/s8_sdk_view.txt" 2>&1 || true
+      docker exec "$name" bash -lc 'export HERMES_HOME=/opt/l2home AIMAIL_HOME=/opt/data/.aimail; python3 -c "import aimail.hosts.hermes_plugin.identity as i; print(\"machine=\", i.machine_home(), \"multiplex=\", i.multiplexed(), \"route=\", i.route_profile(\"l2hermes@test.local\"))" 2>&1 | tail -3' >"$out/s8_sdk_view.txt" 2>&1 || true
       return 1
     }
     _chats_of() {  # _chats_of <profile-name|default> [--store <path>] — session keys, optionally
@@ -809,7 +815,7 @@ host_negative() {
       # returns the typed failure. No hermes CLI/model turn is needed to prove nothing was bound.
       "$PY" - <<PY > /tmp/neg.log 2>&1
 import json
-from aimail.aimail_tools import aimail_address
+from aimail.tools.aimail_tools import aimail_address
 print(json.dumps(aimail_address(action="bind", code="addr-0000-deadbeef", email="$AH", gateway_url="$GWURL")))
 PY
       ls "$H"/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: shell glob inside the host container; the canonical value is asserted by run-matrix via BINDING_FILE derived from python/aimail/aimail_contract.py

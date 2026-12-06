@@ -7,7 +7,7 @@ So degradation will not be silent.
 """
 import json
 
-import aimail_base as ab
+from aimail.com import aimail_base as ab
 
 AGENT_EMAIL = "agent1@token.tm"
 SYSTEM_ID = "system-test"

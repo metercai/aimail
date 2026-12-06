@@ -16,7 +16,6 @@ aimail-contract.workspace = true
 aimail-ident.workspace = true
 aimail-host.workspace = true
 aimail-preprocess.workspace = true
-aimail-route.workspace = true
 aimail-store.workspace = true
 aimail-types.workspace = true
 serde.workspace = true

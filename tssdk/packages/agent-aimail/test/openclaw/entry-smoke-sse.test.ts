@@ -30,7 +30,7 @@ describe('openclaw-aimail SSE entry smoke', () => {
     process.env.AIMAIL_TRANSPORT = 'sse'
     vi.resetModules()
     try {
-      const mod = (await import('../../src/openclaw/index.js')) as {
+      const mod = (await import('../../src/hosts/openclaw/index.js')) as {
         default?: { register?: (api: unknown) => void }
       }
       let tools = 0

@@ -32,6 +32,8 @@ import hashlib
 import json
 import os
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "python"))
 import threading
 import time
 import urllib.error
@@ -56,7 +58,7 @@ def _anchor(cfg: dict) -> str:
 
 
 def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, body: bytes) -> dict:
-    from aimail_base import compute_api_signature  # the same signer the SDK uses
+    from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
 
     h = {"Accept": accept, "X-Aimail-Client": client_id,
          "X-Api-Identity": str(cfg.get("email") or "").lower(),

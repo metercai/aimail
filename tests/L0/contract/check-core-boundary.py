@@ -36,34 +36,31 @@ RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
     (
         "http-client",
         re.compile(r"\b(urllib|import requests|from requests|fetch\(|EventSource|node:https)"),
-        ("python/aimail/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "adapters must not build their own HTTP/SSE client (aimail-transport owns it)",
     ),
     (
         "signing",
         re.compile(r"\b(hmac\.|createHmac|sha256|Signer\b)"),
-        ("python/aimail/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "adapters must not compute contract signatures/hashes (aimail-protocol owns them)",
     ),
     (
         "routing",
         re.compile(r"\b(in_reply_to|references)\b\s*[:=]"),
-        ("python/aimail/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
+        ("python/aimail/**/*.py", "tssdk/packages/agent-aimail/src/**/*.ts"),
         "routing priority is aimail-route's decision, not an adapter's",
     ),
 ]
 
 # Directories whose size is capped (design §8.3). Globs are repo-relative.
 GROUPS: list[tuple[str, tuple[str, ...], int]] = [
-    ("py-core", ("python/aimail/*.py", "python/aimail/v2/**/*.py"), 1200),
-    ("py-plugins", ("python/aimail/hermes_plugin/**/*.py", "python/aimail/deerflow_plugin/**/*.py"), 1000),
-    ("ts-core", ("tssdk/packages/agent-aimail/src/core/**/*.ts",), 1000),
-    ("ts-runtime", ("tssdk/packages/agent-aimail/src/runtime/**/*.ts",), 300),
+    ("py-core", ("python/aimail/com/**/*.py", "python/aimail/tools/**/*.py"), 1200),
+    ("py-plugins", ("python/aimail/hosts/**/*.py",), 1000),
+    ("ts-core", ("tssdk/packages/agent-aimail/src/com/**/*.ts", "tssdk/packages/agent-aimail/src/tools/**/*.ts"), 1000),
+    ("ts-runtime", ("tssdk/packages/agent-aimail/src/com/runtime/**/*.ts",), 300),
     ("ts-hosts", (
-        "tssdk/packages/agent-aimail/src/dsh/**/*.ts",
-        "tssdk/packages/agent-aimail/src/openclaw/**/*.ts",
-        "tssdk/packages/agent-aimail/src/pi/**/*.ts",
-        "tssdk/packages/agent-aimail/src/desktop/**/*.ts",
+        "tssdk/packages/agent-aimail/src/hosts/**/*.ts",
     ), 700),
 ]
 

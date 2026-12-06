@@ -12,7 +12,7 @@ if str(_REPO / "python/aimail") not in sys.path:
 
 import pytest
 
-import aimail_base
+from aimail.com import aimail_base
 
 
 def test_invalid_names_raise_valueerror_with_legacy_message():

@@ -26,14 +26,14 @@ import {
   type AgentConfig,
   type GatewayResponse,
   type RequestClient,
-} from '../../src/core/index.js'
+} from '../../src/com/index.js'
 
 // Internal pull layers (one host-visible entry: `startAgentPull`) — this suite measures them directly.
 import {
   startAgentSystemGroups,
   startAgentPullEntries,
-} from '../../src/core/poll-entry.js'
-import { startSystemPull } from '../../src/core/system-pull.js'
+} from '../../src/com/poll-entry.js'
+import { startSystemPull } from '../../src/com/system-pull.js'
 
 const V1_SID = `${AGENT_SCOPE_SYSTEM_PREFIX}e2e`
 const ASID = 'asid_test_0001'

@@ -5,7 +5,7 @@
 // import pure module ./host-layout.ts (no main self-execution side effects), no mock.
 import { describe, it, expect } from 'vitest'
 
-import { hostLayoutArgs } from '../../src/dsh/host-layout.js'
+import { hostLayoutArgs } from '../../src/hosts/dsh/host-layout.js'
 
 describe('dsh hostLayoutArgs (P3-C: preset host self-report)', () => {
   it('reports preset "mail" — the dsh host definition-layer default', () => {

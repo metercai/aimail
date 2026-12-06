@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ensureSkillToolExposure } from '../../src/core/skill-exposure.js'
+import { ensureSkillToolExposure } from '../../src/com/skill-exposure.js'
 
 const IDS = ['skill-filesystem', 'tool-skill']
 

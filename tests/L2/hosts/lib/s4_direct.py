@@ -15,25 +15,20 @@ import sys
 
 import sys
 
-from aimail import aimail_base as _pkg_base
-
-# aimail_tools imports the TOP-LEVEL name `aimail_base` inside aimail_address; registering the
-# package module under that name makes both sides use ONE instance (otherwise the provider set here
-# is invisible and a single-address host silently binds the second address).
-sys.modules["aimail_base"] = _pkg_base
-from aimail.aimail_tools import aimail_address
+from aimail.com import aimail_base as _base
+from aimail.tools.aimail_tools import aimail_address
 
 code, email, gateway = sys.argv[1], sys.argv[2], sys.argv[3]
 home = os.environ.get("AIMAIL_HOME") or ""
 model = os.environ.get("S4_MODEL", "multi")
 cfg = {}
-for path in sorted(glob.glob(os.path.join(home, "systems", "*", "*", "agentmail.json"))):
+for path in sorted(glob.glob(os.path.join(home, "systems", "*", "*", "agentmail.json"))):  # contract-allowed: in-container fixture glob
     try:
         cfg = json.load(open(path, encoding="utf-8"))
     except Exception:
         continue
     break
-_pkg_base.set_binding_context_provider(lambda: {
+_base.set_binding_context_provider(lambda: {
     "address_model": model,
     "agent_system_id": str(cfg.get("agent_system_id") or ""),
     "workspace_path": str(cfg.get("workspace_path") or ""),

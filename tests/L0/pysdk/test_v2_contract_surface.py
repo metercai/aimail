@@ -103,7 +103,7 @@ def test_sdk_is_v2_and_no_system_tool():
 
 def test_address_tool_has_no_system_onboarding_params():
     import json
-    spec = json.loads(_read(REPO / "python/aimail/tool-spec.json"))
+    spec = json.loads(_read(REPO / "python/aimail/tools/tool-spec.json"))
     tool = next(t for t in spec if t["name"] == "aimail_address")
     props = tool["parameters"]["properties"]
     for forbidden in ("system_code", "manager", "system_name", "domain"):

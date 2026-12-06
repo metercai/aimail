@@ -19,7 +19,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { BINDING_FILE } from '../../src/core/contract.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
 import {
   AGENT_SCOPE_SYSTEM_PREFIX,
   DEFAULT_PULL_INTERVAL_MS,
@@ -32,11 +32,11 @@ import {
   type AgentConfig,
   type GatewayResponse,
   type RequestClient,
-} from '../../src/core/index.js'
+} from '../../src/com/index.js'
 
 // The pull loops are internal now (one host-visible entry: `startAgentPull`); this suite drives the
 // layer it measures directly.
-import { startAgentPullEntries } from '../../src/core/poll-entry.js'
+import { startAgentPullEntries } from '../../src/com/poll-entry.js'
 import { scripted } from '../helpers/scripted.js'
 
 /** An address-code binding (the only kind that polls). */

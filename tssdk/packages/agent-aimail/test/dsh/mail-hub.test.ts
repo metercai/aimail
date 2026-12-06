@@ -7,8 +7,8 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { MailHub } from '../../src/dsh/mail-hub.js'
-import { saveAgentConfig, readLocalMeta } from '../../src/core/index.js'
+import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
+import { saveAgentConfig, readLocalMeta } from '../../src/com/index.js'
 
 let home = ''
 let dsh = ''

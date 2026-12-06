@@ -1,4 +1,4 @@
-import { kernel } from '../src/native.js'
+import { kernel } from '../src/com/native.js'
 /**
  * The `native` entry loads the kernel addon, and fails closed when it cannot (S7-L1, TS half).
  *
@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { devAddonPath, resetKernelForTests, resolveAddon } from '../src/native.js'
+import { devAddonPath, resetKernelForTests, resolveAddon } from '../src/com/native.js'
 
 const DEV_ADDON = devAddonPath()
 const HAVE_ADDON = existsSync(DEV_ADDON)

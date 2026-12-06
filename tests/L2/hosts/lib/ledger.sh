@@ -91,7 +91,7 @@ ledger_watch_start() {  # ledger_watch_start <container> <out> <find-root>...
         sleep 1; continue
       fi
       # stderr is kept: a wrong ledger root or a permission problem must be visible, not silent.
-      if docker exec "$c" bash -lc "find $roots -name agentmail.log -exec cat {} +" \
+      if docker exec "$c" bash -lc "find $roots \( -name agentmail.log -o -name 'aimail-*.log' \) -exec cat {} +" \
            >"$out/.ledger-tick" 2>>"$out/ledger-watch.log"; then
         if [ -s "$out/.ledger-tick" ]; then
           { cat "$out/audit.log" 2>/dev/null; cat "$out/.ledger-tick"; } \

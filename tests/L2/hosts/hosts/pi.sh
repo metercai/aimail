@@ -58,7 +58,7 @@ PY
       # ONE install path for every stage. The delivery stage used to install from /root/pkg while
       # the turn stage installed from /tmp/sdk, and pi then refused the second copy ("Tool ...
       # conflicts with ...") — measured 2026-12-03, and it made the whole delivery stage measure air.
-      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
@@ -150,7 +150,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       # (measured 2026-11-29: silent session, empty ledger, the pull never armed while the S1 turn had
       # armed it) — the whole delivery stage was measuring air. The path is /root/pkg in every stage so
       # a second copy can never appear (2026-12-03: pi refused the duplicate).
-      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
@@ -240,7 +240,7 @@ _pi_live_start() {  # _pi_live_start <out>
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
-      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
       mkdir -p /root/ws && cd /root/ws
@@ -487,7 +487,7 @@ host_negative() {
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
-      TGZ="$(ls /opt/sdk/*.tgz | head -1)"
+      TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       AIMAIL_HOME=/root/.aimail AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true

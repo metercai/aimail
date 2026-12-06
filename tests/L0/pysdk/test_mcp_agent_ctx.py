@@ -24,9 +24,9 @@ import pytest
 
 sys.path.insert(0, "python/aimail")  # ensure repo pysdk wins over any cli/ shadow
 
-import aimail_base as base  # noqa: E402
-import aimail_mcp_server as mcp  # noqa: E402
-from aimail_contract import BINDING_FILE  # noqa: E402 — contract single source: forbid literals (hits ratchet)
+from aimail.com import aimail_base as base  # noqa: E402
+from aimail.tools import aimail_mcp_server as mcp  # noqa: E402
+from aimail.com.aimail_contract import BINDING_FILE  # noqa: E402 — contract single source: forbid literals (hits ratchet)
 
 AGENT = "default"
 

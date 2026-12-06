@@ -107,13 +107,13 @@ PY
   }
 
   # Mail A: the holder must deliver before the contention, so B's result is attributable.
-  echo "t=$(date +%s) phase=s9_mail_a_start" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_mail_a_start" >> "$out/phases.txt" 2>/dev/null || true
   _s9_inject A
   _s9_wait_ack "$acked_before" || true
   acked_mid="$acked_after"
   inbound_mid="$(ledger_count "$out/audit.log" inbound)"
   inbound_mid="${inbound_mid:-0}"
-  echo "t=$(date +%s) phase=s9_mail_a_done acked=$acked_mid" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_mail_a_done acked=$acked_mid" >> "$out/phases.txt" 2>/dev/null || true
 
   # Second client: same key, different client id, one request. 409 = refused; 200 = the slot was free.
   # OPT-IN (`L2_SLOT_SECOND=1`). The authoritative C1.1 check is the gateway-level
@@ -122,7 +122,7 @@ PY
   # pi/openclaw returned 409 but dsh returned 200 because its kernel pull had fallen back to a 30 s
   # poll cadence (a real dsh finding, tracked separately). Keeping it default-off keeps the release
   # gate's verdict on the contract's enforcement point without pretending the host half proved it.
-  echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_second_start" >> "$out/phases.txt" 2>/dev/null || true
   if [ "${L2_SLOT_SECOND:-0}" = "1" ]; then
     local _members=()
     [ -s "$out/members.json" ] && _members=(--members "$out/members.json")
@@ -132,16 +132,16 @@ PY
   else
     printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}\n' >"$out/s9_second.json"
   fi
-  echo "t=$(date +%s) phase=s9_second_done $(head -c 160 "$out/s9_second.json" 2>/dev/null)" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_second_done $(head -c 160 "$out/s9_second.json" 2>/dev/null)" >> "$out/phases.txt" 2>/dev/null || true
   # If it was accepted it held the slot for the duration of one request; give the connection a
   # moment to close before asking the holder for another delivery.
   sleep 2
 
   # Mail B: after the contention, the holder must still receive and ack (C15 second half).
-  echo "t=$(date +%s) phase=s9_mail_b_start" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_mail_b_start" >> "$out/phases.txt" 2>/dev/null || true
   _s9_inject B
   _s9_wait_ack "$acked_mid" || true
-  echo "t=$(date +%s) phase=s9_mail_b_done acked=$acked_after" >> "$out/phases.txt"
+  echo "t=$(date +%s) phase=s9_mail_b_done acked=$acked_after" >> "$out/phases.txt" 2>/dev/null || true
 
   inbound_after="$(ledger_count "$out/audit.log" inbound)"
   inbound_after="${inbound_after:-0}"

@@ -99,8 +99,8 @@ def main() -> int:
 
     # ── 1. the Python writer (the shipped one) ────────────────────────────────────────────────
     os.environ["AIMAIL_HOME"] = str(py_home)
-    sys.path.insert(0, str(REPO / "python" / "aimail"))
-    import aimail_base  # noqa: PLC0415 — after AIMAIL_HOME is set
+    sys.path.insert(0, str(REPO / "python"))
+    from aimail.com import aimail_base  # noqa: PLC0415 — after AIMAIL_HOME is set
 
     py_path = aimail_base.save_agent_config("l2dsh", dict(BINDING), "system-1")
     py_bytes = py_path.read_bytes()

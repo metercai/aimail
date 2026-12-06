@@ -11,7 +11,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { createDesktopDelivery } from '../../src/desktop/delivery.js'
+import { createDesktopDelivery } from '../../src/hosts/desktop/delivery.js'
 import {
   createDesktopInbox,
   mailMessageId,
@@ -20,7 +20,7 @@ import {
   resolveDesktopConfig,
   selectTargetSession,
   type DesktopSessionItem,
-} from '../../src/desktop/inbox.js'
+} from '../../src/hosts/desktop/inbox.js'
 
 const AT = new Date('2026-11-24T03:04:05.678Z')
 

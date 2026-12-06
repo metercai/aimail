@@ -13,7 +13,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { GatewayClient, type GatewayFetchImpl } from '../../src/core/gateway.js'
+import { GatewayClient, type GatewayFetchImpl } from '../../src/com/gateway.js'
 
 function reply(status: number, text: string): Awaited<ReturnType<GatewayFetchImpl>> {
   return { status, text: async () => text }

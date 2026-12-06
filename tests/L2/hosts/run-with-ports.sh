@@ -49,6 +49,7 @@ for pair in $PAIRS; do
   fi
   out="/tmp/l2-run-$hp"
   rm -rf "$out"
+  mkdir -p "$out"; chmod -R a+rwX "$out" 2>/dev/null || true
   echo "── attempt $attempt  ports $hp/$sp  out $out"
   args=()
   [ -n "$ONLY" ] && args=(--only "$ONLY")

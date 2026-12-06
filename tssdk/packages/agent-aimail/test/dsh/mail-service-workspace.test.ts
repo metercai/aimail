@@ -7,15 +7,15 @@ import * as path from 'node:path'
 
 const ensureAgentBinding = vi.fn()
 
-vi.mock('../../src/core/index.js', async (importOriginal) => {
-  const actual = (await importOriginal<typeof import('../../src/core/index.js')>()) as typeof import('../../src/core/index.js')
+vi.mock('../../src/com/index.js', async (importOriginal) => {
+  const actual = (await importOriginal<typeof import('../../src/com/index.js')>()) as typeof import('../../src/com/index.js')
   return {
     ...actual,
     ensureAgentBinding: (...a: unknown[]) => ensureAgentBinding(...a),
   }
 })
 
-vi.mock('../../src/mail/index.js', () => ({
+vi.mock('../../src/tools/mail/index.js', () => ({
   resolveBySessionId: async () => {
     throw new Error('unbound session')
   },
@@ -25,8 +25,8 @@ vi.mock('../../src/mail/index.js', () => ({
   resolveByRecipient: async () => undefined,
 }))
 
-import { apply } from '../../src/dsh/mail-service.js'
-import { loadAgentConfig, saveAgentConfig } from '../../src/core/index.js'
+import { apply } from '../../src/hosts/dsh/mail-service.js'
+import { loadAgentConfig, saveAgentConfig } from '../../src/com/index.js'
 
 let home = ''
 let dsh = ''

@@ -40,11 +40,11 @@ function code(rel: string): string {
 }
 
 const HOSTS = [
-  'pi/index.ts',
-  'openclaw/index.ts',
-  'openclaw/inbound.ts',
-  'dsh/inbound.ts',
-  'dsh/mail-hub.ts',
+  'hosts/pi/index.ts',
+  'hosts/openclaw/index.ts',
+  'hosts/openclaw/inbound.ts',
+  'hosts/dsh/inbound.ts',
+  'hosts/dsh/mail-hub.ts',
 ]
 
 describe('delivery path shape (SSE/pull only)', () => {
@@ -62,18 +62,18 @@ describe('delivery path shape (SSE/pull only)', () => {
   })
 
   test('the SDK-owned hosts arm the shared pull loop', () => {
-    for (const rel of ['pi/index.ts', 'openclaw/index.ts']) {
+    for (const rel of ['hosts/pi/index.ts', 'hosts/openclaw/index.ts']) {
       expect(code(rel)).toContain('startInboundPull(')
     }
   })
 
   test('dsh delivers through exactly one function, and derives no route', () => {
-    const hub = code('dsh/mail-hub.ts')
+    const hub = code('hosts/dsh/mail-hub.ts')
     expect(hub).toContain('deliverInbound(')
     // Neither layer re-implements routing: the kernel decides, the host places (S7 step 3).
     expect(hub).not.toContain('decideInboundDelivery')
     expect(hub).not.toContain('routeThread')
-    const core = code('dsh/inbound.ts')
+    const core = code('hosts/dsh/inbound.ts')
     expect(core).not.toContain('decideInboundDelivery')
     expect(core).not.toContain('processInboundMail')
     expect(core).toContain('delivery.resolution')

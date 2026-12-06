@@ -16,9 +16,9 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_TOOL_DEFS, MAIL_TOOLS, MAIL_BOARD, MAIL_ADMIN } from '../../src/core/tool-registry.js'
-import { MAIL_TOOL_NAMES, MAIL_BOARD_NAMES, MAIL_ADMIN_NAMES } from '../../src/core/agent-tools.js'
-import type { MailToolDef, MailToolParam } from '../../src/core/tool-registry.js'
+import { AGENT_TOOL_DEFS, MAIL_TOOLS, MAIL_BOARD, MAIL_ADMIN } from '../../src/tools/tool-registry.js'
+import { MAIL_TOOL_NAMES, MAIL_BOARD_NAMES, MAIL_ADMIN_NAMES } from '../../src/tools/agent-tools.js'
+import type { MailToolDef, MailToolParam } from '../../src/tools/tool-registry.js'
 import { TOOL_SPEC } from '../../src/generated/tool-spec.js'
 
 /** Repo root: tssdk/packages/agent-aimail/test/core → 5 up. In a standalone

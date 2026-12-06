@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planStreams } from '../../src/runtime/stream/plan.js'
+import { planStreams } from '../../src/com/runtime/stream/plan.js'
 
 describe('shared SSE planning', () => {
   it('uses one system stream for all addresses on that system', () => {

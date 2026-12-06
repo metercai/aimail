@@ -90,7 +90,7 @@ def test_sdk_reads_the_canonical_dir_in_a_checkout():
     """pysdk side closed loop: in repo checkout, resource root is the repo root true source (does not depend on any copy/materialization step)."""
     sys.path.insert(0, str(REPO / "python/aimail"))
     try:
-        import _resources_release as R  # noqa: PLC0415 — solely to trigger repository state resolution
+        from aimail.com import _resources_release as R  # noqa: PLC0415 — solely to trigger repository state resolution
     finally:
         sys.path.pop(0)
     root = Path(R.resources_root()).resolve()

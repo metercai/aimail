@@ -21,10 +21,10 @@ import * as path from 'node:path'
 import {
   buildAgentSystemClient,
   resolveAgentSystemMembers,
-} from '../../src/core/agent-system-client.js'
-import { startSystemPull } from '../../src/core/system-pull.js'
-import { anchorId } from '../../src/core/anchor-id.js'
-import { BINDING_FILE } from '../../src/core/contract.js'
+} from '../../src/com/agent-system-client.js'
+import { startSystemPull } from '../../src/com/system-pull.js'
+import { anchorId } from '../../src/com/anchor-id.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
 
 const GW = 'https://gw.example'
 const ASID = 'as-abc'

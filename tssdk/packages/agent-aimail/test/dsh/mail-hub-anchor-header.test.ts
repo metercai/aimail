@@ -15,10 +15,10 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { MailHub } from '../../src/dsh/mail-hub.js'
-import { anchorHeader, anchorId } from '../../src/core/anchor-id.js'
-import { BINDING_FILE } from '../../src/core/contract.js'
-import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
+import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
+import { anchorHeader, anchorId } from '../../src/com/anchor-id.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
+import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 
 const ASID = 'as-dsh-hub'
 

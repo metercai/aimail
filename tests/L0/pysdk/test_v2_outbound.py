@@ -5,7 +5,7 @@ The fact these cases are built on: a reply to OUR reply carries our own outbound
 Message-ID as ``references[0]``, so without an alias the thread root — and therefore the
 host session — changes on every round trip.
 """
-from aimail_contract import BINDING_FILE
+from aimail.com.aimail_contract import BINDING_FILE
 import json
 import sys
 from pathlib import Path
@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python/aimail"))
 
-from v2 import outbound  # noqa: E402
-from v2 import thread  # noqa: E402
+from aimail.com.v2 import outbound  # noqa: E402
+from aimail.com.v2 import thread  # noqa: E402
 
 
 def _binding(home: Path, addr: str = "agent@test.local") -> dict:
@@ -187,7 +187,7 @@ def test_the_send_path_alias_is_the_kernels_now():
     `a_reply_reads_its_thread_persona_and_answers_from_it`), and the store's own contract by the
     cases above, which exercise `v2.outbound` directly.
     """
-    tools = pytest.importorskip("aimail_tools")
+    tools = pytest.importorskip("aimail.tools.aimail_tools")
     assert not hasattr(tools, "_record_outbound_alias")
     assert not hasattr(tools, "_build_message_id")
     assert not hasattr(tools, "_store_message_meta")

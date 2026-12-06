@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, "python/aimail")
 
-import aimail_base as base  # noqa: E402
+from aimail.com import aimail_base as base  # noqa: E402
 
 SID = "shared_addr_abc123"
 ADDR = "boardpy@mail.example.test"

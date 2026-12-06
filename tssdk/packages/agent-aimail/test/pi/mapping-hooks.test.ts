@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { decideMapping } from '../../src/core/mapping'
-import { piHooks, type PiConversation } from '../../src/pi/mapping-hooks'
+import { decideMapping } from '../../src/com/mapping'
+import { piHooks, type PiConversation } from '../../src/hosts/pi/mapping-hooks'
 
 const facts = (over: Record<string, unknown> = {}) => ({
   address: 'pi@test.local',

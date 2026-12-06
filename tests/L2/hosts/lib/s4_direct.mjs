@@ -21,7 +21,7 @@ try {
     }
   }
 } catch (e) { console.error("no-binding: " + e) }
-const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/core/tool-registry.js").href)
+const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
 if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path

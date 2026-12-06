@@ -33,7 +33,7 @@ describe('openclaw-aimail entry smoke', () => {
     // are gone: the flag now only produces a warning line. Asserting 0/0 is what keeps the endpoint
     // and the mailbox-creating command surface from creeping back in.
     process.env.AIMAIL_TRANSPORT = 'push'
-      const mod = (await import('../../src/openclaw/index.js')) as {
+      const mod = (await import('../../src/hosts/openclaw/index.js')) as {
       default?: { register?: (api: unknown) => void }
     }
     const entry = mod.default

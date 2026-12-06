@@ -19,7 +19,7 @@ try:
 except Exception as _stage_error:  # noqa: BLE001 — a staging problem must not fail unrelated suites
     print(f"[conftest] core staging skipped: {_stage_error}")
 sys.path.pop(0)
-for _d in ("python/aimail", os.path.join("python/aimail", "hermes"), os.path.join("python/aimail", "deer-flow")):
+for _d in ("python",):
     _p = os.path.join(_REPO, _d)
     if _p not in sys.path:
         sys.path.insert(0, _p)

@@ -20,9 +20,9 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { SseStream } from '../../src/core/gateway.js'
-import { startPolling } from '../../src/core/address-code.js'
-import type { RequestClient } from '../../src/core/address-code.js'
+import { SseStream } from '../../src/com/gateway.js'
+import { startPolling } from '../../src/com/address-code.js'
+import type { RequestClient } from '../../src/com/address-code.js'
 import {
   PULL_HOLD_MAX_MS,
   PULL_HTTP_TIMEOUT_MS,
@@ -36,7 +36,7 @@ import {
   pullDecideNextMode,
   type PullBatch,
   type StreamRoundResult,
-} from '../../src/core/pull-contract.js'
+} from '../../src/com/pull-contract.js'
 
 // Repo root = 5 levels above test/core (…/tssdk/packages/<pkg>/test/core).
 function repoRoot(): string {

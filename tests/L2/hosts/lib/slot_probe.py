@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 import urllib.error
 import urllib.request
 
@@ -91,7 +92,8 @@ def main() -> int:
                 for e, w in pairs
             )
     try:
-        from aimail_base import compute_api_signature  # the same signer the SDK uses
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "python"))
+        from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
 
         headers.update(compute_api_signature(api_key, "GET", STREAM_PATH, b"") or {})
     except Exception as e:  # noqa: BLE001

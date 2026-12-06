@@ -10,8 +10,8 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { AGENT_TOOL_DEFS } from '../../src/core/index.js'
-import { buildPiTools } from '../../src/pi/tools.js'
+import { AGENT_TOOL_DEFS } from '../../src/com/index.js'
+import { buildPiTools } from '../../src/hosts/pi/tools.js'
 
 const pkgDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 

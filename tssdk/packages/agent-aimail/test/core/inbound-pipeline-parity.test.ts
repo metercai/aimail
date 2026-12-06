@@ -25,7 +25,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const SRC = join(__dirname, '..', '..', 'src')
+const SRC = join(__dirname, '..', '..', 'src', 'hosts')
 
 function read(rel: string): string {
   return readFileSync(join(SRC, rel), 'utf8')

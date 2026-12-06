@@ -54,9 +54,9 @@ for _p in reversed(_REPO_DIRS):
         sys.path.remove(_p)
     sys.path.insert(0, _p)
 
-import aimail_base as ab
-import aimail_board as B
-import aimail_tools as T
+from aimail.com import aimail_base as ab
+from aimail.tools import aimail_board as B
+from aimail.tools import aimail_tools as T
 
 
 REPO = _REPO

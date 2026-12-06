@@ -11,7 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-aimail-route.workspace = true
 aimail-contract.workspace = true
 aimail-transport.workspace = true
 aimail-types.workspace = true

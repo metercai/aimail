@@ -181,10 +181,10 @@ fi
 # Core runtime modules: strict (no unused/undefined). Deploy-time patch
 # v2 runtime modules: strict (no unused/undefined). The whole v1 push/CLI surface (hermes adapter,
 # install.py, sdk_ops.py, deer-flow adapter, hosts registry) was retired on 2026-11-25.
-python3 -m pyflakes python/aimail/aimail_base.py python/aimail/aimail_board.py python/aimail/aimail_tools.py \
-  python/aimail/aimail_mcp_server.py python/aimail/aimail_agent.py python/aimail/aimail_contract.py \
-  python/aimail/_ffi.py \
-  python/aimail/v2/*.py python/aimail/hermes_plugin/*.py python/aimail/deerflow_plugin/*.py 2>/dev/null \
+python3 -m pyflakes python/aimail/com/aimail_base.py python/aimail/tools/aimail_board.py python/aimail/tools/aimail_tools.py \
+  python/aimail/tools/aimail_mcp_server.py python/aimail/tools/aimail_agent.py python/aimail/com/aimail_contract.py \
+  python/aimail/com/_ffi.py \
+  python/aimail/com/v2/*.py python/aimail/hosts/hermes_plugin/*.py python/aimail/hosts/deerflow_plugin/*.py 2>/dev/null \
   || { echo "[L0] FAIL: pyflakes (core)"; exit 1; }
 for f in $(find python/aimail -name '*.py' -not -path '*__pycache__*'); do
   python3 -m py_compile "$f" || { echo "[L0] FAIL: py_compile $f"; exit 1; }
@@ -206,7 +206,7 @@ echo "[L0] pytest scope: all $(ls tests/L0/pysdk/test_*.py | wc -l) suite(s) blo
 _par=""
 python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto"
 [ -n "$_par" ] || echo "[L0] pytest-xdist not installed — running serially (slower, same verdict)"
-python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
+PYTHONPATH="$PWD/python${PYTHONPATH:+:$PYTHONPATH}" python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
 _pytest_rc=${PIPESTATUS[0]}
 [ "$_pytest_rc" -eq 0 ] || { echo "[L0] FAIL: pytest rc=$_pytest_rc"; exit 1; }
 

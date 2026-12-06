@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as os from 'node:os'
-import { deriveAgentSystemId } from '../../src/core/agent-system-id.js'
+import { deriveAgentSystemId } from '../../src/com/agent-system-id.js'
 
 describe('AgentSystemId derivation', () => {
   it('is stable for the same home and hardware', () => {
@@ -34,7 +34,7 @@ describe('AgentSystemId host-home resolver', () => {
       getAgentSystemId,
       setAgentHomeResolver,
       resetAgentSystemIdForTests,
-    } = await import('../../src/core/agent-system-id.js')
+    } = await import('../../src/com/agent-system-id.js')
     const prevFp = process.env.AIMAIL_HARDWARE_FINGERPRINT
     const prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
     const prevHome = process.env.AIMAIL_AGENT_HOME

@@ -438,56 +438,29 @@ impl Router for LocalRouter {
         // session is not rewritten by a delivery that did not follow the thread edge (the TS shared
         // router has the same shape).
         if let Some(direct) = direct_edge(&address_dir_of(&path), &envelope.payload) {
-            let decision = aimail_route::decide(&aimail_route::RouteInput {
-                has_binding: true,
-                paused: false,
-                has_anchor: !self.service.anchor.is_empty(),
-                current_anchor: self.service.anchor.clone(),
-                direct: Some(direct),
-                edge: match store.read_thread_edge(&root) {
-                    // The recorded edge is what says the thread was anchored elsewhere: reading it and
-                    // hardcoding EdgeState::None are the difference between a re-rank and a silent one
-                    // (measured 2026-12-04: S8 saw no `anchor-moved` marker on any host).
-                    None => aimail_route::EdgeState::None,
-                    Some(edge) if edge.anchor.is_empty() || edge.anchor == self.service.anchor => {
-                        aimail_route::EdgeState::Followup {
-                            session_id: edge.session_id,
-                        }
-                    }
-                    Some(edge) => aimail_route::EdgeState::AnchorMoved {
-                        session_id: edge.session_id,
-                        from_anchor: edge.anchor,
-                    },
-                },
-                session_alive: None,
-            });
-            match decision {
-                aimail_route::RouteDecision::Direct { session_id } => {
-                    return Ok(DeliveryRoute {
-                        address: want,
-                        binding_path: path.to_string_lossy().to_string(),
-                        thread_root: root,
-                        session_id,
-                        resolution: "direct",
-                        moved_from: None,
-                        moved_from_edge: None,
-                    });
-                }
-                aimail_route::RouteDecision::New {
-                    abandoned_anchor: Some(from),
-                } => {
-                    return Ok(DeliveryRoute {
-                        address: want,
-                        binding_path: path.to_string_lossy().to_string(),
-                        thread_root: root,
-                        session_id: fresh_session(),
-                        resolution: "anchor-moved",
-                        moved_from: Some(from),
-                        moved_from_edge: Some("direct"),
-                    });
-                }
-                _ => {}
+            let foreign = !direct.anchor.is_empty()
+                && !self.service.anchor.is_empty()
+                && direct.anchor != self.service.anchor;
+            if foreign {
+                return Ok(DeliveryRoute {
+                    address: want,
+                    binding_path: path.to_string_lossy().to_string(),
+                    thread_root: root,
+                    session_id: fresh_session(),
+                    resolution: "anchor-moved",
+                    moved_from: Some(direct.anchor.clone()),
+                    moved_from_edge: Some("direct"),
+                });
             }
+            return Ok(DeliveryRoute {
+                address: want,
+                binding_path: path.to_string_lossy().to_string(),
+                thread_root: root,
+                session_id: direct.session_id.clone(),
+                resolution: "direct",
+                moved_from: None,
+                moved_from_edge: None,
+            });
         }
         let choice = store.resolve_thread(&root, &self.service.anchor, fresh_session);
         let (resolution, moved_from) = match choice.resolution {
@@ -518,6 +491,13 @@ fn address_dir_of(binding_path: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// The E1 fact: the session that sent the mail this one answers.
+#[derive(Debug, Clone)]
+pub struct DirectEdge {
+    pub session_id: String,
+    pub anchor: String,
+}
+
+/// The E1 fact: the session that sent the mail this one answers.
 ///
 /// Read from the local record of the parent message — `direction=outbound` plus the session (and the
 /// anchor) it was stamped with when it was sent. Both shipped SDKs answer this from the same file;
@@ -526,7 +506,7 @@ fn address_dir_of(binding_path: &std::path::Path) -> std::path::PathBuf {
 /// The parent id comes from the payload's `in_reply_to`, else the last `references` entry. Headers
 /// are not consulted here because by this point the payload has been through the gateway, which
 /// copies both fields into it.
-fn direct_edge(address_dir: &std::path::Path, payload: &Value) -> Option<aimail_route::DirectEdge> {
+fn direct_edge(address_dir: &std::path::Path, payload: &Value) -> Option<DirectEdge> {
     let parent = aimail_preprocess::headers::parent_message_id(payload, &Value::Null);
     if parent.is_empty() {
         return None;
@@ -544,7 +524,7 @@ fn direct_edge(address_dir: &std::path::Path, payload: &Value) -> Option<aimail_
     if session_id.is_empty() {
         return None;
     }
-    Some(aimail_route::DirectEdge {
+    Some(DirectEdge {
         session_id,
         anchor: meta
             .get("workspace_path")

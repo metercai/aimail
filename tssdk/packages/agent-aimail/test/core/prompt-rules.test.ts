@@ -15,9 +15,9 @@ import { beforeAll, beforeEach, afterAll, describe, it, expect, vi } from 'vites
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { readPromptRules, promptRuleMatches } from '../../src/core/preprocess.js'
-import { cleanAddr } from '../../src/core/config.js'
-import type { AgentConfig, InboundPayload } from '../../src/core/types.js'
+import { readPromptRules, promptRuleMatches } from '../../src/com/preprocess.js'
+import { cleanAddr } from '../../src/com/config.js'
+import type { AgentConfig, InboundPayload } from '../../src/com/types.js'
 
 const SYSTEM_ID = 'system-test'
 const AGENT_EMAIL = 'agent1@token.tm'

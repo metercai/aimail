@@ -13,7 +13,7 @@ const TMP = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-mail-test-'))
 process.env.AIMAIL_HOME = TMP
 // import AFTER env is set (AIMAIL_HOME() is a lazy getter)
 const { resolveBySessionId, resolveByEmail, resolveByRecipient, resolveCtx } =
-  await import('../../src/mail/index.js')
+  await import('../../src/tools/mail/index.js')
 
 const SYSTEM = 'system-test'
 const AGENT = 'alice@token.tm'

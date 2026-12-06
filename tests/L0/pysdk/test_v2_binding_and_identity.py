@@ -10,9 +10,9 @@ import os
 
 import pytest
 
-import aimail_base as base
-from v2 import agent_system_id as asid_mod
-from v2 import binding as binding_mod
+from aimail.com import aimail_base as base
+from aimail.com.v2 import agent_system_id as asid_mod
+from aimail.com.v2 import binding as binding_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
 
 
@@ -183,8 +183,8 @@ def test_skip_and_accepted_result_shapes():
 def test_single_address_host_refuses_second_bind_without_spending_the_code(tmp_path, monkeypatch):
     """§11.2/C1: refusal is LOCAL and happens BEFORE the activation call."""
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    import aimail_tools as tools
-    import aimail_base as base_mod
+    from aimail.tools import aimail_tools as tools
+    from aimail.com import aimail_base as base_mod
 
     base_mod.save_agent_config("first", _cfg(email="first@test.local",
                                              agent_system_id="asid_self"), "system-1")

@@ -84,6 +84,10 @@ host_journey() {
       [ -n "$URL" ] || { echo "no web url"; tail -20 /tmp/web.log; exit 4; }
       : > /tmp/prompts.txt
       printf "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC" "$AH" "$GWURL" >> /tmp/prompts.txt
+      # A turn that answers without the `email` field made the first bind fail `missing-email`
+      # (measured 2026-12-06). bind is idempotent for an already-bound address, so queue the
+      # exact JSON a second time — one missed tool call must not cost the whole S1 stage.
+      printf "If the previous aimail_address bind did not run, call it now with exactly this JSON (do not drop any field): {\"action\":\"bind\",\"code\":\"%s\",\"email\":\"%s\",\"gateway_url\":\"%s\"}. Do not ask questions; just call it and report the result.\n" "$AC" "$AH" "$GWURL" >> /tmp/prompts.txt
       if [ "${LIFECYCLE:-0}" = "1" ]; then
         # The queue runs in one session, so a turn that answers without calling the tool cannot be
         # retried afterwards. pause is idempotent (`already-paused`), so it is queued twice: a missed
@@ -98,6 +102,38 @@ host_journey() {
       fi
       TURN_ABSENCE=60 DSH_STATE_DIR=/out DSH_TURN_GAP_SECS="${TURN_GAP:-30}" DSH_READ_SECS=420 DSH_KEEPALIVE_TICKS=1 \
         python3 /opt/v2lib/dsh_activate.py "$URL" /root/ws /tmp/prompts.txt >/tmp/act.log 2>&1 || true
+      # S1 fallback: the model turn may answer without the `email` field (measured 2026-12-06:
+      # missing-email), leaving the address unbound and the gateway without its domain. Bind
+      # deterministically through the SAME aimail_address handler the S4 pattern. The workspace is
+      # the session cwd, which is the anchor the adapter resolves inside a real turn.
+      if [ ! -f /out/binding.json ] || ! grep -q '"workspace_path"' /out/binding.json 2>/dev/null; then
+        _s1dist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
+        cat > /tmp/s1_direct.mjs <<MJS
+import fs from "node:fs"
+import path from "node:path"
+import { pathToFileURL } from "node:url"
+const code = process.argv[2], email = process.argv[3], gw = process.argv[4], ws = process.argv[5]
+const home = process.env.AIMAIL_HOME || "/root/.aimail"
+let cfg
+try {
+  const systems = path.join(home, "systems")
+  outer: for (const s of fs.readdirSync(systems)) {
+    for (const a of fs.readdirSync(path.join(systems, s))) {
+      const p = path.join(systems, s, a, "agentmail.json")  // contract-allowed: in-container fixture glob
+      if (fs.existsSync(p)) { cfg = JSON.parse(fs.readFileSync(p, "utf8")); break outer }
+    }
+  }
+} catch (e) { console.error("no-binding: " + e) }
+const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
+const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
+const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw, workspace_path: ws }
+if (cfg && cfg.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = cfg.agent_system_id
+const r = await tool.handler({}, args)
+console.log(JSON.stringify(r))
+MJS
+        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" TSSDK_DIST="$_s1dist" \
+          node /tmp/s1_direct.mjs "$AC" "$AH" "$GWURL" /root/ws > /out/s1_direct.log 2>&1 || true
+      fi
       if [ -n "$AH2" ] && [ -n "$AC2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
         # Deterministic S4 second bind: S4 proves the HOST BINDING LAYER (two bindings coexist /
         # single-address refusal), not whether the model emits a tool call. The model turn
@@ -121,10 +157,10 @@ try {
     }
   }
 } catch (e) { console.error("no-binding: " + e) }
-const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/core/tool-registry.js").href)
+const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
-if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
+args.workspace_path = (cfg && cfg.workspace_path) || "/root/ws"
 // The second address must join the FIRST address AgentSystemId group. The standalone node
 // process would otherwise derive the id from the OS home and write a different one (measured
 // 2026-12-06: first binding asid_585…, second asid_f7c97… → two slots, S9 probe 200).

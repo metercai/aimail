@@ -41,7 +41,7 @@ describe('openclaw-aimail B3 hooks wiring in register()', () => {
       agents: { defaults: { sessionStore: { agentId: 'main' } } },
     }), { mode: 0o600 })
 
-    const mod = (await import('../../src/openclaw/index.js')) as {
+    const mod = (await import('../../src/hosts/openclaw/index.js')) as {
       default?: { register?: (api: unknown) => void }
     }
     const api = {
@@ -66,7 +66,7 @@ describe('openclaw-aimail B3 hooks wiring in register()', () => {
       hooks: { enabled: true, token: 'existing-' + 'x'.repeat(40) },
       agents: { defaults: { sessionStore: { agentId: 'main' } } },
     }), { mode: 0o600 })
-    let mod = (await import('../../src/openclaw/index.js')) as {
+    let mod = (await import('../../src/hosts/openclaw/index.js')) as {
       default?: { register?: (api: unknown) => void }
     }
     mod.default!.register!({ registerTool: () => 1, registerHttpRoute() {}, registerCommand() {} })
@@ -80,7 +80,7 @@ describe('openclaw-aimail B3 hooks wiring in register()', () => {
       hooks: { enabled: false, token: 'admin-' + 'y'.repeat(40) },
       agents: { defaults: { sessionStore: { agentId: 'main' } } },
     }), { mode: 0o600 })
-    mod = (await import('../../src/openclaw/index.js')) as {
+    mod = (await import('../../src/hosts/openclaw/index.js')) as {
       default?: { register?: (api: unknown) => void }
     }
     mod.default!.register!({ registerTool: () => 1, registerHttpRoute() {}, registerCommand() {} })

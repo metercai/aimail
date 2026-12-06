@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
+import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 import {
   AGENT_TOOL_NAMES,
   agentTools,
@@ -21,9 +21,9 @@ import {
   installActivationSkill,
   ACTIVATION_SKILL_NAME,
   startAgentLevel,
-} from '../../src/core/agent-level.js'
-import { AGENT_TOOL_DEFS } from '../../src/core/tool-registry.js'
-import { AGENT_SKILL_NAME, BINDING_FILE } from '../../src/core/contract.js'
+} from '../../src/tools/agent-level.js'
+import { AGENT_TOOL_DEFS } from '../../src/tools/tool-registry.js'
+import { AGENT_SKILL_NAME, BINDING_FILE } from '../../src/com/contract.js'
 
 const PKG = path.resolve(__dirname, '..', '..')
 const RESOURCE_SKILL = path.join(PKG, 'resources', 'skills', 'SKILL.md')

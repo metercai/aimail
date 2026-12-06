@@ -118,7 +118,7 @@ TOML
   fi
   local i
   for i in $(seq 1 120); do
-    curl -fsS "http://127.0.0.1:$http/health" >/dev/null 2>&1 && break
+    curl -fsS --max-time 2 --retry 3 --retry-connrefused "http://127.0.0.1:$http/health" >/dev/null 2>&1 && break
     sleep 0.5
   done
   curl -fsS "http://127.0.0.1:$http/health" >/dev/null || { echo "GAP: gateway did not come up (see $work/gateway.log)"; return 2; }

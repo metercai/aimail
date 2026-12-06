@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from v2 import thread
+from aimail.com.v2 import thread
 
 REPO = Path(__file__).resolve().parents[3]
 VECTORS = json.loads((REPO / "tests/L0/contract/c8-thread-vectors.json").read_text())

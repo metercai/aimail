@@ -13,7 +13,7 @@ import { beforeAll, beforeEach, afterAll, describe, it, expect } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { readOpenclawConfig, resolveAgentWorkspaceDir, resolveOpenclawSkillRoots } from '../../src/openclaw/skills.js'
+import { readOpenclawConfig, resolveAgentWorkspaceDir, resolveOpenclawSkillRoots } from '../../src/hosts/openclaw/skills.js'
 
 let home: string
 const saved = { HOME: '', OPENCLAW_STATE_DIR: '', OPENCLAW_CONFIG_PATH: '' } as Record<string, string | undefined>

@@ -22,7 +22,7 @@ import {
   isRefusedByGateway,
   refuseBindingAfterGatewayRejection,
   resetGatewayRejections,
-} from '../../src/core/binding-provenance.js'
+} from '../../src/com/binding-provenance.js'
 
 const ACTIVATED = {
   email: 'agent@example.com',

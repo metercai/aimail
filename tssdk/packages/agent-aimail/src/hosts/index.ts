@@ -11,4 +11,4 @@ export { detectHost, detectHostsPresent } from './detect.js'
 export { activateHost, type ActivationResult } from './activate.js'
 
 // Core API re-export (same surface as 'agent-aimail/core').
-export * from '../core/index.js'
+export * from '../com/index.js'

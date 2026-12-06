@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
-import { boardInviteFrom } from '../../src/core/board.js'
+import { boardInviteFrom } from '../../src/tools/board.js'
 
 const sha20 = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex').slice(0, 20)
 

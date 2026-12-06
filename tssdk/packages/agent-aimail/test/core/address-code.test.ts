@@ -21,10 +21,10 @@ import {
   activateAddressCodePersist,
   startPolling,
   type RequestClient,
-} from '../../src/core/address-code.js'
+} from '../../src/com/address-code.js'
 import { mailPoll, scripted, statsOf } from '../helpers/scripted.js'
-import type { GatewayResponse } from '../../src/core/types.js'
-import { BINDING_FILE } from '../../src/core/contract.js'
+import type { GatewayResponse } from '../../src/com/types.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
 
 class MockClient implements RequestClient {
   baseUrl = 'http://127.0.0.1:38080'

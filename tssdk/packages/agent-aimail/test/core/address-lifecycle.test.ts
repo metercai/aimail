@@ -20,10 +20,10 @@ import { promises as fs } from 'node:fs'
 import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { aimailAddressTool } from '../../src/core/tools.js'
-import { setProfileDirResolver, BINDING_ARCHIVED_SUFFIX } from '../../src/core/address-code.js'
-import { onBindingCreated } from '../../src/core/binding-hooks.js'
-import { POINTER_FILE, BINDING_FILE } from '../../src/core/contract.js'
+import { aimailAddressTool } from '../../src/tools/tools.js'
+import { setProfileDirResolver, BINDING_ARCHIVED_SUFFIX } from '../../src/com/address-code.js'
+import { onBindingCreated } from '../../src/com/binding-hooks.js'
+import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
 
 const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
@@ -427,7 +427,7 @@ describe('aimailAddress — unbind', () => {
         system_id: SID, api_key: 'rk-foreign', agent_id: 'impostor',
       }
       await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
-      const { archiveBinding } = await import('../../src/core/address-code.js')
+      const { archiveBinding } = await import('../../src/com/address-code.js')
       const r = await archiveBinding(bp, ADDR)
       expect(r.success).toBe(false)
       expect(r.reason).toBe('email-mismatch')

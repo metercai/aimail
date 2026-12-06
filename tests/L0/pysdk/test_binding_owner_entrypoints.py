@@ -25,8 +25,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "python/aimail"))
 
-import aimail_base as ab  # noqa: E402
-from aimail_contract import BINDING_FILE  # noqa: E402
+from aimail.com import aimail_base as ab  # noqa: E402
+from aimail.com.aimail_contract import BINDING_FILE  # noqa: E402
 
 SID = "system-test0001"
 

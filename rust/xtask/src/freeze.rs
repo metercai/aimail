@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 42] = [
+const FFI_EXPORTS: [&str; 41] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -313,7 +313,6 @@ const FFI_EXPORTS: [&str; 42] = [
     "pointer_read",
     "pointer_write_json",
     "preprocess_enrich",
-    "route_decide",
     "scan_agent_scope_bindings",
     "search_index_row",
     "search_mail_json",

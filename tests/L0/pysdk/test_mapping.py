@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "python"))
 
-from aimail.v2.mapping import decide_mapping  # noqa: E402
+from aimail.com.v2.mapping import decide_mapping  # noqa: E402
 
 
 class Hooks:

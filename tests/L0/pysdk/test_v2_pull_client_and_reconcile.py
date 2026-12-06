@@ -10,11 +10,11 @@ import json
 
 import pytest
 
-import aimail_base as base
-import aimail_tools as tools
-from v2 import binding as binding_mod
-from v2 import pull_client as pull_client_mod
-from v2 import system_pull as system_pull_mod
+from aimail.com import aimail_base as base
+from aimail.tools import aimail_tools as tools
+from aimail.com.v2 import binding as binding_mod
+from aimail.com.v2 import pull_client as pull_client_mod
+from aimail.com.v2 import system_pull as system_pull_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
 
 ASID = "asid_0123456789abcdef0123456789abcdef"
@@ -82,7 +82,8 @@ def _service_for(batches):
             {"id": d["id"], "email": d["email"], "headers": d.get("headers", {}),
              "body": batch.get("body", {})}
             for d in batch.get("deliveries", [])]})
-    import _ffi, json as _json
+    from aimail.com import _ffi
+    import json as _json
     return _ffi.PullService.scripted(_json.dumps({
         "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "api_key": "", "identity": "a@test.local",
         "mode": "poll", "interval_ms": 1,

@@ -17,7 +17,7 @@ import {
   searchLocalMail,
   indexSnapshotRecord,
   type IndexRecord,
-} from '../../src/core/search.js'
+} from '../../src/com/search.js'
 
 const EMAIL = 'agent1@token.tm'
 

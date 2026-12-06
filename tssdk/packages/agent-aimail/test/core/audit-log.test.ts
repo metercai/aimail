@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { aimailLogPath, hostLog, levelAllows, logAimailEvent, logLevel } from '../../src/core/log.js'
+import { aimailLogPath, hostLog, levelAllows, logAimailEvent, logLevel } from '../../src/com/log.js'
 
 let home: string
 let prevHome: string | undefined

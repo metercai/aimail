@@ -400,72 +400,6 @@ fn archived_binding_path(path: &str, suffix: &str) -> String {
         .to_string()
 }
 
-/// The routing decision for one delivery, as `(decision, marker, reason)`.
-///
-/// `session_alive` is three-valued on purpose (`None` = the host could not tell), which is why it is
-/// passed as `Option<bool>` rather than a bool with a sentinel.
-#[pyfunction]
-/// `current_anchor` and the `direct_*` pair are the E1 fact (a reply to one of this mailbox's own
-/// mails): `direct_session` is the session that sent the parent, `direct_anchor` the workspace it
-/// belonged to. Omitting them asks the pre-E1 question, which is what a caller that has no local
-/// record of the parent should ask.
-#[pyo3(signature = (has_binding, paused, has_anchor, edge_kind, edge_session, edge_from, session_alive, current_anchor=None, direct_session=None, direct_anchor=None))]
-fn route_decide(
-    has_binding: bool,
-    paused: bool,
-    has_anchor: bool,
-    edge_kind: &str,
-    edge_session: Option<String>,
-    edge_from: Option<String>,
-    session_alive: Option<bool>,
-    current_anchor: Option<String>,
-    direct_session: Option<String>,
-    direct_anchor: Option<String>,
-) -> String {
-    let edge = match (edge_kind, edge_session, edge_from) {
-        ("followup", Some(session), _) => aimail_route::EdgeState::Followup {
-            session_id: session,
-        },
-        ("anchor-moved", Some(session), Some(from)) => aimail_route::EdgeState::AnchorMoved {
-            session_id: session,
-            from_anchor: from,
-        },
-        _ => aimail_route::EdgeState::None,
-    };
-    let direct = match direct_session {
-        Some(session_id) if !session_id.is_empty() => Some(aimail_route::DirectEdge {
-            session_id,
-            anchor: direct_anchor.unwrap_or_default(),
-        }),
-        _ => None,
-    };
-    let decision = aimail_route::decide(&aimail_route::RouteInput {
-        has_binding,
-        paused,
-        has_anchor,
-        current_anchor: current_anchor.unwrap_or_default(),
-        direct,
-        edge,
-        session_alive,
-    });
-    let kind = match decision {
-        aimail_route::RouteDecision::New { .. } => "new",
-        aimail_route::RouteDecision::Followup { .. } => "followup",
-        aimail_route::RouteDecision::Direct { .. } => "direct",
-        aimail_route::RouteDecision::Gone { .. } => "gone",
-        aimail_route::RouteDecision::Refused { .. } => "refused",
-    };
-    format!(
-        "{{\"decision\":\"{kind}\",\"marker\":{},\"reason\":{}}}",
-        opt_json(decision.marker().map(str::to_string)),
-        opt_json(
-            decision
-                .reason()
-                .map(|reason| format!("{reason:?}").to_lowercase())
-        ),
-    )
-}
-
 /// The C16/C17 evidence line, when the case has one.
 ///
 /// The lines are built by `aimail-route` from explicit strings rather than from a decision value:
@@ -481,26 +415,28 @@ fn evidence_line(
     rehang: Option<&str>,
 ) -> Option<String> {
     match kind {
-        "anchor-moved" => Some(aimail_route::anchor_moved_line(
-            aimail_route::EdgeKind::Thread,
-            previous.unwrap_or(""),
-            current_anchor,
-            thread,
+        "anchor-moved" => Some(format!(
+            "[aimail-route] anchor-moved edge={} from={} to={} thread={}",
+            "thread",
+            or_none(previous.unwrap_or("")),
+            or_none(current_anchor),
+            or_none(thread)
         )),
-        "session-gone" => Some(aimail_route::session_gone_line(
-            previous.unwrap_or(""),
-            rehang.unwrap_or(""),
-            thread,
+        "session-gone" => Some(format!(
+            "[aimail-route] session-gone previous={} rehang={} thread={}",
+            or_none(previous.unwrap_or("")),
+            or_none(rehang.unwrap_or("")),
+            or_none(thread)
         )),
         _ => None,
     }
 }
 
-/// `Some("x")` → `"\"x\""`, `None` → `null`, for the small JSON the routing entry returns.
-fn opt_json(value: Option<String>) -> String {
-    match value {
-        Some(text) => format!("\"{}\"", text.replace('"', "\\\"")),
-        None => "null".to_string(),
+fn or_none(value: &str) -> &str {
+    if value.is_empty() {
+        "(none)"
+    } else {
+        value
     }
 }
 
@@ -601,7 +537,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(search_mail_json, m)?)?;
     m.add_function(wrap_pyfunction!(attachment_save_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
-    m.add_function(wrap_pyfunction!(route_decide, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
     m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;

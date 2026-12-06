@@ -9,15 +9,15 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 const processInboundMail = vi.fn(async () => null)
-vi.mock('../../src/core/preprocess.js', () => ({
+vi.mock('../../src/com/preprocess.js', () => ({
   processInboundMail: (...args: unknown[]) => processInboundMail(...args),
 }))
 
-import { fireBindingCreated } from '../../src/core/binding-hooks.js'
-import { saveAgentConfig } from '../../src/core/config.js'
-import { startAgentLevel } from '../../src/core/agent-level.js'
-import { resetAgentSystemIdForTests } from '../../src/core/agent-system-id.js'
-import type { AgentConfig } from '../../src/core/types.js'
+import { fireBindingCreated } from '../../src/com/binding-hooks.js'
+import { saveAgentConfig } from '../../src/com/config.js'
+import { startAgentLevel } from '../../src/tools/agent-level.js'
+import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import type { AgentConfig } from '../../src/com/types.js'
 
 let tmp: string
 let prevHome: string | undefined
