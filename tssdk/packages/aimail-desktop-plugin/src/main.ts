@@ -15,8 +15,8 @@
  *    acks after the callback returns, so every refusal here throws instead of
  *    resolving, and the mail stays pending for the next round.
  */
-import { GatewayClient, startSystemPull, type SystemPullHandle } from 'agent-aimail/core'
-import type { GatewayFetchImpl } from 'agent-aimail/core'
+import { GatewayClient, startSystemPull, type SystemPullHandle } from 'agent-aimail/com'
+import type { GatewayFetchImpl } from 'agent-aimail/com'
 import {
   createDesktopDelivery,
   createDesktopInbox,
@@ -150,7 +150,7 @@ async function startInbox(ctx: { log: (msg: string) => void }): Promise<void> {
     intervalMs: (config.intervalSeconds ?? 30) * 1000,
     log: (line) => ctx.log(line),
     onEmail: async (mail) => {
-      const outcome = await inbox.deliver({ body: mail.body, headers: mail.headers })
+      const outcome = await inbox.deliver({ body: mail.payload })
       if (!outcome.ok) {
         // Throwing is the only "do not ack" the pull loop understands.
         throw new Error(`${outcome.reason} (delivery ${mail.id} for ${mail.email})`)
