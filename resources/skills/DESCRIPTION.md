@@ -1,3 +1,3 @@
 ---
-description: "Handles inbound email processing. Also sends outbound emails for: reporting deliverables, project status updates, requesting decisions/approvals, or A2A collaboration (agent-to-agent via email addresses)."
+description: "Handles inbound email processing and sends outbound email for deliverables, status updates, decisions/approvals and A2A collaboration; drives the shared AIMail board (goal, tasks, heartbeat, members/roles); activates, calibrates and manages the lifecycle of an AIMail address."
 ---
