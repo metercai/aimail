@@ -63,6 +63,34 @@ def mode_of(path: Path) -> int:
     return path.stat().st_mode & 0o777
 
 
+def build_py_core() -> None:
+    """Build aimail/_core into the pysdk checkout so `import aimail` resolves its native half.
+
+    CI has no installed SDK, and this gate is exactly the one that compares the two *writers*,
+    so the Python side has to come from this repo's sources. `maturin build` is used rather than
+    `develop` because the runner has no virtualenv to install into; the built extension is copied
+    out of the wheel into pysdk/aimail/.
+    """
+    import shutil, zipfile
+    if shutil.which("maturin") is None:
+        print("[binding-bytes] maturin not on PATH; using the installed aimail._core")
+        return
+    print("[binding-bytes] building the python core once (maturin build)")
+    out = REPO / "dist"
+    subprocess.run(
+        ["maturin", "build", "--release", "-m", "rust/bindings/aimail-py/Cargo.toml", "-o", str(out)],
+        cwd=REPO, check=True, capture_output=True, text=True,
+    )
+    whl = max(out.glob("agent_aimail-*.whl"), key=lambda q: q.stat().st_mtime)
+    with zipfile.ZipFile(whl) as z:
+        for name in z.namelist():
+            if name.startswith("aimail/_core."):
+                dest = REPO / "pysdk" / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(z.read(name))
+                print(f"[binding-bytes] installed {name} -> {dest}")
+
+
 def build_rust() -> None:
     print("[binding-bytes] building the rust example once")
     subprocess.run(
@@ -93,13 +121,14 @@ def main() -> int:
     rs_home = root / "rs-home"
     py_home.mkdir()
     rs_home.mkdir()
+    build_py_core()
     build_rust()
 
     print(f"[binding-bytes] work tree: {root}")
 
     # ── 1. the Python writer (the shipped one) ────────────────────────────────────────────────
     os.environ["AIMAIL_HOME"] = str(py_home)
-    sys.path.insert(0, str(REPO / "python"))
+    sys.path.insert(0, str(REPO / "pysdk"))
     from aimail.com import aimail_base  # noqa: PLC0415 — after AIMAIL_HOME is set
 
     py_path = aimail_base.save_agent_config("l2dsh", dict(BINDING), "system-1")
