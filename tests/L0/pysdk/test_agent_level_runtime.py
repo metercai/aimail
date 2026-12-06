@@ -28,7 +28,7 @@ from aimail.com import aimail_base as base  # noqa: E402
 from aimail.com import aimail_contract as contract  # noqa: E402
 from aimail.tools.aimail_mcp_server import TOOLS  # noqa: E402
 
-REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "SKILL.md"
+REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "email" / "SKILL.md"
 SID = "shared_addr_abc123"
 ASID = "asid_agent_level_0001"  # ONE grouped pull entry: one stream per (AgentSystemId, gateway)
 ADDR = "agent.demo@example.test"

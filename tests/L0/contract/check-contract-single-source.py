@@ -100,11 +100,12 @@ WHITELIST_FILES = ((TS_CONTRACT, PY_CONTRACT, BASELINE_REL)
 ALLOW_MARKER = "contract-allowed:"    # Inline escape hatch (must include reason)
 
 # ── Rule (c): SKILL.md frontmatter (1 source of truth + the copy staged by each package's prepack) ────────
-SKILL_SOURCE = "resources/skills/SKILL.md"
+SKILL_SOURCE = "resources/skills/email/SKILL.md"
 SKILL_MATERIALIZED = (
     # 2026-10-22 Single package merge: originally 4 packages each staged a copy (generic core + 3 host adapters)
      # Converged to one copy within the agent-aimail single package.
-    "tssdk/packages/agent-aimail/resources/skills/SKILL.md",
+    "tssdk/packages/agent-aimail/resources/skills/email/SKILL.md",
+    "tssdk/packages/agent-aimail/resources/skills/board/SKILL.md",
 )
 
 # Manifest key → (TS constant name, Python constant name)

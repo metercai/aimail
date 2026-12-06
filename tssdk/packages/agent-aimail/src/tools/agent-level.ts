@@ -63,7 +63,7 @@ export async function installAgentSkill(
   opts: { subdir?: string } = {},
 ): Promise<InstallAgentSkillResult> {
   const subdir = opts.subdir ?? AGENT_SKILL_NAME
-  const src = path.join(packageResourcesRoot(), 'skills', 'SKILL.md')
+  const src = path.join(packageResourcesRoot(), 'skills', 'email', 'SKILL.md')
   const text = await fs.readFile(src, 'utf-8')
   const dest = path.join(skillsDir, subdir, 'SKILL.md')
   let same = false

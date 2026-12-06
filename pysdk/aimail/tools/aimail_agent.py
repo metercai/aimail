@@ -68,7 +68,7 @@ def agent_toolset() -> list:
 
 def _skill_source() -> Path:
     """Shipped skill file (wheel: <pkg>/resources; repo checkout: root resources)."""
-    return Path(_resources_release.resources_root()) / "skills" / "SKILL.md"
+    return Path(_resources_release.resources_root()) / "skills" / "email" / "SKILL.md"
 
 
 def install_agent_skill(skills_dir: str, subdir: str = "") -> dict:

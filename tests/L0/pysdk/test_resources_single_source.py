@@ -23,7 +23,7 @@ CANON = REPO / "resources"
 TARGETS = {
     "agent-aimail": REPO / "tssdk" / "packages" / "agent-aimail" / "resources",
 }
-EXPECTED_FILE_COUNT = 9  # 6 board role prompts + mail skill (2) + activation skill
+EXPECTED_FILE_COUNT = 10  # 6 board role prompts + mail skill (2) + board skill + activation skill
 
 
 def _fingerprint(d: Path) -> dict:
@@ -49,7 +49,7 @@ def test_canonical_source_exists_and_is_complete():
         f"Add/remove resources please sync this assertion with pyproject/check-tarball criteria: {sorted(fp)}")
     for sub in ("role_prompt",):
         assert (CANON / "board" / sub).is_dir(), f"True source missing board/{sub}/"
-    for f in ("SKILL.md", "DESCRIPTION.md"):
+    for f in ("email/SKILL.md", "board/SKILL.md", "DESCRIPTION.md"):
         assert (CANON / "skills" / f).is_file(), f"True source missing skills/{f}"
     assert (CANON / "skills" / "activation" / "SKILL.md").is_file(), "True source missing activation SKILL.md"
 
@@ -98,4 +98,4 @@ def test_sdk_reads_the_canonical_dir_in_a_checkout():
         f"In the repository checkout, resources_root()={root} should point to the true source {CANON.resolve()}")
     for d in (R.resources_board_dir(), R.resources_skills_dir()):
         assert Path(d).is_dir(), f"{d} does not exist (SDK should be able to read true source directly)"
-    assert (Path(R.resources_skills_dir()) / "SKILL.md").is_file(), "True source SKILL.md not visible"
+    assert (Path(R.resources_skills_dir()) / "email" / "SKILL.md").is_file(), "True source SKILL.md not visible"

@@ -1,8 +1,8 @@
 {
  "_comment": "Literal ratchet baseline (counted by file × manifest key). Rule = no new additions:counts may only decrease, not increase; new locations must use the constant module, or add a `contract-allowed: <reason>` comment on that line (test-only escape hatch).Regenerate: python3 tests/L0/contract/check-contract-single-source.py --update-baseline",
- "generated_at": "2026-12-06T05:49:56Z",
- "tracked_files": 2145,
- "hits": 95,
+ "generated_at": "2026-12-06T15:42:23Z",
+ "tracked_files": 2142,
+ "hits": 97,
  "files": {
   "pysdk/aimail/com/_contract_generated.py": {
    "agent_skill_name": 2,
@@ -24,7 +24,10 @@
    "agent_skill_name": 1,
    "binding_file": 5
   },
-  "resources/skills/SKILL.md": {
+  "resources/skills/board/SKILL.md": {
+   "agent_skill_name": 2
+  },
+  "resources/skills/email/SKILL.md": {
    "agent_skill_name": 5
   },
   "rust/crates/aimail-contract/src/lib.rs": {

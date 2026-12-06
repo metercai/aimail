@@ -26,7 +26,7 @@ import { AGENT_TOOL_DEFS } from '../../src/tools/tool-registry.js'
 import { AGENT_SKILL_NAME, BINDING_FILE } from '../../src/com/contract.js'
 
 const PKG = path.resolve(__dirname, '..', '..')
-const RESOURCE_SKILL = path.join(PKG, 'resources', 'skills', 'SKILL.md')
+const RESOURCE_SKILL = path.join(PKG, 'resources', 'skills', 'email', 'SKILL.md')
 const RESOURCE_ACTIVATION = path.join(PKG, 'resources', 'skills', 'activation', 'SKILL.md')
 
 let tmp: string
