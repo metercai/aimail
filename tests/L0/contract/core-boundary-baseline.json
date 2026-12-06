@@ -7,11 +7,11 @@
    "tssdk/packages/agent-aimail/src/hosts/openclaw/inbound.ts": 1
   },
   "signing": {
+   "pysdk/aimail/com/agent_system_id.py": 1,
    "pysdk/aimail/com/aimail_base.py": 2,
-   "pysdk/aimail/com/com/agent_system_id.py": 1,
-   "pysdk/aimail/com/com/anchor.py": 2,
-   "pysdk/aimail/com/com/pull_client.py": 1,
-   "pysdk/aimail/com/com/thread.py": 2,
+   "pysdk/aimail/com/anchor.py": 2,
+   "pysdk/aimail/com/pull_client.py": 1,
+   "pysdk/aimail/com/thread.py": 2,
    "pysdk/aimail/hosts/deerflow_plugin/tools.py": 1,
    "pysdk/aimail/tools/aimail_board.py": 3,
    "pysdk/aimail/tools/aimail_tools.py": 1,
