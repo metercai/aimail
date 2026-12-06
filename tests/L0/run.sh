@@ -79,7 +79,7 @@ if [ -f rust/Cargo.toml ]; then
   # L2 evidence line that quotes file content stops matching. The check double-writes the same
   # document with the shipped Python and with aimail-store::binding, then compares path, bytes,
   # 0600/0700 permissions and a read→write round trip.
-  python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py >/dev/null \
+  PYTHONPATH="$PWD/pysdk${PYTHONPATH:+:$PYTHONPATH}" python3 rust/crates/aimail-store/scripts/compare-binding-bytes.py >/dev/null \
     || { echo "[L0] FAIL: binding byte-equivalence (the kernel would rewrite user files differently; see rust/crates/aimail-store/scripts/compare-binding-bytes.py)"; exit 1; }
   echo "[L0] binding bytes: kernel == SDK (path, bytes, 0600/0700, read→write round trip)"
   # Core smoke (S6 / R4-c): the native extension must load *the way the wheel would*. Deliberately not
