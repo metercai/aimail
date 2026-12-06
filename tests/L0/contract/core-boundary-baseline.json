@@ -33,7 +33,7 @@
  "sizes": {
   "py-core": 5772,
   "py-plugins": 1318,
-  "ts-core": 7290,
+  "ts-core": 7291,
   "ts-runtime": 209,
   "ts-hosts": 4681
  }
