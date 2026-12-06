@@ -625,7 +625,7 @@ pub enum ErrorCode {
 
 | 产物 | 技术 | 目标平台 |
 |---|---|---|
-| Python 原生模块 `aimail._core`（嵌在 `agent-aimail` wheel 内） | PyO3 + **abi3-py39**（一个 wheel 覆盖 3.9+），maturin 构建 | **4 平台**（与网关 pin 同一张表）：linux-x64、linux-arm64、macos-arm64、win-x64 |
+| Python 原生模块 `aimail._core`（嵌在 `agent-aimail` wheel 内） | PyO3 + **abi3-py38**（一个 wheel 覆盖 3.8+），maturin 构建 | **4 平台**（与网关 pin 同一张表）：linux-x64、linux-arm64、macos-arm64、win-x64 |
 | Node 原生插件 | **napi-rs**（N-API ABI 稳定，兼容 Electron） | 同上 4 平台 |
 
 > 平台口径（owner 裁定 2026-12-02）：**与网关二进制完全一致的 4 个平台**，不是 7 个。

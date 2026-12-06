@@ -25,4 +25,4 @@ aimail-preprocess.workspace = true
 aimail-auth.workspace = true
 aimail-ident.workspace = true
 serde_json.workspace = true
-pyo3 = { version = "0.23", features = ["abi3-py39", "extension-module"] }
+pyo3 = { version = "0.23", features = ["abi3-py38", "extension-module"] }
