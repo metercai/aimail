@@ -106,6 +106,6 @@ jobs:
           cd tssdk
           pnpm list typescript @sinclair/typebox --depth 1 || true
           echo "--- declaration of the offending expression ---"
-          node node_modules/typescript/bin/tsc --noEmit --pretty false --strict packages/agent-aimail/src/core/tool-registry.ts 2>&1 | head -20 || true
+          node node_modules/typescript/bin/tsc --noEmit --pretty false --strict packages/agent-aimail/src/tools/tool-registry.ts 2>&1 | head -20 || true
           echo "--- does the package build alone? ---"
           node node_modules/typescript/bin/tsc -b packages/agent-aimail --force --verbose 2>&1 | tail -20 || true
