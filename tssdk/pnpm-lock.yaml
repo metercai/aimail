@@ -19,6 +19,19 @@ importers:
         version: 3.2.7(@types/node@26.2.0)(jiti@2.7.0)(yaml@2.9.0)
 
   packages/agent-aimail:
+    optionalDependencies:
+      agent-aimail-linux-x64:
+        specifier: 0.6.2
+        version: link:../agent-aimail-linux-x64
+      agent-aimail-darwin-arm64:
+        specifier: 0.6.2
+        version: link:../agent-aimail-darwin-arm64
+      agent-aimail-darwin-x64:
+        specifier: 0.6.2
+        version: link:../agent-aimail-darwin-x64
+      agent-aimail-win32-x64:
+        specifier: 0.6.2
+        version: link:../agent-aimail-win32-x64
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: ^4.0.4
@@ -50,6 +63,15 @@ importers:
       vitest:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@26.2.0)(jiti@2.7.0)(yaml@2.9.0)
+
+  packages/agent-aimail-linux-x64:
+    optionalDependencies: {}
+  packages/agent-aimail-darwin-arm64:
+    optionalDependencies: {}
+  packages/agent-aimail-darwin-x64:
+    optionalDependencies: {}
+  packages/agent-aimail-win32-x64:
+    optionalDependencies: {}
 
   packages/aimail-desktop-plugin:
     dependencies:
