@@ -25,7 +25,7 @@ const HAVE_ADDON = existsSync(DEV_ADDON)
 function probe(script: string): unknown {
   // Resolve the *built* loader from the test file (the compiled path, because the child is plain Node and
   // cannot read TypeScript). `execFileSync` only returns when the child exits — that is the exit check.
-  const loader = createRequire(import.meta.url).resolve('../dist/native.js')
+  const loader = createRequire(import.meta.url).resolve('../dist/com/native.js')
   const out = execFileSync(
     process.execPath,
     ['-e', `const { kernel } = require(process.argv[1]); const native = kernel();\n${script}`, loader],
