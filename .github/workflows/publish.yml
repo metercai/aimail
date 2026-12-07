@@ -338,7 +338,7 @@ jobs:
             target: aarch64-apple-darwin
             verify: 'false'
           - platform: darwin-x64
-            os: macos-13
+            os: macos-14
             target: x86_64-apple-darwin
             verify: 'false'
           - platform: win32-x64
@@ -360,6 +360,7 @@ jobs:
 
       - name: Check version consistency (pyproject vs aimail.__version__)
         id: check
+        shell: bash
         run: |
           py_ver=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           init_ver=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('pysdk/aimail/__init__.py').read()).group(1))")
@@ -379,10 +380,10 @@ jobs:
           # 2026-11-25, and the v2 plugins install with no runtime dependencies at all.
           python3 -m pip install --quiet pytest==9.1.1 pyflakes==3.4.0
           # pyflakes over the v2 runtime only — the v1 push/CLI surface is gone.
-          python3 -m pyflakes pysdk/aimail/aimail_base.py pysdk/aimail/aimail_board.py pysdk/aimail/aimail_tools.py \
-            pysdk/aimail/aimail_mcp_server.py pysdk/aimail/aimail_agent.py pysdk/aimail/aimail_contract.py \
-            pysdk/aimail/_ffi.py \
-            pysdk/aimail/com/*.py pysdk/aimail/hermes_plugin/*.py pysdk/aimail/deerflow_plugin/*.py || exit 1
+          python3 -m pyflakes pysdk/aimail/com/aimail_base.py pysdk/aimail/tools/aimail_board.py \
+            pysdk/aimail/tools/aimail_tools.py pysdk/aimail/tools/aimail_mcp_server.py \
+            pysdk/aimail/tools/aimail_agent.py pysdk/aimail/com/aimail_contract.py pysdk/aimail/com/_ffi.py \
+            pysdk/aimail/com/*.py pysdk/aimail/hosts/hermes_plugin/*.py pysdk/aimail/hosts/deerflow_plugin/*.py || exit 1
           for f in $(find pysdk/aimail -name '*.py' -not -path '*__pycache__*'); do
             python3 -m py_compile "$f" || exit 1
           done
@@ -406,11 +407,17 @@ jobs:
         # asserted `aimail/resources/skills` and the wheel did not contain it.
         run: bash tests/L0/stage-resources.sh
 
+      - name: Add the cross target
+        shell: bash
+        run: rustup target add ${{ matrix.target }} || true
+
       - name: 'Build wheel for ${{ matrix.platform }} (maturin: pysdk/aimail/** + aimail/_core.abi3.so)'
+        shell: bash
         run: python3 -m maturin build --release --target ${{ matrix.target }} --out dist/
 
       - name: Build sdist (linux leg only; must be rebuildable without this checkout)
         if: matrix.platform == 'linux-x64'
+        shell: bash
         run: python3 -m maturin sdist --out dist/
 
       - name: Upload wheel artifact (${{ matrix.platform }})
