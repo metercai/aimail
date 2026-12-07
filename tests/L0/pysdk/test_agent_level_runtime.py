@@ -24,7 +24,8 @@ import pytest
 sys.path.insert(0, "pysdk/aimail")  # repo pysdk wins over any cli/ shadow
 
 from aimail.tools import aimail_agent as A  # noqa: E402
-from aimail.com import aimail_base as base  # noqa: E402
+from aimail.com import aimail_base as base
+from aimail.com import system_pull as _sp  # noqa: E402
 from aimail.com import aimail_contract as contract  # noqa: E402
 from aimail.tools.aimail_mcp_server import TOOLS  # noqa: E402
 
@@ -50,7 +51,12 @@ def clean_env(monkeypatch, tmp_path):
                  ("AIMAIL_AGENT_EMAIL", "AIMAIL_AGENT_ID", "AIMAIL_SYSTEM_ID")}
     base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = None, None
     monkeypatch.setattr(A._asid, "get_agent_system_id", lambda *_a, **_k: ASID, raising=False)
+    # The live-handle registry is process-wide and keyed by (asid, gateway): a handle an earlier
+    # test armed with its own fake client would be "reused" here, so this test's client never
+    # started and the assertion read like a product race (measured on a loaded CI runner).
+    _sp.reset_for_tests()
     yield
+    _sp.reset_for_tests()
     base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = saved
     for k, v in saved_env.items():
         if v is None:
