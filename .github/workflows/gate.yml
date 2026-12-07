@@ -96,6 +96,15 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
+      # The surface tests and the smoke bundle call `kernel()` (the native addon), so the gate
+      # builds it: cargo is required. Version pinned like sdk-gates (rust/rust-toolchain.toml is the
+      # single bump point, and the cache keeps repeat runs cheap).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
       - name: gate (install, types, surface tests, build, smoke, pack)
         run: bash tests/L2/plugin/gate-pi-desktop-plugin.sh
       - name: diagnose a red gate (toolchain + type resolution)

@@ -51,8 +51,13 @@ else
   TSVER="$(node "$TSC_BIN" --version 2>/dev/null | tail -1)"
   # the package's own build is `node scripts/gen-tool-spec.mjs && tsc -b`; running bare tsc would
   # judge a file set the product never builds
-  ( cd "$TSSDK/packages/agent-aimail" && node scripts/gen-tool-spec.mjs >/tmp/gate-piplug-gen.log 2>&1 ) \
-    || bad "codegen failed (see /tmp/gate-piplug-gen.log)"
+  # The surface under test calls `kernel()` (threadRoot / httpRequest), so the gate must build the
+  # native addon exactly like the package's own `build` script does — gen-tool-spec + build-native +
+  # tsc -b. Without build-native the addon is absent and the surface tests fail with "the aimail
+  # kernel addon is not available"; a green run then would only prove the tests were skipped.
+  ( cd "$TSSDK/packages/agent-aimail" && node scripts/gen-tool-spec.mjs && node scripts/build-native.mjs \
+      >/tmp/gate-piplug-gen.log 2>&1 ) \
+    || bad "codegen/native build failed (see /tmp/gate-piplug-gen.log)"
   ( cd "$TSSDK" && node "$TSC_BIN" -b packages/agent-aimail --force >/tmp/gate-piplug-tsc.log 2>&1 )
   if [ $? -eq 0 ]; then ok "tsc -b packages/agent-aimail --force clean ($TSVER)"; else bad "tsc -b failed ($TSVER):"; tail -6 /tmp/gate-piplug-tsc.log; fi
   ( cd "$PLUGIN" && node "$TSC_BIN" -p tsconfig.json --noEmit >/tmp/gate-piplug-tsc2.log 2>&1 )
