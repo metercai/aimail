@@ -20,16 +20,16 @@ importers:
 
   packages/agent-aimail:
     optionalDependencies:
-      agent-aimail-linux-x64:
+      "@meterwei/agent-aimail-linux-x64":
         specifier: 0.6.3
         version: link:../agent-aimail-linux-x64
-      agent-aimail-darwin-arm64:
+      "@meterwei/agent-aimail-darwin-arm64":
         specifier: 0.6.3
         version: link:../agent-aimail-darwin-arm64
-      agent-aimail-linux-arm64:
+      "@meterwei/agent-aimail-linux-arm64":
         specifier: 0.6.3
         version: link:../agent-aimail-linux-arm64
-      agent-aimail-win32-x64:
+      "@meterwei/agent-aimail-win32-x64":
         specifier: 0.6.3
         version: link:../agent-aimail-win32-x64
     devDependencies:

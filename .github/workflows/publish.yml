@@ -197,7 +197,7 @@ jobs:
                   _mp = "tssdk/packages/agent-aimail/package.json"
                   _m = json.load(open(_mp, encoding="utf-8"))
                   _m["optionalDependencies"] = {
-                      f"agent-aimail-{_p}": npm_new
+                      f"@meterwei/agent-aimail-{_p}": npm_new
                       for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64")}
                   open(_mp, "w", encoding="utf-8").write(json.dumps(_m, indent=2) + "\n")
                   # The lockfile pins the workspace link specifiers; a stale one makes every npm leg

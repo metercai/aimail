@@ -338,6 +338,30 @@ export function packagedAddonPath(): string {
   return join(moduleDir(), 'native', `aimail_node.${platformTriple()}.node`)
 }
 
+/**
+ * The addon a sibling platform package ships.
+ *
+ * npm cannot tag one tarball per platform, so the native half is published as
+ * `@meterwei/agent-aimail-<os>-<arch>` and declared in `optionalDependencies`; npm installs only
+ * the one matching this host. This walks up to the nearest `node_modules` that has it, which is
+ * the only way the main package can reach a dependency it does not bundle.
+ */
+export function platformPackageAddonPath(): string {
+  const triple = platformTriple()
+  const platform = triple.replace(/-gnu$/, '').replace(/-msvc$/, '')
+  const rel = join('node_modules', '@meterwei', `agent-aimail-${platform}`, 'dist', 'com', 'native',
+                   `aimail_node.${triple}.node`)
+  let dir = moduleDir()
+  for (let depth = 0; depth < 10; depth += 1) {
+    const candidate = join(dir, rel)
+    if (existsSync(candidate)) return candidate
+    const parent = join(dir, '..')
+    if (parent === dir) break
+    dir = parent
+  }
+  return ''
+}
+
 /** Resolve the addon path, or throw with a message that says what to do about it. */
 export function resolveAddon(): string {
   const pinned = process.env.AIMAIL_NATIVE_LIB
@@ -355,12 +379,16 @@ export function resolveAddon(): string {
   // runs, and every host on this platform resolves the same one.
   const packaged = packagedAddonPath()
   if (existsSync(packaged)) return packaged
+  // Installed from the registry: the main package is code-only and the binary lives in the
+  // platform sub-package npm picked for this host.
+  const fromPlatform = platformPackageAddonPath()
+  if (fromPlatform) return fromPlatform
   const dev = devAddonPath()
   if (existsSync(dev)) return dev
   throw new Error(
     `the aimail kernel addon is not available (looked for AIMAIL_NATIVE_LIB, ${packaged} and ${dev}). ` +
-      'In a checkout run `cargo build -p aimail-node`; in an installed package reinstall it ' +
-      '(npm install --force agent-aimail).',
+      'In a checkout run `cargo build -p aimail-node`; in an installed package install the ' +
+      'matching @meterwei/agent-aimail-<platform> package (or reinstall agent-aimail).',
   )
 }
 
