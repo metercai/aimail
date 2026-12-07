@@ -59,8 +59,12 @@ def clean_env(monkeypatch, tmp_path):
             os.environ[k] = v
 
 
-def _wait_until(pred, timeout=2.0):
-    """The pull loop runs in its own thread: wait for the fact, do not race it."""
+def _wait_until(pred, timeout=5.0):
+    """The pull loop runs in its own thread: wait for the fact, do not race it.
+
+    5s, not 2s: the assertion is "the loop started", not "it started within 2s", and a
+    loaded CI runner lost that race once (measured: green locally in 0.13s).
+    """
     import time as _time
     _d = _time.monotonic() + timeout
     while _time.monotonic() < _d:
@@ -225,7 +229,7 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
     base._fire_binding_created(dict(cfg, config_path=str(saved)))
     assert len(rt["handles"]) == 1, "activation must hot-add the pull handle"
     assert rt["handles"][0].email == "agent:%s" % ASID
-    assert _wait_until(lambda: client.started == 1)
+    assert _wait_until(lambda: client.started == 1), f"the loop never started (handles={rt['handles']!r})"
 
     # idempotent: the same binding must not start a second loop
     base._fire_binding_created(dict(cfg, config_path=str(saved)))
