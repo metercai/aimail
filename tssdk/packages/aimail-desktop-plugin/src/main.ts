@@ -11,11 +11,12 @@
  *    body. It pulls with `mode: 'poll'` through a `GatewayClient` whose
  *    transport is the broker — not Node's `fetch`, which the sandbox does not
  *    put in reach of the permission model.
- * 2. A mail is acknowledged only after the delivery resolved. `startSystemPull`
- *    acks after the callback returns, so every refusal here throws instead of
- *    resolving, and the mail stays pending for the next round.
+ * 2. A mail is acknowledged only after the delivery resolved. This loop acks the
+ *    ids whose delivery reported ok; a refusal is left pending for the next round.
+ *    The loop runs in JS on the broker client: the kernel's own PullService does
+ *    its HTTP itself, which the Electron sandbox cannot reach.
  */
-import { GatewayClient, startSystemPull, type SystemPullHandle } from 'agent-aimail/com'
+import { GatewayClient } from 'agent-aimail/com'
 import type { GatewayFetchImpl } from 'agent-aimail/com'
 import {
   createDesktopDelivery,
@@ -66,7 +67,7 @@ declare const pi: {
   }
 }
 
-let handle: SystemPullHandle | null = null
+let handle: { stop: () => void; done: Promise<unknown> } | null = null
 
 /**
  * `pi.net.fetch` behind the client's transport seam.
@@ -140,26 +141,58 @@ async function startInbox(ctx: { log: (msg: string) => void }): Promise<void> {
   const config = resolved.config
   const inbox = makeInbox(config, (line) => ctx.log(line))
 
-  handle = await startSystemPull({
-    systemId: config.systemId,
-    gatewayUrl: config.gatewayUrl,
-    apiKey: config.apiKey,
-    client: pullClient(config),
-    // The broker cannot stream a body, and probing would cost a full request.
-    mode: 'poll',
-    intervalMs: (config.intervalSeconds ?? 30) * 1000,
-    log: (line) => ctx.log(line),
-    onEmail: async (mail) => {
-      const outcome = await inbox.deliver({ body: mail.payload })
-      if (!outcome.ok) {
-        // Throwing is the only "do not ack" the pull loop understands.
-        throw new Error(`${outcome.reason} (delivery ${mail.id} for ${mail.email})`)
+  const client = pullClient(config)
+  const intervalMs = Math.max(1, config.intervalSeconds ?? 30) * 1000
+  const ctl = new AbortController()
+  const done = (async (): Promise<unknown> => {
+    while (!ctl.signal.aborted) {
+      try {
+        const res = await client.request('GET', client.pendingPath)
+        if (res.status !== 200) {
+          ctx.log(`[aimail] pending answered ${res.status}; retrying next round`)
+        } else {
+          const batches =
+            (res as { batches?: Array<{ body?: string; deliveries?: Array<{ id: number; email?: string }> }> })
+              .batches ?? []
+          const acked: number[] = []
+          for (const batch of batches) {
+            let payload: Record<string, unknown>
+            try {
+              payload = JSON.parse(String(batch.body ?? '{}')) as Record<string, unknown>
+            } catch {
+              ctx.log('[aimail] a batch body was not JSON; left pending')
+              continue
+            }
+            for (const delivery of batch.deliveries ?? []) {
+              const outcome = await inbox.deliver({ body: payload })
+              if (outcome.ok) {
+                acked.push(delivery.id)
+                if (config.address) {
+                  ctx.log(`[aimail] ${config.address}: ${outcome.kind} → ${outcome.sessionId}`)
+                }
+              } else {
+                // Not acked: the gateway offers it again. Acking a refused write loses the mail.
+                ctx.log(`[aimail] delivery ${delivery.id} refused (${outcome.reason}); left pending`)
+              }
+            }
+          }
+          if (acked.length) await client.request('POST', client.ackPath, { ids: acked })
+        }
+      } catch (e) {
+        ctx.log(`[aimail] pull round failed: ${e instanceof Error ? e.message : String(e)}`)
       }
-      if (config.address) ctx.log(`[aimail] ${config.address}: ${outcome.kind} → ${outcome.sessionId}`)
-    },
-  })
-
-  const done = handle.done as Promise<unknown>
+      if (ctl.signal.aborted) break
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, intervalMs)
+        ctl.signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        }, { once: true })
+      })
+    }
+    return 'stopped'
+  })()
+  handle = { stop: () => ctl.abort(), done }
   void done.then((reason) => {
     ctx.log(`[aimail] pull loop settled: ${reason === undefined ? 'clean' : String(reason)}`)
     handle = null
