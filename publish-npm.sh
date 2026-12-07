@@ -163,10 +163,11 @@ publish_one() {
   done
   echo "  building+packing:"
   tgz=$(cd "$dir" && npm pack --pack-destination /tmp | tail -1) || { echo "  ERROR: npm pack failed: $dir"; return 1; }
-  # npm prints an ABSOLUTE path when --pack-destination is given (measured on npm 11.12.1);
-  # prefixing /tmp again produced "/tmp//tmp/x.tgz" and npm publish answered
-  # "404 tarball, folder, http url, or git url". Normalize once, then use $tgz everywhere.
-  case "$tgz" in /*) ;; *) tgz="/tmp/$tgz" ;; esac
+  # Do not parse npm's stdout for the path: the name/absolute form differs across npm
+  # versions (and it cost two releases: publish answered "404 tarball, folder, http url").
+  # The destination is ours, so take the newest tarball there.
+  tgz=$(ls -1t /tmp/*.tgz 2>/dev/null | head -1)
+  [ -n "$tgz" ] && [ -f "$tgz" ] || { echo "  ERROR: no tarball produced in /tmp for $dir"; return 1; }
   [ -n "$tgz" ] || { echo "  ERROR: npm pack produced no tarball name: $dir"; return 1; }
   # Registry rejects tarballs carrying hard links (E415 "Hard link is not
   # allowed"). npm pack re-bundles transitive deps of bundledDependencies
