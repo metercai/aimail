@@ -28,8 +28,11 @@ PKGS=("$@")
 repo="$(cd "$(dirname "$0")" && pwd)"
 root="$repo/tssdk"
 
-jver() { python3 -c "import json;print(json.load(open('$1'))['version'])"; }
-jname() { python3 -c "import json;print(json.load(open('$1'))['name'])"; }
+# Windows: bash (git-bash/MSYS) hands python an MSYS path (`/d/a/...`) that the Windows
+# python cannot open. Convert for the python calls only; bash keeps using the MSYS form.
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+jver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$(winpath "$1")"; }
+jname() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['name'])" "$(winpath "$1")"; }
 
 # ── rewrite_ws_deps <workspace_root> <manifest_or_dir>... ───────────────────────
 # Rewrite `workspace:` dependency specs in a manifest to concrete semver ranges.
@@ -41,7 +44,10 @@ jname() { python3 -c "import json;print(json.load(open('$1'))['name'])"; }
 # Inlined 2026-11-28 from scripts/rewrite_ws_deps.py: one consumer, and this file already runs python
 # heredocs for the tarball fix — a separate module bought a second entry point, nothing else.
 rewrite_ws_deps() {
-  python3 - "$@" <<'WSDEPS'
+  local _args=()
+  local _a
+  for _a in "$@"; do _args+=("$(winpath "$_a")"); done
+  python3 - "${_args[@]}" <<'WSDEPS'
 import json, os, sys
 
 def ws_versions(root):
@@ -126,10 +132,10 @@ publish_one() {
   #    Only packages that declare a build script build here (openclaw/pi use prepack);
   #    mail-core/mail/dsh lib/ comes from the workspace `pnpm build` (tsc -b) ⇒ here we
   #    assert the main entry is present, catching the "never built" case.
-  if python3 -c "import json,sys;sys.exit(0 if 'build' in json.load(open('$dir/package.json')).get('scripts',{}) else 1)"; then
+  if python3 -c "import json,sys;sys.exit(0 if 'build' in json.load(open(sys.argv[1])).get('scripts',{}) else 1)" "$(winpath "$dir/package.json")"; then
     (cd "$dir" && npm run build) || { echo "  ERROR: build failed: $dir"; return 1; }
   else
-    _main=$(python3 -c "import json;print(json.load(open('$dir/package.json')).get('main',''))") || _main=""
+    _main=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('main',''))" "$(winpath "$dir/package.json")") || _main=""
     if [ -n "$_main" ] && [ ! -f "$dir/$_main" ]; then
       echo "  ERROR: main entry missing: $dir/$_main — run the workspace 'pnpm build' first"; return 1
     fi
@@ -163,7 +169,7 @@ publish_one() {
   # (e.g. typebox, whose published tree itself contains hard links under
   # pnpm installs) as literal tar link entries. Normalize: rewrite the
   # tarball expanding every hard/sym link to a regular file copy.
-  python3 - "/tmp/$tgz" <<'PYEOF' || { echo "  ERROR: hard-link normalization failed: /tmp/$tgz"; return 1; }
+  python3 - "$(winpath "/tmp/$tgz")" <<'PYEOF' || { echo "  ERROR: hard-link normalization failed: /tmp/$tgz"; return 1; }
 import sys, tarfile, io, os
 name = sys.argv[1]
 src = tarfile.open(name, "r:gz")

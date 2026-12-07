@@ -44,10 +44,10 @@ import aimail
 # surface and `tool_spec`/`_ffi` joined with the M1 carrier (2026-11-30, found by a dry-run:
 # the verifier still listed the retired module and failed on a wheel that was correct).
 modules = [
-    "aimail.aimail_base", "aimail.aimail_tools", "aimail.aimail_board",
-    "aimail.aimail_mcp_server", "aimail.tools.aimail_agent", "aimail.aimail_contract",
-    "aimail.tool_spec", "aimail._ffi", "aimail._contract_generated",
-    "aimail._resources_release", "aimail._aimail_bootstrap",
+    "aimail.com.aimail_base", "aimail.tools.aimail_tools", "aimail.tools.aimail_board",
+    "aimail.tools.aimail_mcp_server", "aimail.tools.aimail_agent", "aimail.com.aimail_contract",
+    "aimail.tools.tool_spec", "aimail.com._ffi", "aimail.com._contract_generated",
+    "aimail.com._resources_release", "aimail.com._aimail_bootstrap",
     "aimail.com.binding", "aimail.com.anchor", "aimail.com.thread",
     "aimail.com.events", "aimail.com.agent_system_id",
     "aimail.hosts.hermes_plugin", "aimail.hosts.deerflow_plugin",
