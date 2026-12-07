@@ -40,6 +40,9 @@ def install(registry: Any, config: Any = None) -> None:
     from .runtime import DeerFlowRuntime
 
     log = lambda line: logger.info("%s", line)  # noqa: E731
+    # The host declares its LLM model (AIMAIL_AGENT_MODEL); the header becomes platform/ver+model.
+    from aimail.tools import aimail_tools as _tools_core
+    _tools_core.set_agent_model_from_env()
     cfg = dict(config or {})
 
     # 1) tool surface, from the shared spec (never a second hand-written list)

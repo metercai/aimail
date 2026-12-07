@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import logging
 import os
+
+from aimail.tools import aimail_tools as _tools_core
 from typing import Any, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -140,6 +142,8 @@ def register(ctx: Any) -> None:
     from .runtime import HermesRuntime
 
     log = lambda line: logger.info("%s", line)  # noqa: E731
+    # The host declares its LLM model (AIMAIL_AGENT_MODEL); the header becomes platform/ver+model.
+    _tools_core.set_agent_model_from_env()
     agent_home = _identity.resolve_agent_home(ctx)
 
     def _factory(config: Any = None) -> Any:

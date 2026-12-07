@@ -645,6 +645,18 @@ def set_agent_model(model: str) -> None:
     if isinstance(model, str) and model.strip():
         _AGENT_MODEL_OVERRIDE = model.strip()
 
+#: The host declares the LLM model it runs (same convention as AIMAIL_AGENT_IDENTITY).
+#: Absent = the header stays ``platform/version``: the SDK never guesses a model name.
+AGENT_MODEL_ENV = "AIMAIL_AGENT_MODEL"
+
+
+def set_agent_model_from_env() -> str:
+    """Apply the host-declared model, if any, and return it (empty when undeclared)."""
+    model = os.environ.get(AGENT_MODEL_ENV, "").strip()
+    if model:
+        set_agent_model(model)
+    return model
+
 _AGENT_DETECTORS = [
     {
         "name": "hermes",

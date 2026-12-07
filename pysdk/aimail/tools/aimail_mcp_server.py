@@ -35,6 +35,8 @@ from ..com import tool_spec as _tool_spec         # noqa: E402  (SSOT: pysdk/aim
 # When env is absent, explicitly set unknown/unknown instead of directory detection: multiple agents coexist locally
 # (~/.hermes and ~/.openclaw both present), directory detection will inevitably misreport (hermes takes priority),
 # identity can only be declared by the calling interface layer, server makes zero guesses.
+# The model rides the same host-declared contract as the identity (see AGENT_MODEL_ENV).
+_tools.set_agent_model_from_env()
 _env_identity = os.environ.get("AIMAIL_AGENT_IDENTITY", "").strip()
 if _env_identity:
     _tools._AGENT_IDENTITY_OVERRIDE = _env_identity
