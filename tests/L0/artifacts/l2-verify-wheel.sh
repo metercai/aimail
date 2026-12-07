@@ -46,7 +46,7 @@ import aimail
 modules = [
     "aimail.com.aimail_base", "aimail.tools.aimail_tools", "aimail.tools.aimail_board",
     "aimail.tools.aimail_mcp_server", "aimail.tools.aimail_agent", "aimail.com.aimail_contract",
-    "aimail.tools.tool_spec", "aimail.com._ffi", "aimail.com._contract_generated",
+    "aimail.com.tool_spec", "aimail.com._ffi", "aimail.com._contract_generated",
     "aimail.com._resources_release", "aimail.com._aimail_bootstrap",
     "aimail.com.binding", "aimail.com.anchor", "aimail.com.thread",
     "aimail.com.events", "aimail.com.agent_system_id",
