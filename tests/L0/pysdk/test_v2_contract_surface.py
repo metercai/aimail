@@ -93,7 +93,7 @@ def test_sdk_is_v2_and_no_system_tool():
     # did not, the bump commit turned the NEXT run's gate red (measured 2026-11-30 —
     # "chore(release): pysdk 0.4.2; agent-aimail 0.6.2" left "0.6.1" here, so run 46334395417 failed
     # before npm could publish 0.6.2).
-    assert pkg["version"] == "0.6.2"
+    assert pkg["version"] == "0.6.3"
     manifest = json.loads(_read(REPO / "tssdk/packages/agent-aimail/openclaw.plugin.json"))
     tools = manifest["contracts"]["tools"]
     assert "aimail_address" in tools
