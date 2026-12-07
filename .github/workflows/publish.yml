@@ -189,6 +189,26 @@ jobs:
                   # 2026-11-30: pysdk 0.4.2 / agent-aimail 0.6.2 left "0.6.1" in the gate).
                   sub("tests/L0/pysdk/test_v2_contract_surface.py", r'assert pkg\["version"\] == ".*"',
                       f'assert pkg["version"] == "{npm_new}"', "L0 SDK version pin")
+                  # The four platform packages ship the native addon; a release whose main package and
+                  # platform packages disagree publishes a set npm cannot install together.
+                  for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64"):
+                      sub(f"tssdk/packages/agent-aimail-{_p}/package.json", r'"version": ".*"',
+                          f'"version": "{npm_new}"', f"platform {_p} version")
+                  _mp = "tssdk/packages/agent-aimail/package.json"
+                  _m = json.load(open(_mp, encoding="utf-8"))
+                  _m["optionalDependencies"] = {
+                      f"agent-aimail-{_p}": npm_new
+                      for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64")}
+                  open(_mp, "w", encoding="utf-8").write(json.dumps(_m, indent=2) + "\n")
+                  # The lockfile pins the workspace link specifiers; a stale one makes every npm leg
+                  # fail at `pnpm install --frozen-lockfile` before it can build anything.
+                  _lock = "tssdk/pnpm-lock.yaml"
+                  _txt = open(_lock, encoding="utf-8").read()
+                  for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64"):
+                      _txt = re.sub(
+                          rf"(agent-aimail-{_p}:\n\s+specifier: )\S+",
+                          rf"\g<1>{npm_new}", _txt, count=1)
+                  open(_lock, "w", encoding="utf-8").write(_txt)
               if do_plugin:
                   pl_new = bump_ver(pl_old, bump)
                   sub("tssdk/packages/aimail-desktop-plugin/package.json", r'"version": ".*"', f'"version": "{pl_new}"', "plugin package version")
@@ -464,7 +484,8 @@ jobs:
   pypi:
     # Order ruling (2026-10-19 verifier): same as npm — the SDKs may reach the registry only after a successful CLI publish;
     # any upstream failure/cancellation stops the PyPI publish (better to stop the whole batch than leave a half-published state).
-    needs: [gate, pypi-build]
+    # `version` must be here too: needs.version.outputs.* resolves only for jobs listed in needs.
+    needs: [gate, version, pypi-build]
     # dry_run ⇒ run only the builds + L2 checks above, no upload.
     if: ${{ always() && inputs.dry_run != 'true' && needs.gate.result == 'success' && needs.pypi-build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -560,6 +581,15 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
+
+      # The gate builds the native addon its surface tests and smoke bundle call, so cargo is
+      # required here as well (measured: without it the gate fails and no .piplug is produced).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
 
       - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
         # The plugin's own manifest ↔ package.json pair is the one that drifted once (0.2.1 manifest
