@@ -632,10 +632,12 @@ jobs:
           git config user.name  "aimail-release-bot"
           git config user.email "release-bot@users.noreply.github.com"
           # Created if absent; a tag is the record, the Release carries the artifact.
-          if ! git rev-parse -q --verify "refs/tags/plugin-v$VER" >/dev/null; then
+          # The version job already tags and pushes this release; creating it again was
+          # "! [rejected] ... (already exists)". Ask the remote first and only create when absent.
+          if git ls-remote --tags origin "refs/tags/plugin-v$VER" | grep -q .; then
+            echo "tag plugin-v$VER already on origin (created by the version job)"
+          else
             git tag -a "plugin-v$VER" -m "plugin-v$VER"
-            # A bare name is ambiguous once main has moved; push the ref explicitly and say what
-            # failed instead of a silent "failed to push some refs".
             git push origin "refs/tags/plugin-v$VER" || {
               echo "::error::cannot push tag plugin-v$VER"; exit 1; }
           fi
