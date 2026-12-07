@@ -634,7 +634,10 @@ jobs:
           # Created if absent; a tag is the record, the Release carries the artifact.
           if ! git rev-parse -q --verify "refs/tags/plugin-v$VER" >/dev/null; then
             git tag -a "plugin-v$VER" -m "plugin-v$VER"
-            git push origin "plugin-v$VER"
+            # A bare name is ambiguous once main has moved; push the ref explicitly and say what
+            # failed instead of a silent "failed to push some refs".
+            git push origin "refs/tags/plugin-v$VER" || {
+              echo "::error::cannot push tag plugin-v$VER"; exit 1; }
           fi
           tag="plugin-v$VER"
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "PI-Desktop plugin $tag (see dist-piplug/*.sha256)"

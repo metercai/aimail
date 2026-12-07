@@ -240,9 +240,10 @@ PYEOF
     return 1
   fi
   if [ "${DRY_RUN:-0}" = "1" ]; then
-    npm publish --dry-run "$tgz" --access public --tag "$dist_tag" $prov || true
+    ( cd "$(dirname "$tgz")" && npm publish --dry-run "$(basename "$tgz")" --access public --tag "$dist_tag" $prov ) || true
   else
-    npm publish "$tgz" --access public --tag "$dist_tag" $prov || { echo "  ERROR: npm publish failed: $name@$ver"; return 1; }
+    ( cd "$(dirname "$tgz")" && npm publish "$(basename "$tgz")" --access public --tag "$dist_tag" $prov ) \
+      || { echo "  ERROR: npm publish failed: $name@$ver"; return 1; }
     echo "  published $name@$ver ($dist_tag)"
   fi
 
