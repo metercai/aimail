@@ -200,6 +200,14 @@ def _handle_failure(handle: "SystemPullHandle", error: str, members, gateway_url
         log("[aimail-v2] stream failed on gw=%s: %s" % (gateway_url, error))
 
 
+def _as_int(value: Any, default: Any) -> int:
+    """Settings come from JSON/env: a None or numeric string must not kill the loop thread."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return int(default)
+
+
 def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
                       representative_email: str, members: list,
                       on_email: Callable[[dict, dict], Any],
@@ -341,17 +349,21 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
 
         def _run_legacy() -> None:
             stats = handle._stats
-            log("[aimail-pull] stream start agent:%s gw=%s mode=%s interval=%ss"
-                % (asid, gw, resolved.get("mode"), resolved.get("interval_ms", "") and
-                   int(resolved.get("interval_ms")) / 1000.0))
-            interval_s = resolved.get("interval")
-            if interval_s is None:
-                interval_s = int(resolved.get("interval_ms", _base.DEFAULT_PULL_INTERVAL_MS)) / 1000.0
+            # Everything is inside the try: a settings parse that raises here used to kill the
+            # thread before `start_polling` and leave a live-looking handle with no loop (the
+            # hot-add test's "the loop never started", silent because hosts pass a no-op log).
             try:
+                interval_ms = _as_int(resolved.get("interval_ms"),
+                                      _base.DEFAULT_PULL_INTERVAL_MS)
+                log("[aimail-pull] stream start agent:%s gw=%s mode=%s interval=%ss"
+                    % (asid, gw, resolved.get("mode"), interval_ms / 1000.0))
+                interval_s = resolved.get("interval")
+                if interval_s is None:
+                    interval_s = interval_ms / 1000.0
                 got = aggregate.start_polling(
                     _deliver,
                     interval=float(interval_s),
-                    limit=int(resolved.get("limit", _base.DEFAULT_PULL_LIMIT)),
+                    limit=_as_int(resolved.get("limit"), _base.DEFAULT_PULL_LIMIT),
                     stop_event=handle._stop,
                     mode=resolved.get("mode"),
                 )
