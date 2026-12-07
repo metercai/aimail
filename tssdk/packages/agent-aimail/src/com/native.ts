@@ -274,13 +274,30 @@ export interface KernelNative {
   PullRegistry?: new () => KernelPullRegistry
 }
 
+/**
+ * The directory this module runs from.
+ *
+ * A normal import sees a `file:` URL. The PI-Desktop plugin is bundled with esbuild `format: cjs`,
+ * where `import.meta.url` is not a URL at all (it becomes `'.'`), so `new URL('.', ...)` throws
+ * "Invalid URL" inside the artifact the gate is supposed to judge. Fall back to the working
+ * directory there: the walk-up in `devAddonPath` still finds the checkout's `rust/target/debug`,
+ * and an installed plugin supplies `AIMAIL_NATIVE_LIB`.
+ */
+function moduleDir(): string {
+  const metaUrl = typeof import.meta !== 'undefined' ? import.meta.url : undefined
+  if (typeof metaUrl === 'string' && metaUrl.startsWith('file:')) {
+    return fileURLToPath(new URL('.', metaUrl))
+  }
+  return process.cwd()
+}
+
 /** The addon file this checkout would load, when it has been built. */
 export function devAddonPath(): string {
   // Walk up until `rust/target/debug` exists rather than counting directory levels: this module is
   // loaded from `src/core/` by vitest and from `dist/core/` by an installed package, and a wrong count
   // silently turns a real check into "skipped" (which it did, once).
   const names = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll']
-  let dir = fileURLToPath(new URL('.', import.meta.url))
+  let dir = moduleDir()
   for (let depth = 0; depth < 8; depth += 1) {
     const debug = join(dir, 'rust', 'target', 'debug')
     if (existsSync(debug)) {
@@ -318,7 +335,7 @@ export function platformTriple(): string {
 
 /** `dist/native/aimail_node.<triple>.node`, next to this module (works from src and from dist). */
 export function packagedAddonPath(): string {
-  return join(fileURLToPath(new URL('.', import.meta.url)), 'native', `aimail_node.${platformTriple()}.node`)
+  return join(moduleDir(), 'native', `aimail_node.${platformTriple()}.node`)
 }
 
 /** Resolve the addon path, or throw with a message that says what to do about it. */
