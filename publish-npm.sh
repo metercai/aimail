@@ -163,13 +163,17 @@ publish_one() {
   done
   echo "  building+packing:"
   tgz=$(cd "$dir" && npm pack --pack-destination /tmp | tail -1) || { echo "  ERROR: npm pack failed: $dir"; return 1; }
+  # npm prints an ABSOLUTE path when --pack-destination is given (measured on npm 11.12.1);
+  # prefixing /tmp again produced "/tmp//tmp/x.tgz" and npm publish answered
+  # "404 tarball, folder, http url, or git url". Normalize once, then use $tgz everywhere.
+  case "$tgz" in /*) ;; *) tgz="/tmp/$tgz" ;; esac
   [ -n "$tgz" ] || { echo "  ERROR: npm pack produced no tarball name: $dir"; return 1; }
   # Registry rejects tarballs carrying hard links (E415 "Hard link is not
   # allowed"). npm pack re-bundles transitive deps of bundledDependencies
   # (e.g. typebox, whose published tree itself contains hard links under
   # pnpm installs) as literal tar link entries. Normalize: rewrite the
   # tarball expanding every hard/sym link to a regular file copy.
-  python3 - "$(winpath "/tmp/$tgz")" <<'PYEOF' || { echo "  ERROR: hard-link normalization failed: /tmp/$tgz"; return 1; }
+  python3 - "$(winpath "$tgz")" <<'PYEOF' || { echo "  ERROR: hard-link normalization failed: $tgz"; return 1; }
 import sys, tarfile, io, os
 name = sys.argv[1]
 src = tarfile.open(name, "r:gz")
@@ -199,10 +203,10 @@ src.close()
 os.replace(out_name, name)
 print("  normalized hard links")
 PYEOF
-  echo "  packed: /tmp/$tgz"
+  echo "  packed: $tgz"
   # Release gate L2: reject broken tarballs (E415 hard links, workspace:
   # leaks, dangling main/types, empty packs) BEFORE publish.
-  "$repo/tests/L0/artifacts/l2-check-tarball.sh" "/tmp/$tgz" "$ver" || { echo "  ERROR: L2 tarball gate failed: /tmp/$tgz"; return 1; }
+  "$repo/tests/L0/artifacts/l2-check-tarball.sh" "$tgz" "$ver" || { echo "  ERROR: L2 tarball gate failed: $tgz"; return 1; }
 
   # 4) publish
   # dist-tag by release type (version semantics v0.1.7+):
@@ -235,9 +239,9 @@ PYEOF
     return 1
   fi
   if [ "${DRY_RUN:-0}" = "1" ]; then
-    npm publish --dry-run "/tmp/$tgz" --access public --tag "$dist_tag" $prov || true
+    npm publish --dry-run "$tgz" --access public --tag "$dist_tag" $prov || true
   else
-    npm publish "/tmp/$tgz" --access public --tag "$dist_tag" $prov || { echo "  ERROR: npm publish failed: $name@$ver"; return 1; }
+    npm publish "$tgz" --access public --tag "$dist_tag" $prov || { echo "  ERROR: npm publish failed: $name@$ver"; return 1; }
     echo "  published $name@$ver ($dist_tag)"
   fi
 

@@ -628,6 +628,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ needs.version.outputs.plugin_version }}
         run: |
+          # A tag needs a committer identity; the runner has none (measured: "empty ident name").
+          git config user.name  "aimail-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
           # Created if absent; a tag is the record, the Release carries the artifact.
           if ! git rev-parse -q --verify "refs/tags/plugin-v$VER" >/dev/null; then
             git tag -a "plugin-v$VER" -m "plugin-v$VER"
