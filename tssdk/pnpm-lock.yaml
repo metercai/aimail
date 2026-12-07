@@ -26,9 +26,9 @@ importers:
       agent-aimail-darwin-arm64:
         specifier: 0.6.2
         version: link:../agent-aimail-darwin-arm64
-      agent-aimail-darwin-x64:
+      agent-aimail-linux-arm64:
         specifier: 0.6.2
-        version: link:../agent-aimail-darwin-x64
+        version: link:../agent-aimail-linux-arm64
       agent-aimail-win32-x64:
         specifier: 0.6.2
         version: link:../agent-aimail-win32-x64
@@ -68,7 +68,7 @@ importers:
     optionalDependencies: {}
   packages/agent-aimail-darwin-arm64:
     optionalDependencies: {}
-  packages/agent-aimail-darwin-x64:
+  packages/agent-aimail-linux-arm64:
     optionalDependencies: {}
   packages/agent-aimail-win32-x64:
     optionalDependencies: {}

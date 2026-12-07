@@ -254,8 +254,8 @@ jobs:
           - platform: darwin-arm64
             os: macos-14
             main: 'false'
-          - platform: darwin-x64
-            os: macos-15-intel
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
             main: 'false'
           - platform: win32-x64
             os: windows-latest
@@ -283,7 +283,7 @@ jobs:
         with:
           version: 9.15.0
 
-      # build-native builds the addon natively on this runner (darwin-x64 uses an x64 macOS runner).
+      # build-native builds the addon natively on this runner (the Linux arm64 runner is native arm64).
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.1
@@ -364,9 +364,9 @@ jobs:
             os: macos-14
             target: aarch64-apple-darwin
             verify: 'false'
-          - platform: darwin-x64
-            os: macos-14
-            target: x86_64-apple-darwin
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
             verify: 'false'
           - platform: win32-x64
             os: windows-latest

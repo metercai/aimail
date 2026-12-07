@@ -165,8 +165,8 @@
   },
   "optionalDependencies": {
     "agent-aimail-linux-x64": "0.6.2",
+    "agent-aimail-linux-arm64": "0.6.2",
     "agent-aimail-darwin-arm64": "0.6.2",
-    "agent-aimail-darwin-x64": "0.6.2",
     "agent-aimail-win32-x64": "0.6.2"
   }
 }
