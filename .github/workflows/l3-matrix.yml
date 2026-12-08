@@ -139,8 +139,15 @@ jobs:
           # The per-agent session dir holds the agent's tool calls and the host log — the only place
           # a failed journey can be explained ("did it call aimail_address? what did it return?").
           # It lives under /tmp, so it used to vanish with the runner; copy it into the artifact.
+          # The session dir also holds the agent home, and the SDK install inside it is ~110k files
+          # / 690 MB per cell (measured on the first fully green run). Evidence is logs + transcripts
+          # + the session state archive, so node_modules is excluded when copying.
           for d in /tmp/l3-session-* "$TMPDIR"/l3-session-*; do
-            [ -d "$d" ] && cp -r "$d" "$L3_LOG_ARCHIVE/" 2>/dev/null || true
+            [ -d "$d" ] || continue
+            _dest="$L3_LOG_ARCHIVE/$(basename "$d")"
+            mkdir -p "$_dest"
+            ( cd "$d" && tar cf - --exclude='node_modules' --exclude='.pnpm-store' . 2>/dev/null ) \
+              | ( cd "$_dest" && tar xf - 2>/dev/null ) || true
           done
           echo "[l3] log archive: $L3_LOG_ARCHIVE"; ls -la "$L3_LOG_ARCHIVE" 2>&1
           exit "$rc"
