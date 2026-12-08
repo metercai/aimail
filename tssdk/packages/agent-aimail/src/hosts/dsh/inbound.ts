@@ -19,7 +19,6 @@ import {
   combineSkillNames,
   loadAgentConfig,
   logAimailDispatch,
-  packageResourcesRoot,
   routeAddressFromHeaders,
   saveAgentConfig,
   setSkillsProvider,
@@ -34,6 +33,7 @@ import { installActivationSkillSync } from '../../tools/agent-level.js'
 import { normalizeMessageId } from '../../tools/tools.js'
 import type { WorkspaceRef } from '../../com/runtime/index.js'
 import { resolveDshSkillRoots } from './skills.js'
+import { stageShippedSkills } from '../../tools/agent-level.js'
 import type { MailService } from './mail-service.js'
 /** The resolved target of one inbound payload (binding + routed address). */
 export interface InboundTarget {
@@ -380,33 +380,10 @@ export function installDshInboundProviders(): void {
   // SDK-shipped activation skill → <dshHome>/skills/agentmail/ (idempotent; non-fatal: a missing
   // package resource is a packaging defect and must not block inbound handling).
   try {
-    // The skills live in per-skill directories (`skills/<dir>/SKILL.md`), each with the name the
-    // host keys on. Reading `skills/SKILL.md` after the split logged "skill resource missing" and
-    // the mail skill was never staged (measured in L3: only agentmail-activation was present).
-    const skillsSrc = path.join(packageResourcesRoot(), 'skills')
-    const shipped = [
-      { dir: 'email', name: 'agentmail' },
-      { dir: 'board', name: 'agentmail-board' },
-    ]
-    for (const { dir, name } of shipped) {
-      const skillDst = path.join(dshHome, 'skills', name)
-      fs.mkdirSync(skillDst, { recursive: true })
-      for (const f of ['SKILL.md', 'DESCRIPTION.md']) {
-        const from = path.join(skillsSrc, dir, f)
-        const to = path.join(skillDst, f)
-        if (!fs.existsSync(from)) {
-          // DESCRIPTION.md is optional; a missing SKILL.md is a packaging defect worth a line.
-          if (f === 'SKILL.md') {
-            console.error(
-              `[aimail] skill resource missing: ${from} ` +
-                '(repo: stage it via the package prepack; installed: reinstall the package)',
-            )
-          }
-          continue
-        }
-        if (fs.existsSync(to) && fs.readFileSync(from).equals(fs.readFileSync(to))) continue
-        fs.copyFileSync(from, to)
-      }
+    // Per-skill directories, each with the name the host keys on; the kernel owns the copy.
+    for (const m of stageShippedSkills(path.join(dshHome, 'skills'))) {
+      console.error(`[aimail] skill resource missing: ${m} ` +
+        '(repo: stage it via the package prepack; installed: reinstall the package)')
     }
     installActivationSkillSync(path.join(dshHome, 'skills'))
   } catch {

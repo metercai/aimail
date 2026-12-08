@@ -14,7 +14,7 @@
  * Install: copy/symlink into ~/.pi/agent/extensions/ (or ship as a pi
  * package). Binding: create ~/.pi/.agentmail with {system_id, email}.
  */
-import { installActivationSkillSync } from '../../tools/agent-level.js'
+import { installActivationSkillSync, stageShippedSkills } from '../../tools/agent-level.js'
 import { decideMapping } from '../../com/mapping.js'
 import { piHooks } from './mapping-hooks.js'
 import { activateHost } from '../activate.js'
@@ -406,31 +406,10 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   // (6-step flow) — a different category from registerTool semantics
   // (tool usage). Symmetric across openclaw/dsh/pi.
   try {
-    // Per-skill directories: `skills/<dir>/SKILL.md`, each with the name the host keys on.
-    // `skills/SKILL.md` no longer exists, so the old single copy silently installed nothing.
-    const skillsSrc = path.join(packageResourcesRoot(), 'skills')
-    const shipped = [
-      { dir: 'email', name: 'agentmail' },
-      { dir: 'board', name: 'agentmail-board' },
-    ]
     const skillsRoot = path.join(os.homedir(), '.pi', 'agent', 'skills')
-    for (const { dir, name } of shipped) {
-      const skillDst = path.join(skillsRoot, name)
-      fs.mkdirSync(skillDst, { recursive: true })
-      for (const f of ['SKILL.md', 'DESCRIPTION.md']) {
-        const from = path.join(skillsSrc, dir, f)
-        const to = path.join(skillDst, f)
-        if (!fs.existsSync(from)) {
-          if (f === 'SKILL.md') {
-            // missing package resources = packaging defect: loud but must not block the host
-            console.error(`[agent-aimail] skill resource missing: ${from} ` +
-              '(repo: stage it via the package prepack; installed: reinstall the package)')
-          }
-          continue
-        }
-        if (fs.existsSync(to) && fs.readFileSync(from).equals(fs.readFileSync(to))) continue
-        fs.copyFileSync(from, to)
-      }
+    for (const m of stageShippedSkills(skillsRoot)) {
+      console.error(`[agent-aimail] skill resource missing: ${m} ` +
+        '(repo: stage it via the package prepack; installed: reinstall the package)')
     }
     installActivationSkillSync(skillsRoot)
   } catch (e) {

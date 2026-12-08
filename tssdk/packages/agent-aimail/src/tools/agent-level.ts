@@ -114,6 +114,38 @@ export function installActivationSkillSync(skillsDir: string): InstallAgentSkill
   return { path: dest, installed: !same }
 }
 
+/** The skills the SDK ships to every host, keyed by the directory name the host looks up. */
+export const SHIPPED_SKILLS = [
+  { dir: 'email', name: AGENT_SKILL_NAME },
+  { dir: 'board', name: 'agentmail-board' },
+] as const
+
+/**
+ * Copy the shipped skills into a host's skills root (idempotent: identical content is skipped).
+ * One implementation for dsh/pi/openclaw — each used to hold its own copy, which drifted from
+ * `skills/<dir>/SKILL.md` to `skills/SKILL.md` and silently installed nothing after the split.
+ * Returns the resource paths that were missing (a missing DESCRIPTION.md is not reported).
+ */
+export function stageShippedSkills(skillsRoot: string): string[] {
+  const missing: string[] = []
+  const resources = packageResourcesRoot()
+  for (const { dir, name } of SHIPPED_SKILLS) {
+    const skillDst = path.join(skillsRoot, name)
+    mkdirSync(skillDst, { recursive: true })
+    for (const f of ['SKILL.md', 'DESCRIPTION.md']) {
+      const from = path.join(resources, 'skills', dir, f)
+      const to = path.join(skillDst, f)
+      if (!existsSync(from)) {
+        if (f === 'SKILL.md') missing.push(from)
+        continue
+      }
+      if (existsSync(to) && readFileSync(from).equals(readFileSync(to))) continue
+      writeFileSync(to, readFileSync(from))
+    }
+  }
+  return missing
+}
+
 export interface AgentLevelOptions {
   /** Test seam: scripted kernel service per binding. */
   serviceFor?: (cfg: AgentConfig) => import('../com/native.js').KernelPullService | undefined
