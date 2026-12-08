@@ -209,7 +209,7 @@ jobs:
                       # left the specifier at the old version, and every npm leg then died at
                       # `pnpm install --frozen-lockfile` (ERR_PNPM_OUTDATED_LOCKFILE).
                       _txt = re.sub(
-                          rf"(@aimail/agent-aimail-{_p}:\n\s+specifier: )\S+",
+                          rf'(@aimail/agent-aimail-{_p}"?:\n\s+specifier: )\S+',
                           rf"\g<1>{npm_new}", _txt, count=1)
                   open(_lock, "w", encoding="utf-8").write(_txt)
               if do_plugin:
