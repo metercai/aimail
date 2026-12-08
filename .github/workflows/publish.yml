@@ -205,8 +205,11 @@ jobs:
                   _lock = "tssdk/pnpm-lock.yaml"
                   _txt = open(_lock, encoding="utf-8").read()
                   for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64"):
+                      # The lockfile key is the scoped package name now; matching the bare name
+                      # left the specifier at the old version, and every npm leg then died at
+                      # `pnpm install --frozen-lockfile` (ERR_PNPM_OUTDATED_LOCKFILE).
                       _txt = re.sub(
-                          rf"(agent-aimail-{_p}:\n\s+specifier: )\S+",
+                          rf"(@aimail/agent-aimail-{_p}:\n\s+specifier: )\S+",
                           rf"\g<1>{npm_new}", _txt, count=1)
                   open(_lock, "w", encoding="utf-8").write(_txt)
               if do_plugin:
