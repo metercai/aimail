@@ -1,6 +1,6 @@
 {
   "name": "@aimail/agent-aimail-win32-x64",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "description": "agent-aimail native kernel addon for win32-x64",
   "license": "GPL-3.0-or-later",
   "os": [

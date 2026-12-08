@@ -21,16 +21,16 @@ importers:
   packages/agent-aimail:
     optionalDependencies:
       "@aimail/agent-aimail-linux-x64":
-        specifier: 0.6.6
+        specifier: 0.6.7
         version: link:../agent-aimail-linux-x64
       "@aimail/agent-aimail-darwin-arm64":
-        specifier: 0.6.6
+        specifier: 0.6.7
         version: link:../agent-aimail-darwin-arm64
       "@aimail/agent-aimail-linux-arm64":
-        specifier: 0.6.6
+        specifier: 0.6.7
         version: link:../agent-aimail-linux-arm64
       "@aimail/agent-aimail-win32-x64":
-        specifier: 0.6.6
+        specifier: 0.6.7
         version: link:../agent-aimail-win32-x64
     devDependencies:
       '@deepseek-ai/cordis':
