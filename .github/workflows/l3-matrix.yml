@@ -136,6 +136,12 @@ jobs:
           bash "$AIMAIL_REPO/tests/L3/run-l3-matrix.sh" --agents "${{ matrix.agents }}" \
             2>&1 | tee "$L3_LOG_ARCHIVE/l3-stdout.log"
           rc="${PIPESTATUS[0]}"
+          # The per-agent session dir holds the agent's tool calls and the host log — the only place
+          # a failed journey can be explained ("did it call aimail_address? what did it return?").
+          # It lives under /tmp, so it used to vanish with the runner; copy it into the artifact.
+          for d in /tmp/l3-session-* "$TMPDIR"/l3-session-*; do
+            [ -d "$d" ] && cp -r "$d" "$L3_LOG_ARCHIVE/" 2>/dev/null || true
+          done
           echo "[l3] log archive: $L3_LOG_ARCHIVE"; ls -la "$L3_LOG_ARCHIVE" 2>&1
           exit "$rc"
 
