@@ -1,6 +1,6 @@
 {
   "name": "@aimail/agent-aimail-darwin-arm64",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "agent-aimail native kernel addon for darwin-arm64",
   "license": "GPL-3.0-or-later",
   "os": [
