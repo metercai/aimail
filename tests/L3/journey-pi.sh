@@ -79,8 +79,11 @@ AIMAIL_HOME="${AIMAIL_HOME:-$HOME/.aimail}"; export AIMAIL_HOME
 # The binding file name comes from the SDK's own constants (pysdk/aimail/aimail_contract.py is the single
 # machine copy of the naming surface); a fixture never hardcodes it.
 # contract-allowed: fixture reads the value from the constant module, this line only names the module
-BINDING_FILE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from aimail_contract import BINDING_FILE as b; sys.stdout.write(b)' "$AIMAIL_REPO/pysdk/aimail")"
-[ -n "$BINDING_FILE" ] || gap "cannot read BINDING_FILE from $AIMAIL_REPO/pysdk/aimail/aimail_contract.py"
+# Read the constant out of the source: L3 runs BEFORE any SDK is installed (the activation
+# prompt installs it), so importing the package is not an option — and the module moved to
+# com/ with the three-dir layout. sed keeps this free of any import/quoting trickery.
+BINDING_FILE="$(sed -n 's/^BINDING_FILE[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$AIMAIL_REPO/pysdk/aimail/com/_contract_generated.py" | head -1)"
+[ -n "$BINDING_FILE" ] || gap "cannot read BINDING_FILE from $AIMAIL_REPO/pysdk/aimail/com/_contract_generated.py"
 [ -n "${L3_GW_SHARED:-}" ] || : > "$SPOOL"
 GW_PID=""; SINK_PID=""
 cleanup() {
