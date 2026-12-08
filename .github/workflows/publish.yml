@@ -471,9 +471,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aimail-wheel-${{ matrix.platform }}
+          # PEP 427: wheel file names use the normalized name (agent-aimail -> agent_aimail).
+          # No inline comment below: in a `path: |` block it becomes part of the glob, and the
+          # wheel line then matches nothing — which is how 0.4.3 shipped its sdist only.
           path: |
-            dist/agent_aimail-*.whl   # PEP 427: wheel file names use the normalized name
+            dist/agent_aimail-*.whl
             dist/agent_aimail-*.tar.gz
+          if-no-files-found: error
 
       - name: Release gate — tests/L0/artifacts/l2-verify-wheel.sh (clean-venv smoke)
         # The 3-layout smoke only makes sense on the runner matching the wheel's platform; the
