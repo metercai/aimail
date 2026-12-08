@@ -128,18 +128,32 @@ jobs:
         if: contains(matrix.agents, 'openclaw')
         shell: bash
         run: |
-          set -euo pipefail
+          set +u
           . tests/env/pins.env
-          echo "image: $BASE_OPENCLAW"
+          set -u
+          echo "image: ${BASE_OPENCLAW}"
+          docker info --format '{{.ServerVersion}}' || true
           docker rm -f aimail-l3-openclaw >/dev/null 2>&1 || true
-          docker pull "$BASE_OPENCLAW"
+          if ! docker pull "${BASE_OPENCLAW}" 2>&1 | tail -5; then
+            echo "::error::docker pull failed for ${BASE_OPENCLAW}"
+            exit 1
+          fi
           docker run -d --rm --network host --name aimail-l3-openclaw \
-            -e LLM_API_KEY="${LLM_API_KEY:-}" "$BASE_OPENCLAW"
+            -e LLM_API_KEY="${LLM_API_KEY:-}" "${BASE_OPENCLAW}" >/dev/null
+          ok=0
           for _ in $(seq 1 60); do
-            if docker exec aimail-l3-openclaw bash -lc 'openclaw --version' >/dev/null 2>&1; then break; fi
+            for shell in bash sh; do
+              if docker exec aimail-l3-openclaw "$shell" -lc 'command -v openclaw && openclaw --version' 2>/dev/null; then ok=1; break 2; fi
+            done
             sleep 2
           done
-          docker exec aimail-l3-openclaw bash -lc 'openclaw --version'
+          if [ "$ok" != 1 ]; then
+            echo "::error::openclaw did not become ready inside the container"
+            docker ps -a | sed 's/^/  /' || true
+            docker logs --tail 40 aimail-l3-openclaw 2>&1 | sed 's/^/  /' || true
+            exit 1
+          fi
+          echo "openclaw container ready"
 
       - name: L3 gate (one gateway + every host under test, in parallel)
         if: steps.filter.outputs.run == 'true'
