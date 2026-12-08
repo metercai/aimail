@@ -269,6 +269,17 @@ if ! command -v pnpm >/dev/null 2>&1; then
     command -v pnpm >/dev/null 2>&1 && { echo "  ✓ pnpm on PATH via $_p"; break; }
   done
 fi
+if ! command -v pnpm >/dev/null 2>&1; then
+  # Last resort: install it in THIS shell, whose PATH we control (the prepare subprocess'
+  # repair cannot reach the hosts it starts).
+  echo "  · pnpm not visible — installing it here (npm i -g pnpm@${PNPM_VERSION:-})"
+  npm install -g "pnpm@${PNPM_VERSION:-}" --no-audit --no-fund >/dev/null 2>&1 || true
+  for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
+    [ -n "$_p" ] && [ -d "$_p" ] && PATH="$_p:$PATH"
+  done
+  export PATH
+  command -v pnpm >/dev/null 2>&1 && echo "  ✓ pnpm installed: $(command -v pnpm)"
+fi
 
 WORK="$(mktemp -d /tmp/l3-XXXXXX)"
 GW_HOME="$WORK/gw"

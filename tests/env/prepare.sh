@@ -170,6 +170,14 @@ install_dsh() {
       fi
     done
   fi
+  if ! command -v pnpm >/dev/null 2>&1; then
+    say "  [pnpm] not visible — installing here (npm i -g pnpm@${PNPM_VERSION:-})"
+    npm install -g "pnpm@${PNPM_VERSION:-}" --no-audit --no-fund || true
+    for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
+      [ -n "$_p" ] && [ -d "$_p" ] && PATH="$_p:$PATH"
+    done
+    export PATH
+  fi
   command -v pnpm >/dev/null 2>&1 || die "pnpm unavailable — dsh plugin install needs pnpm on PATH"
   # profile skeleton = the LLM writer target AND the plugin install target. Bounded so a
   # cold pnpm pull cannot hang the preparation.
