@@ -28,7 +28,12 @@
 
     # AIMail tools (15 mail/board/address tools; no system-onboarding tool)
     - id: tool-mail
-      name: 'agent-aimail/tools'
+      # The dsh tool registration (name/inject/apply) lives in the host adapter. The
+      # host-agnostic ./tools entry exports no `apply`, and dsh refuses such a row with
+      # "invalid plugin, expect function or object with an 'apply' method, received object"
+      # — measured in L3: the bundle was installed and enabled, the tool row never became
+      # active, and the agent had no aimail_address to call.
+      name: 'agent-aimail/dsh/tools'
 
 
     # SSE pull hub: one system stream (domain key) or per-address agent streams.

@@ -74,6 +74,10 @@
     "./com/native": {
       "types": "./dist/com/native.d.ts",
       "default": "./dist/com/native.js"
+    },
+    "./dsh/tools": {
+      "types": "./dist/hosts/dsh/tools.d.ts",
+      "default": "./dist/hosts/dsh/tools.js"
     }
   },
   "scripts": {

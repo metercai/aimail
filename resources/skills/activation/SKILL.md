@@ -28,18 +28,15 @@ The AIMail toolset must expose:
 
 If `aimail_address` is genuinely absent from this session:
 
-1. install/enable the AIMail plugin for this host through the host's normal
-   plugin/extension mechanism. The plugin's id is **`agent-aimail`** (npm
-   bundle; the Python hosts expose the `aimail` extension). Enable THAT id.
-   Never pick a similarly named entry from the plugin list: an agent once
-   enabled `include:tool-mail`, saw no tool appear, and never activated
-   (measured in L3). If the host lists a bundle named `agent-aimail`, enable
-   the bundle; if it lists the plugin id `agent-aimail`, enable the plugin.
-2. do **not** use a separate `aimail install` CLI, shell installer, or file
-   writes;
-3. after enabling, the host may need **one** restart to compose the new tool
-   set — ask the user for that restart, then retry the same call once. Do not
-   reinstall on that second attempt.
+1. run the installer the activation prompt carries — the gateway's
+   `…/api/v1/agent-setup/bootstrap` script. It installs the published
+   `agent-aimail` package and registers its plugin with this host through the
+   host's own mechanism. This is not the retired `aimail install` CLI, and it
+   must not be replaced by hand-written file edits.
+2. if the tool is still absent afterwards, the host has to be restarted once so
+   it composes the new tool set: ask the user for that restart, then retry the
+   same activation call once. Do not reinstall on the second attempt.
+3. after the toolset is enabled, continue only once.
 
 Do not conclude the tool is missing from memory; only from an explicit
 unknown-tool/not-registered result or the host tool list.
