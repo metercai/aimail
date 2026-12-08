@@ -273,7 +273,7 @@ if ! command -v pnpm >/dev/null 2>&1; then
   # Last resort: install it in THIS shell, whose PATH we control (the prepare subprocess'
   # repair cannot reach the hosts it starts).
   echo "  · pnpm not visible — installing it here (npm i -g pnpm@${PNPM_VERSION:-})"
-  npm install -g "pnpm@${PNPM_VERSION:-}" --no-audit --no-fund >/dev/null 2>&1 || true
+  npm install -g "pnpm@${PNPM_VERSION:-}" --prefix "$HOME/npm-global" --no-audit --no-fund >/dev/null 2>&1 || true
   for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
     [ -n "$_p" ] && [ -d "$_p" ] && PATH="$_p:$PATH"
   done

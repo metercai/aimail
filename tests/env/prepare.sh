@@ -172,7 +172,8 @@ install_dsh() {
   fi
   if ! command -v pnpm >/dev/null 2>&1; then
     say "  [pnpm] not visible — installing here (npm i -g pnpm@${PNPM_VERSION:-})"
-    npm install -g "pnpm@${PNPM_VERSION:-}" --no-audit --no-fund || true
+    npm install -g "pnpm@${PNPM_VERSION:-}" --prefix "$HOME/npm-global" --no-audit --no-fund || true
+    PATH="$HOME/npm-global/bin:$PATH"
     for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
       [ -n "$_p" ] && [ -d "$_p" ] && PATH="$_p:$PATH"
     done
