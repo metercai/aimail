@@ -201,7 +201,7 @@ _verify_lock="${L3_SESSION_DIR:-$WORK}/verify.lock"
 mkdir -p "$(dirname "$_verify_lock")" 2>/dev/null || true
 if command -v flock >/dev/null 2>&1; then exec 8>"$_verify_lock"; flock 8; fi
 python3 - "$GW_URL" "$SPOOL" "$APPLICANT" "$STATE" <<'PY' || die "email verify + apply-address failed (sink/relay broken? check sink.log + boot.log)"
-import sys, re, time, json, urllib.request, urllib.error
+import sys, os, re, time, json, uuid, urllib.request, urllib.error
 gw, spool, applicant = sys.argv[1], sys.argv[2], sys.argv[3]
 def post(path, body):
     req = urllib.request.Request(gw + path, data=json.dumps(body).encode(),
