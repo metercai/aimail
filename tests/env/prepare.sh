@@ -152,8 +152,10 @@ install_dsh() {
               "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm" "$HOME/.npm-global"; do
       [ -n "$_p" ] && _cands="$_cands $_p $_p/bin"
     done
+    say "  [pnpm debug] npm=$(command -v npm 2>/dev/null || echo none) prefix=$(npm prefix -g 2>&1 | head -1)"
     for _cand in $_cands; do
       [ -d "$_cand" ] || continue
+      say "  [pnpm debug] $_cand: $(ls "$_cand" 2>/dev/null | tr '\n' ' ' | cut -c1-160)"
       [ -e "$_cand/pnpm" ] || [ -e "$_cand/pnpm.cmd" ] || [ -e "$_cand/pnpm.exe" ] || continue
       PATH="$_cand:$PATH"; export PATH
       if command -v pnpm >/dev/null 2>&1 || command -v pnpm.cmd >/dev/null 2>&1; then
