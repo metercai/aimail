@@ -1,6 +1,6 @@
 {
   "name": "@aimail/agent-aimail-linux-arm64",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "agent-aimail native kernel addon for linux-arm64",
   "license": "GPL-3.0-or-later",
   "os": [
