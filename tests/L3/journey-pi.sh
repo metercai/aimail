@@ -94,10 +94,18 @@ trap cleanup EXIT
 
 # one pi process per user turn; the prompt file is the user's message verbatim
 pi_host_turn() {  # pi_host_turn <prompt-file>
-  local f="$1"
+  local f="$1" rc=0
   mkdir -p "$WORK/ws"
-  ( cd "$WORK/ws" && run_timeout 900 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1
-  return $?
+  ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # A host turn aborts sporadically ("This operation was aborted" in pi's log, measured on
+    # linux-amd64 while the same cell passed on arm64/macos) and it is the LLM call that dies,
+    # not the journey: one retry, then the caller decides.
+    say "  pi turn exited $rc — retrying once"
+    sleep 5
+    ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+  fi
+  return $rc
 }
 # Sessions written before this moment belong to earlier runs (see pi_leak_check).
 _RUN_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
