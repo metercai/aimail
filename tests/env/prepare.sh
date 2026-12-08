@@ -193,7 +193,12 @@ install_dsh() {
   # profile skeleton = the LLM writer target AND the plugin install target. Bounded so a
   # cold pnpm pull cannot hang the preparation.
   _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 180"
-  DSH_HOME="$HOME_DIR" $_to dsh --profile web --dump-config >/dev/null 2>&1 \
+  # Windows: dsh is a native binary and does not understand the MSYS path the shell uses.
+  _warm_home="$HOME_DIR"
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) command -v cygpath >/dev/null 2>&1 && _warm_home="$(cygpath -w "$HOME_DIR")" ;;
+  esac
+  DSH_HOME="$_warm_home" $_to dsh --profile web --dump-config >/dev/null 2>&1 \
     || die "dsh profile warmup failed (profiles/web not created)"
   [ -f "$HOME_DIR/profiles/web/cordis.patch.yml" ] \
     || die "dsh warmup did not create profiles/web/cordis.patch.yml"
