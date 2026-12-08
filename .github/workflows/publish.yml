@@ -197,7 +197,7 @@ jobs:
                   _mp = "tssdk/packages/agent-aimail/package.json"
                   _m = json.load(open(_mp, encoding="utf-8"))
                   _m["optionalDependencies"] = {
-                      f"@meterwei/agent-aimail-{_p}": npm_new
+                      f"@aimail/agent-aimail-{_p}": npm_new
                       for _p in ("linux-x64", "linux-arm64", "darwin-arm64", "win32-x64")}
                   open(_mp, "w", encoding="utf-8").write(json.dumps(_m, indent=2) + "\n")
                   # The lockfile pins the workspace link specifiers; a stale one makes every npm leg
@@ -502,23 +502,34 @@ jobs:
           path: dist/
           merge-multiple: true
 
-      - name: Skip if version already on PyPI (re-dispatch of same commit)
+      - name: Publish only the artifacts the registry is missing
         id: skip
         env:
           VER: ${{ needs.version.outputs.pysdk_version }}
         run: |
-          if curl -fsS "https://pypi.org/pypi/agent-aimail/$VER/json" >/dev/null 2>&1; then
-            echo "aimail $VER already published — nothing to do"
+          # A version being "already on PyPI" is NOT the same as the release being complete: the
+          # first publish of 0.4.3 shipped the sdist only, and every later run skipped the version
+          # wholesale, so the four wheels never landed. Compare the artifact SET instead.
+          present=$(curl -fsS "https://pypi.org/pypi/agent-aimail/$VER/json" 2>/dev/null \
+            | python3 -c 'import json,sys; print(" ".join(u["filename"] for u in json.load(sys.stdin).get("urls",[])))' \
+            || true)
+          missing=""
+          for f in dist/*; do
+            [ -e "$f" ] || continue
+            case " $present " in
+              *" $(basename "$f") "*) ;;
+              *) missing="$missing $(basename "$f")" ;;
+            esac
+          done
+          if [ -z "$missing" ]; then
+            echo "aimail $VER: every artifact is already on PyPI — nothing to publish"
             echo "published=true" >> "$GITHUB_OUTPUT"
-            # 2026-11-24: this step made a run look green while it published NOTHING (the version bump
-            # never reached the commit, the built wheel was 0.2.9, the skip matched and the job still
-            # reported success; PyPI had no 0.3.0). A release run that skips is a failure unless the
-            # dispatcher explicitly says the version is expected to be there already.
             if [ "${{ inputs.allow_already_published }}" != "true" ]; then
-              echo "::error::agent-aimail $VER is already on PyPI — this run published nothing. If that is intended (re-dispatch), pass allow_already_published=true."
+              echo "::error::agent-aimail $VER is already fully published — this run published nothing. If that is intended (re-dispatch), pass allow_already_published=true."
               exit 1
             fi
           else
+            echo "aimail $VER: publishing the missing artifact(s):$missing"
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -528,6 +539,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+          # Adding the missing files to an existing version is the case this job exists for;
+          # the files already on the registry must not fail the upload.
+          skip-existing: true
 
   # Post-publish availability gate (2026-11-17 measured): the npm job can be green while the
   # **tarball** is still 404 on the CDN edge — the version document is served earlier than the
