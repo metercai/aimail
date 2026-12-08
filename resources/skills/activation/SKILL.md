@@ -108,7 +108,7 @@ Rules:
 - do not rewrite the welcome body's persona/signature/time lines;
 - reply in the same thread; do not start an unrelated thread;
 - if `[AIMail] Persona applied` does not arrive, report to the user;
-- do **not** re-trigger `role_calibrator` yourself;
+- call `role_calibrator()` once; do not call it again while the welcome mail is in flight;
 - do not claim calibration before the completion signal.
 
 ## 4. Lifecycle actions
@@ -175,7 +175,7 @@ activation; never copy a binding across instances.
 ## 6. Forbidden
 
 - writing a binding file directly;
-- calling `aimail install` or any shell installer;
+- calling the retired `aimail install` CLI (the gateway bootstrap in §1 is the supported installer);
 - passing manager/raw keys;
 - using `system_code`;
 - looping activation or installation;
