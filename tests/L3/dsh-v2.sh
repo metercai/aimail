@@ -389,12 +389,16 @@ assert code, ("no VALID activation code in the applicant mailbox: every candidat
               "carries was rejected by /public/activation-code/preflight (stale or foreign code)")
 assert len(code) == 34, f"activation code length {len(code)} (expect 34) — extraction truncated"
 # the FULL prompt is the mail body (D1: the user pastes exactly this into the agent)
-open(f"{spool}.prompt.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
+open(f"{spool}.prompt.{applicant}.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
 print(f"  activation prompt captured from mail body (code len {len(code)})")
 open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={addr}\n")
 PY
 source "$STATE"
 [ -n "${ADDR:-}" ] || die "apply step did not produce an address (state: $STATE)"
+# Per-applicant prompt file: two cells run concurrently against one spool, and a shared
+# "<spool>.prompt.txt" let the other cell overwrite it between turn 1 and turn 2 (measured:
+# turn 1 carried one activation code, turn 2 another).
+PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # Release the cross-host applicant lock. NOTE: never write `exec 8>&- 2>/dev/null` — an `exec`
 # with no command applies its redirections to THIS shell permanently, so fd 2 would stay
 # /dev/null and every later ✗ (bad() writes to stderr) would vanish into a silent rc=1
@@ -545,7 +549,7 @@ SDK_PKG_PRE="$(find "$DSH_HOME" -maxdepth 6 -path '*node_modules/agent-aimail/pa
 [ -z "$SDK_PKG_PRE" ] || die "agent-aimail was already installed before the agent's first turn ($SDK_PKG_PRE) — environment not clean, cannot attribute the install to the agent"
 # D2: the user pastes the mail body into the agent — exactly the prompt text
 # captured from the spool in [1] (no trimming, no reformatting).
-cp "$SPOOL.prompt.txt" "$WORK/turn1-prompt.txt"
+cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 web_send_prompt "$SID1" "$WORK/turn1-prompt.txt" || die "turn 1 prompt injection failed"
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
 # turn 1 is the FORENSICS turn: it proves the agent ran its LLM and reached the
@@ -747,7 +751,7 @@ say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
 SID2="$(web_create_session)" || die "session/create (post-restart) failed"
 say "session: $SID2"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
-l3_turn2_prompt "$SPOOL.prompt.txt" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $SPOOL.prompt.txt"
+l3_turn2_prompt "$PROMPT_FILE" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $PROMPT_FILE"
 web_send_prompt "$SID2" "$WORK/turn2-prompt.txt" || die "turn 2 prompt injection failed"
 ok "turn 2 prompt injected (user: installed, continue + the activation prompt)"
 # LLM-time delta evidence: snapshot the host-wide total BEFORE the bind turn;

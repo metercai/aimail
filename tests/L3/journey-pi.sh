@@ -374,12 +374,16 @@ assert code, ("no VALID activation code in the applicant mailbox: every candidat
               "carries was rejected by /public/activation-code/preflight")
 assert len(code) == 34, f"activation code length {len(code)} (expect 34) — extraction truncated"
 # the FULL prompt is the mail body (D1: the user pastes exactly this into the agent)
-open(f"{spool}.prompt.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
+open(f"{spool}.prompt.{applicant}.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
 print(f"  activation prompt captured from mail body (code len {len(code)})")
 open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={addr}\n")
 PY
 source "$STATE"
 [ -n "${ADDR:-}" ] || die "apply step did not produce an address (state: $STATE)"
+# Per-applicant prompt file: two cells run concurrently against one spool, and a shared
+# "<spool>.prompt.txt" let the other cell overwrite it between turn 1 and turn 2 (measured:
+# turn 1 carried one activation code, turn 2 another).
+PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # Release the cross-host applicant lock. NOTE: never write `exec 8>&- 2>/dev/null` — an `exec`
 # with no command applies its redirections to THIS shell permanently, so fd 2 would stay
 # /dev/null and every later ✗ (bad() writes to stderr) would vanish into a silent rc=1
@@ -393,7 +397,7 @@ say "[2/7] turn 1 — clean pi environment (no plugin) receives the activation p
 grep -qa 'agent-aimail' "$PI_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($PI_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
-cp "$SPOOL.prompt.txt" "$WORK/turn1-prompt.txt"
+cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 pi_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 exited non-zero (detail in $WORK/pi-turns.log)"
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
 
@@ -436,7 +440,7 @@ say "[4/7] install applies on the next pi process (no daemon to restart)"
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
-l3_turn2_prompt "$SPOOL.prompt.txt" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $SPOOL.prompt.txt"
+l3_turn2_prompt "$PROMPT_FILE" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $PROMPT_FILE"
 pi_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
 BINDING=""
 for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
