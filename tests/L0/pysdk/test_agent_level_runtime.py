@@ -235,7 +235,10 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
     base._fire_binding_created(dict(cfg, config_path=str(saved)))
     assert len(rt["handles"]) == 1, "activation must hot-add the pull handle"
     assert rt["handles"][0].email == "agent:%s" % ASID
-    assert _wait_until(lambda: client.started == 1), f"the loop never started (handles={rt['handles']!r})"
+    # 15s: the assertion is "the loop started", not "within 5s" — a loaded CI runner
+    # lost the 5s race (measured 2026-12-08), and the thread is spawned by a callback the
+    # server-side hot-add fires on its own schedule.
+    assert _wait_until(lambda: client.started == 1, timeout=15.0), f"the loop never started (handles={rt['handles']!r})"
 
     # idempotent: the same binding must not start a second loop
     base._fire_binding_created(dict(cfg, config_path=str(saved)))
