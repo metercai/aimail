@@ -280,6 +280,15 @@ if ! command -v pnpm >/dev/null 2>&1; then
   export PATH
   command -v pnpm >/dev/null 2>&1 && echo "  ✓ pnpm installed: $(command -v pnpm)"
 fi
+if ! command -v pnpm >/dev/null 2>&1; then
+  # A shim on the harness PATH that runs the pinned pnpm through npx: dsh resolves `pnpm`
+  # from PATH, and this works even when npm's global bin is unreachable from this shell.
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\nexec npx -y "pnpm@%s" "$@"\n' "${PNPM_VERSION:-}" > "$HOME/.local/bin/pnpm"
+  chmod +x "$HOME/.local/bin/pnpm"
+  PATH="$HOME/.local/bin:$PATH"; export PATH
+  echo "  · pnpm shim: $HOME/.local/bin/pnpm (npx pnpm@${PNPM_VERSION:-})"
+fi
 
 WORK="$(mktemp -d /tmp/l3-XXXXXX)"
 GW_HOME="$WORK/gw"

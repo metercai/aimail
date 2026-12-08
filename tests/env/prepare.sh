@@ -179,6 +179,16 @@ install_dsh() {
     done
     export PATH
   fi
+  # Belt and braces: a shim in the per-agent ~/.local/bin (on the harness PATH) that runs the
+  # pinned pnpm through npx. dsh resolves `pnpm` from PATH, so this is enough for plugin
+  # installs even when npm's global bin is unreachable from this shell (windows-latest).
+  if ! command -v pnpm >/dev/null 2>&1; then
+    mkdir -p "$HOME/.local/bin"
+    printf '#!/bin/sh\nexec npx -y "pnpm@%s" "$@"\n' "${PNPM_VERSION:-}" > "$HOME/.local/bin/pnpm"
+    chmod +x "$HOME/.local/bin/pnpm"
+    PATH="$HOME/.local/bin:$PATH"; export PATH
+    say "pnpm shim written to $HOME/.local/bin/pnpm (npx pnpm@${PNPM_VERSION:-})"
+  fi
   command -v pnpm >/dev/null 2>&1 || die "pnpm unavailable — dsh plugin install needs pnpm on PATH"
   # profile skeleton = the LLM writer target AND the plugin install target. Bounded so a
   # cold pnpm pull cannot hang the preparation.
