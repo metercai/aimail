@@ -344,8 +344,34 @@ st, r = post("/api/v1/public/apply-address", {"email": applicant, "name": L3_NAM
 assert st in (200, 201) and r.get("address"), f"apply-address HTTP {st}: {r}"
 addr = r["address"]
 print(f"  apply-address: {addr}")
-part, code = spool_wait(applicant, r"(addr-[0-9a-f]{4}(?:-[0-9a-f]{4}){5})")
-assert code, "no activation code in the applicant mailbox"
+def spool_parts_for(email):
+    try:
+        raw = open(spool, "r", errors="replace").read()
+    except FileNotFoundError:
+        raw = ""
+    return [p for p in raw.split("---AIMAIL-MESSAGE---") if email.lower() in p.lower()]
+
+def activation_prompt_and_code(email, timeout=90):
+    """Newest mail first, and only a code the gateway still accepts.
+
+    Measured: the bind answered HTTP 410 "invalid or expired activation code" for a code the
+    mailbox carried; the spool keeps older mails too, so a code must be validated (preflight
+    does not consume it) before the agent is handed the prompt.
+    """
+    end = time.time() + timeout
+    while time.time() < end:
+        for part in reversed(spool_parts_for(email)):
+            for m in re.finditer(r"(addr-[0-9a-f]{4}(?:-[0-9a-f]{4}){5})", part):
+                code = m.group(0)
+                st, r = post("/api/v1/public/activation-code/preflight", {"code": code})
+                if st in (200, 201) and r.get("valid") is True:
+                    return part, code
+        time.sleep(0.5)
+    return None, None
+
+part, code = activation_prompt_and_code(applicant)
+assert code, ("no VALID activation code in the applicant mailbox: every candidate the spool "
+              "carries was rejected by /public/activation-code/preflight")
 assert len(code) == 34, f"activation code length {len(code)} (expect 34) — extraction truncated"
 # the FULL prompt is the mail body (D1: the user pastes exactly this into the agent)
 open(f"{spool}.prompt.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
