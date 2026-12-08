@@ -349,12 +349,18 @@ export function packagedAddonPath(): string {
 export function platformPackageAddonPath(): string {
   const triple = platformTriple()
   const platform = triple.replace(/-gnu$/, '').replace(/-msvc$/, '')
-  const rel = join('node_modules', '@meterwei', `agent-aimail-${platform}`, 'dist', 'com', 'native',
-                   `aimail_node.${triple}.node`)
+  // The platform packages ship under @aimail (the published split). @meterwei is the retired
+  // scope, kept as a fallback for installs that predate the rename — measured: linux-arm64
+  // looked only under @meterwei, found nothing, and the bind died on a missing addon.
+  const scopes = ['@aimail', '@meterwei']
   let dir = moduleDir()
   for (let depth = 0; depth < 10; depth += 1) {
-    const candidate = join(dir, rel)
-    if (existsSync(candidate)) return candidate
+    for (const scope of scopes) {
+      const rel = join('node_modules', scope, `agent-aimail-${platform}`, 'dist', 'com', 'native',
+                       `aimail_node.${triple}.node`)
+      const candidate = join(dir, rel)
+      if (existsSync(candidate)) return candidate
+    }
     const parent = join(dir, '..')
     if (parent === dir) break
     dir = parent

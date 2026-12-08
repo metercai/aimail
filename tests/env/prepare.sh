@@ -143,6 +143,17 @@ install_dsh() {
   # pnpm is dsh's own plugin-manager backend: it is part of dsh's base environment and
   # must be prepared here (a cold container would otherwise pull it on first use).
   npm_install_pinned pnpm "${PNPM_VERSION:-}" pnpm
+  # Windows runners do not always put npm's global bin on PATH in the same shell: resolve the
+  # prefix and prepend it before declaring pnpm missing (measured: prepare died here on
+  # windows-latest while pnpm was in fact installed).
+  if ! command -v pnpm >/dev/null 2>&1; then
+    _npm_prefix="$(npm prefix -g 2>/dev/null || true)"
+    for _cand in "$_npm_prefix/bin" "$_npm_prefix"; do
+      [ -d "$_cand" ] || continue
+      PATH="$_cand:$PATH"; export PATH
+      command -v pnpm >/dev/null 2>&1 && { say "pnpm found in $_cand (PATH repaired)"; break; }
+    done
+  fi
   command -v pnpm >/dev/null 2>&1 || die "pnpm unavailable — dsh plugin install needs pnpm on PATH"
   # profile skeleton = the LLM writer target AND the plugin install target. Bounded so a
   # cold pnpm pull cannot hang the preparation.
