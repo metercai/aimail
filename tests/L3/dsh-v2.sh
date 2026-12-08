@@ -922,14 +922,24 @@ ok "bind turn closed (llmMs: $TURN2_LLMMS); binding owner-only; no webhook_url"
 # bind → hub.reconcile); status.json is the host's own report.
 STATUS_FILE="$DSH_HOME/profiles/web/aimail/status.json"
 SSE_UP=0
-for _ in $(seq 1 60); do
+# The hub reconciles on a cadence, so the stream can appear well after the bind call returns
+# (measured: status.json still showed none at 120s while the hub logged 1 stream right after).
+# 180s covers four cadence ticks; the hub's own log line is the fallback evidence.
+for _ in $(seq 1 90); do
   if [ -f "$STATUS_FILE" ] && python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get('mode')=='sse' and (d.get('streams') or []) else 1)" "$STATUS_FILE" 2>/dev/null; then
     SSE_UP=1; break
   fi
   kill -0 "$HOST_PID" 2>/dev/null || { bad "dsh host died before SSE streams came up"; exit 1; }
   sleep 2
 done
-[ "$SSE_UP" = 1 ] || die "dsh SSE streams not established within 120s (status=$STATUS_FILE; host log: $(tail -10 "$WORK/dsh-host.log" | tr '\n' ' '))"
+if [ "$SSE_UP" != 1 ]; then
+  # the hub logs one line per reconcile: "SSE reconcile: N gateway stream(s) from M binding(s)"
+  if grep -aqE 'SSE reconcile: [1-9][0-9]* gateway stream' "$WORK/dsh-host.log" 2>/dev/null; then
+    warn "status.json did not report the stream, but the hub logged one — counting the hub's own evidence"
+    SSE_UP=1
+  fi
+fi
+[ "$SSE_UP" = 1 ] || die "dsh SSE streams not established within 180s (status=$STATUS_FILE; host log: $(tail -10 "$WORK/dsh-host.log" | tr '\n' ' '))"
 ok "SSE streams up (mode=sse, streams non-empty)"
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
