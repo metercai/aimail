@@ -87,10 +87,10 @@ jobs:
           # ONE job per OS: the runner boots ONE gateway and runs every host under test in parallel
           # (run-l3-matrix.sh). Booting a gateway (and re-downloading its pinned binary) per host was
           # a minute of identical work per cell.
-          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "dsh pi" }
-          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "dsh pi" }
-          - { platform: macos-arm64,   os: macos-latest,     agents: "dsh pi" }
-          - { platform: windows-amd64, os: windows-latest,   agents: "dsh pi" }
+          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "dsh pi openclaw hermes" }
+          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "dsh pi openclaw hermes" }
+          - { platform: macos-arm64,   os: macos-latest,     agents: "dsh pi openclaw hermes" }
+          - { platform: windows-amd64, os: windows-latest,   agents: "dsh pi openclaw hermes" }
 
     timeout-minutes: 45
     env:
