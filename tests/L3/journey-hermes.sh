@@ -303,11 +303,12 @@ part, code = spool_wait(applicant, r"(addr-[0-9a-f]{4}(?:-[0-9a-f]{4}){5})")
 assert code, "no activation code in the applicant mailbox"
 assert len(code) == 34, f"activation code length {len(code)} (expect 34) — extraction truncated"
 # the FULL prompt is the mail body (D1: the user pastes exactly this into the agent)
-open(f"{spool}.prompt.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
+open(f"{spool}.prompt.{applicant}.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
 print(f"  activation prompt captured from mail body (code len {len(code)})")
 open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={addr}\n")
 PY
 source "$STATE"
+PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 [ -n "${ADDR:-}" ] || die "apply step did not produce an address (state: $STATE)"
 # Release the cross-host applicant lock. NOTE: never write `exec 8>&- 2>/dev/null` — an `exec`
 # with no command applies its redirections to THIS shell permanently, so fd 2 would stay
@@ -322,7 +323,7 @@ say "[2/7] turn 1 — clean hermes environment (no plugin) receives the activati
 grep -qa 'agent-aimail' "$HERMES_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($HERMES_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
-cp "$SPOOL.prompt.txt" "$WORK/turn1-prompt.txt"
+cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 pi_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 exited non-zero (detail in $WORK/hermes-turns.log)"
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
 
@@ -365,7 +366,7 @@ say "[4/7] install applies on the next pi process (no daemon to restart)"
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
-l3_turn2_prompt "$SPOOL.prompt.txt" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $SPOOL.prompt.txt"
+l3_turn2_prompt "$PROMPT_FILE" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $PROMPT_FILE"
 pi_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
 BINDING=""
 for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
