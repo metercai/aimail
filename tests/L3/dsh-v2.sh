@@ -696,6 +696,23 @@ kill -0 "$HOST_PID" 2>/dev/null && kill -9 "$HOST_PID" 2>/dev/null
 HOST_PID=""
 web_start_host || die "web host restart after plugin install failed"
 ok "host restarted (plugin now in the booted tree)"
+# The restart is the USER's action (the fixture performs it here). Before the agent is asked
+# again, prove what the prompt promises exists after the boot:
+#   a) the activation skill is installed — the agent is told to load `agentmail-activation`;
+#   b) the plugin is registered with the host.
+SKILL_INSTALLED="$(find "$DSH_HOME" -path '*agentmail-activation*/SKILL.md' 2>/dev/null | head -1)"
+if [ -n "$SKILL_INSTALLED" ]; then
+  ok "activation skill installed: $SKILL_INSTALLED"
+else
+  warn "activation skill not found under $DSH_HOME after the restart (the agent will have nothing to load)"
+fi
+if command -v dsh >/dev/null 2>&1; then
+  if dsh plugin --profile web list 2>/dev/null | grep -q 'agent-aimail'; then
+    ok "plugin registered with the host: agent-aimail"
+  else
+    warn "dsh plugin list does not show agent-aimail (tool may still be absent)"
+  fi
+fi
 
 # ═══ [5] turn 2: the user says "installed, continue" → the agent binds ═════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
@@ -748,21 +765,78 @@ if [ -z "$BINDING" ]; then
   # The staged verdict the owner asked for: "did it call aimail_address / did it use the
   # activation skill / is the binding on disk / is the pull armed" — one line, in that order,
   # so the next failure names the stage instead of only a timeout.
-  _tx="$WORK/transcript-turn2.txt"
-  _calls=0; _addr=0; _skill=0; _welc=0; _calib=0; _send=0
-  if [ -s "$_tx" ]; then
-    _calls=$(grep -ac '"type":"tool/call"' "$_tx" 2>/dev/null || echo 0)
-    _addr=$(grep -ac 'aimail_address' "$_tx" 2>/dev/null || echo 0)
-    _skill=$(grep -acE 'activation/SKILL|install_agent_skill|agentmail-activation' "$_tx" 2>/dev/null || echo 0)
-    _welc=$(grep -acE '\[AIMail\]|welcome' "$_tx" 2>/dev/null || echo 0)
-    _calib=$(grep -acE 'role_calibrator|role_prompt' "$_tx" 2>/dev/null || echo 0)
-    _send=$(grep -ac 'send_mail' "$_tx" 2>/dev/null || echo 0)
-  fi
+  # Count TOOL CALLS from the record itself: grepping the transcript text also matches the
+  # prompt, which made an earlier verdict report "aimail_address=8" for a turn that never
+  # called it.
+  _counts="$(python3 - "$WORK/transcript-turn2.txt" <<'PYCOUNT' 2>/dev/null || echo "0 0 0 0 0"
+import json, sys
+calls = addr = skill = send = calibr = 0
+try:
+    for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        if d.get("type") != "tool/call":
+            continue
+        data = d.get("data") or {}
+        name = data.get("name") or ""
+        args = str(data.get("arguments") or "")
+        calls += 1
+        if name == "aimail_address":
+            addr += 1
+        if name == "skill" and "agentmail-activation" in args:
+            skill += 1
+        if name == "send_mail":
+            send += 1
+        if name == "role_calibrator":
+            calibr += 1
+except Exception:
+    pass
+print(calls, addr, skill, send, calibr)
+PYCOUNT
+)"
+  set -- $_counts
+  _calls="${1:-0}"; _addr="${2:-0}"; _skill="${3:-0}"; _send="${4:-0}"; _calib="${5:-0}"
   _streams=$(grep -ac 'stream start' "$WORK/dsh-host.log" 2>/dev/null || echo 0)
-  bad "L3 stages: [1] aimail_address=$_addr (tool calls=$_calls) [2] activation-skill=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=$_welc [6] calibrator/role_prompt=$_calib [7] send_mail=$_send [8] approval=not reached"
+  bad "L3 stages: [1] aimail_address-calls=$_addr of total-calls=$_calls [2] activation-skill-loads=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=not-reached [6] role_calibrator-calls=$_calib [7] send_mail-calls=$_send [8] approval=not-reached"
   die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 fi
 say "binding landed: $BINDING"
+# The bind must be driven by the activation SKILL, not by a lucky reading of the prompt: the
+# agent has to load `agentmail-activation` in the session that binds. Counted from the tool
+# call records (a text grep also matches the prompt, which lies).
+_skill_loads="$(python3 - "$WORK/transcript-turn2.txt" <<'PYSKILL' 2>/dev/null || echo 0
+import json, sys
+n = 0
+try:
+    for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        if d.get("type") != "tool/call":
+            continue
+        data = d.get("data") or {}
+        if (data.get("name") or "") == "skill" and "agentmail-activation" in str(data.get("arguments") or ""):
+            n += 1
+except Exception:
+    pass
+print(n)
+PYSKILL
+)"
+if [ "${_skill_loads:-0}" -ge 1 ]; then
+  ok "the bind was driven by the activation skill (loaded $_skill_loads time(s) in this session)"
+else
+  bad "the agent bound without loading agentmail-activation — the skill did not take part in the bind (prompt-only path)"
+  exit 1
+fi
 # ownership must exist (the V2 bind path writes it; without it SSE would 403).
 OWNERSHIP="$(python3 - "$GW_HOME/data/aimail.db" "$SYSTEM_ID" <<'PY'
 import sqlite3, sys
