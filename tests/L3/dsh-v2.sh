@@ -832,6 +832,14 @@ PYCOUNT
   die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 fi
 say "binding landed: $BINDING"
+# Capture THIS session's transcript unconditionally: the bind-timeout branch below writes it
+# only when the bind fails, so the skill check read a file that does not exist on success and
+# reported "bound without loading the skill" for a run that never got that far.
+_s2="$(ls -t "$DSH_HOME"/sessions/*/*/session.v4.jsonl.zstd 2>/dev/null | head -1)"
+if [ -n "${_s2:-}" ] && [ -f "$_s2" ]; then
+  _tx2="$(_tx_read "$_s2" 2>/dev/null)" || _tx2=""
+  printf '%s' "$_tx2" > "$WORK/transcript-turn2.txt" 2>/dev/null || true
+fi
 # The bind must be driven by the activation SKILL, not by a lucky reading of the prompt: the
 # agent has to load `agentmail-activation` in the session that binds. Counted from the tool
 # call records (a text grep also matches the prompt, which lies).
