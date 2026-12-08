@@ -121,6 +121,26 @@ jobs:
       # llm-config.py, now self-contained in the aimail repo, pure stdlib) — no more cross-repo checkout: advanced is private,
       # and the triggering repo's GITHUB_TOKEN cannot access it (measured 404); also, L3's principle is that artifacts under test never come from the working tree.
 
+      # openclaw's official distribution is a published image, and its L3 journey drives the host
+      # CLI. The container is started here (the image entrypoint wires its own LLM config) and
+      # install_openclaw() drops an `openclaw` shim that execs into it.
+      - name: Start the openclaw container (published image)
+        if: contains(matrix.agents, 'openclaw')
+        shell: bash
+        run: |
+          set -euo pipefail
+          . tests/env/pins.env
+          echo "image: $BASE_OPENCLAW"
+          docker rm -f aimail-l3-openclaw >/dev/null 2>&1 || true
+          docker pull "$BASE_OPENCLAW"
+          docker run -d --rm --network host --name aimail-l3-openclaw \
+            -e LLM_API_KEY="${LLM_API_KEY:-}" "$BASE_OPENCLAW"
+          for _ in $(seq 1 60); do
+            if docker exec aimail-l3-openclaw bash -lc 'openclaw --version' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec aimail-l3-openclaw bash -lc 'openclaw --version'
+
       - name: L3 gate (one gateway + every host under test, in parallel)
         if: steps.filter.outputs.run == 'true'
         shell: bash

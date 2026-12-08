@@ -214,9 +214,18 @@ install_pi() {
 
 install_openclaw() {
   if command -v openclaw >/dev/null 2>&1; then ok "openclaw present (official image)"; return 0; fi
-  # The official distribution is the published image; no separate runner installer is
-  # verified here, and inventing one would be a guess.
-  die "openclaw not present — its official distribution is the published image (ghcr.io/openclaw/openclaw)"
+  # The official distribution is the published image (owner ruling: container mode, not an
+  # invented npm installer). The cell starts that container; this shim puts `openclaw` on
+  # PATH so the journey's host calls execute inside it.
+  if command -v docker >/dev/null 2>&1 && docker inspect "${OPENCLAW_CONTAINER:-aimail-l3-openclaw}" >/dev/null 2>&1; then
+    mkdir -p "$HOME/.local/bin"
+    printf '#!/bin/sh\nexec docker exec -i "${OPENCLAW_CONTAINER:-aimail-l3-openclaw}" openclaw "$@"\n' > "$HOME/.local/bin/openclaw"
+    chmod +x "$HOME/.local/bin/openclaw"
+    PATH="$HOME/.local/bin:$PATH"; export PATH
+    ok "openclaw present (container ${OPENCLAW_CONTAINER:-aimail-l3-openclaw}; shim on PATH)"
+    return 0
+  fi
+  die "openclaw not present — its official distribution is the published image (ghcr.io/openclaw/openclaw); start the container (the L3 workflow does) or set OPENCLAW_CONTAINER"
 }
 
 require_deerflow_base() {
