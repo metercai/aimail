@@ -171,7 +171,7 @@ python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform pi --home "$
 # domain offer (system-scope key; the public apply flow requires l3.local offered).
 # Signed curl (no tssdk dist dependency — L3 dsh cells carry no tssdk build).
 python3 - "$GW_URL" "$ADMIN_KEY" "$SYSTEM_ID" <<'PY' || die "domain offer (l3.local) failed"
-import sys, json, time, urllib.request, urllib.error, hashlib, hmac
+import sys, json, os, time, uuid, urllib.request, urllib.error, hashlib, hmac
 gw, key, sid = sys.argv[1], sys.argv[2], sys.argv[3]
 body = json.dumps({"id": "l3.local", "domain": "l3.local"}).encode()
 ts = str(int(time.time() * 1000))
@@ -303,7 +303,8 @@ for _code in _pick[:5]:
 assert st in (200, 201) and r.get("ok") is not False, f"verify/check HTTP {st}: {r} (tried {len(_pick[:5])} candidate code(s) from the mail)"
 print(f"  verify/check: {st}")
 st, r = post("/api/v1/public/apply-address", {"email": applicant, "name": L3_NAME,
-              "agentname": "l3agent", "domain": "l3.local", "email_verify_code": vcode})
+              "agentname": os.environ.get("L3_AGENT_NAME") or ("l3agent-" + uuid.uuid4().hex[:6]),
+              "domain": "l3.local", "email_verify_code": vcode})
 assert st in (200, 201) and r.get("address"), f"apply-address HTTP {st}: {r}"
 addr = r["address"]
 print(f"  apply-address: {addr}")
