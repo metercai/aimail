@@ -744,7 +744,24 @@ if [ -z "$BINDING" ]; then
     fi
   fi
 fi
-[ -n "$BINDING" ] || die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
+if [ -z "$BINDING" ]; then
+  # The staged verdict the owner asked for: "did it call aimail_address / did it use the
+  # activation skill / is the binding on disk / is the pull armed" — one line, in that order,
+  # so the next failure names the stage instead of only a timeout.
+  _tx="$WORK/transcript-turn2.txt"
+  _calls=0; _addr=0; _skill=0; _welc=0; _calib=0; _send=0
+  if [ -s "$_tx" ]; then
+    _calls=$(grep -ac '"type":"tool/call"' "$_tx" 2>/dev/null || echo 0)
+    _addr=$(grep -ac 'aimail_address' "$_tx" 2>/dev/null || echo 0)
+    _skill=$(grep -acE 'activation/SKILL|install_agent_skill|agentmail-activation' "$_tx" 2>/dev/null || echo 0)
+    _welc=$(grep -acE '\[AIMail\]|welcome' "$_tx" 2>/dev/null || echo 0)
+    _calib=$(grep -acE 'role_calibrator|role_prompt' "$_tx" 2>/dev/null || echo 0)
+    _send=$(grep -ac 'send_mail' "$_tx" 2>/dev/null || echo 0)
+  fi
+  _streams=$(grep -ac 'stream start' "$WORK/dsh-host.log" 2>/dev/null || echo 0)
+  bad "L3 stages: [1] aimail_address=$_addr (tool calls=$_calls) [2] activation-skill=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=$_welc [6] calibrator/role_prompt=$_calib [7] send_mail=$_send [8] approval=not reached"
+  die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
+fi
 say "binding landed: $BINDING"
 # ownership must exist (the V2 bind path writes it; without it SSE would 403).
 OWNERSHIP="$(python3 - "$GW_HOME/data/aimail.db" "$SYSTEM_ID" <<'PY'
