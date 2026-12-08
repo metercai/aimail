@@ -144,14 +144,28 @@ install_dsh() {
   # must be prepared here (a cold container would otherwise pull it on first use).
   npm_install_pinned pnpm "${PNPM_VERSION:-}" pnpm
   # Windows runners do not always put npm's global bin on PATH in the same shell: resolve the
-  # prefix and prepend it before declaring pnpm missing (measured: prepare died here on
-  # windows-latest while pnpm was in fact installed).
+  # prefix from npm itself (and the known Windows locations) and prepend it before declaring
+  # pnpm missing (measured: prepare died here twice while pnpm was installed).
   if ! command -v pnpm >/dev/null 2>&1; then
-    _npm_prefix="$(npm prefix -g 2>/dev/null || true)"
-    for _cand in "$_npm_prefix/bin" "$_npm_prefix"; do
+    _cands=""
+    for _p in "$(npm prefix -g 2>/dev/null || true)" "$(npm config get prefix 2>/dev/null || true)" \
+              "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm" "$HOME/.npm-global"; do
+      [ -n "$_p" ] && _cands="$_cands $_p $_p/bin"
+    done
+    for _cand in $_cands; do
       [ -d "$_cand" ] || continue
+      [ -e "$_cand/pnpm" ] || [ -e "$_cand/pnpm.cmd" ] || [ -e "$_cand/pnpm.exe" ] || continue
       PATH="$_cand:$PATH"; export PATH
-      command -v pnpm >/dev/null 2>&1 && { say "pnpm found in $_cand (PATH repaired)"; break; }
+      if command -v pnpm >/dev/null 2>&1 || command -v pnpm.cmd >/dev/null 2>&1; then
+        say "pnpm found in $_cand (PATH repaired)"
+        # A .cmd-only install is not invocable as `pnpm` from POSIX shells: provide the shim
+        # the rest of the harness calls.
+        if ! command -v pnpm >/dev/null 2>&1 && command -v pnpm.cmd >/dev/null 2>&1; then
+          printf '#!/bin/sh\nexec pnpm.cmd "$@"\n' > "$_cand/pnpm" 2>/dev/null || true
+          chmod +x "$_cand/pnpm" 2>/dev/null || true
+        fi
+        break
+      fi
     done
   fi
   command -v pnpm >/dev/null 2>&1 || die "pnpm unavailable — dsh plugin install needs pnpm on PATH"

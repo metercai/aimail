@@ -257,6 +257,19 @@ LLM_BASE_URL="${LLM_BASE_URL:-https://api.xiaomimimo.com/v1}"
 LLM_MODEL="${LLM_MODEL:-mimo-v2.6-flash}"
 [ -n "${LLM_API_KEY:-}" ] || { echo "✗ LLM_API_KEY secret not set"; exit 2; }
 
+# prepare.sh runs as a subprocess, so a PATH repair inside it does not reach this shell or the
+# hosts it starts. Windows runners put npm's global bin somewhere this shell does not have
+# (measured: pnpm installed, `dsh plugin` still failed with "pnpm unavailable").
+if ! command -v pnpm >/dev/null 2>&1; then
+  for _p in "$(npm prefix -g 2>/dev/null || true)" "$(npm config get prefix 2>/dev/null || true)" \
+            "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm" "$HOME/.npm-global"; do
+    [ -n "$_p" ] && [ -d "$_p" ] || continue
+    [ -e "$_p/pnpm" ] || [ -e "$_p/pnpm.cmd" ] || [ -e "$_p/pnpm.exe" ] || continue
+    PATH="$_p:$PATH"; export PATH
+    command -v pnpm >/dev/null 2>&1 && { echo "  ✓ pnpm on PATH via $_p"; break; }
+  done
+fi
+
 WORK="$(mktemp -d /tmp/l3-XXXXXX)"
 GW_HOME="$WORK/gw"
 mkdir -p "$GW_HOME/data"
