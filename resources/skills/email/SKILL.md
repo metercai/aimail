@@ -1,6 +1,6 @@
 ---
 name: agentmail
-description: "Send outbound emails for reporting deliverables, updating project status, requesting decisions/approvals, or engaging in A2A collaboration. Also reply to or forward inbound emails from other agents or humans."
+description: "Email conversation for this agent: read inbound mail, reply or forward it, and send outbound messages (deliverables, status updates, decisions/approvals, A2A collaboration); keep thread summaries and contact profiles."
 version: 1.0.0
 author: MeterCai
 license: GPL-3.0

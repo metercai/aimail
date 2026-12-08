@@ -157,22 +157,32 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // copy when identical). Symmetric with hermes _release_hermes_skills —
     // the chat agent learns the mail protocol from this SKILL.md.
     try {
-      const skillSrc = path.join(packageResourcesRoot(), 'skills')
-      const skillDst = path.join(os.homedir(), '.openclaw', 'skills', 'agentmail')
-      fs.mkdirSync(skillDst, { recursive: true })
-      for (const f of ['SKILL.md', 'DESCRIPTION.md']) {
-        const from = path.join(skillSrc, f)
-        const to = path.join(skillDst, f)
-        if (!fs.existsSync(from)) {
-          // missing package resources = packaging defect: loud but must not block the host
-          console.error(`[agent-aimail] skill resource missing: ${from} ` +
-            '(repo: stage it via the package prepack; installed: reinstall the package)')
-          continue
+      // Per-skill directories: `skills/<dir>/SKILL.md`, each with the name the host keys on.
+      const skillsSrc = path.join(packageResourcesRoot(), 'skills')
+      const shipped = [
+        { dir: 'email', name: 'agentmail' },
+        { dir: 'board', name: 'agentmail-board' },
+      ]
+      const skillsRoot = path.join(os.homedir(), '.openclaw', 'skills')
+      for (const { dir, name } of shipped) {
+        const skillDst = path.join(skillsRoot, name)
+        fs.mkdirSync(skillDst, { recursive: true })
+        for (const f of ['SKILL.md', 'DESCRIPTION.md']) {
+          const from = path.join(skillsSrc, dir, f)
+          const to = path.join(skillDst, f)
+          if (!fs.existsSync(from)) {
+            if (f === 'SKILL.md') {
+              // missing package resources = packaging defect: loud but must not block the host
+              console.error(`[agent-aimail] skill resource missing: ${from} ` +
+                '(repo: stage it via the package prepack; installed: reinstall the package)')
+            }
+            continue
+          }
+          if (fs.existsSync(to) && fs.readFileSync(from).equals(fs.readFileSync(to))) continue
+          fs.copyFileSync(from, to)
         }
-        if (fs.existsSync(to) && fs.readFileSync(from).equals(fs.readFileSync(to))) continue
-        fs.copyFileSync(from, to)
       }
-      installActivationSkillSync(path.join(os.homedir(), '.openclaw', 'skills'))
+      installActivationSkillSync(skillsRoot)
     } catch (e) {
       // non-fatal (next plugin start retries), but never silent
       console.error(`[agent-aimail] skill release failed: ${String(e)}`)

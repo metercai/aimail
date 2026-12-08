@@ -101,11 +101,14 @@ ALLOW_MARKER = "contract-allowed:"    # Inline escape hatch (must include reason
 
 # ── Rule (c): SKILL.md frontmatter (1 source of truth + the copy staged by each package's prepack) ────────
 SKILL_SOURCE = "resources/skills/email/SKILL.md"
+# (path, expected frontmatter name). The contract names the MAIL skill; the board skill ships
+# under its own name so a host can activate it independently — two skills with one name collide
+# in the host's registry (they did: both said `agentmail`).
 SKILL_MATERIALIZED = (
     # 2026-10-22 Single package merge: originally 4 packages each staged a copy (generic core + 3 host adapters)
      # Converged to one copy within the agent-aimail single package.
-    "tssdk/packages/agent-aimail/resources/skills/email/SKILL.md",
-    "tssdk/packages/agent-aimail/resources/skills/board/SKILL.md",
+    ("tssdk/packages/agent-aimail/resources/skills/email/SKILL.md", "agentmail"),
+    ("tssdk/packages/agent-aimail/resources/skills/board/SKILL.md", "agentmail-board"),
 )
 
 # Manifest key → (TS constant name, Python constant name)
@@ -436,8 +439,8 @@ def check_skill_frontmatter(man: dict) -> None:
         viol("c", f"{SKILL_SOURCE}: single source of truth SKILL.md missing")
         out(f"  ✗ {SKILL_SOURCE}: missing")
     else:
-        targets = [(SKILL_SOURCE, False)] + [(p, True) for p in SKILL_MATERIALIZED]
-        for rel, materialized in targets:
+        targets = [(SKILL_SOURCE, want_name, False)] + [(r, n, True) for r, n in SKILL_MATERIALIZED]
+        for rel, expected_name, materialized in targets:
             path = REPO / rel
             if not path.is_file():
                 if materialized:
@@ -448,8 +451,8 @@ def check_skill_frontmatter(man: dict) -> None:
                 raise CannotJudge(f"{rel}: does not exist")
             name, nline, tool, tline = _frontmatter_fields(path, rel)
             bad = []
-            if name != want_name:
-                bad.append(f"{rel}:{nline} name: {name!r} != {want_name!r}")
+            if name != expected_name:
+                bad.append(f"{rel}:{nline} name: {name!r} != {expected_name!r}")
             if tool != want_tool:
                 bad.append(f"{rel}:{tline} toolset: {tool!r} != {want_tool!r}")
             if bad:
