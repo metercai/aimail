@@ -20,26 +20,10 @@ that tool name is the skill trigger. This skill is separate from the mail-handli
 
 ## 1. Preconditions
 
-The AIMail toolset must expose:
-
-- `aimail_address`
-- `role_calibrator`
-- normal mail tools
-
-If `aimail_address` is genuinely absent from this session:
-
-1. run the installer the activation prompt carries — the gateway's
-   `…/api/v1/agent-setup/bootstrap` script. It installs the published
-   `agent-aimail` package and registers its plugin with this host through the
-   host's own mechanism. This is not the retired `aimail install` CLI, and it
-   must not be replaced by hand-written file edits.
-2. if the tool is still absent afterwards, the host has to be restarted once so
-   it composes the new tool set: ask the user for that restart, then retry the
-   same activation call once. Do not reinstall on the second attempt.
-3. after the toolset is enabled, continue only once.
-
-Do not conclude the tool is missing from memory; only from an explicit
-unknown-tool/not-registered result or the host tool list.
+This skill starts once `aimail_address` is registered. Installing the plugin is
+the activation prompt's job, not this skill's: if the tool is missing, follow
+that prompt (it carries the installer), or tell the user the plugin is not
+installed yet — then come back here when the tool is available.
 
 ## 2. Bind
 
