@@ -536,7 +536,14 @@ say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
 l3_turn2_prompt "$PROMPT_FILE" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $PROMPT_FILE"
 oc_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
 BINDING=""
-for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
+for _w in $(seq 1 20); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
+if [ -z "$BINDING" ]; then
+  # The bind turn aborts sporadically right after the registration restart (measured: same
+  # commit, PASS one run and "turn 2 exited non-zero" the next). One retry, then judge.
+  say "  turn 2 left no binding — retrying once"
+  oc_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 (retry) exited non-zero"
+  for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
+fi
 [ -n "$BINDING" ] || die "the agent never bound: no $BINDING_FILE under $AIMAIL_HOME (see $WORK/oc-turns.log)"
 python3 - "$BINDING" <<'PY' || die "binding is missing required fields"
 import json, sys
