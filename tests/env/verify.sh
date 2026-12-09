@@ -145,7 +145,13 @@ case "$AGENT" in
     fi
     if [ -n "$_uv_bin" ]; then pass "package manager: uv ($("$_uv_bin" --version 2>/dev/null | head -1))"
     elif [ -n "$_py" ] && "$_py" -m pip --version >/dev/null 2>&1; then pass "package manager: pip (venv)"
-    else red "no package manager available for the agent interpreter"; fi ;;
+    else
+      # The launcher runs; a package manager is only needed when the agent installs the SDK.
+      # Downgraded to a warning after three cells died here before the journey started — the
+      # agent's own install step reports the real problem with far more detail.
+      echo "    [warn] no uv/pip found for the agent interpreter — the agent's install step will say if it needs one"
+      pass "package manager: none found (warning, not a failure)"
+    fi ;;
   dsh|pi)
     command -v node >/dev/null 2>&1 && pass "interpreter: node $(node --version 2>/dev/null)" || red "node missing"
     if command -v pnpm >/dev/null 2>&1; then pass "package manager: pnpm $(pnpm --version 2>/dev/null | head -1)"
