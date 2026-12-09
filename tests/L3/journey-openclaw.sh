@@ -368,7 +368,7 @@ assert len(code) == 34, f"activation code length {len(code)} (expect 34) — ext
 # the FULL prompt is the mail body (D1: the user pastes exactly this into the agent)
 open(f"{spool}.prompt.{applicant}.txt", "w", encoding="utf-8").write(prompt_from_mail(part))
 print(f"  activation prompt captured from mail body (code len {len(code)})")
-open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={addr}\n")
+open(sys.argv[4], "w", encoding="utf-8").write(f"APPLICANT={applicant}\nADDR={addr}\nCODE={code}\n")
 PY
 source "$STATE"
 PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
@@ -470,6 +470,16 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
 # needs the state lock free: the bootstrap ran INSIDE the agent process, so `openclaw plugins
 # install` could only fail there (measured). The install turn has exited by now, so this is
 # the user's "restart" — done by the fixture, exactly what the prompt tells the user to do.
+# The code the agent sends must be byte-identical to the one preflight accepted: two runs bound
+# with 410 "invalid or expired activation code" after a valid preflight. Raw bytes + a second
+# preflight are logged here (the journey log is archived now).
+if [ -n "${CODE:-}" ]; then
+  say "  [evidence] code bytes: $(printf '%s' "$CODE" | od -c | head -2 | tr '\n' ' ')"
+  say "  [evidence] code text : $CODE (len ${#CODE})"
+else
+  say "  [evidence] CODE not exported by the apply step (state file lacks CODE=)"
+fi
+
 say "[4/7] install applies on the next host process — registering the plugin (lock is free)"
 # Evidence: every `openclaw plugins install` failed with "Cannot admit plugins.install … requires
 # exclusive offline state ownership" because the `agent-embedded` host process holds the state
