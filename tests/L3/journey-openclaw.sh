@@ -390,6 +390,15 @@ fi
 if [ "${BS_REG:-0}" -eq 0 ]; then
   warn "agent-aimail is on disk but the host registry does not list it — the restart is required (the activation prompt already says so)"
 fi
+# The bootstrap detects the host ITSELF, on the host (env markers / PATH / CLI / package dir);
+# the gateway only served the script. So the detected host in the script's own trace is the
+# claim to check — a wrong detection here would install the wrong recipe and look like a
+# product failure later.
+case "$BS_TRACE" in
+  *host=openclaw*) ok "bootstrap detected this host: openclaw (from its own trace)" ;;
+  *host=*)         die "bootstrap detected the WRONG host (trace: $BS_TRACE) — the script's detection is the defect, not the journey" ;;
+  *)               warn "no host= field in the bootstrap trace (old SDK?): ${BS_TRACE:-<none>}" ;;
+esac
 GOT_SDK="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$PKG" 2>/dev/null || true)"
 [ -n "$GOT_SDK" ] || die "cannot read the installed SDK version from $PKG"
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
