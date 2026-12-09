@@ -26,10 +26,12 @@ die() { bad "$*"; exit 1; }
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
 [ -n "${GW_BIN:-}" ] || gap "GW_BIN not set"
-[ -n "${HERMES_HOME:-}" ] || gap "HERMES_HOME not set (run-l3.sh pi env prep)"
+[ -n "${HERMES_HOME:-}" ] || gap "HERMES_HOME not set (run-l3.sh hermes env prep)"
 [ -n "${WORK:-}" ] || gap "WORK not set"
 [ -x "$GW_BIN" ] || gap "gateway binary not executable: $GW_BIN"
-command -v pi >/dev/null 2>&1 || gap "pi not on PATH (prepare.sh pi failed upstream)"
+# Copy-paste from the pi journey: this cell runs hermes, and checking for `pi` aborted it with
+# "ENV GAP: pi not on PATH" on a host where hermes was ready (measured).
+command -v hermes >/dev/null 2>&1 || gap "hermes not on PATH (prepare.sh hermes failed upstream)"
 
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TURN_WINDOW="${WELCOME_TIMEOUT:-600}"      # budget, not an assertion
