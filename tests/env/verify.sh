@@ -68,7 +68,10 @@ case "$AGENT" in
     # were given: --home is the config home in the L3 form while the install lives in
     # --extra-home, and the docker image keeps it at /opt/hermes.
     _tree=""
-    for _cand in /opt/hermes ${EXTRA_HOMES[@]+"${EXTRA_HOMES[@]}"} "$HOME_DIR" "${HERMES_HOME:-}"; do
+    # Measured: the L3 form passes --home <cell>/home (the PARENT) and install.sh writes the
+    # tree to <parent>/.hermes/hermes-agent, which none of the old candidates covered.
+    for _cand in /opt/hermes ${EXTRA_HOMES[@]+"${EXTRA_HOMES[@]}"} "$HOME_DIR" "$HOME_DIR/.hermes" \
+                  "${HERMES_HOME:-}" "${HOME:-}/.hermes" "${HOME:-}/.hermes/hermes-agent"; do
       [ -n "$_cand" ] || continue
       if [ -d "$_cand/hermes-agent/gateway" ]; then _tree="$_cand/hermes-agent"; break; fi
       if [ -d "$_cand/gateway" ]; then _tree="$_cand"; break; fi
