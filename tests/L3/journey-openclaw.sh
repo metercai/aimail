@@ -494,6 +494,12 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # The lock holder is the agent process itself (the agent reported "PID 4693, openclaw,
 # started 07:38"), so match the host BINARY's path — not the bare word (which also matched this
 # script and killed the cell) and not a subcommand (the holder runs without one).
+# The holder of "exclusive state ownership" is the resident GATEWAY, not just the CLI (the agent
+# reported it three times: "the running Gateway holds exclusive state ownership … restart the
+# Gateway via its service owner"). Stop it first, then register, then bring it back.
+openclaw gateway stop >/dev/null 2>&1 || true
+pkill -f 'openclaw.*gateway' >/dev/null 2>&1 || true
+
 # Kill the host process only. The previous version matched any cmdline containing "openclaw"
 # and therefore killed the matrix runner itself (`run-l3-matrix.sh --agents openclaw`): the
 # step then died with SIGTERM (exit 143) and the journey hung at this very line (measured).
@@ -529,6 +535,12 @@ fi
 REG_AFTER="$(registered_plugin)"
 say "  [evidence] host registry after registration: ${REG_AFTER:-0} hit(s)"
 [ "${REG_AFTER:-0}" -ge 1 ] || die "the plugin is on disk but the host registry still does not list it after registration (see $WORK/oc-turns.log)"
+# Bring the Gateway back so the bind turn talks to a host that knows the plugin.
+if command -v openclaw >/dev/null 2>&1; then
+  nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
+  sleep 5
+  say "  [evidence] gateway restarted for the bind turn"
+fi
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
