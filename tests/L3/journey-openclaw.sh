@@ -426,8 +426,19 @@ ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) a
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
 
-# ═══ [4] the install applies on the next pi process ══════════════════════════════════
-say "[4/7] install applies on the next pi process (no daemon to restart)"
+# ═══ [4] the install applies on the next host process ════════════════════════════════
+# The npm half is done (the bootstrap verified it). Registration is the host's own step and it
+# needs the state lock free: the bootstrap ran INSIDE the agent process, so `openclaw plugins
+# install` could only fail there (measured). The install turn has exited by now, so this is
+# the user's "restart" — done by the fixture, exactly what the prompt tells the user to do.
+say "[4/7] install applies on the next host process — registering the plugin (lock is free)"
+if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
+  say "  registry install failed — linking the traced package instead"
+  [ -n "$PKG" ] && openclaw plugins install "$(dirname "$PKG")" --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1 || true
+fi
+REG_AFTER="$(registered_plugin)"
+say "  [evidence] host registry after registration: ${REG_AFTER:-0} hit(s)"
+[ "${REG_AFTER:-0}" -ge 1 ] || die "the plugin is on disk but the host registry still does not list it after registration (see $WORK/oc-turns.log)"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
