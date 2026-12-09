@@ -368,7 +368,9 @@ case "$AGENT" in
     # pysdk hosts: the plugin arrives as a pip package (see the wheel's entry points
     # hermes_agent.plugins / deerflow.extensions), so there is no npm-side install here.
     case "$AGENT" in
-      hermes)   H="$HOME" ;;          # prepare.sh --home is the PARENT for hermes (writes $HOME/.hermes)
+      # The journey reads HERMES_HOME; without it it aborts with "ENV GAP" before doing
+      # anything (measured). The host's home is <parent>/.hermes, where install.sh puts the tree.
+      hermes)   H="$HOME"; export HERMES_HOME="$H/.hermes" ;;          # prepare.sh --home is the PARENT for hermes (writes $HOME/.hermes)
       deerflow) H="/app" ;;   # prepare.sh default_home(deerflow)=/app (container base)
     esac
     if ! bash "$AGENT_ENV/prepare.sh" "$AGENT" --home "$H" --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
