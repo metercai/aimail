@@ -130,8 +130,17 @@ done
   done
 ) &
 HB_PID=$!
+# `wait` returns each child's status; with `set -e` a failing host aborted the whole script here
+# (and the step then died with 143 instead of reporting PASS/FAIL). Collect the codes instead.
+set +e
 for p in $pids; do wait "$p"; done
+set -e
 kill "$HB_PID" 2>/dev/null || true
+# keep the per-host journey logs in the artifact: they are the only trace of where a killed
+# cell stopped (the session root copy missed them).
+for a in $AGENTS; do
+  [ -f "$SESSION/$a.log" ] && cp "$SESSION/$a.log" "$L3_LOG_ARCHIVE/$a.log" 2>/dev/null || true
+done
 
 FAILED=""; PASSED=""
 for a in $AGENTS; do
