@@ -479,11 +479,15 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # Pattern matters: `pkill -f openclaw` also matched THIS script (…/journey-openclaw.sh) and
 # killed the cell instantly (measured: a 13 KB artifact and no verdict at all). Only the host
 # binary's own subcommands are matched.
-pkill -f '(^|/)openclaw (gateway|agent|serve|run)' >/dev/null 2>&1 || true
+# The lock holder is the agent process itself (the agent reported "PID 4693, openclaw,
+# started 07:38"), so match the host BINARY's path — not the bare word (which also matched this
+# script and killed the cell) and not a subcommand (the holder runs without one).
+pkill -f 'npm-global/bin/openclaw' >/dev/null 2>&1 || true
+pkill -f 'bin/openclaw' >/dev/null 2>&1 || true
 pkill -f 'agent-embedded' >/dev/null 2>&1 || true
 if command -v openclaw >/dev/null 2>&1; then openclaw gateway stop >/dev/null 2>&1 || true; fi
 for _ in $(seq 1 20); do
-  pgrep -f '(^|/)openclaw (gateway|agent|serve|run)' >/dev/null 2>&1 || break
+  pgrep -f 'bin/openclaw' >/dev/null 2>&1 || break
   sleep 1
 done
 if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
