@@ -354,10 +354,11 @@ case "$AGENT" in
     ok "pi env ready (npm-installed host + models.json; single source)"
     ;;
   openclaw)
-    # The CLI derives <OPENCLAW_HOME>/.openclaw itself; setting it to the config dir made
-    # plugin installs land in <config>/.openclaw/extensions — a path the host never loads
-    # (measured: "Installing to …/.openclaw/.openclaw/extensions"). It is the HOME here.
-    OPENCLAW_HOME="${HOME}"; AGENT_HOME="${HOME}/.openclaw"
+    # OPENCLAW_HOME is the CONFIG dir: llm-config writes ${OPENCLAW_HOME}/openclaw.json and the
+    # host reads it from there. (Pointing it at $HOME moved the config and the agent then had
+    # no credentials — measured.) The CLI's own plugin install appends .openclaw itself, which
+    # is why the fixture registers the TRACED package path instead of calling that command.
+    OPENCLAW_HOME="${HOME}/.openclaw"; AGENT_HOME="$OPENCLAW_HOME"
     if ! bash "$AGENT_ENV/prepare.sh" openclaw --home "$OPENCLAW_HOME" \
       --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
       > "$WORK/prepare-openclaw.log" 2>&1; then
@@ -492,7 +493,7 @@ if [ "$AGENT" != "dsh" ]; then
   export WORK AIMAIL_REPO WELCOME_TIMEOUT
   export GW_PID_L3="$GW_PID"
   export PI_HOME="${PI_HOME:-$HOME/.pi}"
-  export OPENCLAW_HOME="${OPENCLAW_HOME:-$HOME}"
+  export OPENCLAW_HOME="${OPENCLAW_HOME:-$HOME/.openclaw}"
   export L3_LOG_ARCHIVE
   bash "$(dirname "${BASH_SOURCE[0]}")/journey-$AGENT.sh"
   V2_RC=$?
