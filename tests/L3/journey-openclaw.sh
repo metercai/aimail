@@ -482,12 +482,26 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # The lock holder is the agent process itself (the agent reported "PID 4693, openclaw,
 # started 07:38"), so match the host BINARY's path — not the bare word (which also matched this
 # script and killed the cell) and not a subcommand (the holder runs without one).
-pkill -f 'npm-global/bin/openclaw' >/dev/null 2>&1 || true
-pkill -f 'bin/openclaw' >/dev/null 2>&1 || true
-pkill -f 'agent-embedded' >/dev/null 2>&1 || true
-if command -v openclaw >/dev/null 2>&1; then openclaw gateway stop >/dev/null 2>&1 || true; fi
+# Kill every host process WITHOUT touching this script: matching the bare word killed the cell
+# before (…/journey-openclaw.sh is on this shell's cmdline), and matching only subcommands
+# missed the real holder (the agent reported a bare `openclaw` pid). The cmdline is inspected
+# per pid instead.
+for _pid in $(pgrep -f 'openclaw' 2>/dev/null); do
+  [ "$_pid" = "$$" ] && continue
+  case "$(ps -p "$_pid" -o args= 2>/dev/null)" in
+    *journey-openclaw.sh*|*pgrep*|*pkill*) continue ;;
+  esac
+  kill "$_pid" 2>/dev/null || true
+done
 for _ in $(seq 1 20); do
-  pgrep -f 'bin/openclaw' >/dev/null 2>&1 || break
+  _left=0
+  for _pid in $(pgrep -f 'openclaw' 2>/dev/null); do
+    case "$(ps -p "$_pid" -o args= 2>/dev/null)" in
+      *journey-openclaw.sh*|*pgrep*) continue ;;
+    esac
+    _left=1
+  done
+  [ "$_left" = 0 ] && break
   sleep 1
 done
 if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
