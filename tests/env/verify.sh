@@ -123,6 +123,13 @@ case "$AGENT" in
     _uv_bin="$(find_uv_bin || true)"
     if [ -n "$_py" ] && "$_py" -c 'import sys' >/dev/null 2>&1; then
       pass "agent interpreter present and runs: $_py"
+    elif [ -n "$_bin" ] && "$_bin" --version >/dev/null 2>&1; then
+      # The launcher runs. uv is only the agent's package resolver; the installer places it in
+      # several layouts and it is not always present (measured: launcher at ~/.local/bin/hermes,
+      # no uv anywhere). Treating its absence as "no interpreter" blocked the journey before the
+      # agent ever got a chance to install anything.
+      [ -n "$_uv_bin" ] || echo "    [warn] uv not found — the agent will use whatever pip the launcher provides"
+      pass "agent interpreter: official host layout (launcher runs: $_bin)"
     elif [ -n "$_bin" ] && [ -n "$_uv_bin" ]; then
       # official host layout: no dedicated venv next to the tree — the installer drives its
       # own toolchain through uv, and it is uv that resolves the packages the agent imports
