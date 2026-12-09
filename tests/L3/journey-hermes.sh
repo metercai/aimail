@@ -63,7 +63,12 @@ trap cleanup EXIT
 pi_host_turn() {  # pi_host_turn <prompt-file>
   local f="$1"
   mkdir -p "$WORK/ws"
-  ( cd "$WORK/ws" && timeout 900 hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
+  # A NEW session per turn: the host registers the plugin's tools "next session" (the agent
+  # reported exactly that after `hermes plugins enable aimail`), and hermes keys its session by
+  # the working directory — reusing $WORK/ws kept resuming the stale one.
+  local ws="${HERMES_TURN_WS:-$WORK/ws}"
+  mkdir -p "$ws"
+  ( cd "$ws" && timeout 900 hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
@@ -401,6 +406,7 @@ say "[4/7] install applies on the next pi process (no daemon to restart)"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
+HERMES_TURN_WS="$WORK/ws2"   # a new session, so the deferred tool registration is live
 . "$(dirname "${BASH_SOURCE[0]}")/lib/activation.sh"
 l3_turn2_prompt "$PROMPT_FILE" "$WORK/turn2-prompt.txt" || die "cannot build the turn-2 prompt from $PROMPT_FILE"
 pi_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
