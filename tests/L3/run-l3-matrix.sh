@@ -112,7 +112,26 @@ for a in $AGENTS; do
   ) &
   pids="$pids $!"
 done
+# Heartbeat: the host journeys buffer their own output until they exit, so a cell that is
+# killed from outside (exit 143 with an empty stdout log, measured) leaves no trace of where it
+# was. One line per 30s names the live pids and how far each host log has grown.
+(
+  while :; do
+    sleep 30
+    _alive=""
+    for p in $pids; do kill -0 "$p" 2>/dev/null && _alive="$_alive $p"; done
+    [ -n "$_alive" ] || break
+    _sz=""
+    for a in $AGENTS; do
+      _f="$SESSION/$a.log"
+      [ -f "$_f" ] && _sz="$_sz $a=$(wc -c <"$_f" 2>/dev/null | tr -d ' ')B"
+    done
+    echo "[hb] $(date -u +%H:%M:%SZ) alive:$_alive${_sz}"
+  done
+) &
+HB_PID=$!
 for p in $pids; do wait "$p"; done
+kill "$HB_PID" 2>/dev/null || true
 
 FAILED=""; PASSED=""
 for a in $AGENTS; do
