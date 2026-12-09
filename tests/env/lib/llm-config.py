@@ -55,6 +55,17 @@ import shutil
 import sys
 from pathlib import Path
 
+# Declared model window for hosts whose config demands one (openclaw schema).
+# 128000 was a guess inherited from an older host image; every long openclaw turn compacted at
+# that line ("context window exceeded: estimated input 128444 leaves 0 output tokens") while
+# the actual conversation was nowhere near the provider's real window. Override with
+# LLM_CONTEXT_WINDOW when a provider's true window is known.
+def _context_window() -> int:
+    try:
+        return max(8192, int(os.environ.get("LLM_CONTEXT_WINDOW", "262144")))
+    except ValueError:
+        return 262144
+
 DEFAULT_API_KEY = "local-qwen-dummy"
 # Env indirection for gate images (owner 2026-11-18): no secret is baked into an
 # image; when no live key is supplied the writers emit this placeholder and the run
@@ -141,7 +152,7 @@ def write_openclaw(home: Path, base_url: str, model: str, api_key: str) -> list[
         "models": [{
             "id": model,
             "name": f"{model} (journey)",
-            "contextWindow": 128000,
+            "contextWindow": _context_window(),
             "maxTokens": 4096,
             "input": ["text"],
         }],
@@ -545,7 +556,7 @@ def write_dsh(home: Path, base_url: str, model: str, api_key: str) -> list[Path]
                 "        models:\n",
                 f"          - id: {model}\n",
                 "            name: MiMo v2.6 flash\n",
-                "            contextWindow: 128000\n",
+                f"            contextWindow: {_context_window()}\n",
                 "            maxTokens: 8192\n",
                 "            input: [text]\n",
                 "            reasoningEfforts: false\n",
