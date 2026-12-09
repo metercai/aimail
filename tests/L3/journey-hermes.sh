@@ -402,7 +402,15 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
 
 # ═══ [4] the install applies on the next pi process ══════════════════════════════════
-say "[4/7] install applies on the next pi process (no daemon to restart)"
+# The host defers the plugin's tool registration to the NEXT session ("Gateway reloaded
+# plugins — deferred: tools (next session)", measured twice). A new working directory is not
+# enough: hermes keeps its session ledger under HERMES_HOME/sessions, so the restart the prompt
+# tells the user to perform is done here by clearing that ledger and stopping the host.
+say "[4/7] install applies on the next host session — restarting (tools are deferred)"
+pkill -f 'hermes-agent' >/dev/null 2>&1 || true
+pkill -f '/bin/hermes' >/dev/null 2>&1 || true
+rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
+export HERMES_TURN_WS="$WORK/ws-restart"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
