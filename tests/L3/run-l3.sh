@@ -228,6 +228,12 @@ PY
   echo "  ──────────────────────────────────"
 }
 
+# L3 always starts from a clean agent environment and the AIMail plugin is installed by the
+# agent during the journey, so environment prep runs in PRE-INSTALL mode: wiring items the
+# adapter adds at install time (openclaw's hooks.token via ensureHooksWiring) are checked
+# later by the journey, not before the plugin exists.
+export LLM_CONFIG_PRE_INSTALL=1
+
 PLATFORM="${L3_PLATFORM:?L3_PLATFORM not set}"
 AGENT="${L3_AGENT:?L3_AGENT not set}"
 AIMAIL_REPO="${AIMAIL_REPO:?AIMAIL_REPO not set}"
