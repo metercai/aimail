@@ -324,26 +324,37 @@ case "$AGENT" in
     # cordis.patch.yml is the landing point for LLM writes and plugin installs) + disable age gate + LLM config = single-source prepare.sh.
     DSH_HOME="${HOME}/.dsh"
     AGENT_HOME="$DSH_HOME"
-    bash "$AGENT_ENV/prepare.sh" dsh --home "$DSH_HOME" \
+    # Capture the prepare output: when it dies, its own message is the only thing that says
+    # why (the cell summary showed only "prepare failed").
+    if ! bash "$AGENT_ENV/prepare.sh" dsh --home "$DSH_HOME" \
       --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
-      || die "dsh env prepare failed (single source: tests/env)"
+      > "$WORK/prepare-dsh.log" 2>&1; then
+      tail -20 "$WORK/prepare-dsh.log" | sed 's/^/    /'
+      die "dsh env prepare failed (single source: tests/env)"
+    fi
     VERIFY_HOME="$DSH_HOME"
     VERIFY_EXTRA=()
     ok "dsh env ready (official npm + pnpm + profile warmed + LLM configured; single source)"
     ;;
   pi)
     PI_HOME="${HOME}/.pi"; AGENT_HOME="$PI_HOME"
-    bash "$AGENT_ENV/prepare.sh" pi --home "$PI_HOME" \
+    if ! bash "$AGENT_ENV/prepare.sh" pi --home "$PI_HOME" \
       --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
-      || die "pi env prepare failed (single source: tests/env)"
+      > "$WORK/prepare-pi.log" 2>&1; then
+      tail -20 "$WORK/prepare-pi.log" | sed 's/^/    /'
+      die "pi env prepare failed (single source: tests/env)"
+    fi
     VERIFY_HOME="$PI_HOME"; VERIFY_EXTRA=()
     ok "pi env ready (npm-installed host + models.json; single source)"
     ;;
   openclaw)
     OPENCLAW_HOME="${HOME}/.openclaw"; AGENT_HOME="$OPENCLAW_HOME"
-    bash "$AGENT_ENV/prepare.sh" openclaw --home "$OPENCLAW_HOME" \
+    if ! bash "$AGENT_ENV/prepare.sh" openclaw --home "$OPENCLAW_HOME" \
       --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
-      || die "openclaw env prepare failed (single source: tests/env)"
+      > "$WORK/prepare-openclaw.log" 2>&1; then
+      tail -30 "$WORK/prepare-openclaw.log" | sed 's/^/    /'
+      die "openclaw env prepare failed (single source: tests/env)"
+    fi
     VERIFY_HOME="$OPENCLAW_HOME"; VERIFY_EXTRA=()
     ok "openclaw env ready (npm-installed host; single source)"
     ;;
@@ -354,8 +365,11 @@ case "$AGENT" in
       hermes)   H="$HOME" ;;          # prepare.sh --home is the PARENT for hermes (writes $HOME/.hermes)
       deerflow) H="/app" ;;   # prepare.sh default_home(deerflow)=/app (container base)
     esac
-    bash "$AGENT_ENV/prepare.sh" "$AGENT" --home "$H" --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
-      || die "$AGENT env prepare failed (single source: tests/env)"
+    if ! bash "$AGENT_ENV/prepare.sh" "$AGENT" --home "$H" --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
+      > "$WORK/prepare-$AGENT.log" 2>&1; then
+      tail -30 "$WORK/prepare-$AGENT.log" | sed 's/^/    /'
+      die "$AGENT env prepare failed (single source: tests/env)"
+    fi
     VERIFY_HOME="$H/.hermes"; [ "$AGENT" = deerflow ] && VERIFY_HOME="/app"; VERIFY_EXTRA=()
     # Keep the agent's `pip install` inside the scratch HOME. Without this it lands in the system
     # interpreter, which both pollutes the machine and makes the next run fail its "clean" check.
