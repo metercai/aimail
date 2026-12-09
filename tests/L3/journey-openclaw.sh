@@ -397,8 +397,10 @@ say "published SDK under test: agent-aimail@${WANT_SDK:-<npm view failed>}"
 if [ -z "$(plugin_pkg)" ]; then
   say "plugin not installed after turn 1 — user nudge (words only; the agent must run the install)"
   cat > "$WORK/turn1b-nudge.txt" <<PROMPT
-Install the AIMail plugin SDK now by running exactly: openclaw plugins install agent-aimail .
-Then stop and reply DONE. Do not attempt to bind or send mail yet — that is a separate step.
+The AIMail plugin still is not installed. Please run the installer that the activation prompt
+I sent you carries (the gateway URL in it) — it adapts to this host by itself, so do not use a
+host-specific command of your own. Then stop and reply DONE. Do not attempt to bind or send
+mail yet — that is a separate step.
 PROMPT
   oc_host_turn "$WORK/turn1b-nudge.txt" || say "  nudge turn exited non-zero"
 fi
