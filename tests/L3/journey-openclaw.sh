@@ -74,7 +74,27 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
 }
 llm_ms_total() { echo 0; }   # openclaw exposes no llmMs counter; the turn output is the evidence
 binding_path() { ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1; }
-plugin_pkg()   { find "$OPENCLAW_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1; }
+plugin_pkg()   { installed_paths | head -1; }
+# ── install evidence, cross-validated from three independent sources ────────────────
+# (1) the bootstrap script's own durable trace (it writes one line per run, ok or fail);
+# (2) the package on disk, in every location this host can load from;
+# (3) the host's own plugin registry.
+# A judgement made from only one of them is a guess: the bootstrap installs into the npm
+# prefix, while the host loads from OPENCLAW_HOME, so (2) alone reads "not installed" for a
+# successful install (measured) and (3) alone reads "not registered" before the restart.
+bootstrap_trace() {  # last lines of the SDK-side trace, "status=… host=… version=… tool=…"
+  local f="$HOME/.aimail/bootstrap.log"
+  [ -f "$f" ] && tail -3 "$f"
+}
+installed_paths() {  # every agent-aimail package.json this host could load
+  { find "$OPENCLAW_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null
+    find "$HOME/npm-global" -maxdepth 6 -path '*agent-aimail/package.json' 2>/dev/null
+    find "$HOME/.local" -maxdepth 6 -path '*agent-aimail/package.json' 2>/dev/null
+  } | sort -u
+}
+registered_plugin() {  # the host's own registry (0 when it does not list the plugin yet)
+  openclaw plugins list 2>/dev/null | grep -c 'agent-aimail' 2>/dev/null || true
+}
 
 # integrity: the agent must not read this repo (fixture or docs). CI showed the difference: with no
 # repo on its path the agent did not install at all, so a repo-reading run is not a product verdict.
@@ -348,9 +368,28 @@ Then stop and reply DONE. Do not attempt to bind or send mail yet — that is a 
 PROMPT
   oc_host_turn "$WORK/turn1b-nudge.txt" || say "  nudge turn exited non-zero"
 fi
-for _w in $(seq 1 60); do [ -n "$(plugin_pkg)" ] && break; sleep 3; done
-PKG="$(plugin_pkg)"
-[ -n "$PKG" ] || die "the agent never installed agent-aimail: the activation prompt did not drive the bootstrap (see $WORK/oc-turns.log)"
+BS_PATHS=""; BS_TRACE=""
+for _w in $(seq 1 60); do
+  BS_PATHS="$(installed_paths)"
+  BS_TRACE="$(bootstrap_trace)"
+  [ -n "$BS_PATHS" ] && break
+  sleep 3
+done
+BS_REG="$(registered_plugin)"
+say "  [evidence] bootstrap trace: ${BS_TRACE:-<none>}"
+say "  [evidence] on disk        : ${BS_PATHS:-<none>}"
+say "  [evidence] host registry  : ${BS_REG:-0} hit(s)"
+PKG="$(printf '%s\n' "$BS_PATHS" | head -1)"
+if [ -z "$PKG" ]; then
+  case "$BS_TRACE" in
+    *status=ok*)   die "the bootstrap trace says ok but no agent-aimail is on disk — packaging/install defect (trace: $BS_TRACE)" ;;
+    *status=fail*) die "the bootstrap trace says it FAILED on this host — product defect (trace: $BS_TRACE)" ;;
+    *)             die "no evidence the gateway installer ran: no bootstrap trace and no agent-aimail on disk (agent turns: $WORK/oc-turns.log)" ;;
+  esac
+fi
+if [ "${BS_REG:-0}" -eq 0 ]; then
+  warn "agent-aimail is on disk but the host registry does not list it — the restart is required (the activation prompt already says so)"
+fi
 GOT_SDK="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$PKG" 2>/dev/null || true)"
 [ -n "$GOT_SDK" ] || die "cannot read the installed SDK version from $PKG"
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
