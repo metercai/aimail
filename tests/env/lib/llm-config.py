@@ -60,6 +60,14 @@ from pathlib import Path
 # that line ("context window exceeded: estimated input 128444 leaves 0 output tokens") while
 # the actual conversation was nowhere near the provider's real window. Override with
 # LLM_CONTEXT_WINDOW when a provider's true window is known.
+# The agent's answer budget. 4096 truncated a real turn mid-reasoning ("Reply truncated at the
+# model's output token limit"), so the cell never reached its tool call (measured on openclaw).
+def _max_tokens() -> int:
+    try:
+        return max(1024, int(os.environ.get("LLM_MAX_TOKENS", "32768")))
+    except ValueError:
+        return 32768
+
 def _context_window() -> int:
     try:
         return max(8192, int(os.environ.get("LLM_CONTEXT_WINDOW", "262144")))
@@ -153,7 +161,7 @@ def write_openclaw(home: Path, base_url: str, model: str, api_key: str) -> list[
             "id": model,
             "name": f"{model} (journey)",
             "contextWindow": _context_window(),
-            "maxTokens": 4096,
+            "maxTokens": _max_tokens(),
             "input": ["text"],
         }],
     }
@@ -557,7 +565,7 @@ def write_dsh(home: Path, base_url: str, model: str, api_key: str) -> list[Path]
                 f"          - id: {model}\n",
                 "            name: MiMo v2.6 flash\n",
                 f"            contextWindow: {_context_window()}\n",
-                "            maxTokens: 8192\n",
+                f"            maxTokens: {_max_tokens()}\n",
                 "            input: [text]\n",
                 "            reasoningEfforts: false\n",
             ])
