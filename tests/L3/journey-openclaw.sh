@@ -476,11 +476,14 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # prompt asks the user for.
 # The ownership holder is not always named agent-embedded: the refusal says "stop the Gateway
 # through its service owner", so every host process is stopped, not just the embedded agent.
-pkill -f 'openclaw' >/dev/null 2>&1 || true
+# Pattern matters: `pkill -f openclaw` also matched THIS script (…/journey-openclaw.sh) and
+# killed the cell instantly (measured: a 13 KB artifact and no verdict at all). Only the host
+# binary's own subcommands are matched.
+pkill -f '(^|/)openclaw (gateway|agent|serve|run)' >/dev/null 2>&1 || true
 pkill -f 'agent-embedded' >/dev/null 2>&1 || true
 if command -v openclaw >/dev/null 2>&1; then openclaw gateway stop >/dev/null 2>&1 || true; fi
 for _ in $(seq 1 20); do
-  pgrep -f 'openclaw' >/dev/null 2>&1 || break
+  pgrep -f '(^|/)openclaw (gateway|agent|serve|run)' >/dev/null 2>&1 || break
   sleep 1
 done
 if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
