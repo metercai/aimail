@@ -127,7 +127,15 @@ case "$AGENT" in
       # official host layout: no dedicated venv next to the tree — the installer drives its
       # own toolchain through uv, and it is uv that resolves the packages the agent imports
       pass "agent interpreter: official host layout (launcher + uv, no venv beside the tree)"
-    else red "no agent interpreter found (venv, tools/python-*, or official host launcher + uv)"; fi
+    else
+      red "no agent interpreter found (venv, tools/python-*, or official host launcher + uv)"
+      # Say what IS there: the install layout varies by installer version, and guessing the
+      # next candidate from a red line is how this failed three times.
+      echo "    [diag] hermes home layout (depth 3):"
+      find "${HOME_DIR:-/nonexistent}" "${HOME_DIR:-/nonexistent}/.hermes" -maxdepth 3 -type d 2>/dev/null \
+        | head -20 | sed 's/^/      /'
+      echo "    [diag] launcher/venv candidates: _bin=${_bin:-<none>} _uv_bin=${_uv_bin:-<none>} _py=${_py:-<none>}"
+    fi
     if [ -n "$_uv_bin" ]; then pass "package manager: uv ($("$_uv_bin" --version 2>/dev/null | head -1))"
     elif [ -n "$_py" ] && "$_py" -m pip --version >/dev/null 2>&1; then pass "package manager: pip (venv)"
     else red "no package manager available for the agent interpreter"; fi ;;
