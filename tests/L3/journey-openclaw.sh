@@ -469,6 +469,17 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
 # install` could only fail there (measured). The install turn has exited by now, so this is
 # the user's "restart" — done by the fixture, exactly what the prompt tells the user to do.
 say "[4/7] install applies on the next host process — registering the plugin (lock is free)"
+# Evidence: every `openclaw plugins install` failed with "Cannot admit plugins.install … requires
+# exclusive offline state ownership" because the `agent-embedded` host process holds the state
+# lock for the whole conversation, not just during a turn. The lock must be free before the
+# registration runs, so any lingering host process is stopped first — this is the "restart" the
+# prompt asks the user for.
+pkill -f 'agent-embedded' >/dev/null 2>&1 || true
+if command -v openclaw >/dev/null 2>&1; then openclaw gateway stop >/dev/null 2>&1 || true; fi
+for _ in $(seq 1 20); do
+  pgrep -f 'agent-embedded' >/dev/null 2>&1 || break
+  sleep 1
+done
 if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
   say "  registry install failed — linking the traced package instead"
   [ -n "$PKG" ] && openclaw plugins install "$(dirname "$PKG")" --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1 || true
