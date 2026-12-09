@@ -225,7 +225,17 @@ install_openclaw() {
     ok "openclaw present (container ${OPENCLAW_CONTAINER:-aimail-l3-openclaw}; shim on PATH)"
     return 0
   fi
-  die "openclaw not present — its official distribution is the published image (ghcr.io/openclaw/openclaw); start the container (the L3 workflow does) or set OPENCLAW_CONTAINER"
+  # Fallback when the runner cannot host the image (owner: try the container first, then
+  # switch). `openclaw` is published on npm and already a pinned dependency of the SDK.
+  if [ -n "${OPENCLAW_VERSION:-}" ]; then
+    say "openclaw container unavailable — installing the pinned npm package ($OPENCLAW_VERSION)"
+    npm_install_pinned openclaw "$OPENCLAW_VERSION" openclaw || true
+    if command -v openclaw >/dev/null 2>&1; then
+      ok "openclaw installed from npm (pinned $OPENCLAW_VERSION)"
+      return 0
+    fi
+  fi
+  die "openclaw not present — container did not start and the npm fallback failed (pins: OPENCLAW_VERSION=${OPENCLAW_VERSION:-<unset>})"
 }
 
 require_deerflow_base() {
