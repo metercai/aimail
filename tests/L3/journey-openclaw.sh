@@ -425,7 +425,15 @@ grep -qaE "$_attrib_pat" "$WORK/oc-turns.log" 2>/dev/null && _attrib=1
 if [ "$_attrib" = 0 ] && [ -n "$_pi_sess" ] && [ -f "$_pi_sess" ]; then
   grep -qaE "$_attrib_pat" "$_pi_sess" && _attrib=1
 fi
-[ "$_attrib" = 1 ] || die "the plugin appeared but no agent-side install action is in the turn log or pi session ($_pi_sess) — cannot prove self-bootstrap (a declarative settings entry would look exactly like this)"
+# The durable trace IS the attribution: the script writes it when it runs, on the host, and
+# nothing else creates it. Host stdout often swallows tool output (measured on openclaw), so
+# requiring the command text in the turn log asks the wrong question.
+if [ "$_attrib" = 0 ]; then
+  case "$BS_TRACE" in
+    status=*) _attrib=1; say "  [evidence] attribution from the bootstrap's own trace (status=…)" ;;
+  esac
+fi
+[ "$_attrib" = 1 ] || die "the plugin appeared but nothing proves an agent-side install: no bootstrap trace ($HOME/.aimail/bootstrap.log) and no install command in the turn log or session ($_pi_sess)"
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $PKG (fixture ran no install)"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
