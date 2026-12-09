@@ -379,11 +379,19 @@ fi
 # ($HERMES_HOME/agent/sessions/<cwd>/<ts>.jsonl), which is where tool calls live.
 _pi_sess="$(ls -t "$HERMES_HOME"/sessions/sessions.json 2>/dev/null | head -1)"
 _attrib=0
-grep -qaE 'install.{0,40}agent-aimail|agent-aimail.{0,40}(install|add)' "$WORK/hermes-turns.log" 2>/dev/null && _attrib=1
+# The install action here is the gateway installer (`curl …/agent-setup/bootstrap | sh` →
+# `AIMAIL_BOOTSTRAP ok …`), plus a pip install of the wheel. The old pattern only knew a
+# host-side install string, so a verified bootstrap read as "no install action" (measured).
+_attrib_pat='agent-setup/bootstrap|AIMAIL_BOOTSTRAP (ok|fail)|pip .{0,40}agent[_-]aimail|install.{0,40}agent[_-]aimail|agent[_-]aimail.{0,40}(install|add)'
+grep -qaE "$_attrib_pat" "$WORK/hermes-turns.log" 2>/dev/null && _attrib=1
 if [ "$_attrib" = 0 ] && [ -n "$_pi_sess" ] && [ -f "$_pi_sess" ]; then
-  grep -qaE 'install.{0,60}agent-aimail|agent-aimail.{0,60}(install|add)' "$_pi_sess" && _attrib=1
+  grep -qaE "$_attrib_pat" "$_pi_sess" && _attrib=1
 fi
-[ "$_attrib" = 1 ] || die "the plugin appeared but no agent-side install action is in the turn log or pi session ($_pi_sess) — cannot prove self-bootstrap (a declarative settings entry would look exactly like this)"
+# The installer's own durable trace is the attribution (the host may swallow tool output).
+if [ "$_attrib" = 0 ] && [ -f "$HOME/.aimail/bootstrap.log" ]; then
+  grep -qa 'status=' "$HOME/.aimail/bootstrap.log" && { _attrib=1; say "  [evidence] attribution from the bootstrap's own trace"; }
+fi
+[ "$_attrib" = 1 ] || die "the plugin appeared but nothing proves an agent-side install: no bootstrap trace and no install command in the turn log or session ($_pi_sess)"
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= PyPI latest) at $PKG (fixture ran no install)"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
