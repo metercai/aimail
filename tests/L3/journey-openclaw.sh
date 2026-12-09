@@ -424,7 +424,7 @@ if [ -z "$PKG" ]; then
   esac
 fi
 if [ "${BS_REG:-0}" -eq 0 ]; then
-  warn "agent-aimail is on disk but the host registry does not list it — the restart is required (the activation prompt already says so)"
+  say "  [warn] agent-aimail is on disk but the host registry does not list it — the restart is required (the activation prompt already says so)"
 fi
 # The bootstrap detects the host ITSELF, on the host (env markers / PATH / CLI / package dir);
 # the gateway only served the script. So the detected host in the script's own trace is the
@@ -484,24 +484,30 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # The lock holder is the agent process itself (the agent reported "PID 4693, openclaw,
 # started 07:38"), so match the host BINARY's path — not the bare word (which also matched this
 # script and killed the cell) and not a subcommand (the holder runs without one).
-# Kill every host process WITHOUT touching this script: matching the bare word killed the cell
-# before (…/journey-openclaw.sh is on this shell's cmdline), and matching only subcommands
-# missed the real holder (the agent reported a bare `openclaw` pid). The cmdline is inspected
-# per pid instead.
+# Kill the host process only. The previous version matched any cmdline containing "openclaw"
+# and therefore killed the matrix runner itself (`run-l3-matrix.sh --agents openclaw`): the
+# step then died with SIGTERM (exit 143) and the journey hung at this very line (measured).
+# Only real host processes match now, and harness processes are excluded explicitly.
+_is_host_proc() {
+  case "$1" in
+    *run-l3*|*journey-*|*l3-matrix*|*tee*|*pgrep*|*pkill*|*ps\ *) return 1 ;;
+  esac
+  case "$1" in
+    */bin/openclaw*|*/bin/openclaw\ *|*agent-embedded*|*dist/openclaw*|*openclaw/dist*) return 0 ;;
+  esac
+  return 1
+}
 for _pid in $(pgrep -f 'openclaw' 2>/dev/null); do
   [ "$_pid" = "$$" ] && continue
-  case "$(ps -p "$_pid" -o args= 2>/dev/null)" in
-    *journey-openclaw.sh*|*pgrep*|*pkill*) continue ;;
-  esac
+  _args="$(ps -p "$_pid" -o args= 2>/dev/null)"
+  _is_host_proc "$_args" || continue
   kill "$_pid" 2>/dev/null || true
 done
 for _ in $(seq 1 20); do
   _left=0
   for _pid in $(pgrep -f 'openclaw' 2>/dev/null); do
-    case "$(ps -p "$_pid" -o args= 2>/dev/null)" in
-      *journey-openclaw.sh*|*pgrep*) continue ;;
-    esac
-    _left=1
+    _args="$(ps -p "$_pid" -o args= 2>/dev/null)"
+    _is_host_proc "$_args" && _left=1
   done
   [ "$_left" = 0 ] && break
   sleep 1
