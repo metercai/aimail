@@ -474,10 +474,13 @@ say "[4/7] install applies on the next host process — registering the plugin (
 # lock for the whole conversation, not just during a turn. The lock must be free before the
 # registration runs, so any lingering host process is stopped first — this is the "restart" the
 # prompt asks the user for.
+# The ownership holder is not always named agent-embedded: the refusal says "stop the Gateway
+# through its service owner", so every host process is stopped, not just the embedded agent.
+pkill -f 'openclaw' >/dev/null 2>&1 || true
 pkill -f 'agent-embedded' >/dev/null 2>&1 || true
 if command -v openclaw >/dev/null 2>&1; then openclaw gateway stop >/dev/null 2>&1 || true; fi
 for _ in $(seq 1 20); do
-  pgrep -f 'agent-embedded' >/dev/null 2>&1 || break
+  pgrep -f 'openclaw' >/dev/null 2>&1 || break
   sleep 1
 done
 if ! openclaw plugins install agent-aimail --force --accept-capabilities >>"$WORK/oc-turns.log" 2>&1; then
