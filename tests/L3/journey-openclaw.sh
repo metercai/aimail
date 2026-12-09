@@ -87,7 +87,16 @@ bootstrap_trace() {  # last lines of the SDK-side trace, "status=… host=… ve
   [ -f "$f" ] && tail -3 "$f"
 }
 installed_paths() {  # every agent-aimail package.json this host could load
-  { find "$OPENCLAW_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null
+  # The bootstrap's own trace names the directory it installed into (`tool=…`), which is the
+  # only reliable pointer: the harness sets HOME=<cell>/agent-openclaw/home while the npm
+  # prefix is its SIBLING <cell>/agent-openclaw/npm-global (measured), so `$HOME/npm-global`
+  # does not exist and reading only the fixed paths reported "not installed" for a good install.
+  local traced=""
+  traced="$(bootstrap_trace | sed -n 's/.*tool=\([^ ]*\).*/\1/p' | tail -1)"
+  {
+    [ -n "$traced" ] && [ -f "$traced/package.json" ] && printf '%s\n' "$traced/package.json"
+    find "$OPENCLAW_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null
+    find "$(dirname "$HOME")/npm-global" -maxdepth 6 -path '*agent-aimail/package.json' 2>/dev/null
     find "$HOME/npm-global" -maxdepth 6 -path '*agent-aimail/package.json' 2>/dev/null
     find "$HOME/.local" -maxdepth 6 -path '*agent-aimail/package.json' 2>/dev/null
   } | sort -u
