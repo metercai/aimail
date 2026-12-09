@@ -130,6 +130,15 @@ done
   done
 ) &
 HB_PID=$!
+# The step is SIGTERM'd from outside (exit 143, measured twice at ~16 min) before the copy
+# below ever runs, so the journey log — the only trace of where a cell stopped — was lost.
+# Copy on every exit path.
+_copy_logs() {
+  for _a in $AGENTS; do
+    [ -f "$SESSION/$_a.log" ] && cp "$SESSION/$_a.log" "$L3_LOG_ARCHIVE/$_a.log" 2>/dev/null || true
+  done
+}
+trap '_copy_logs; exit 143' TERM INT
 # `wait` returns each child's status; with `set -e` a failing host aborted the whole script here
 # (and the step then died with 143 instead of reporting PASS/FAIL). Collect the codes instead.
 set +e
