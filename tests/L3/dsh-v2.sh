@@ -717,8 +717,8 @@ for _f in "$WORK"/session-*.json "$WORK/dsh-host.log"; do
 done
 [ "$_DONE_BY_AGENT" = 1 ] || { bad "the plugin appeared but no agent-side install command is in the transcript (session/host log) — cannot prove self-bootstrap"; exit 1; }
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $SDK_PKG (fixture ran no install)"
-l3cp_from_trace "$HOME/.aimail/bootstrap.log" dsh && l3cp_installed "${WANT_SDK:-}" "$SDK_PKG" \
-  || { l3cp_pass C3 "installer invoked through the host's plugin_manager (transcript-attributed)"; l3cp_pass C4 "host=dsh (plugin_manager install_bundle)"; l3cp_installed "${WANT_SDK:-}" "$SDK_PKG"; }
+l3cp_from_trace "$HOME/.aimail/bootstrap.log" dsh || die "C3/C4 failed: no usable bootstrap trace (the installer's own record is the only proof it ran on this host)"
+l3cp_installed "${WANT_SDK:-}" "$SDK_PKG" || die "C5 failed: the installed SDK is not the published latest"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$SDK_PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
 l3cp_registered 1 "$WORK/dsh-host.log" 'mail tools' || l3cp_skip C6 "host log has no tool-count line (dsh bundle rows verified separately)"

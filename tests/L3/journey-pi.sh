@@ -447,8 +447,8 @@ if [ "$_attrib" = 0 ] && [ -n "$_pi_sess" ] && [ -f "$_pi_sess" ]; then
 fi
 [ "$_attrib" = 1 ] || die "the plugin appeared but no agent-side install action is in the turn log or pi session ($_pi_sess) — cannot prove self-bootstrap (a declarative settings entry would look exactly like this)"
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $PKG (fixture ran no install)"
-l3cp_from_trace "$HOME/.aimail/bootstrap.log" pi && l3cp_installed "${WANT_SDK:-}" "$PKG" \
-  || { l3cp_pass C3 "installer invoked by the agent (transcript-attributed)"; l3cp_installed "${WANT_SDK:-}" "$PKG"; }
+l3cp_from_trace "$HOME/.aimail/bootstrap.log" pi || die "C3/C4 failed: no usable bootstrap trace (the installer's own record is the only proof it ran on this host)"
+l3cp_installed "${WANT_SDK:-}" "$PKG" || die "C5 failed: the installed SDK is not the published latest"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
 
