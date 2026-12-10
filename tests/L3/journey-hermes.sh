@@ -425,6 +425,11 @@ pkill -f 'hermes-agent' >/dev/null 2>&1 || true
 pkill -f '/bin/hermes' >/dev/null 2>&1 || true
 rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
 export HERMES_TURN_WS="$WORK/ws-restart"
+# Same question for hermes: does the host list the plugin after the restart, and does the entry
+# point resolve in the interpreter the next turn will use?
+say "  [evidence] hermes plugins list (aimail rows):"
+hermes plugins list 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
+say "  [evidence] entry point: $(hermes plugins list 2>&1 | grep -ci 'aimail') row(s); PYTHONPATH=${PYTHONPATH:-<unset>}"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"

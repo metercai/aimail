@@ -569,6 +569,12 @@ if command -v openclaw >/dev/null 2>&1; then
   nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
   sleep 5
   say "  [evidence] gateway restarted for the bind turn"
+  # The bind turn needs the tool visible; when it fails we must know whether the host lists the
+  # plugin at all, and under what name. The raw output is the only way to tell "not loaded" from
+  # "loaded but named differently".
+  say "  [evidence] plugins list (aimail rows):"
+  openclaw plugins list 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
+  say "  [evidence] plugins.load.paths: $(python3 -c "import json;d=json.load(open('$OPENCLAW_HOME/openclaw.json'));print(((d.get('plugins') or {}).get('load') or {}).get('paths'))" 2>/dev/null || echo '<unreadable>')"
 fi
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
