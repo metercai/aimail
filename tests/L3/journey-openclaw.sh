@@ -566,9 +566,18 @@ fi
 
 # Bring the Gateway back so the bind turn talks to a host that knows the plugin.
 if command -v openclaw >/dev/null 2>&1; then
+  _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
   nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
-  sleep 5
-  say "  [evidence] gateway restarted for the bind turn"
+  # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
+  # `[agent-aimail] mail tools: 15` when its register() runs, and the bind turn only sees tools
+  # registered in the process serving it (measured: 15 tools logged, session still empty).
+  _ready=0
+  for _ in $(seq 1 30); do
+    sleep 2
+    _now="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
+    if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
+  done
+  say "  [evidence] gateway restarted for the bind turn (tools reported: $_ready)"
   # The bind turn needs the tool visible; when it fails we must know whether the host lists the
   # plugin at all, and under what name. The raw output is the only way to tell "not loaded" from
   # "loaded but named differently".
