@@ -387,7 +387,15 @@ grep -qa 'agent-aimail' "$OPENCLAW_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($OPENCLAW_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
 cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
-oc_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 exited non-zero (detail in $WORK/oc-turns.log)"
+rc=0
+oc_host_turn "$WORK/turn1-prompt.txt" || rc=$?
+if [ "$rc" -ne 0 ] && ! grep -qa 'AIMAIL_BOOTSTRAP ok' "$WORK/oc-turns.log" 2>/dev/null; then
+  # The host turn dies on provider socket errors (measured: causeCode=UND_ERR_SOCKET, then
+  # failoverReason=timeout after ~892s) — a transport failure, not a product verdict. One retry.
+  say "  turn 1 exited $rc — retrying once (transport failure)"
+  sleep 5
+  oc_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 (retry) exited non-zero"
+fi
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
 
 # ═══ [3] the agent installs the SDK itself ══════════════════════════════════════════
