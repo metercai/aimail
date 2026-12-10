@@ -408,6 +408,15 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
 # enough: hermes keeps its session ledger under HERMES_HOME/sessions, so the restart the prompt
 # tells the user to perform is done here by clearing that ledger and stopping the host.
 say "[4/7] install applies on the next host session — restarting (tools are deferred)"
+# The bootstrap installs the wheel into the user site ("…/.local/lib/pythonX.Y/site-packages")
+# and the entry point registers tools only at host START. The launcher runs an isolated
+# interpreter that drops PYTHONPATH (the agent reported exactly that), so the restart must put
+# that site directory back on the path or the plugin is invisible again.
+_user_site="$(ls -d "$HOME"/.local/lib/python*/site-packages 2>/dev/null | head -1)"
+if [ -n "$_user_site" ]; then
+  export PYTHONPATH="$_user_site${PYTHONPATH:+:$PYTHONPATH}"
+  say "  [evidence] restart PYTHONPATH += $_user_site"
+fi
 pkill -f 'hermes-agent' >/dev/null 2>&1 || true
 pkill -f '/bin/hermes' >/dev/null 2>&1 || true
 rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
