@@ -435,8 +435,17 @@ fi
 # successful run did `hermes plugins enable aimail` before the gateway picked the tools up
 # ("✓ Plugin aimail enabled. Gateway reloaded plugins — deferred: tools (next session)").
 if command -v hermes >/dev/null 2>&1; then
-  hermes plugins enable aimail >>"$WORK/hermes-turns.log" 2>&1 || true
-  say "  [evidence] hermes plugins enable aimail: $(hermes plugins list 2>/dev/null | grep -ci aimail) aimail row(s)"
+  # What the host actually offers, and under which name: grepping for "aimail" alone told us
+  # nothing when enable reported 0 rows.
+  say "  [evidence] hermes plugins list (head):"
+  hermes plugins list 2>&1 | head -12 | sed 's/^/    /' || true
+  for _name in aimail agent-aimail agent_aimail aimail.hosts.hermes_plugin; do
+    if hermes plugins enable "$_name" >>"$WORK/hermes-turns.log" 2>&1; then
+      say "  [evidence] enabled plugin name: $_name"
+      break
+    fi
+  done
+  say "  [evidence] aimail rows after enable: $(hermes plugins list 2>/dev/null | grep -ci aimail)"
 fi
 
 # The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
