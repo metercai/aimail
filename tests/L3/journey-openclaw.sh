@@ -25,6 +25,11 @@ bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
+# ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
+l3cp_begin openclaw
+# 任何退出路径都把 C0–C13 汇总打出来（含 MISSING），否则失败时看不出漏了哪一环
+
 [ -n "${GW_BIN:-}" ] || gap "GW_BIN not set"
 [ -n "${OPENCLAW_HOME:-}" ] || gap "OPENCLAW_HOME not set (run-l3.sh openclaw env prep)"
 [ -n "${WORK:-}" ] || gap "WORK not set"
@@ -55,7 +60,7 @@ cleanup() {
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" >/dev/null 2>&1 || true
   [ -n "${SINK_PID:-}" ] && kill "$SINK_PID" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
+trap '_l3rc=$?; cleanup; l3cp_report >&2 || _l3rc=1; exit $_l3rc' EXIT
 
 # one openclaw process per user turn; the prompt file is the user's message verbatim
 oc_host_turn() {  # oc_host_turn <prompt-file>
@@ -118,6 +123,7 @@ oc_leak_check() {
   [ "$hit" = 0 ] || die "INVALID cell: the agent read the L3 harness or repo docs — the run is open-book and cannot judge the product"
 }
 oc_leak_check
+l3cp_integrity 0
 
 echo "════ openclaw V2 journey: activation code → agent self-install → bind → welcome loop (journey-openclaw [0]-[7])"
 # ═══ [0] fixture: sink + gateway [relay] + LLM proxy + domain offer ═══════════
@@ -382,6 +388,7 @@ PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # (measured 2026-11-30: two cells "failed" with no message at all).
 if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
+l3cp_pass C1 "address $ADDR; activation prompt captured (code len ${#ADDR})"
 
 # ═══ [2] turn 1: clean pi environment receives the activation mail body ══════════════
 say "[2/7] turn 1 — clean pi environment (no plugin) receives the activation prompt"
@@ -389,6 +396,7 @@ say "[2/7] turn 1 — clean pi environment (no plugin) receives the activation p
 grep -qa 'agent-aimail' "$OPENCLAW_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($OPENCLAW_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
+l3cp_pass C0 "clean env: no agent-aimail, no binding, host runs"
 cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 rc=0
 oc_host_turn "$WORK/turn1-prompt.txt" || rc=$?
@@ -400,6 +408,7 @@ if [ "$rc" -ne 0 ] && ! grep -qa 'AIMAIL_BOOTSTRAP ok' "$WORK/oc-turns.log" 2>/d
   oc_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 (retry) exited non-zero"
 fi
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
+l3cp_pass C2 "activation prompt delivered verbatim to the agent"
 
 # ═══ [3] the agent installs the SDK itself ══════════════════════════════════════════
 say "[3/7] the agent installs the plugin itself (the activation mail told it to)"
@@ -451,6 +460,8 @@ GOT_SDK="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$PK
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   die "installed SDK version $GOT_SDK != npm latest $WANT_SDK (registry moved mid-run? re-run)"
 fi
+l3cp_from_trace "$HOME/.aimail/bootstrap.log" openclaw || exit 1
+l3cp_installed "${WANT_SDK:-}" $BS_PATHS || exit 1
 # The agent's own action must be visible. Two sources: the turn stdout, and pi's session log
 # ($OPENCLAW_HOME/agent/sessions/<cwd>/<ts>.jsonl), which is where tool calls live.
 _pi_sess="$(ls -t "$OPENCLAW_HOME"/agent/sessions/*/*.jsonl 2>/dev/null | head -1)"
@@ -546,6 +557,7 @@ fi
 REG_AFTER="$(registered_plugin)"
 say "  [evidence] host registry after registration: ${REG_AFTER:-0} hit(s)"
 [ "${REG_AFTER:-0}" -ge 1 ] || die "the plugin is on disk but the host registry still does not list it after registration (see $WORK/oc-turns.log)"
+l3cp_registered "$REG_AFTER" "$WORK/oc-turns.log" 'mail tools' || exit 1
 # The registry entry alone did not make the tools available in the next turn (the agent reported
 # `aimail_address` missing three runs in a row after a successful registry write). What DID work
 # — the agent did it itself in the run that passed — is `plugins.load.paths` naming the package,
@@ -578,6 +590,8 @@ if command -v openclaw >/dev/null 2>&1; then
     if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
   done
   say "  [evidence] gateway restarted for the bind turn (tools reported: $_ready)"
+  [ "$_ready" = 1 ] && l3cp_pass C7 "gateway restarted; the new process reported the tools" \
+                    || l3cp_fail C7 "gateway restart did not report the tools"
   # The bind turn needs the tool visible; when it fails we must know whether the host lists the
   # plugin at all, and under what name. The raw output is the only way to tell "not loaded" from
   # "loaded but named differently".
@@ -611,6 +625,7 @@ assert str(b["agent_system_id"]).startswith("asid_"), b["agent_system_id"]
 assert not b.get("webhook_url"), "webhook_url present"
 PY
 ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
+l3cp_bound "$BINDING" || exit 1
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
@@ -666,6 +681,9 @@ PROMPT
 fi
 [ -n "$WELCOME_ROW" ] || die "no welcome in the delivery ledger for $ADDR (role_calibrator never ran even after the user nudge — host log: $(tail -15 "$WORK/oc-turns.log" | tr '\n' ' '))"
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
+l3cp_welcome 1
+l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
+l3cp_pull "" "$WORK/oc-turns.log" || say "  (pull evidence not in the host log yet)"
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).
@@ -728,6 +746,7 @@ done
 [ -n "$APPLIED_ROW" ] || die "the persona-applied confirmation never reached the agent's ledger (webhook.rs notify_agent_persona_applied did not queue)"
 POST_REPLY_LLMMS="$(llm_ms_total)"
 ok "persona-applied notice delivered (pending row $APPLIED_ROW; llmMs: ${PRE_REPLY_LLMMS:-0} → ${POST_REPLY_LLMMS:-0})"
+l3cp_pass C12 "persona-approved notice delivered to the agent (row $APPLIED_ROW)"
 
 # ═══ [7] query-mail signature assertion (whoami readback) ═════════════════════
 say "[7/7] query-mail signature assertion (whoami readback)"

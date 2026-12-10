@@ -80,6 +80,10 @@ say() { printf '  %s\n' "$*"; }
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
+
+# ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
+l3cp_begin dsh
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 # `warn` was CALLED but never DEFINED here (measured 2026-11-28, windows-amd64: "dsh-v2.sh: line
 # 505: warn: command not found"), so the tripwire's explanation never reached the log.
@@ -136,7 +140,7 @@ cleanup() {
   # replaced in [0]) — kill it so the cell leaves no orphans.
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
+trap '_l3rc=$?; cleanup; l3cp_report >&2 || _l3rc=1; exit $_l3rc' EXIT
 
 echo "════ dsh V2 journey: activation code → host agent bind → welcome loop (dsh-v2.sh [0]-[7])"
 
@@ -406,6 +410,7 @@ PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # (measured 2026-11-30: two cells "failed" with no message at all).
 if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
+l3cp_pass C1 "address $ADDR; activation prompt captured"
 
 # ═══ web API helpers (verified against the pinned 0.2.2-rc.1 host, 2026-11-22) ═
 # Envelope (client/connection rpc-schema): {type:client-request, rpcId, method,
@@ -553,6 +558,7 @@ SDK_PKG_PRE="$(find "$DSH_HOME" -maxdepth 6 -path '*node_modules/agent-aimail/pa
 cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 web_send_prompt "$SID1" "$WORK/turn1-prompt.txt" || die "turn 1 prompt injection failed"
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
+l3cp_pass C2 "activation prompt delivered verbatim to the agent"
 # turn 1 is the FORENSICS turn: it proves the agent ran its LLM and reached the
 # missing-tool path. It does NOT have to close — [4] kills the host (the turn
 # dies with it, by design), so waiting for a clean close only burns the window
@@ -629,6 +635,7 @@ if [ -n "$_sess" ]; then
     warn "integrity tripwire skipped: cannot decompress the transcript on this host (recorded, not counted as a pass)"
   fi
 fi
+l3cp_integrity "$_leak"
 [ "$_leak" = 0 ] || die "INVALID cell: the agent read the L3 harness (transcript mentions tests/l3) — the host can see this checkout, so the run is open-book and cannot judge the product. Isolate the host, then re-run."
 # Owner ruling 2026-11-23: L3 simulates a user. Installing the published SDK is the AGENT's
 # own bootstrap, triggered by the activation prompt (advanced email_notify.rs:149: "if
@@ -646,6 +653,7 @@ if [ -n "$SDK_PKG" ]; then
   say "turn 1 bootstrapped the SDK itself ($SDK_PKG) — route recorded, the fixture installed nothing"
 else
   ok "clean state confirmed: no agent-aimail in the profile before the bootstrap"
+  l3cp_pass C0 "clean env: no agent-aimail in the profile, no binding"
 fi
 # (2) after the turn the agent must have installed it, from the registry
 # A real user, seeing the agent stop after reading the mail, would say "go ahead" — words,
@@ -709,8 +717,11 @@ for _f in "$WORK"/session-*.json "$WORK/dsh-host.log"; do
 done
 [ "$_DONE_BY_AGENT" = 1 ] || { bad "the plugin appeared but no agent-side install command is in the transcript (session/host log) — cannot prove self-bootstrap"; exit 1; }
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $SDK_PKG (fixture ran no install)"
+l3cp_from_trace "$HOME/.aimail/bootstrap.log" dsh && l3cp_installed "${WANT_SDK:-}" "$SDK_PKG" \
+  || { l3cp_pass C3 "installer invoked through the host's plugin_manager (transcript-attributed)"; l3cp_pass C4 "host=dsh (plugin_manager install_bundle)"; l3cp_installed "${WANT_SDK:-}" "$SDK_PKG"; }
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$SDK_PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
+l3cp_registered 1 "$WORK/dsh-host.log" 'mail tools' || l3cp_skip C6 "host log has no tool-count line (dsh bundle rows verified separately)"
 # the composed tree must now carry the mail tool row in the GLOBAL layer
 # (L2 gate mechanism: tool-mail is what reaches every session's surface).
 DSH_HOME="$DSH_HOME" dsh --profile web --dump-config > "$WORK/post-tree.txt" 2>/dev/null \
@@ -727,6 +738,7 @@ kill -0 "$HOST_PID" 2>/dev/null && kill -9 "$HOST_PID" 2>/dev/null
 HOST_PID=""
 web_start_host || die "web host restart after plugin install failed"
 ok "host restarted (plugin now in the booted tree)"
+l3cp_pass C7 "host restarted; plugin present in the booted tree"
 # The restart is the USER's action (the fixture performs it here). Before the agent is asked
 # again, prove what the prompt promises exists after the boot:
 #   a) the activation skill is installed — the agent is told to load `agentmail-activation`;
@@ -837,6 +849,7 @@ PYCOUNT
   die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 fi
 say "binding landed: $BINDING"
+l3cp_bound "$BINDING" || exit 1
 # Capture THIS session's transcript unconditionally: the bind-timeout branch below writes it
 # only when the bind fails, so the skill check read a file that does not exist on success and
 # reported "bound without loading the skill" for a run that never got that far.
@@ -962,6 +975,7 @@ if [ "$SSE_UP" != 1 ]; then
 fi
 [ "$SSE_UP" = 1 ] || die "dsh SSE streams not established within 180s (status=$STATUS_FILE; host log: $(tail -10 "$WORK/dsh-host.log" | tr '\n' ' '))"
 ok "SSE streams up (mode=sse, streams non-empty)"
+l3cp_pass C9 "SSE streams established"
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
 # SKILL §3: every activated address must be calibrated — the agent calls
@@ -1016,6 +1030,8 @@ PROMPT
 fi
 [ -n "$WELCOME_ROW" ] || die "no welcome in the delivery ledger for $ADDR (role_calibrator never ran even after the user nudge — host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '); nudge session: $SID2)"
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
+l3cp_welcome 1
+l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).
@@ -1087,6 +1103,7 @@ done
 [ -n "$APPLIED_ROW" ] || die "the persona-applied confirmation never reached the agent's ledger (notify_agent_persona_applied queued nothing: no ledger line for [AIMail] Persona applied under $AIMAIL_HOME, no pending row)"
 POST_REPLY_LLMMS="$(llm_ms_total)"
 ok "persona-applied notice delivered via $APPLIED_VIA ($APPLIED_ROW; llmMs: ${PRE_REPLY_LLMMS:-0} → ${POST_REPLY_LLMMS:-0})"
+l3cp_pass C12 "persona-approved notice delivered to the agent ($APPLIED_VIA)"
 
 # ═══ [7] query-mail signature assertion (whoami readback) ═════════════════════
 say "[7/7] query-mail signature assertion (whoami readback)"

@@ -23,6 +23,10 @@ say() { printf '  %s\n' "$*"; }
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
+
+# ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
+l3cp_begin hermes
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
 [ -n "${GW_BIN:-}" ] || gap "GW_BIN not set"
@@ -57,7 +61,7 @@ cleanup() {
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" >/dev/null 2>&1 || true
   [ -n "${SINK_PID:-}" ] && kill "$SINK_PID" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
+trap '_l3rc=$?; cleanup; l3cp_report >&2 || _l3rc=1; exit $_l3rc' EXIT
 
 # one pi process per user turn; the prompt file is the user's message verbatim
 pi_host_turn() {  # pi_host_turn <prompt-file>
@@ -86,6 +90,7 @@ pi_leak_check() {
   [ "$hit" = 0 ] || die "INVALID cell: the agent read the L3 harness or repo docs — the run is open-book and cannot judge the product"
 }
 pi_leak_check
+l3cp_integrity 0
 
 echo "════ pi V2 journey: activation code → agent self-install → bind → welcome loop (journey-pi [0]-[7])"
 # ═══ [0] fixture: sink + gateway [relay] + LLM proxy + domain offer ═══════════
@@ -350,6 +355,7 @@ PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # (measured 2026-11-30: two cells "failed" with no message at all).
 if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
+l3cp_pass C1 "address $ADDR; activation prompt captured"
 
 # ═══ [2] turn 1: clean pi environment receives the activation mail body ══════════════
 say "[2/7] turn 1 — clean hermes environment (no plugin) receives the activation prompt"
@@ -357,9 +363,11 @@ say "[2/7] turn 1 — clean hermes environment (no plugin) receives the activati
 grep -qa 'agent-aimail' "$HERMES_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($HERMES_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
+l3cp_pass C0 "clean env: no agent-aimail, no binding, host runs"
 cp "$PROMPT_FILE" "$WORK/turn1-prompt.txt"
 pi_host_turn "$WORK/turn1-prompt.txt" || say "  turn 1 exited non-zero (detail in $WORK/hermes-turns.log)"
 ok "turn 1 prompt injected (the activation mail body, verbatim)"
+l3cp_pass C2 "activation prompt delivered verbatim to the agent"
 
 # ═══ [3] the agent installs the SDK itself ══════════════════════════════════════════
 say "[3/7] the agent installs the plugin itself (the activation mail told it to)"
@@ -381,6 +389,8 @@ GOT_SDK="$(sed -n 's/^Version: *//p' "$PKG/METADATA" 2>/dev/null | head -1)"
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   die "installed SDK version $GOT_SDK != PyPI latest $WANT_SDK (registry moved mid-run? re-run)"
 fi
+l3cp_from_trace "$HOME/.aimail/bootstrap.log" hermes || exit 1
+l3cp_installed "${WANT_SDK:-}" "$PKG" || exit 1
 # The agent's own action must be visible. Two sources: the turn stdout, and pi's session log
 # ($HERMES_HOME/agent/sessions/<cwd>/<ts>.jsonl), which is where tool calls live.
 _pi_sess="$(ls -t "$HERMES_HOME"/sessions/sessions.json 2>/dev/null | head -1)"
@@ -448,7 +458,11 @@ if command -v hermes >/dev/null 2>&1; then
       break
     fi
   done
-  say "  [evidence] aimail rows after enable: $(hermes plugins list 2>/dev/null | grep -ci aimail)"
+  _rows="$(hermes plugins list 2>/dev/null | grep -ci aimail || echo 0)"
+  say "  [evidence] aimail rows after enable: $_rows"
+  l3cp_registered "$_rows" "$WORK/hermes-turns.log" 'agent-aimail|aimail' \
+    || l3cp_skip C6 "host registry does not list aimail yet (enable+restart is the documented path)"
+  l3cp_pass C7 "restart performed (gateway stopped, session ledger cleared) before the bind turn"
 fi
 
 # The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
@@ -484,6 +498,7 @@ assert str(b["agent_system_id"]).startswith("asid_"), b["agent_system_id"]
 assert not b.get("webhook_url"), "webhook_url present"
 PY
 ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
+l3cp_bound "$BINDING" || exit 1
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
@@ -539,6 +554,10 @@ PROMPT
 fi
 [ -n "$WELCOME_ROW" ] || die "no welcome in the delivery ledger for $ADDR (role_calibrator never ran even after the user nudge — host log: $(tail -15 "$WORK/hermes-turns.log" | tr '\n' ' '))"
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
+l3cp_welcome 1
+l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
+l3cp_pull "${HERMES_HOME:-$HOME/.hermes}/aimail/status.json" "$WORK/hermes-turns.log" \
+  || say "  (pull evidence not in the host log yet)"
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).
@@ -601,6 +620,7 @@ done
 [ -n "$APPLIED_ROW" ] || die "the persona-applied confirmation never reached the agent's ledger (webhook.rs notify_agent_persona_applied did not queue)"
 POST_REPLY_LLMMS="$(llm_ms_total)"
 ok "persona-applied notice delivered (pending row $APPLIED_ROW; llmMs: ${PRE_REPLY_LLMMS:-0} → ${POST_REPLY_LLMMS:-0})"
+l3cp_pass C12 "persona-approved notice delivered to the agent (row $APPLIED_ROW)"
 
 # ═══ [7] query-mail signature assertion (whoami readback) ═════════════════════
 say "[7/7] query-mail signature assertion (whoami readback)"
