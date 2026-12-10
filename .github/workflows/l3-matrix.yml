@@ -166,10 +166,10 @@ jobs:
         shell: bash
         run: |
           case "${{ matrix.platform }}" in
-            linux-amd64)   sleep 0 ;;
-            linux-arm64)   sleep 90 ;;
-            macos-arm64)   sleep 180 ;;
-            windows-amd64) sleep 270 ;;
+            linux-amd64)   sleep 300 ;;
+            linux-arm64)   sleep 600 ;;
+            macos-arm64)   sleep 0 ;;
+            windows-amd64) sleep 900 ;;
           esac
           echo "start: $(date -u +%H:%M:%SZ)"
 
