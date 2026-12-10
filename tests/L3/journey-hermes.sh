@@ -68,7 +68,8 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   # the working directory — reusing $WORK/ws kept resuming the stale one.
   local ws="${HERMES_TURN_WS:-$WORK/ws}"
   mkdir -p "$ws"
-  ( cd "$ws" && timeout 900 hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
+    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 900"
+  ( cd "$ws" && $_to hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
