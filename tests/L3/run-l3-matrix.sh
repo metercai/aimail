@@ -89,6 +89,7 @@ export L3_GW_URL="$GW_URL" L3_ADMIN_KEY="$ADMIN_KEY" L3_SYS_KEY="$SYS_KEY" L3_SY
 # The hosts run at the same time; each keeps its own logs and exit code.
 echo "── [1/1] hosts: $AGENTS (concurrent)"
 pids=""
+_idx=0
 for a in $AGENTS; do
   (
     # Per-agent HOME: the host's own state (~/.dsh, ~/.pi). PATH is inherited; only HOME moves.
@@ -107,10 +108,17 @@ for a in $AGENTS; do
     # rate-limits /email-verify per IP); the lock must live where every host can see it.
     export L3_SESSION_DIR="$SESSION"
     export L3_LOG_ARCHIVE="${L3_LOG_ARCHIVE:-$_h/l3-logs}/$a"
+    # Hosts still run concurrently inside the one gateway, but their START is staggered: the
+    # matrix's 8 agents (4 platforms x 2 hosts) hitting the provider in the same second produced
+    # socket drops and ~892s turns, while the same pair passed when it had the endpoint to itself
+    # (measured). A slow ramp keeps the real-user concurrency without the thundering herd.
+    case "$_idx" in 0) _delay=0 ;; *) _delay=$((_idx * 60)) ;; esac
+    [ "$_delay" -gt 0 ] && { echo "[hb] host $a starts in ${_delay}s (staggered)"; sleep "$_delay"; }
     bash "$HERE/run-l3.sh" >"$SESSION/$a.log" 2>&1
     echo "$?" >"$SESSION/$a.rc"
   ) &
   pids="$pids $!"
+  _idx=$((_idx + 1))
 done
 # Heartbeat: the host journeys buffer their own output until they exit, so a cell that is
 # killed from outside (exit 143 with an empty stdout log, measured) leaves no trace of where it
