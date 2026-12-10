@@ -437,8 +437,11 @@ fi
 if command -v hermes >/dev/null 2>&1; then
   # What the host actually offers, and under which name: grepping for "aimail" alone told us
   # nothing when enable reported 0 rows.
-  say "  [evidence] hermes plugins list (head):"
-  hermes plugins list 2>&1 | head -12 | sed 's/^/    /' || true
+  # What the host offers and which verbs exist: the list shows bundled plugins only, so the
+  # install/enable mechanism (not the entry point) is what we are missing.
+  say "  [evidence] hermes plugins --help:"
+  hermes plugins --help 2>&1 | head -20 | sed 's/^/    /' || true
+  say "  [evidence] hermes plugins list: $(hermes plugins list 2>/dev/null | grep -c '│') row(s) total"
   for _name in aimail agent-aimail agent_aimail aimail.hosts.hermes_plugin; do
     if hermes plugins enable "$_name" >>"$WORK/hermes-turns.log" 2>&1; then
       say "  [evidence] enabled plugin name: $_name"
