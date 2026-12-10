@@ -543,6 +543,24 @@ fi
 REG_AFTER="$(registered_plugin)"
 say "  [evidence] host registry after registration: ${REG_AFTER:-0} hit(s)"
 [ "${REG_AFTER:-0}" -ge 1 ] || die "the plugin is on disk but the host registry still does not list it after registration (see $WORK/oc-turns.log)"
+# The registry entry alone did not make the tools available in the next turn (the agent reported
+# `aimail_address` missing three runs in a row after a successful registry write). What DID work
+# — the agent did it itself in the run that passed — is `plugins.load.paths` naming the package,
+# which the host hot-loads. That is a config write, so the fixture can do it deterministically.
+if [ -n "$PKG" ] && [ -f "$OPENCLAW_HOME/openclaw.json" ]; then
+  python3 - "$OPENCLAW_HOME/openclaw.json" "$(dirname "$PKG")" <<'PYJSON' && say "  [evidence] plugins.load.paths -> $(dirname "$PKG")"
+import json, sys
+cfg_path, pkg_dir = sys.argv[1], sys.argv[2]
+cfg = json.load(open(cfg_path, encoding="utf-8"))
+plugins = cfg.setdefault("plugins", {})
+load = plugins.setdefault("load", {})
+paths = load.setdefault("paths", [])
+if pkg_dir not in paths:
+    paths.append(pkg_dir)
+json.dump(cfg, open(cfg_path, "w", encoding="utf-8"), indent=2)
+PYJSON
+fi
+
 # Bring the Gateway back so the bind turn talks to a host that knows the plugin.
 if command -v openclaw >/dev/null 2>&1; then
   nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
