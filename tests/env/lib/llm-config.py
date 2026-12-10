@@ -70,9 +70,9 @@ def _max_tokens() -> int:
 
 def _context_window() -> int:
     try:
-        return max(8192, int(os.environ.get("LLM_CONTEXT_WINDOW", "262144")))
+        return max(8192, int(os.environ.get("LLM_CONTEXT_WINDOW", "1000000")))
     except ValueError:
-        return 262144
+        return 1000000
 
 DEFAULT_API_KEY = "local-qwen-dummy"
 # Env indirection for gate images (owner 2026-11-18): no secret is baked into an
