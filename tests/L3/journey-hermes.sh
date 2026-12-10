@@ -421,7 +421,6 @@ fi
 # agent measured that it started at 06:45, before the package landed at 06:55, and tool
 # registration happens at gateway startup. Neither 'hermes-agent' nor '/bin/hermes' matches it.
 pkill -f 'hermes_cli.main' >/dev/null 2>&1 || true
-pkill -f 'gateway run' >/dev/null 2>&1 || true
 pkill -f 'hermes-agent' >/dev/null 2>&1 || true
 pkill -f '/bin/hermes' >/dev/null 2>&1 || true
 rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
