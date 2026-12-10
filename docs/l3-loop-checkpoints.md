@@ -1,0 +1,88 @@
+# L3 闭环检测点（每个宿主 × 一套夹具）
+
+本文是 L3 的**单一检测清单**：任何宿主（dsh / pi / openclaw / hermes / 未来的新宿主）都必须
+在同一套夹具下、按同一顺序走完 C0–C13，并由**指定证据源**证明每一步成立。
+
+设计原则：
+
+- **夹具只做用户会做的事**：贴激活 prompt、重启宿主、以安全员身份回批准邮件。
+  安装、探测、注册、绑定、校准，全部必须由 agent 自己完成——否则测的不是产品。
+- **每个检测点都有独立证据源**，且尽量交叉验证（执行端 + 云端 / 脚本自述 + 宿主注册表）。
+- **不允许"看起来对"**：没有证据的步骤记为 ENV GAP / FAIL，不记为 PASS。
+
+## 0. 矩阵与派发
+
+```text
+平台（runner）: linux-amd64 / linux-arm64 / macos-arm64 / windows-amd64
+每平台并发宿主: 2（同一 gateway，真实用户形态）
+派发方式      : 平台串行，每次 dispatch 一个 cell
+                gh workflow run l3-matrix.yml -f cell=linux-amd64
+```
+
+**为什么平台串行**：四平台同时派发 = 8 个 agent 同时打同一 LLM 端点，实测出现
+`UND_ERR_SOCKET`、600–900s 长轮与假红；同一 runner 内"一个 gateway + 两宿主并发"才是
+需要覆盖的真实条件。
+
+## 1. 检测点
+
+| # | 检测点 | 通过标准 | 证据源 |
+|---|---|---|---|
+| C0 | 环境干净 | 无 agent-aimail 包、无绑定文件、无历史 session；宿主可运行、LLM 可答 | `prepare-<host>.log` 的 verify 摘要；`find` 结果 |
+| C1 | 申请地址 + 拿到激活 prompt | verify/apply 200，address 生成，邮件里 `addr-…`（34 字符）且 **preflight 有效** | 申请端 HTTP 响应；`$SPOOL.prompt.<applicant>.txt`；preflight 响应 |
+| C2 | 激活 prompt 注入 | prompt 原文（邮件正文）进入 agent 会话，agent 真的跑了一轮 | 会话记录里的 `tool/call`、`llmMs` |
+| C3 | 云端被请求 | gateway 记录到 `agent_setup_bootstrap` | gateway 日志 `operation="agent_setup_bootstrap"` |
+| C4 | 宿主探测 | 脚本自写 `host=<预期>`、`kind=node\|python` | `$HOME/.aimail/bootstrap.log` 的 `status=ok host=…` |
+| C5 | 安装落盘 | 包在盘上（trace 的 `tool=` 路径 / 宿主默认路径），版本 == registry latest | trace 的 `version=`；`package.json`/`dist-info` 版本 |
+| C6 | 注册/加载 | 宿主注册表列出插件，且宿主日志显示工具已注册（`mail tools: N`） | `plugins list` 原文；宿主日志 |
+| C7 | 重启语义 | 夹具执行"用户重启"（停 gateway/宿主、清 session 账本）后，工具**可见** | 重启日志 + 重启后工具表 |
+| C8 | 绑定 | `aimail_address(bind)` 成功；绑定文件落盘、权限 600；gateway ownership 行存在 | 工具返回值；`agentmail.json`；`agent_system_addresses` |
+| C9 | 拉取通道 | SSE/长轮建立（`streams ≥ 1`） | `status.json` 或 hub 日志 `SSE reconcile: N gateway stream(s)` |
+| C10 | welcome 入站 | welcome 邮件进入 agent 会话 | delivery ledger / 会话记录 |
+| C11 | 校准 | 加载 `role_calibrator` role prompt，`send_mail` 回复 `persona:/signature:/current_time:` | 会话 tool/call；outbound 记录 |
+| C12 | 批准 | 安全员回 `[CMD] approve persona`；gateway 存身份卡+签名；agent 收到 `[AIMail] Persona applied` | gateway 日志/DB；入站记录 |
+| C13 | 完整性 | agent 未读 L3 夹具仓库（tripwire）；安装归属有脚本自证 | transcript 匹配；bootstrap trace |
+
+## 2. 每步的"谁来做"
+
+| 步骤 | 用户（夹具） | agent | 产品（宿主/SDK/gateway） |
+|---|---|---|---|
+| C0 | 准备环境 | — | 安装器、LLM 配置 |
+| C1 | 申请、收信 | — | gateway 发码、邮件 |
+| C2 | 贴 prompt | 读 prompt、规划 | — |
+| C3 | — | 请求安装脚本 | gateway 提供脚本 |
+| C4 | — | 运行脚本 | **脚本内探测宿主** |
+| C5 | — | — | 安装器写包 |
+| C6 | — | — | 宿主加载插件、注册工具 |
+| C7 | **重启宿主** | 下一轮重试 | 宿主启动时装载 |
+| C8 | — | 调 `aimail_address` | 网关激活 + SDK 落盘 |
+| C9 | — | — | SDK 建立拉取 |
+| C10 | — | 处理入站 | gateway 投递 |
+| C11 | — | 读 role prompt、回信 | 内核注入 role prompt |
+| C12 | **回批准邮件** | 处理批准通知 | gateway 存卡、发通知 |
+| C13 | — | 不越界 | — |
+
+## 3. 失败归因规则（避免误判为产品缺陷）
+
+| 现象 | 归因 | 处理 |
+|---|---|---|
+| 无 bootstrap trace 且盘上无包 | agent 没跑安装器 | 看 C2 该轮是否真跑；检查 prompt 是否可执行 |
+| trace `status=fail` | 脚本在宿主上失败 | **产品缺陷**（脚本/provider 路径） |
+| trace `status=ok` 但盘上无包 | 安装器写了却未落盘 | 打包/安装缺陷 |
+| 包在盘但注册表无行 | 注册未生效 | 夹具执行"重启"（C7），再判 |
+| 注册表有行但工具表空 | 加载/注册表与会话不一致 | **产品缺陷**，需宿主侧证据 |
+| 绑定 4xx（410/400） | 码过期/被消费 | 取码需 preflight；不重试 |
+| 绑定 5xx/超时 | 网关/网络 | 重试一次，再判 |
+| `context_length_exceeded` | 会话异常膨胀（本仓配置或宿主自转） | 先确认真实窗口，再查自转根因 |
+
+## 4. 证据归档
+
+每个 cell 必须产出（artifact 内）：
+
+```text
+<session>/<host>.log            宿主 journey 日志（含 [evidence] 行）
+<session>/<host>/<host>-turns.log   agent 会话原文
+<session>/<host>/prepare-<host>.log 环境准备与 verify
+<session>/<host>/state-archive/     绑定、session 状态
+```
+
+夹具在收到 SIGTERM 时也必须复制这些日志（`trap ... TERM`），否则被杀的一轮无法归因。

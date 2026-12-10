@@ -3,6 +3,9 @@
 **Verdict scope: this file is the single statement of what L3 covers.** If a document,
 dashboard or release note claims a different cell set, this file wins.
 
+> 统一的逐点检测清单见 `docs/l3-loop-checkpoints.md`（C0–C13，每宿主一套夹具）；
+> 新宿主接入的适配清单见 `docs/new-host-adaptation-checklist.md`。
+
 ## 1. What L3 is
 
 L3 = the **published** SDK, installed **by the agent itself inside the journey**, run against
