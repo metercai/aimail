@@ -156,6 +156,23 @@ jobs:
           fi
           echo "openclaw container ready"
 
+      # Eight agents (4 platforms x 2 hosts) hit one LLM endpoint at the same second when the
+      # matrix is dispatched whole; the turns then slow down and openclaw's long turn overflows
+      # (measured: 622s / 270 messages when concurrent, PASS when alone). Platforms start
+      # offset by index so the provider sees a ramp, not a thundering herd — the hosts inside a
+      # runner still run concurrently, which is the real-user condition we must cover.
+      - name: Stagger this platform's start
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          case "${{ matrix.platform }}" in
+            linux-amd64)   sleep 0 ;;
+            linux-arm64)   sleep 90 ;;
+            macos-arm64)   sleep 180 ;;
+            windows-amd64) sleep 270 ;;
+          esac
+          echo "start: $(date -u +%H:%M:%SZ)"
+
       - name: L3 gate (one gateway + every host under test, in parallel)
         if: steps.filter.outputs.run == 'true'
         shell: bash
