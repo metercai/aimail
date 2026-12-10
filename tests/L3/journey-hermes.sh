@@ -415,11 +415,21 @@ say "[4/7] install applies on the next host session — restarting (tools are de
 # Glob and find: the install path varies (…/lib/python/site-packages vs …/lib/python3.14/site-packages,
 # and `python` may be a symlink). A glob silently found nothing on linux-amd64 (measured: the
 # evidence line printed PYTHONPATH=<unset>).
-_user_site="$( { ls -d "$HOME"/.local/lib/python*/site-packages 2>/dev/null
-                 find "$HOME/.local/lib" -maxdepth 2 -type d -name site-packages 2>/dev/null; } | head -1)"
+# The most reliable source is the package the bootstrap actually installed: PKG is the
+# agent_aimail-*.dist-info path, whose parent IS the site-packages the interpreter must see.
+_user_site=""
+if [ -n "${PKG:-}" ]; then
+  case "$PKG" in
+    */agent_aimail-*.dist-info) _user_site="$(dirname "$PKG")" ;;
+    */agent-aimail/package.json) _user_site="" ;;
+  esac
+fi
+[ -n "$_user_site" ] || _user_site="$( { ls -d "$HOME"/.local/lib/python*/site-packages 2>/dev/null
+                 find "$HOME/.local/lib" -maxdepth 2 -type d -name site-packages 2>/dev/null
+                 find "$HOME/.hermes" -maxdepth 5 -type d -name site-packages 2>/dev/null; } | head -1)"
 if [ -n "$_user_site" ]; then
   export PYTHONPATH="$_user_site${PYTHONPATH:+:$PYTHONPATH}"
-  say "  [evidence] restart PYTHONPATH += $_user_site"
+  say "  [evidence] restart PYTHONPATH += $_user_site (from PKG=${PKG:-<none>})"
 fi
 # The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
 # agent measured that it started at 06:45, before the package landed at 06:55, and tool
