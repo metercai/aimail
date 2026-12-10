@@ -412,7 +412,11 @@ say "[4/7] install applies on the next host session — restarting (tools are de
 # and the entry point registers tools only at host START. The launcher runs an isolated
 # interpreter that drops PYTHONPATH (the agent reported exactly that), so the restart must put
 # that site directory back on the path or the plugin is invisible again.
-_user_site="$(ls -d "$HOME"/.local/lib/python*/site-packages 2>/dev/null | head -1)"
+# Glob and find: the install path varies (…/lib/python/site-packages vs …/lib/python3.14/site-packages,
+# and `python` may be a symlink). A glob silently found nothing on linux-amd64 (measured: the
+# evidence line printed PYTHONPATH=<unset>).
+_user_site="$( { ls -d "$HOME"/.local/lib/python*/site-packages 2>/dev/null
+                 find "$HOME/.local/lib" -maxdepth 2 -type d -name site-packages 2>/dev/null; } | head -1)"
 if [ -n "$_user_site" ]; then
   export PYTHONPATH="$_user_site${PYTHONPATH:+:$PYTHONPATH}"
   say "  [evidence] restart PYTHONPATH += $_user_site"
