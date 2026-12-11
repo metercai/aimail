@@ -180,8 +180,12 @@ PY
 }
 
 # C9：拉取通道（status.json 或 hub 日志任一）
-l3cp_pull() {  # [status-json] [host-log]
-  local st="${1:-}" log="${2:-}"
+l3cp_pull() {  # [status-json...] [host-log]  (the last argument may be a log)
+  local args=("$@") st="" log="" cand
+  log="${args[${#args[@]}-1]:-}"
+  for cand in "${args[@]:0:$((${#args[@]}-1))}"; do
+    if [ -f "$cand" ]; then st="$cand"; break; fi
+  done
   if [ -n "$st" ] && [ -f "$st" ] && python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get('mode')=='sse' and (d.get('streams') or []) else 1)" "$st" 2>/dev/null; then
     l3cp_pass C9 "status.json reports streams"; return 0
   fi

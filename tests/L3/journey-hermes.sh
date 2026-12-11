@@ -554,8 +554,11 @@ fi
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
 l3cp_welcome 1
 l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
-l3cp_pull "${HERMES_HOME:-$HOME/.hermes}/aimail/status.json" "$WORK/hermes-turns.log" \
-  || say "  (pull evidence not in the host log yet)"
+if ! l3cp_pull "${HERMES_HOME:-$HOME/.hermes}/aimail/status.json" "${HOME}/.aimail/aimail/status.json" "$WORK/hermes-turns.log" >/dev/null 2>&1; then
+  # No local SSE loop in this host: the gateway pushes into the session (the welcome arriving is
+  # the end-to-end proof). Say so instead of pretending to have checked a stream.
+  l3cp_skip C9 "hermes receives mail through the gateway's session push; transport proven by C10 (welcome delivered)"
+fi
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).
