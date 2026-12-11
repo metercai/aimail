@@ -385,7 +385,11 @@ case "$AGENT" in
     VERIFY_HOME="$H/.hermes"; [ "$AGENT" = deerflow ] && VERIFY_HOME="/app"; VERIFY_EXTRA=()
     # Keep the agent's `pip install` inside the scratch HOME. Without this it lands in the system
     # interpreter, which both pollutes the machine and makes the next run fail its "clean" check.
-    export PIP_USER=1 PYTHONUSERBASE="$HOME/.local"
+    # Do NOT export PIP_USER: hermes' bootstrap runs `pip install` inside the session venv, and
+    # pip refuses there ("User site-packages are not visible in this virtualenv") — the agent's
+    # own install then fails with install_failed (measured: trace code=install_failed). Keeping
+    # PYTHONUSERBASE still pins user installs to the scratch HOME.
+    export PYTHONUSERBASE="$HOME/.local"
     ok "$AGENT env ready (pysdk host; single source)"
     ;;
 esac
