@@ -394,6 +394,16 @@ case "$AGENT" in
     ;;
 esac
 
+# prepare.sh is a subprocess: launchers it installs are not on THIS shell's PATH, and the
+# journey then aborts with "ENV GAP: <host> not on PATH" even though verify passed (measured on
+# windows for hermes and openclaw). Put the usual install locations on PATH here.
+for _d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.cargo/bin" \
+          "${NPM_CONFIG_PREFIX:-}/bin" "$(npm prefix -g 2>/dev/null || true)/bin" \
+          "$(npm prefix -g 2>/dev/null || true)"; do
+  [ -n "$_d" ] && [ -d "$_d" ] && PATH="$_d:$PATH"
+done
+export PATH
+
 # ── host version must match the pin (a stale host would fake green) ───────────────
 # Runs AFTER ① on purpose: prepare.sh installs the pinned host, so this is the first
 # moment the version can be read. (Historically placed before ① ⇒ it read $AGENT
