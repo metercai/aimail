@@ -442,12 +442,9 @@ if [ -n "$_user_site" ]; then
   say "  [evidence] restart PYTHONPATH += $_user_site (from PKG=${PKG:-<none>})"
 fi
 
-# The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
-# agent measured that it started at 06:45, before the package landed at 06:55, and tool
-# registration happens at gateway startup. Neither 'hermes-agent' nor '/bin/hermes' matches it.
-pkill -f 'hermes_cli.main' >/dev/null 2>&1 || true
-pkill -f 'hermes-agent' >/dev/null 2>&1 || true
-pkill -f '/bin/hermes' >/dev/null 2>&1 || true
+# The gateway is LONG-LIVED and shared by the whole cell (owner ruling: it may serve the entire
+# test run). Killing `hermes_cli.main` therefore killed the cell's own gateway, which is why the
+# bind turn then had no tools. The restart is: a fresh session ledger + a plugin reload.
 rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
 # Entry points alone are not enough: hermes keeps an enabled-plugin list, and the agent's own
 # successful run did `hermes plugins enable aimail` before the gateway picked the tools up
