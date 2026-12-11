@@ -227,8 +227,19 @@ def write_deerflow(home: Path, base_url: str, model: str, api_key: str) -> list[
     return [p]
 
 
+def _hermes_parent(home: Path) -> Path:
+    """`<x>` and `<x>/.hermes` both name the same hermes home.
+
+    The L3 exports HERMES_HOME=<cell>/.hermes and passes it as --home, while this writer expects
+    the PARENT and appends .hermes — the result was <cell>/.hermes/.hermes/config.yaml
+    (measured on windows-amd64: verify reported exactly that missing path).
+    """
+    return home.parent if home.name == ".hermes" else home
+
+
 def write_hermes(home: Path, base_url: str, model: str, api_key: str,
                  extra_homes: list[Path] | None = None) -> list[Path]:
+    home = _hermes_parent(home)
     """hermes: <home>/.hermes/config.yaml, plus any EXPLICIT --extra-home.
 
     Incident 2026-09-27: the first version also wrote $HERMES_HOME/config.yaml. Run
@@ -710,6 +721,7 @@ def verify_deerflow(home: Path, base_url: str, model: str) -> list[str]:
 
 
 def verify_hermes(home: Path, base_url: str, model: str, extra_homes: list[str] | None = None) -> list[str]:
+    home = _hermes_parent(home)
     # Dual-write layout: host process reads extra-homes config.yaml (real HERMES_HOME),
     # scratch is a dedicated copy for verify — both locations must match, and the host's copy is the one that actually takes effect.
     # Text reading (active lines within model block), same shape as write_hermes; pure standard library (macOS has no PyYAML).
