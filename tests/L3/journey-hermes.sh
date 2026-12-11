@@ -78,7 +78,15 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
 }
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
 binding_path() { ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1; }
-plugin_pkg()   { python3 -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null || find "$HOME/.local" "$HERMES_HOME" -maxdepth 9 -name 'agent_aimail-*.dist-info' -type d 2>/dev/null | head -1; }
+plugin_pkg()   {
+  # Newest wins: the host's own tree can carry a PRE-EXISTING agent_aimail (measured: windows
+  # reported "installed SDK version 0.4.0" from such a copy while the agent had just installed
+  # 0.4.9). `ls -t` over every match picks what the agent actually wrote.
+  { python3 -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null
+    find "$HOME/.local" "$HERMES_HOME" -maxdepth 9 -name 'agent_aimail-*.dist-info' -type d 2>/dev/null
+  } | while IFS= read -r _p; do [ -d "$_p" ] && printf '%s\t%s\n' "$(stat -c %Y "$_p" 2>/dev/null || stat -f %m "$_p" 2>/dev/null || echo 0)" "$_p"; done \
+    | sort -rn | head -1 | cut -f2-
+}
 
 # integrity: the agent must not read this repo (fixture or docs). CI showed the difference: with no
 # repo on its path the agent did not install at all, so a repo-reading run is not a product verdict.
