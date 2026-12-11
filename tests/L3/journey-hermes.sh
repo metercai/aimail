@@ -441,6 +441,14 @@ if [ -n "$_user_site" ]; then
   export PYTHONPATH="$_user_site${PYTHONPATH:+:$PYTHONPATH}"
   say "  [evidence] restart PYTHONPATH += $_user_site (from PKG=${PKG:-<none>})"
 fi
+
+# The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
+# agent measured that it started at 06:45, before the package landed at 06:55, and tool
+# registration happens at gateway startup. Neither 'hermes-agent' nor '/bin/hermes' matches it.
+pkill -f 'hermes_cli.main' >/dev/null 2>&1 || true
+pkill -f 'hermes-agent' >/dev/null 2>&1 || true
+pkill -f '/bin/hermes' >/dev/null 2>&1 || true
+rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
 # Entry points alone are not enough: hermes keeps an enabled-plugin list, and the agent's own
 # successful run did `hermes plugins enable aimail` before the gateway picked the tools up
 # ("✓ Plugin aimail enabled. Gateway reloaded plugins — deferred: tools (next session)").
@@ -465,13 +473,6 @@ if command -v hermes >/dev/null 2>&1; then
   l3cp_pass C7 "restart performed (gateway stopped, session ledger cleared) before the bind turn"
 fi
 
-# The process that must die is the GATEWAY (`python3 -m hermes_cli.main … gateway run`): the
-# agent measured that it started at 06:45, before the package landed at 06:55, and tool
-# registration happens at gateway startup. Neither 'hermes-agent' nor '/bin/hermes' matches it.
-pkill -f 'hermes_cli.main' >/dev/null 2>&1 || true
-pkill -f 'hermes-agent' >/dev/null 2>&1 || true
-pkill -f '/bin/hermes' >/dev/null 2>&1 || true
-rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
 export HERMES_TURN_WS="$WORK/ws-restart"
 # Same question for hermes: does the host list the plugin after the restart, and does the entry
 # point resolve in the interpreter the next turn will use?
