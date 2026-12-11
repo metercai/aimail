@@ -132,6 +132,13 @@ install_hermes() {
     || die "hermes install.sh download failed"
   _hargs=(); [ -n "${HERMES_COMMIT:-}" ] && _hargs=(--commit "$HERMES_COMMIT")
   say "pinned hermes commit: ${HERMES_COMMIT:-<installer default>}"
+  # A stale pip cache made the agent's own bootstrap install 0.4.0 while PyPI latest is 0.4.9
+  # (measured on windows: "agent-aimail 0.4.0 installed successfully"). Purge it before the run.
+  for _py in "$hh"/tools/python-*/bin/python3 "$hh"/tools/python-*/python.exe python3; do
+    [ -x "$_py" ] || continue
+    "$_py" -m pip cache purge >/dev/null 2>&1 || true
+    break
+  done
   HERMES_HOME="$hh" bash "$tmp/install.sh" ${_hargs[@]+"${_hargs[@]}"} </dev/null \
     || die "hermes official install failed"
   ok "hermes installed (official install.sh) at $hh"

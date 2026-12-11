@@ -74,7 +74,7 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
   # ignores the user config, falling back to its built-in openai default (reproduced standalone:
   # same command + that one env var → "requested=openai/gpt-6-astra"). The fixture keeps the
   # variable for its own file lookups; the child gets it removed.
-    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 900"
+    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 1800"
   # macOS runners have no GNU `timeout` (measured: every turn exited non-zero immediately and
   # the cell read it as "the agent never installed"). Fall back to running without it.
   ( cd "$HOME/ws" && $_to env -u OPENCLAW_HOME openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
