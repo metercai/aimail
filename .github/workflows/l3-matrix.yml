@@ -111,6 +111,14 @@ jobs:
             echo "::notice::skipped by dispatch filter: filter='${CELL}', this platform=${{ matrix.platform }}"
           fi
 
+      # openclaw@2026.11.5 refuses to install on Node < 24.16 (measured on linux-arm64 and
+      # windows: "detected Node 22.23.5 … upgrade Node"), while linux-amd64 happened to have 24.
+      # Pin the interpreter the cells use so every platform starts from the same major.
+      - uses: actions/setup-node@v4
+        if: steps.filter.outputs.run == 'true'
+        with:
+          node-version: '24'
+
       - name: Checkout aimail (scripts + L3 tests)
         if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@v4
