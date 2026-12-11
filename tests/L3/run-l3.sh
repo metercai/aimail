@@ -397,10 +397,15 @@ esac
 # prepare.sh is a subprocess: launchers it installs are not on THIS shell's PATH, and the
 # journey then aborts with "ENV GAP: <host> not on PATH" even though verify passed (measured on
 # windows for hermes and openclaw). Put the usual install locations on PATH here.
+# On Windows those launchers live under Windows-style paths (npm prints C:\…), which a POSIX
+# shell cannot use in PATH — cygpath -u first, then the dir itself and its bin/.
+_win_to_posix() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$1" 2>/dev/null || printf '%s' "$1" ;; *) printf '%s' "$1" ;; esac; }
 for _d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.cargo/bin" \
-          "${NPM_CONFIG_PREFIX:-}/bin" "$(npm prefix -g 2>/dev/null || true)/bin" \
-          "$(npm prefix -g 2>/dev/null || true)"; do
-  [ -n "$_d" ] && [ -d "$_d" ] && PATH="$_d:$PATH"
+          "${NPM_CONFIG_PREFIX:-}" "$(npm prefix -g 2>/dev/null || true)"; do
+  [ -n "$_d" ] || continue
+  _u="$(_win_to_posix "$_d")"
+  [ -d "$_u/bin" ] && PATH="$_u/bin:$PATH"
+  [ -d "$_u" ] && PATH="$_u:$PATH"
 done
 export PATH
 
