@@ -557,7 +557,9 @@ fi
 REG_AFTER="$(registered_plugin)"
 say "  [evidence] host registry after registration: ${REG_AFTER:-0} hit(s)"
 [ "${REG_AFTER:-0}" -ge 1 ] || die "the plugin is on disk but the host registry still does not list it after registration (see $WORK/oc-turns.log)"
-l3cp_registered "$REG_AFTER" "$WORK/oc-turns.log" 'mail tools' || exit 1
+# Only the registry is judged here: the tools line appears when the NEW gateway process loads
+# the plugin, which is C7's evidence (checking it here made a healthy install look like C6 fail).
+l3cp_registered "$REG_AFTER" || exit 1
 # The registry entry alone did not make the tools available in the next turn (the agent reported
 # `aimail_address` missing three runs in a row after a successful registry write). What DID work
 # — the agent did it itself in the run that passed — is `plugins.load.paths` naming the package,

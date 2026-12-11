@@ -144,7 +144,9 @@ l3cp_installed() {  # <want-version> <candidate...>
   if [ -z "$found" ]; then l3cp_fail C5 "no agent-aimail on disk (looked at: $*)"; return 1; fi
   case "$found" in
     *package.json) got="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$found" 2>/dev/null | head -1)" ;;
-    *)             got="$(printf '%s' "$found" | sed -n 's/.*agent[_-]aimail-\([0-9][^/]*\).*/\1/p')" ;;
+    *)             # dist-info dir name: agent_aimail-0.4.9.dist-info -> 0.4.9
+                   got="$(printf '%s' "$found" | sed -n 's/.*agent[_-]aimail-\([0-9][^/]*\).*/\1/p' \
+                          | sed 's/\.dist-info$//; s/-info$//')" ;;
   esac
   if [ -n "$want" ] && [ -n "$got" ] && [ "$got" != "$want" ]; then
     l3cp_fail C5 "installed $got != registry latest $want"; return 1
