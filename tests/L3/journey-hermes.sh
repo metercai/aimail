@@ -424,8 +424,9 @@ if [ "$_attrib" = 0 ] && [ -n "$_pi_sess" ] && [ -f "$_pi_sess" ]; then
   grep -qaE "$_attrib_pat" "$_pi_sess" && _attrib=1
 fi
 # The installer's own durable trace is the attribution (the host may swallow tool output).
-if [ "$_attrib" = 0 ] && [ -f "$HOME/.aimail/bootstrap.log" ]; then
-  grep -qa 'status=' "$HOME/.aimail/bootstrap.log" && { _attrib=1; say "  [evidence] attribution from the bootstrap's own trace"; }
+_trace_found="$(l3cp_find_trace)"
+if [ "$_attrib" = 0 ] && [ -n "$_trace_found" ] && [ -f "$_trace_found" ]; then
+  grep -qa 'status=' "$_trace_found" && { _attrib=1; say "  [evidence] attribution from the bootstrap's own trace ($_trace_found)"; }
 fi
 [ "$_attrib" = 1 ] || die "the plugin appeared but nothing proves an agent-side install: no bootstrap trace and no install command in the turn log or session ($_pi_sess)"
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= PyPI latest) at $PKG (fixture ran no install)"
