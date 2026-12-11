@@ -120,10 +120,13 @@ l3cp_find_trace() {
   local c
   for c in "$HOME/.aimail/bootstrap.log" \
            "$(cygpath -u "$HOME" 2>/dev/null || true)/.aimail/bootstrap.log" \
-           "$(cygpath -w "$HOME" 2>/dev/null || true)/.aimail/bootstrap.log"; do
+           "$(cygpath -w "$HOME" 2>/dev/null || true)/.aimail/bootstrap.log" \
+           "${USERPROFILE:-}/.aimail/bootstrap.log" \
+           "$(cygpath -u "${USERPROFILE:-}" 2>/dev/null || true)/.aimail/bootstrap.log" \
+           "${HOMEDRIVE:-}${HOMEPATH:-}/.aimail/bootstrap.log"; do
     [ -n "$c" ] && [ -f "$c" ] && { printf '%s\n' "$c"; return 0; }
   done
-  find "$HOME" -maxdepth 4 -path '*/.aimail/bootstrap.log' -type f 2>/dev/null | head -1
+  find "$HOME" "${USERPROFILE:-/nonexistent}" -maxdepth 4 -path '*/.aimail/bootstrap.log' -type f 2>/dev/null | head -1
 }
 
 # C3 + C4：从脚本自己的 trace 读安装与宿主探测结果。$2=期望宿主
