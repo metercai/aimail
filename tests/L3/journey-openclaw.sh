@@ -91,8 +91,11 @@ plugin_pkg()   { installed_paths | head -1; }
 # prefix, while the host loads from OPENCLAW_HOME, so (2) alone reads "not installed" for a
 # successful install (measured) and (3) alone reads "not registered" before the restart.
 bootstrap_trace() {  # last lines of the SDK-side trace, "status=… host=… version=… tool=…"
-  local f="$HOME/.aimail/bootstrap.log"
-  [ -f "$f" ] && tail -3 "$f"
+  # The script writes to the HOST's HOME; on Windows that is C:\Users\… (not the cell's POSIX
+  # HOME), so the trace is located by the shared helper.
+  local f
+  f="$(l3cp_find_trace)"
+  [ -n "$f" ] && [ -f "$f" ] && tail -3 "$f"
 }
 installed_paths() {  # every agent-aimail package.json this host could load
   # The bootstrap's own trace names the directory it installed into (`tool=…`), which is the
