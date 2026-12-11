@@ -209,11 +209,19 @@ fi
 # as a closed turn with llmMs=0 (the host swallows adapter errors; run-l3.sh ③
 # forensics documents the same symptom). Probe the exact URL+model the agent uses.
 LLM_CHAT_URL="${LLM_BASE_URL%/v1}/v1/chat/completions"
-if ! curl -fsS -m 120 "$LLM_CHAT_URL" -H "content-type: application/json" \
-     -H "authorization: Bearer $LLM_API_KEY" \
-     -d "{\"model\":\"$LLM_MODEL\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}" >/dev/null 2>&1; then
-  gap "LLM $LLM_BASE_URL not answering (model $LLM_MODEL)"
-fi
+# A single refused probe is not a verdict: macos-arm64 hit "LLM not answering" once while the
+# same endpoint served the other runners, and the whole cell aborted before C0. Three tries.
+_llm_ok=0
+for _try in 1 2 3; do
+  if curl -fsS -m 120 "$LLM_CHAT_URL" -H "content-type: application/json" \
+       -H "authorization: Bearer $LLM_API_KEY" \
+       -d "{\"model\":\"$LLM_MODEL\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}" >/dev/null 2>&1; then
+    _llm_ok=1; break
+  fi
+  say "  LLM probe failed (attempt $_try/3) — retrying in 10s"
+  sleep 10
+done
+[ "$_llm_ok" = 1 ] || gap "LLM $LLM_BASE_URL not answering after 3 attempts (model $LLM_MODEL)"
 ok "gateway [relay]→sink up; LLM endpoint answering"
 # dsh LLM config → the REAL endpoint (single-source writer; the same call run-l3.sh ③
 # makes for dsh cells — idempotent upsert). The protocol route (OpenAI llm-pi-ai vs
