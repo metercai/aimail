@@ -233,6 +233,11 @@ PY
 # adapter adds at install time (openclaw's hooks.token via ensureHooksWiring) are checked
 # later by the journey, not before the plugin exists.
 export LLM_CONFIG_PRE_INSTALL=1
+# The bootstrap script honours AIMAIL_HOST before probing markers/PATH (agent_setup.rs step 0).
+# On Windows the runner has several hosts on PATH and the probe picked `pi` for an openclaw cell
+# (measured: "detected host=pi but expected openclaw"). A real host exports its identity this way,
+# so the cell passes it too — the script's own detection still runs where nothing is exported.
+export AIMAIL_HOST="${L3_AGENT:-}"
 
 PLATFORM="${L3_PLATFORM:?L3_PLATFORM not set}"
 AGENT="${L3_AGENT:?L3_AGENT not set}"
