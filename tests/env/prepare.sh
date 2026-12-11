@@ -234,6 +234,17 @@ install_openclaw() {
     npm config set allow-scripts '@google/genai,esbuild,protobufjs,openclaw' --location=user >/dev/null 2>&1 || true
     say "openclaw container unavailable — installing the pinned npm package ($OPENCLAW_VERSION)"
     npm_install_pinned openclaw "$OPENCLAW_VERSION" openclaw || true
+    # npm 11 on Windows installs into its global prefix without putting it on PATH in this shell
+    # ("added 360 packages in 7m" then "openclaw not present"). Resolve the prefix and prepend it.
+    if ! command -v openclaw >/dev/null 2>&1; then
+      for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
+        [ -n "$_p" ] && [ -d "$_p" ] || continue
+        [ -e "$_p/openclaw" ] || [ -e "$_p/openclaw.cmd" ] || [ -e "$_p/openclaw.exe" ] || continue
+        PATH="$_p:$PATH"; export PATH
+        say "openclaw found in $_p (PATH repaired)"
+        break
+      done
+    fi
     if command -v openclaw >/dev/null 2>&1; then
       ok "openclaw installed from npm (pinned $OPENCLAW_VERSION)"
       return 0

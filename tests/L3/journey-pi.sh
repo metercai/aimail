@@ -206,12 +206,16 @@ LLM_CHAT_URL="${LLM_BASE_URL%/v1}/v1/chat/completions"
 # same endpoint served the other runners, and the whole cell aborted before C0. Three tries.
 _llm_ok=0
 for _try in 1 2 3; do
-  if curl -fsS -m 120 "$LLM_CHAT_URL" -H "content-type: application/json" \
+  # `curl -f` turns a 429/5xx into "not answering", which is how a rate-limited probe aborted a
+  # whole cell (macos-arm64: 3/3 "failed" while prepare's own LLM verify had just answered 200).
+  # Read the status code instead and only a non-2xx counts as a failure.
+  _code="$(curl -s -m 120 -o /dev/null -w '%{http_code}' "$LLM_CHAT_URL" -H "content-type: application/json" \
        -H "authorization: Bearer $LLM_API_KEY" \
-       -d "{\"model\":\"$LLM_MODEL\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}" >/dev/null 2>&1; then
-    _llm_ok=1; break
-  fi
-  say "  LLM probe failed (attempt $_try/3) — retrying in 10s"
+       -d "{\"model\":\"$LLM_MODEL\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}" 2>/dev/null || echo 000)"
+  case "$_code" in
+    2*) _llm_ok=1; break ;;
+  esac
+  say "  LLM probe HTTP $_code (attempt $_try/3) — retrying in 10s"
   sleep 10
 done
 [ "$_llm_ok" = 1 ] || gap "LLM $LLM_BASE_URL not answering after 3 attempts (model $LLM_MODEL)"
