@@ -401,6 +401,7 @@ esac
 # shell cannot use in PATH — cygpath -u first, then the dir itself and its bin/.
 _win_to_posix() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$1" 2>/dev/null || printf '%s' "$1" ;; *) printf '%s' "$1" ;; esac; }
 for _d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.cargo/bin" \
+          "${HERMES_HOME:-$HOME/.hermes}/bin" "${HERMES_HOME:-$HOME/.hermes}/tools" \
           "${NPM_CONFIG_PREFIX:-}" "$(npm prefix -g 2>/dev/null || true)"; do
   [ -n "$_d" ] || continue
   _u="$(_win_to_posix "$_d")"

@@ -240,7 +240,13 @@ install_openclaw() {
       for _p in "$(npm prefix -g 2>/dev/null || true)" "${APPDATA:-}/npm" "$HOME/AppData/Roaming/npm"; do
         [ -n "$_p" ] && [ -d "$_p" ] || continue
         [ -e "$_p/openclaw" ] || [ -e "$_p/openclaw.cmd" ] || [ -e "$_p/openclaw.exe" ] || continue
-        PATH="$_p:$PATH"; export PATH
+        # Windows paths are useless in a POSIX PATH: convert before prepending (measured: the
+        # repair logged "found in C:\…" and the very next check still said "not present").
+        case "$(uname -s 2>/dev/null)" in
+          MINGW*|MSYS*|CYGWIN*) _pu="$(cygpath -u "$_p" 2>/dev/null || printf '%s' "$_p")" ;;
+          *) _pu="$_p" ;;
+        esac
+        PATH="$_pu:$PATH"; export PATH
         # git-bash only resolves extension-less names or .exe; a .cmd-only install needs a shim
         # (measured: "openclaw found in …" then "openclaw not present").
         if ! command -v openclaw >/dev/null 2>&1 && [ -e "$_p/openclaw.cmd" ]; then
