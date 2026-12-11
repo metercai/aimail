@@ -228,6 +228,10 @@ install_openclaw() {
   # Fallback when the runner cannot host the image (owner: try the container first, then
   # switch). `openclaw` is published on npm and already a pinned dependency of the SDK.
   if [ -n "${OPENCLAW_VERSION:-}" ]; then
+    # npm 11 blocks install scripts unless they are allowed explicitly; openclaw's postinstall
+    # (bundled plugins, pm-store warning) is part of its install, and without it the CLI is not
+    # usable ("openclaw not present … the npm fallback failed", measured on windows).
+    npm config set allow-scripts '@google/genai,esbuild,protobufjs,openclaw' --location=user >/dev/null 2>&1 || true
     say "openclaw container unavailable — installing the pinned npm package ($OPENCLAW_VERSION)"
     npm_install_pinned openclaw "$OPENCLAW_VERSION" openclaw || true
     if command -v openclaw >/dev/null 2>&1; then

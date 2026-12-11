@@ -586,7 +586,7 @@ if command -v openclaw >/dev/null 2>&1; then
   # `[agent-aimail] mail tools: 15` when its register() runs, and the bind turn only sees tools
   # registered in the process serving it (measured: 15 tools logged, session still empty).
   _ready=0
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     sleep 2
     _now="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
     if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
