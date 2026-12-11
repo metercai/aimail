@@ -160,7 +160,7 @@ l3cp_registered() {  # <registry-hits> [evidence-file] [pattern]
   local hits="$1" ev="${2:-}" pat="${3:-mail tools}"
   if [ "${hits:-0}" -lt 1 ]; then l3cp_fail C6 "host registry lists 0 aimail entries"; return 1; fi
   if [ -n "$ev" ] && [ -f "$ev" ]; then
-    grep -qa "$pat" "$ev" || { l3cp_fail C6 "registry has the plugin but no '$pat' evidence in $ev"; return 1; }
+    grep -qaE "$pat" "$ev" || { l3cp_fail C6 "registry has the plugin but no '$pat' evidence in $ev"; return 1; }
   fi
   l3cp_pass C6 "registry hits=$hits${ev:+; tools evidence present}"
   return 0
