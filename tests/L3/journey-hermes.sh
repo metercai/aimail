@@ -409,7 +409,7 @@ GOT_SDK="$(sed -n 's/^Version: *//p' "$PKG/METADATA" 2>/dev/null | head -1)"
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   die "installed SDK version $GOT_SDK != PyPI latest $WANT_SDK (registry moved mid-run? re-run)"
 fi
-l3cp_from_trace "$HOME/.aimail/bootstrap.log" hermes || exit 1
+l3cp_from_trace "$(l3cp_find_trace)" hermes || exit 1
 l3cp_installed "${WANT_SDK:-}" "$PKG" || exit 1
 # The agent's own action must be visible. Two sources: the turn stdout, and pi's session log
 # ($HERMES_HOME/agent/sessions/<cwd>/<ts>.jsonl), which is where tool calls live.

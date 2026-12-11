@@ -113,6 +113,19 @@ _l3cp_detail() {  # <id> -> detail text
 
 # ── 通用采集器（宿主无关；journey 只需传入事实） ─────────────────────────────
 
+# 找 bootstrap 的落盘 trace：脚本用宿主的 $HOME 写，Windows 上那是 C:\… 而不是 POSIX 的
+# /c/…，所以按候选逐个找（实测 openclaw 在 windows 明明打印了 AIMAIL_BOOTSTRAP ok，夹具却说
+# "no bootstrap trace"）。
+l3cp_find_trace() {
+  local c
+  for c in "$HOME/.aimail/bootstrap.log" \
+           "$(cygpath -u "$HOME" 2>/dev/null || true)/.aimail/bootstrap.log" \
+           "$(cygpath -w "$HOME" 2>/dev/null || true)/.aimail/bootstrap.log"; do
+    [ -n "$c" ] && [ -f "$c" ] && { printf '%s\n' "$c"; return 0; }
+  done
+  find "$HOME" -maxdepth 4 -path '*/.aimail/bootstrap.log' -type f 2>/dev/null | head -1
+}
+
 # C3 + C4：从脚本自己的 trace 读安装与宿主探测结果。$2=期望宿主
 l3cp_from_trace() {  # <trace-file> <expected-host>
   local trace="$1" want="$2" line="" got="" ver="" tool=""

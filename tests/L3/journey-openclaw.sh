@@ -472,7 +472,7 @@ GOT_SDK="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$PK
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   die "installed SDK version $GOT_SDK != npm latest $WANT_SDK (registry moved mid-run? re-run)"
 fi
-l3cp_from_trace "$HOME/.aimail/bootstrap.log" openclaw || exit 1
+l3cp_from_trace "$(l3cp_find_trace)" openclaw || exit 1
 l3cp_installed "${WANT_SDK:-}" $BS_PATHS || exit 1
 # The agent's own action must be visible. Two sources: the turn stdout, and pi's session log
 # ($OPENCLAW_HOME/agent/sessions/<cwd>/<ts>.jsonl), which is where tool calls live.
