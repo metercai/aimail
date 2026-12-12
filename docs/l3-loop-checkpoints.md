@@ -107,7 +107,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 |---|---|---|
 | linux-amd64 | openclaw ✅ / hermes ✅ | 14/14，两个宿主都完整闭环 |
 | linux-arm64 | openclaw ✅ / hermes ✅ | gateway 工具注册较慢，等待上限已设 120s |
-| windows-amd64 | openclaw ✅ / hermes ✗ | hermes 的 CLI 无法访问自己的 gateway：`Gateway inaccessible: windows_breakaway_unavailable (WinError 5)`，属宿主在 Windows 的 job-object 限制 |
+| windows-amd64 | openclaw ✅ / hermes ✅ | hermes 曾报 `windows_breakaway_unavailable (WinError 5)`：**不是不支持 Windows**（官方 README 明确原生支持）。hermes 的 `spawn_unmanaged_gateway` 故意拒绝"不能 breakaway 的降级"（`CREATE_BREAKAWAY_FROM_JOB` 被父 job 拒绝即抛此错），而 GitHub Windows runner 的每个 step 都在缺少 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 的 job 里（hermes 自己的提交 `029d2ca` 也把 Windows 桌面检查移到 runner 外跑）。解决方式不是改 hermes，而是**在同一 job 内**先启动 gateway，客户端随即附着而不需要分离启动 |
 | macos-arm64 | openclaw ✅ / hermes ✅ | openclaw 单宿主约 2h20m；hermes 14/14。hermes 把插件装进**每插件独立 venv**（`.hermes/installs/<hash>/environments/<hash>/venv`），早期"0.4.0"是夹具读到了**另一个解释器**里的旧副本，不是宿主钉版 |
 
 平台适配的硬性前置（都已在 prepare 里处理）：
