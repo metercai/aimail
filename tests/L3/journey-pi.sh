@@ -115,7 +115,23 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
 _RUN_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
 binding_path() { ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1; }
-plugin_pkg()   { find "$PI_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1; }
+plugin_pkg()   {
+  # pi's own tree first, then npm's global prefix and the path the bootstrap traced: on windows the
+  # agent installed through npm into <cell>/npm-global, which is outside $PI_HOME (measured: the
+  # pull stream and the binding existed while this probe still reported "never installed").
+  find "$PI_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1
+  _pfx="$(npm prefix -g 2>/dev/null || true)"
+  for _c in "$_pfx/lib/node_modules/agent-aimail/package.json" \
+            "$_pfx/node_modules/agent-aimail/package.json" \
+            "$(dirname "$PI_HOME")/npm-global/lib/node_modules/agent-aimail/package.json"; do
+    [ -f "$_c" ] && printf '%s\n' "$_c"
+  done
+  _tr="$(l3cp_find_trace 2>/dev/null || true)"
+  if [ -n "$_tr" ]; then
+    _tool="$(sed -n 's/.*tool=\([^ ]*\).*/\1/p' "$_tr" | tail -1)"
+    [ -n "$_tool" ] && [ -f "$_tool/package.json" ] && printf '%s\n' "$_tool/package.json"
+  fi
+}
 
 # integrity: the agent must not read this repo (fixture or docs). CI showed the difference: with no
 # repo on its path the agent did not install at all, so a repo-reading run is not a product verdict.
@@ -467,7 +483,7 @@ if [ "$_attrib" = 0 ] && [ -n "$_pi_sess" ] && [ -f "$_pi_sess" ]; then
 fi
 [ "$_attrib" = 1 ] || die "the plugin appeared but no agent-side install action is in the turn log or pi session ($_pi_sess) — cannot prove self-bootstrap (a declarative settings entry would look exactly like this)"
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $PKG (fixture ran no install)"
-l3cp_from_trace "$HOME/.aimail/bootstrap.log" pi || die "C3/C4 failed: no usable bootstrap trace (the installer's own record is the only proof it ran on this host)"
+l3cp_from_trace "$(l3cp_find_trace)" pi || die "C3/C4 failed: no usable bootstrap trace (the installer's own record is the only proof it ran on this host)"
 l3cp_installed "${WANT_SDK:-}" "$PKG" || die "C5 failed: the installed SDK is not the published latest"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
