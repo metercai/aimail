@@ -82,7 +82,16 @@ plugin_pkg()   {
   # Newest wins: the host's own tree can carry a PRE-EXISTING agent_aimail (measured: windows
   # reported "installed SDK version 0.4.0" from such a copy while the agent had just installed
   # 0.4.9). `ls -t` over every match picks what the agent actually wrote.
-  { python3 -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null
+  # Ask the interpreter the HOST runs on: on macos the bootstrap's `tool=python3` is whatever
+  # python3 the agent's PATH resolves, which need not be the fixture's python3 (measured: install
+  # succeeded, every probe below missed it). The `hermes` launcher's shebang names that interpreter.
+  _hpy=""
+  if command -v hermes >/dev/null 2>&1; then
+    _hpy="$(sed -n '1s/^#!//p' "$(command -v hermes)" 2>/dev/null | awk '{print $1}')"
+    case "$_hpy" in */python*) [ -x "$_hpy" ] || _hpy="" ;; *) _hpy="" ;; esac
+  fi
+  { [ -n "$_hpy" ] && "$_hpy" -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null
+    python3 -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null
     # The bootstrap reports `tool=python3` when it installs into the interpreter it found; that
     # site-packages need not be under $HOME or HERMES_HOME (measured on macos: the install
     # succeeded, the fixture saw nothing, and C3-C5 read as MISSING instead of a version finding).
