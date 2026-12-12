@@ -470,7 +470,10 @@ case "$BS_TRACE" in
   *host=*)         die "bootstrap detected the WRONG host (trace: $BS_TRACE) — the script's detection is the defect, not the journey" ;;
   *)               warn "no host= field in the bootstrap trace (old SDK?): ${BS_TRACE:-<none>}" ;;
 esac
-GOT_SDK="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$PKG" 2>/dev/null || true)"
+# Plain text extraction first: on Windows neither `require()` nor fs.readFileSync reliably accepted
+# the mixed C:\…/node_modules path handed to node by the shell (measured: file exists, version empty).
+GOT_SDK="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PKG" 2>/dev/null | head -1)"
+[ -n "$GOT_SDK" ] || GOT_SDK="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$PKG" 2>/dev/null || true)"
 [ -n "$GOT_SDK" ] || die "cannot read the installed SDK version from $PKG"
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   die "installed SDK version $GOT_SDK != npm latest $WANT_SDK (registry moved mid-run? re-run)"
