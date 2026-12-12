@@ -149,6 +149,7 @@ install_dsh() {
   npm_install_pinned @deepseek-ai/dsh "${DSH_VERSION:-}" dsh
   # pnpm is dsh's own plugin-manager backend: it is part of dsh's base environment and
   # must be prepared here (a cold container would otherwise pull it on first use).
+  npm config set allow-scripts 'pnpm' --location=user >/dev/null 2>&1 || true
   npm_install_pinned pnpm "${PNPM_VERSION:-}" pnpm
   # Windows runners do not always put npm's global bin on PATH in the same shell: resolve the
   # prefix from npm itself (and the known Windows locations) and prepend it before declaring
@@ -212,9 +213,35 @@ install_dsh() {
   ok "dsh installed (official npm) + pnpm present + profile warmed"
 }
 
+
+# npm's global prefix is not always on PATH after an install (measured on windows: "added 360
+# packages" then "not present", and pi "not on PATH"), and a .cmd-only launcher is not invocable
+# with its bare name. Resolve the prefix, prepend it (cygpath on Windows) and add a sh shim.
+l3_ensure_on_path() {  # <cmd>
+  command -v "$1" >/dev/null 2>&1 && return 0
+  local pfx u
+  pfx="$(npm prefix -g 2>/dev/null || true)"
+  for u in "$pfx" "${NPM_CONFIG_PREFIX:-}" "$HOME_DIR/npm-global"; do
+    [ -n "$u" ] && [ -d "$u" ] || continue
+    case "$(uname -s 2>/dev/null)" in
+      MINGW*|MSYS*|CYGWIN*) u="$(cygpath -u "$u" 2>/dev/null || printf '%s' "$u")" ;;
+    esac
+    [ -e "$u/$1" ] || [ -e "$u/$1.cmd" ] || [ -e "$u/$1.exe" ] || continue
+    PATH="$u:$PATH"; export PATH
+    if ! command -v "$1" >/dev/null 2>&1 && [ -e "$u/$1.cmd" ]; then
+      printf '#!/bin/sh\nexec "%s/%s.cmd" "$@"\n' "$u" "$1" > "$u/$1" 2>/dev/null || true
+      chmod +x "$u/$1" 2>/dev/null || true
+    fi
+    say "  [$1] found in $u (PATH repaired)"
+    return 0
+  done
+  return 1
+}
+
 install_pi() {
   command -v npm >/dev/null 2>&1 || die "npm missing — pi install needs node/npm on PATH"
   npm_install_pinned @earendil-works/pi-coding-agent "${PI_VERSION:-}" pi
+  l3_ensure_on_path pi || warn "pi installed but not on PATH yet (journey prepends the npm prefix)"
   mkdir -p "$HOME_DIR/agent"
   ok "pi installed (official npm)"
 }
