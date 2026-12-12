@@ -206,8 +206,10 @@ install_dsh() {
   case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*) command -v cygpath >/dev/null 2>&1 && _warm_home="$(cygpath -w "$HOME_DIR")" ;;
   esac
-  DSH_HOME="$_warm_home" $_to dsh --profile web --dump-config >/dev/null 2>&1 \
-    || die "dsh profile warmup failed (profiles/web not created)"
+  _warm_out="$(DSH_HOME="$_warm_home" $_to dsh --profile web --dump-config 2>&1)" || {
+    say "  [dsh warmup] output:"; printf '%s\n' "$_warm_out" | tail -12 | sed 's/^/      /'
+    die "dsh profile warmup failed (profiles/web not created)"
+  }
   [ -f "$HOME_DIR/profiles/web/cordis.patch.yml" ] \
     || die "dsh warmup did not create profiles/web/cordis.patch.yml"
   ok "dsh installed (official npm) + pnpm present + profile warmed"

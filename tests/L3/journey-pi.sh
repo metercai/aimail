@@ -419,6 +419,13 @@ ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
 l3cp_pass C1 "address $ADDR; activation prompt captured"
 
 # ═══ [2] turn 1: clean pi environment receives the activation mail body ══════════════
+# Where does the host think "home" is? pi has no home env var and uses os.homedir(), which on
+# Windows need not be the POSIX $HOME (measured: "No API key found for the selected model").
+say "  [evidence] pi home probe: HOME=$HOME USERPROFILE=${USERPROFILE:-<unset>} os.homedir=$(node -e 'process.stdout.write(require("os").homedir())' 2>/dev/null)"
+for _d in "$HOME/agent" "${USERPROFILE:-/nonexistent}/agent"; do
+  say "  [evidence]   $_d: $(ls "$_d" 2>/dev/null | tr '\n' ' ' || true)"
+done
+
 say "[2/7] turn 1 — clean pi environment (no plugin) receives the activation prompt"
 [ -z "$(plugin_pkg)" ] || die "agent-aimail already installed before the journey ($(plugin_pkg)) — environment not clean"
 grep -qa 'agent-aimail' "$PI_HOME/agent/settings.json" 2>/dev/null \
