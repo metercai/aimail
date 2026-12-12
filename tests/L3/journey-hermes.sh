@@ -396,6 +396,24 @@ ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
 l3cp_pass C1 "address $ADDR; activation prompt captured"
 
 # ═══ [2] turn 1: clean pi environment receives the activation mail body ══════════════
+# Windows CI: GitHub-hosted runners put every step in a job object without
+# JOB_OBJECT_LIMIT_BREAKAWAY_OK, and hermes refuses to spawn a DETACHED gateway there
+# (gateway_runtime_start.py: "Refuse Windows no-breakaway fallback" →
+# RuntimeStartError("windows_breakaway_unavailable")). A gateway started in THIS job needs no
+# breakaway, so start one before any turn; the client then attaches instead of spawning.
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    say "  [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)"
+    HERMES_HOME="$HERMES_HOME" nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
+    for _w in $(seq 1 30); do
+      sleep 2
+      hermes gateway status >>"$WORK/hermes-gateway.log" 2>&1 || true
+      grep -qiE "running|listening|serving" "$WORK/hermes-gateway.log" 2>/dev/null && break
+    done
+    tail -5 "$WORK/hermes-gateway.log" 2>/dev/null | sed 's/^/      /' || true
+    ;;
+esac
+
 say "[2/7] turn 1 — clean hermes environment (no plugin) receives the activation prompt"
 [ -z "$(plugin_pkg)" ] || die "agent-aimail already installed before the journey ($(plugin_pkg)) — environment not clean"
 grep -qa 'agent-aimail' "$HERMES_HOME/agent/settings.json" 2>/dev/null \
