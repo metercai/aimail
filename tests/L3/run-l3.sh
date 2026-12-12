@@ -362,8 +362,10 @@ case "$AGENT" in
     if [ -f "$PI_HOME/agent/models.json" ] && [ -n "${USERPROFILE:-}" ]; then
       _up="$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE" ;; *) printf '%s' "$USERPROFILE" ;; esac)"
       if [ -n "$_up" ] && [ "$_up" != "$HOME" ] && [ -d "$_up" ]; then
-        mkdir -p "$_up/agent" 2>/dev/null && cp -f "$PI_HOME/agent/models.json" "$_up/agent/models.json" 2>/dev/null \
-          && ok "pi models.json mirrored to $_up/agent/models.json"
+        for _pd in "$_up/agent" "$_up/.pi/agent"; do
+          mkdir -p "$_pd" 2>/dev/null && cp -f "$PI_HOME/agent/models.json" "$_pd/models.json" 2>/dev/null \
+            && ok "pi models.json mirrored to $_pd/models.json"
+        done
       fi
     fi
     ;;
