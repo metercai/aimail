@@ -381,7 +381,16 @@ case "$AGENT" in
       # anything (measured). The host's home is <parent>/.hermes, where install.sh puts the tree.
       hermes)   H="$HOME"; export HERMES_HOME="$H/.hermes" ;;          # prepare.sh --home is the PARENT for hermes (writes $HOME/.hermes)
       deerflow) H="/app" ;;   # prepare.sh default_home(deerflow)=/app (container base)
-    esac
+        # pi has no home env var and resolves the config from its own home; the cell wrote it under
+    # PI_HOME. Mirror it to the two other places a host may look (measured on windows: both
+    # ./agent and the Windows profile's agent/ were empty, and the CLI said "No API key found").
+    if [ -f "$PI_HOME/agent/models.json" ]; then
+      for _dst in "$HOME/agent/models.json" "$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "${USERPROFILE:-}" 2>/dev/null ;; esac)/agent/models.json"; do
+        case "$_dst" in /agent/models.json) continue ;; esac
+        mkdir -p "$(dirname "$_dst")" 2>/dev/null && cp -f "$PI_HOME/agent/models.json" "$_dst" 2>/dev/null && echo "    [path] pi models.json -> $_dst"
+      done
+    fi
+esac
     if ! bash "$AGENT_ENV/prepare.sh" "$AGENT" --home "$H" --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
       > "$WORK/prepare-$AGENT.log" 2>&1; then
       tail -30 "$WORK/prepare-$AGENT.log" | sed 's/^/    /'

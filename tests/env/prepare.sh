@@ -147,6 +147,9 @@ install_hermes() {
 install_dsh() {
   command -v npm >/dev/null 2>&1 || die "npm missing — dsh install needs node/npm on PATH"
   npm_install_pinned @deepseek-ai/dsh "${DSH_VERSION:-}" dsh
+  # The warmup below runs `dsh` by name; on windows npm's global bin was not on PATH, so it died
+  # with "timeout: failed to run command 'dsh': No such file or directory" (measured).
+  l3_ensure_on_path dsh || warn "dsh installed but not on PATH yet"
   # pnpm is dsh's own plugin-manager backend: it is part of dsh's base environment and
   # must be prepared here (a cold container would otherwise pull it on first use).
   _l3_allow_scripts
