@@ -100,3 +100,31 @@ tests/L3/dsh-v2.sh              dsh 同理
 ```
 
 夹具在收到 SIGTERM 时也必须复制这些日志（`trap ... TERM`），否则被杀的一轮无法归因。
+
+## 5. 平台差异（实测记录）
+
+| 平台 | 结论 | 说明 |
+|---|---|---|
+| linux-amd64 | openclaw ✅ / hermes ✅ | 14/14，两个宿主都完整闭环 |
+| linux-arm64 | openclaw ✅ / hermes ✅ | gateway 工具注册较慢，等待上限已设 120s |
+| windows-amd64 | openclaw ✅ / hermes ✗ | hermes 的 CLI 无法访问自己的 gateway：`Gateway inaccessible: windows_breakaway_unavailable (WinError 5)`，属宿主在 Windows 的 job-object 限制 |
+| macos-arm64 | openclaw ✅ / hermes 待验 | openclaw 单宿主跑通但耗时约 2h20m；hermes 那轮被 LLM `402 Payment Required` 打断 |
+
+平台适配的硬性前置（都已在 prepare 里处理）：
+
+- **Node ≥ 24.16**（openclaw 2026.11.5 的 engines 要求；setup-node 统一到 24）
+- **npm 11 安装脚本**：`npm config set allow-scripts '@google/genai,esbuild,protobufjs,openclaw'`
+- **Windows 路径**：`cygpath -u` 转换后再进 PATH；只有 `.cmd` 的启动器需要写 `openclaw` shim
+- **trace 位置**：脚本写到**宿主的 HOME**（Windows 是 `C:\Users\…`），必须用 `l3cp_find_trace` 定位
+- **宿主身份**：同机多宿主时探测可能命中别的宿主（实测 windows 把 openclaw 判成 pi），
+  真实宿主会导出 `AIMAIL_HOST`，夹具同样按 cell 导出
+- **单轮预算**：agent 自举安装可能 8 分钟以上（Windows 360 个 npm 包），openclaw 轮次预算 1800s
+
+## 6. 外部依赖（不是链路缺陷）
+
+| 现象 | 含义 | 处理 |
+|---|---|---|
+| LLM 探测 `HTTP 402` | 账号额度/余额不足 | 充值或换 key；不要把 402 当"端点不可用" |
+| LLM 探测 `HTTP 429` | 限流 | 重试（已内置 3 次）；降低并发 |
+| 平台排队 `cancelled` | 同时派发多个平台，被 concurrency 组排队取消 | **一次只派一个平台**，等完再派下一个 |
+| job `cancelled` 且耗时 = timeout | 该平台单格超时 | 提高 `timeout-minutes`，或按宿主拆分（`agents` 输入） |
