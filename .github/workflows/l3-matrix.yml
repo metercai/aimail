@@ -92,7 +92,7 @@ jobs:
           - { platform: macos-arm64,   os: macos-latest,     agents: "openclaw hermes" }
           - { platform: windows-amd64, os: windows-latest,   agents: "openclaw hermes" }
 
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       LLM_API_KEY: ${{ secrets.XIAOMI_API_KEY }}
       # 留空 => 脚本内 ${WELCOME_TIMEOUT:-120} 生效（arm64 分支另有 300）
