@@ -357,6 +357,15 @@ case "$AGENT" in
     fi
     VERIFY_HOME="$PI_HOME"; VERIFY_EXTRA=()
     ok "pi env ready (npm-installed host + models.json; single source)"
+    # pi has no home env var: put the config where this platform's CLI looks (measured on windows:
+    # $HOME/agent and the Windows profile's agent/ were both empty, and the CLI said "No API key").
+    if [ -f "$PI_HOME/agent/models.json" ] && [ -n "${USERPROFILE:-}" ]; then
+      _up="$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE" ;; *) printf '%s' "$USERPROFILE" ;; esac)"
+      if [ -n "$_up" ] && [ "$_up" != "$HOME" ] && [ -d "$_up" ]; then
+        mkdir -p "$_up/agent" 2>/dev/null && cp -f "$PI_HOME/agent/models.json" "$_up/agent/models.json" 2>/dev/null \
+          && ok "pi models.json mirrored to $_up/agent/models.json"
+      fi
+    fi
     ;;
   openclaw)
     # OPENCLAW_HOME is the CONFIG dir: llm-config writes ${OPENCLAW_HOME}/openclaw.json and the
@@ -381,15 +390,6 @@ case "$AGENT" in
       # anything (measured). The host's home is <parent>/.hermes, where install.sh puts the tree.
       hermes)   H="$HOME"; export HERMES_HOME="$H/.hermes" ;;          # prepare.sh --home is the PARENT for hermes (writes $HOME/.hermes)
       deerflow) H="/app" ;;   # prepare.sh default_home(deerflow)=/app (container base)
-        # pi has no home env var and resolves the config from its own home; the cell wrote it under
-    # PI_HOME. Mirror it to the two other places a host may look (measured on windows: both
-    # ./agent and the Windows profile's agent/ were empty, and the CLI said "No API key found").
-    if [ -f "$PI_HOME/agent/models.json" ]; then
-      for _dst in "$HOME/agent/models.json" "$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "${USERPROFILE:-}" 2>/dev/null ;; esac)/agent/models.json"; do
-        case "$_dst" in /agent/models.json) continue ;; esac
-        mkdir -p "$(dirname "$_dst")" 2>/dev/null && cp -f "$PI_HOME/agent/models.json" "$_dst" 2>/dev/null && echo "    [path] pi models.json -> $_dst"
-      done
-    fi
 esac
     if ! bash "$AGENT_ENV/prepare.sh" "$AGENT" --home "$H" --llm-url "$LLM_BASE_URL" --llm-model "$LLM_MODEL" --llm-key "$LLM_API_KEY" \
       > "$WORK/prepare-$AGENT.log" 2>&1; then
