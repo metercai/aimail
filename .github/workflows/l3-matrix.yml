@@ -58,6 +58,10 @@ on:
         description: "welcome 回复等待秒数（留空 = 脚本默认：arm64 300 / 其他 120）"
         required: false
         default: ""
+      agents:
+        description: "该平台要跑的宿主（空格分隔；留空 = 全部：openclaw hermes）"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -87,10 +91,11 @@ jobs:
           # ONE job per OS: the runner boots ONE gateway and runs every host under test in parallel
           # (run-l3-matrix.sh). Booting a gateway (and re-downloading its pinned binary) per host was
           # a minute of identical work per cell.
-          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "openclaw hermes" }
-          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "openclaw hermes" }
-          - { platform: macos-arm64,   os: macos-latest,     agents: "openclaw hermes" }
-          - { platform: windows-amd64, os: windows-latest,   agents: "openclaw hermes" }
+          # agents 可被 workflow_dispatch 的 inputs.agents 覆盖（默认两个宿主并发）
+          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'openclaw hermes' }}" }
+          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'openclaw hermes' }}" }
+          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'openclaw hermes' }}" }
+          - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'openclaw hermes' }}" }
 
     timeout-minutes: 150
     env:
