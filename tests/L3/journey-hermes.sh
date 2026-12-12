@@ -83,6 +83,15 @@ plugin_pkg()   {
   # reported "installed SDK version 0.4.0" from such a copy while the agent had just installed
   # 0.4.9). `ls -t` over every match picks what the agent actually wrote.
   { python3 -c "import importlib.metadata as m;print(m.distribution('agent-aimail')._path)" 2>/dev/null
+    # The bootstrap reports `tool=python3` when it installs into the interpreter it found; that
+    # site-packages need not be under $HOME or HERMES_HOME (measured on macos: the install
+    # succeeded, the fixture saw nothing, and C3-C5 read as MISSING instead of a version finding).
+    python3 - <<'PY' 2>/dev/null
+import importlib.metadata as m
+for d in m.distributions():
+    if (d.metadata["Name"] or "").lower().replace("_", "-") == "agent-aimail":
+        print(d._path); break
+PY
     find "$HOME/.local" "$HERMES_HOME" -maxdepth 9 -name 'agent_aimail-*.dist-info' -type d 2>/dev/null
   } | while IFS= read -r _p; do [ -d "$_p" ] && printf '%s\t%s\n' "$(stat -c %Y "$_p" 2>/dev/null || stat -f %m "$_p" 2>/dev/null || echo 0)" "$_p"; done \
     | sort -rn | head -1 | cut -f2-
