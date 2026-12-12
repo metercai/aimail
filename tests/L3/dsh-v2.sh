@@ -693,7 +693,7 @@ for _w in $(seq 1 60); do
   sleep 3
 done
 [ -n "$SDK_PKG" ] || { bad "the agent never installed agent-aimail: the activation prompt did not drive the bootstrap (no agent-aimail/package.json under $DSH_HOME; host log: $(tail -8 "$WORK/dsh-host.log" | tr '\n' ' '))"; exit 1; }
-GOT_SDK="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$SDK_PKG" 2>/dev/null || true)"
+GOT_SDK="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$SDK_PKG" 2>/dev/null || true)"
 [ -n "$GOT_SDK" ] || { bad "cannot read the installed SDK version from $SDK_PKG"; exit 1; }
 if [ -n "$WANT_SDK" ] && [ "$GOT_SDK" != "$WANT_SDK" ]; then
   bad "installed SDK version $GOT_SDK != npm latest $WANT_SDK (registry moved mid-run? re-run)"; exit 1
