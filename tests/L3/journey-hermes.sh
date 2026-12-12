@@ -488,9 +488,18 @@ if command -v hermes >/dev/null 2>&1; then
   hermes plugins --help 2>&1 | head -20 | sed 's/^/    /' || true
   say "  [evidence] hermes plugins list: $(hermes plugins list 2>/dev/null | grep -c '│') row(s) total"
   for _name in aimail agent-aimail agent_aimail aimail.hosts.hermes_plugin; do
-    if hermes plugins enable "$_name" >>"$WORK/hermes-turns.log" 2>&1; then
-      say "  [evidence] enabled plugin name: $_name"
-      break
+    # Keep the FULL output in the journey log: on macos the SDK ended up downgraded to 0.4.0 and
+    # the only trace was a sentence in the agent's summary. Whatever installs/updates the plugin
+    # (catalog? version pin?) says so here.
+    _en_out="$(hermes plugins enable "$_name" 2>&1)"
+    printf '%s\n' "$_en_out" >>"$WORK/hermes-turns.log"
+    if [ -n "$_en_out" ]; then
+      say "  [evidence] hermes plugins enable $_name:"
+      printf '%s\n' "$_en_out" | head -12 | sed 's/^/      /'
+      case "$_en_out" in
+        *"not found"*|*"Unknown plugin"*|*"error"*) : ;;
+        *) say "  [evidence] enabled plugin name: $_name"; break ;;
+      esac
     fi
   done
   _rows="$(hermes plugins list 2>/dev/null | grep -ci aimail || echo 0)"
