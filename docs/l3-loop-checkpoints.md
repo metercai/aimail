@@ -108,7 +108,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 | linux-amd64 | openclaw ✅ / hermes ✅ | 14/14，两个宿主都完整闭环 |
 | linux-arm64 | openclaw ✅ / hermes ✅ | gateway 工具注册较慢，等待上限已设 120s |
 | windows-amd64 | openclaw ✅ / hermes ✗ | hermes 的 CLI 无法访问自己的 gateway：`Gateway inaccessible: windows_breakaway_unavailable (WinError 5)`，属宿主在 Windows 的 job-object 限制 |
-| macos-arm64 | openclaw ✅ / hermes 待验 | openclaw 单宿主跑通但耗时约 2h20m；hermes 那轮被 LLM `402 Payment Required` 打断 |
+| macos-arm64 | openclaw ✅ / hermes ✗ | openclaw 单宿主跑通但耗时约 2h20m；hermes 的 venv 把 `agent-aimail` **钉在 0.4.0**（agent 自己的 note："pip installed 0.4.0, uninstalling a pre-existing 0.4.9"），与 PyPI 最新 0.4.9 冲突 —— 这是宿主侧钉版，不是链路缺陷 |
 
 平台适配的硬性前置（都已在 prepare 里处理）：
 
@@ -128,3 +128,4 @@ tests/L3/dsh-v2.sh              dsh 同理
 | LLM 探测 `HTTP 429` | 限流 | 重试（已内置 3 次）；降低并发 |
 | 平台排队 `cancelled` | 同时派发多个平台，被 concurrency 组排队取消 | **一次只派一个平台**，等完再派下一个 |
 | job `cancelled` 且耗时 = timeout | 该平台单格超时 | 提高 `timeout-minutes`，或按宿主拆分（`agents` 输入） |
+| 宿主钉版（installed < registry latest） | 宿主把 SDK 作为依赖钉死 | **待定**：C5 严格语义会判红；是否改为"== 宿主解析到的版本"需产品决定 |
