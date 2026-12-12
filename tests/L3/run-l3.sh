@@ -415,6 +415,16 @@ for _d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.cargo/bin" \
 done
 export PATH
 
+# pi has no home env var: the CLI reads os.homedir(), which on Windows is C:\Users\…, while the
+# cell writes its config under the POSIX HOME (measured: "No API key found for the selected model").
+if [ -f "$HOME/agent/models.json" ] && [ -n "${USERPROFILE:-}" ]; then
+  _up="$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE" ;; *) printf '%s' "$USERPROFILE" ;; esac)"
+  if [ -n "$_up" ] && [ "$_up" != "$HOME" ]; then
+    mkdir -p "$_up/agent" 2>/dev/null && cp -f "$HOME/agent/models.json" "$_up/agent/models.json" 2>/dev/null \
+      && echo "  [path] pi config mirrored to $_up/agent/models.json (os.homedir)"
+  fi
+fi
+
 # ── host version must match the pin (a stale host would fake green) ───────────────
 # Runs AFTER ① on purpose: prepare.sh installs the pinned host, so this is the first
 # moment the version can be read. (Historically placed before ① ⇒ it read $AGENT

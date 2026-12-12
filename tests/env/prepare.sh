@@ -149,7 +149,7 @@ install_dsh() {
   npm_install_pinned @deepseek-ai/dsh "${DSH_VERSION:-}" dsh
   # pnpm is dsh's own plugin-manager backend: it is part of dsh's base environment and
   # must be prepared here (a cold container would otherwise pull it on first use).
-  npm config set allow-scripts 'pnpm' --location=user >/dev/null 2>&1 || true
+  _l3_allow_scripts
   npm_install_pinned pnpm "${PNPM_VERSION:-}" pnpm
   # Windows runners do not always put npm's global bin on PATH in the same shell: resolve the
   # prefix from npm itself (and the known Windows locations) and prepend it before declaring
@@ -237,6 +237,13 @@ l3_ensure_on_path() {  # <cmd>
   done
   return 1
 }
+
+# npm 11 blocks every install script unless the package is listed (measured one at a time:
+# openclaw's postinstall, pnpm, dsh-subprocess-local's ensure-spawn-helper). One list up front.
+_l3_allow_scripts() {
+  npm config set allow-scripts '@deepseek-ai/dsh-subprocess-local,pnpm,openclaw,@google/genai,esbuild,protobufjs,@earendil-works/pi-coding-agent' --location=user >/dev/null 2>&1 || true
+}
+_l3_allow_scripts
 
 install_pi() {
   command -v npm >/dev/null 2>&1 || die "npm missing — pi install needs node/npm on PATH"
