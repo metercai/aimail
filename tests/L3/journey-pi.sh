@@ -100,14 +100,16 @@ trap '_l3rc=$?; cleanup; l3cp_report >&2 || _l3rc=1; exit $_l3rc' EXIT
 pi_host_turn() {  # pi_host_turn <prompt-file>
   local f="$1" rc=0
   mkdir -p "$WORK/ws"
-  ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+  # </dev/null: without it a host that decides to ask something (login/provider picker) blocks
+  # until the timeout — measured on windows as two 20-minute turns with no output at all.
+  ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
     # A host turn aborts sporadically ("This operation was aborted" in pi's log, measured on
     # linux-amd64 while the same cell passed on arm64/macos) and it is the LLM call that dies,
     # not the journey: one retry, then the caller decides.
     say "  pi turn exited $rc — retrying once"
     sleep 5
-    ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+    ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   fi
   return $rc
 }
