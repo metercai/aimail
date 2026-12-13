@@ -14,6 +14,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
@@ -166,6 +167,56 @@ describe('activateAddressCode failure → typed envelope', () => {
   })
 })
 
+
+/** A fake kernel bind for the persist tests: write the binding the kernel would write and return
+ * the same JSON shape. The production path (`kernel().bindAddress`) is covered by the M2 bind
+ * test and by the gateway e2e; these cases stay about the pointer/connection-file behaviour. */
+function fakeBinder(act: Record<string, unknown>) {
+  return (args: {
+    gatewayUrl: string
+    code: string
+    emailAddress: string
+    home: string
+    agentId: string
+    agentSystemId: string
+    workspacePath: string
+    now: string
+    timeoutMs: number
+  }): string => {
+    const sid = String(act.system_id)
+    const email = String(act.email_address)
+    const domain = email.includes('@') ? email.split('@').pop()! : ''
+    const dir = path.join(home, 'systems', sid, email.replace('@', '_'))
+    const cfg: Record<string, unknown> = {
+      email,
+      gateway_url: args.gatewayUrl,
+      domain,
+      system_id: sid,
+      agent_system_id: args.agentSystemId,
+      api_key: String(act.raw_key),
+      agent_id: args.agentId || email.split('@')[0],
+      binding_source: 'activate-address-code',
+      activated_at: args.now,
+    }
+    if (act.expires_at) cfg.expires_at = act.expires_at
+    if (act.manager_address) cfg.manager_address = act.manager_address
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const bindingPath = path.join(dir, BINDING_FILE)
+    writeFileSync(bindingPath, JSON.stringify(cfg), { mode: 0o600 })
+    return JSON.stringify({
+      success: true,
+      system_id: sid,
+      email_address: email,
+      domain,
+      expires_at: act.expires_at,
+      manager_address: act.manager_address,
+      binding_path: bindingPath,
+      did_mail: 'did:key:zFake',
+      did_anchor_id: 'a'.repeat(64),
+    })
+  }
+}
+
 describe('activateAddressCodePersist', () => {
   it('persists a register-isomorphic binding + connection file + pointer', async () => {
     const c = new MockClient()
@@ -181,6 +232,7 @@ describe('activateAddressCodePersist', () => {
     const r = await activateAddressCodePersist(c, 'addr-y', 'e2e-agent2@e2e.local', {
       gatewayUrl: 'http://127.0.0.1:38080',
       platformHome,
+      binder: fakeBinder(c.responses[0]!),
     })
     expect(r.success).toBe(true)
     expect(r.pointer_written).toBe(true)
@@ -234,7 +286,10 @@ describe('activateAddressCodePersist', () => {
       system_id: 'shared_addr_e2e',
       email_address: 'x@e2e.local',
     })
-    await activateAddressCodePersist(c, 'code', 'x@e2e.local', { gatewayUrl: 'http://new' })
+    await activateAddressCodePersist(c, 'code', 'x@e2e.local', {
+      gatewayUrl: 'http://new',
+      binder: fakeBinder(c.responses[0]!),
+    })
     const gw = JSON.parse(
       await fs.readFile(path.join(gwDir, 'aimail_gateway.json'), 'utf8'),
     ) as Record<string, unknown>
@@ -251,7 +306,9 @@ describe('activateAddressCodePersist', () => {
       email_address: 'e2e-derive@e2e.local',
       expires_at: '2026-12-01T00:00:00Z',
     })
-    const r = await activateAddressCodePersist(c, 'code', 'e2e-derive@e2e.local', {})
+    const r = await activateAddressCodePersist(c, 'code', 'e2e-derive@e2e.local', {
+      binder: fakeBinder(c.responses[0]!),
+    })
     expect(r.success).toBe(true)
     const cfg = JSON.parse(
       await fs.readFile(
