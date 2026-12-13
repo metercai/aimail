@@ -7,10 +7,12 @@
 
 > **2026-12-14 裁决修订（覆盖本文与设计文档中的下列旧口径）**
 > - D-1：`body_signed` 由发送方显式给出并随邮件走（内部直投直接把 SDK 给的值放进载荷，外部投递写 MIME 部件）；不再有"同网关捷径"。
-> - D-3：尾部（agent 签名块）由 **SDK 拼**后再哈希，网关删除追加逻辑；旧 SDK 下线，无需兼容分支。
+> - D-2：载荷键名与 `from` **必须规范化**（规范 §3.6 线名 + 小写裸 addr-spec），无"可选"。
+> - D-3：agent 签名文本由 **SDK 本地保存**（`[AIMail] Persona applied` 的 `signature` 行；存量首次运行一次性回填），send 在 SDK 侧拼尾后再哈希；网关删除追加，不查 whoami。
 > - D-4：DID anchor 换新名（`did_anchors` / `/api/v1/did/anchor/{id}` / `did_anchor_id`），不复用地址锚定的 `anchor_id`。
 > - D-5：**取消 `AIMAIL_DID` 与 `Off` 档**；M2 SDK 100% 签名，无 key/VC 即发送失败；入站永远验，`did_absent` 照收。
 > - D-6：Ed25519/`did:key`/BLAKE2b 用 did-sdk **0.3.0** 的 `keyvault-core` 原语；邮件/锚定字节仍归 `aimail-protocol`。
+> - D-7/D-8：`did sign` 与 `did status` **不进 M2**（没有收件方→发件方的验证失败反馈通道，无消费者）。
 > - 因此 C4/C5 被改写/取消。详见 [`aimail-m2-execution-plan.md`](aimail-m2-execution-plan.md) §4。
 
 ---
