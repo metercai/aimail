@@ -81,6 +81,8 @@ DID-Signature-v1\n
 | 12 | 已撤销 / 已过期（撤销优先） | `anchor_revoked` / `anchor_expired` | Reject |
 | 13 | 全过 | — | Accept（`verified`） |
 
+实现：`aimail-engine::verify`（纯函数，anchor 由 `AnchorAnswer` 注入）；`issuer_did` 从锚定记录的 `extra` 读取（网关代理原样返回）。
+
 ## 5. `body_signed` 的边界
 
 - 由**发送方**给出，网关**原样携带，不从 body 重建**。

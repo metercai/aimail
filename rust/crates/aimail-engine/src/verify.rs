@@ -1,0 +1,565 @@
+//! Inbound trust verdict (M2.4): recompute the local bytes, verify the signature, check the
+//! anchor, and decide what the delivery is.
+//!
+//! This module is pure: it never touches the network or the filesystem. The caller supplies the
+//! signed body, the raw recipient headers, the attachment bytes it already fetched, and one
+//! anchor answer. That is what makes the 12-case reverse matrix a unit test instead of a fixture
+//! that needs a live gateway.
+//!
+//! The order is the contract's (execution plan §3.1): echo attribution first, then signature,
+//! then time, then anchor. `verified` is never inferred from the gateway's `results`.
+
+#![forbid(unsafe_code)]
+
+use aimail_protocol::anchor::{check, email_binding_preimage, payload_hash, AnchorState};
+use aimail_protocol::mail::{
+    body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
+    ContentProjection, DidSignature, SigningObject, MAX_BODY_SIGNED,
+};
+use aimail_types::{AnchorRecord, Reason, Verdict};
+
+/// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
+/// unreachable proxy to `Unavailable`, and a 200 body to `Found`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnchorAnswer {
+    /// The record exists.
+    Found(AnchorRecord),
+    /// The record does not exist (`anchor_not_found`).
+    NotFound,
+    /// The source could not answer (`chain_unavailable`; accepted with a flag).
+    Unavailable,
+}
+
+/// One attachment as the verifier sees it: the name from the payload and the bytes it fetched.
+#[derive(Debug, Clone, Copy)]
+pub struct AttachmentEvidence<'a> {
+    /// File name as sent.
+    pub name: &'a str,
+    /// Bytes downloaded by the SDK, or `None` when the fetch failed.
+    pub bytes: Option<&'a [u8]>,
+}
+
+/// Everything the verifier needs from one delivery.
+#[derive(Debug, Clone)]
+pub struct VerifyInput<'a> {
+    /// Raw `DID-Signature` header text, if the gateway carried one.
+    pub signature: Option<&'a str>,
+    /// Subject as delivered (one line).
+    pub subject: &'a str,
+    /// The bytes the sender signed, if the gateway carried them.
+    pub body_signed: Option<&'a [u8]>,
+    /// The sender as the payload/header spells it; canonicalized here.
+    pub from: &'a str,
+    /// Raw `To` values.
+    pub rcpt_to_raw: &'a [String],
+    /// Raw `Cc` values.
+    pub rcpt_cc_raw: &'a [String],
+    /// Attachment descriptors with locally fetched bytes.
+    pub attachments: &'a [AttachmentEvidence<'a>],
+    /// The gateway's clock at intake.
+    pub gateway_time: Option<i64>,
+    /// The verifier's clock, used for anchor lifecycle only.
+    pub now: i64,
+}
+
+/// The intermediate values the evidence line must be able to reproduce.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VerifyFacts {
+    /// Recomputed `Content-v1` projection hash.
+    pub projection_hash: Option<String>,
+    /// Recomputed body hash (the projection's third line).
+    pub body_hash: Option<String>,
+    /// Recomputed recipient hash.
+    pub rcpt_hash: Option<String>,
+    /// Whether the seven-line signature verified.
+    pub signature_ok: bool,
+    /// `t - gateway_time`, when both are present.
+    pub timestamp_delta: Option<i64>,
+    /// Anchor lifecycle, when a record was found.
+    pub anchor_state: Option<AnchorState>,
+    /// The anchor id claimed by `vc`.
+    pub anchor_id: Option<String>,
+    /// How many attachments the projection committed to.
+    pub attachment_count: usize,
+}
+
+/// The verdict plus the facts that justify it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyOutcome {
+    /// Accept / accept-with-warning / accept-with-flag / reject / absent.
+    pub verdict: Verdict,
+    /// The specific reason, when something did not fully pass.
+    pub reason: Option<Reason>,
+    /// Values for the ledger / audit copy.
+    pub facts: VerifyFacts,
+}
+
+impl VerifyOutcome {
+    fn new(verdict: Verdict, reason: Option<Reason>, facts: VerifyFacts) -> Self {
+        Self {
+            verdict,
+            reason,
+            facts,
+        }
+    }
+
+    fn reason_only(reason: Reason, facts: VerifyFacts) -> Self {
+        Self::new(Verdict::of_reason(reason), Some(reason), facts)
+    }
+}
+
+/// Judge one delivery. `anchor_lookup` is called at most once, only after every local check passed.
+#[must_use]
+pub fn verify(
+    input: &VerifyInput<'_>,
+    anchor_lookup: &dyn Fn(&str) -> AnchorAnswer,
+) -> VerifyOutcome {
+    let mut facts = VerifyFacts::default();
+
+    let Some(header) = input.signature.filter(|text| !text.trim().is_empty()) else {
+        return VerifyOutcome::reason_only(Reason::DidAbsent, facts);
+    };
+    let signature = match parse_header(header) {
+        Ok(value) => value,
+        Err(error) => return VerifyOutcome::reason_only(error.reason(), facts),
+    };
+
+    let Some(body_signed) = input.body_signed else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+    if body_signed.len() > MAX_BODY_SIGNED {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    }
+    let Ok(body_text) = std::str::from_utf8(body_signed) else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+
+    facts.attachment_count = input.attachments.len();
+    if input.attachments.iter().any(|item| item.bytes.is_none()) {
+        return VerifyOutcome::reason_only(Reason::AttachmentFetchFailed, facts);
+    }
+    let digests: Vec<AttachmentDigest> = input
+        .attachments
+        .iter()
+        .map(|item| AttachmentDigest::from_bytes(item.name, item.bytes.unwrap_or_default()))
+        .collect();
+    let projection = ContentProjection {
+        subject: input.subject,
+        body: body_text,
+        attachments: &digests,
+    };
+    facts.body_hash = Some(body_hash(body_text));
+    facts.projection_hash = match content_v1_hash(&projection) {
+        Ok(value) => Some(value),
+        Err(_) => return VerifyOutcome::reason_only(Reason::NotVerifiable, facts),
+    };
+    // 6. content echo
+    if facts.projection_hash.as_deref() != Some(signature.bh.as_str()) {
+        return VerifyOutcome::reason_only(Reason::BodyHashMismatch, facts);
+    }
+
+    // 7. recipient echo
+    let mut recipients: Vec<String> = Vec::new();
+    for address in input.rcpt_to_raw.iter().chain(input.rcpt_cc_raw.iter()) {
+        match canonical_from(address) {
+            Ok(value) => recipients.push(value),
+            Err(_) => return VerifyOutcome::reason_only(Reason::NotVerifiable, facts),
+        }
+    }
+    facts.rcpt_hash = Some(aimail_protocol::recipient_hash(
+        recipients.iter().map(String::as_str),
+        std::iter::empty(),
+    ));
+    if signature.rh.is_empty() || facts.rcpt_hash.as_deref() != Some(signature.rh.as_str()) {
+        return VerifyOutcome::reason_only(Reason::RcptHashMismatch, facts);
+    }
+
+    // 8. signature over the seven-line object
+    let Ok(from) = canonical_from(input.from) else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+    let object = SigningObject {
+        did: &signature.did,
+        from: &from,
+        t: signature.t,
+        vc: &signature.vc,
+        bh: &signature.bh,
+        rh: &signature.rh,
+    };
+    let preimage = match signing_preimage(&object) {
+        Ok(value) => value,
+        Err(_) => return VerifyOutcome::reason_only(Reason::NotVerifiable, facts),
+    };
+    facts.signature_ok = verify_signature(&signature, &preimage);
+    if !facts.signature_ok {
+        return VerifyOutcome::reason_only(Reason::SignatureInvalid, facts);
+    }
+
+    // 9. time window
+    let Some(gateway_time) = input.gateway_time else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+    let delta = signature.t - gateway_time;
+    facts.timestamp_delta = Some(delta);
+    if delta.abs() > 300 {
+        return VerifyOutcome::reason_only(Reason::TimestampOutOfWindow, facts);
+    }
+
+    // 10. anchor
+    let Some(anchor_id) = signature.vc.strip_prefix("chain:") else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+    if anchor_id.is_empty() {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    }
+    facts.anchor_id = Some(anchor_id.to_string());
+    let record = match anchor_lookup(anchor_id) {
+        AnchorAnswer::Found(record) => record,
+        AnchorAnswer::NotFound => {
+            return VerifyOutcome::reason_only(Reason::AnchorNotFound, facts);
+        }
+        AnchorAnswer::Unavailable => {
+            return VerifyOutcome::reason_only(Reason::ChainUnavailable, facts);
+        }
+    };
+    let Some(issuer) = record
+        .extra
+        .get("issuer_did")
+        .and_then(|value| value.as_str())
+    else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
+    let expected_hash = match email_binding_preimage(&signature.did, &from, issuer) {
+        Ok(bytes) => payload_hash(&bytes),
+        Err(_) => return VerifyOutcome::reason_only(Reason::NotVerifiable, facts),
+    };
+    match check(
+        &record,
+        aimail_protocol::anchor::AnchorType::EmailBinding,
+        &expected_hash,
+        input.now,
+    ) {
+        Ok(state) => {
+            facts.anchor_state = Some(state);
+            VerifyOutcome::new(Verdict::Accept, None, facts)
+        }
+        Err(reason) => VerifyOutcome::reason_only(reason, facts),
+    }
+}
+
+fn verify_signature(signature: &DidSignature, preimage: &[u8]) -> bool {
+    let Ok(public) = keyvault_core::crypto::decode_did_key_pubkey(&signature.did) else {
+        return false;
+    };
+    let Ok(bytes) = signature.signature_bytes() else {
+        return false;
+    };
+    keyvault_core::crypto::ed25519::verify(&public, preimage, &bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use aimail_protocol::mail::{
+        base64url_encode, content_v1_hash, render_header, signing_preimage, AttachmentDigest,
+        ContentProjection, DidSignature, SigningObject,
+    };
+    use keyvault_core::crypto::ed25519_dalek::SigningKey;
+    use keyvault_core::crypto::encode_did_key;
+    use std::collections::BTreeMap;
+
+    const SEED: [u8; 32] = [7u8; 32];
+    const FROM: &str = "alice@test.local";
+    const TO: &str = "bob@test.local";
+    const T: i64 = 1_765_144_656;
+    const ISSUER: &str = "did:key:z6MkIssuer";
+
+    struct Fixture {
+        did: String,
+        header: String,
+        projection_hash: String,
+        rcpt_hash: String,
+        anchor: AnchorRecord,
+    }
+
+    fn fixture(attachments: &[(String, Vec<u8>)]) -> Fixture {
+        let public = SigningKey::from_bytes(&SEED).verifying_key().to_bytes();
+        let did = encode_did_key(&public);
+        let subject = "budget";
+        let body = "hello\nworld";
+        let digests: Vec<AttachmentDigest> = attachments
+            .iter()
+            .map(|(name, bytes)| AttachmentDigest::from_bytes(name, bytes))
+            .collect();
+        let projection = ContentProjection {
+            subject,
+            body,
+            attachments: &digests,
+        };
+        let bh = content_v1_hash(&projection).unwrap();
+        let rh = aimail_protocol::recipient_hash([TO], std::iter::empty());
+        let object = SigningObject {
+            did: &did,
+            from: FROM,
+            t: T,
+            vc: "chain:anchor-1",
+            bh: &bh,
+            rh: &rh,
+        };
+        let preimage = signing_preimage(&object).unwrap();
+        let signature = keyvault_core::crypto::ed25519::sign_with_seed(&SEED, &preimage);
+        let header = render_header(&DidSignature {
+            v: 1,
+            did: did.clone(),
+            t: T,
+            s: base64url_encode(&signature),
+            vc: "chain:anchor-1".to_string(),
+            bh: bh.clone(),
+            rh: rh.clone(),
+            extra: BTreeMap::new(),
+        })
+        .unwrap();
+        let binding = email_binding_preimage(&did, FROM, ISSUER).unwrap();
+        let mut extra = aimail_types::JsonMap::new();
+        extra.insert("issuer_did".to_string(), serde_json::json!(ISSUER));
+        let anchor = AnchorRecord {
+            anchor_id: "anchor-1".to_string(),
+            anchor_type: "EmailBinding".to_string(),
+            payload_hash: Some(payload_hash(&binding)),
+            valid_until: Some(T + 1000),
+            revoked: false,
+            extra,
+        };
+        Fixture {
+            did,
+            header,
+            projection_hash: bh,
+            rcpt_hash: rh,
+            anchor,
+        }
+    }
+
+    fn input<'a>(
+        fixture: &'a Fixture,
+        body: Option<&'a [u8]>,
+        from: &'a str,
+        to: &'a [String],
+        attachments: &'a [AttachmentEvidence<'a>],
+    ) -> VerifyInput<'a> {
+        VerifyInput {
+            signature: Some(&fixture.header),
+            subject: "budget",
+            body_signed: body,
+            from,
+            rcpt_to_raw: to,
+            rcpt_cc_raw: &[],
+            attachments,
+            gateway_time: Some(T + 10),
+            now: T,
+        }
+    }
+
+    fn found(fixture: &Fixture) -> AnchorAnswer {
+        AnchorAnswer::Found(fixture.anchor.clone())
+    }
+
+    #[test]
+    fn a_clean_delivery_is_verified() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let outcome = verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+            found(&fixture)
+        });
+        assert_eq!(outcome.verdict, Verdict::Accept);
+        assert_eq!(outcome.reason, None);
+        assert!(outcome.facts.signature_ok);
+        assert_eq!(
+            outcome.facts.projection_hash.as_deref(),
+            Some(fixture.projection_hash.as_str())
+        );
+        assert_eq!(
+            outcome.facts.rcpt_hash.as_deref(),
+            Some(fixture.rcpt_hash.as_str())
+        );
+        assert_eq!(outcome.facts.timestamp_delta, Some(-10));
+    }
+
+    #[test]
+    fn a_changed_body_is_a_body_hash_mismatch() {
+        let fixture = fixture(&[]);
+        let to = vec![TO.to_string()];
+        let outcome = verify(
+            &input(&fixture, Some(b"hello\nworld!"), FROM, &to, &[]),
+            &|_| found(&fixture),
+        );
+        assert_eq!(outcome.reason, Some(Reason::BodyHashMismatch));
+        assert_eq!(outcome.verdict, Verdict::Reject);
+    }
+
+    #[test]
+    fn a_changed_recipient_is_a_rcpt_hash_mismatch() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec!["eve@test.local".to_string()];
+        let outcome = verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+            found(&fixture)
+        });
+        assert_eq!(outcome.reason, Some(Reason::RcptHashMismatch));
+    }
+
+    #[test]
+    fn a_changed_bh_echo_is_attributed_before_the_signature() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut tampered = fixture.header.clone();
+        tampered = tampered.replace(
+            &fixture.projection_hash,
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        );
+        let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+        verify_input.signature = Some(&tampered);
+        let outcome = verify(&verify_input, &|_| found(&fixture));
+        assert_eq!(outcome.reason, Some(Reason::BodyHashMismatch));
+    }
+
+    #[test]
+    fn a_changed_did_or_signature_is_signature_invalid() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut did_input = input(&fixture, Some(body), FROM, &to, &[]);
+        let tampered = fixture.header.replace(&fixture.did, "did:key:z6MkOther");
+        did_input.signature = Some(&tampered);
+        assert_eq!(
+            verify(&did_input, &|_| found(&fixture)).reason,
+            Some(Reason::SignatureInvalid)
+        );
+
+        let mut sig_input = input(&fixture, Some(body), FROM, &to, &[]);
+        let broken = fixture.header.replace("s=", "s=AAAA");
+        sig_input.signature = Some(&broken);
+        assert_eq!(
+            verify(&sig_input, &|_| found(&fixture)).reason,
+            Some(Reason::SignatureInvalid)
+        );
+    }
+
+    #[test]
+    fn a_timestamp_outside_the_window_is_refused() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+        verify_input.gateway_time = Some(T + 400);
+        assert_eq!(
+            verify(&verify_input, &|_| found(&fixture)).reason,
+            Some(Reason::TimestampOutOfWindow)
+        );
+    }
+
+    #[test]
+    fn an_absent_signature_is_absent_not_failed() {
+        let fixture = fixture(&[]);
+        let to = vec![TO.to_string()];
+        let mut verify_input = input(&fixture, Some(b"x"), FROM, &to, &[]);
+        verify_input.signature = None;
+        let outcome = verify(&verify_input, &|_| found(&fixture));
+        assert_eq!(outcome.verdict, Verdict::Absent);
+        assert_eq!(outcome.reason, Some(Reason::DidAbsent));
+    }
+
+    #[test]
+    fn missing_body_signed_is_not_verifiable() {
+        let fixture = fixture(&[]);
+        let to = vec![TO.to_string()];
+        let outcome = verify(&input(&fixture, None, FROM, &to, &[]), &|_| found(&fixture));
+        assert_eq!(outcome.reason, Some(Reason::NotVerifiable));
+        assert_eq!(outcome.verdict, Verdict::AcceptWarn);
+    }
+
+    #[test]
+    fn a_missing_anchor_is_anchor_not_found_and_an_outage_is_chain_unavailable() {
+        let fixture = fixture(&[]);
+        let to = vec![TO.to_string()];
+        let body = b"hello\nworld";
+        assert_eq!(
+            verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+                AnchorAnswer::NotFound
+            })
+            .reason,
+            Some(Reason::AnchorNotFound)
+        );
+        let outcome = verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+            AnchorAnswer::Unavailable
+        });
+        assert_eq!(outcome.reason, Some(Reason::ChainUnavailable));
+        assert_eq!(outcome.verdict, Verdict::AcceptFlag);
+    }
+
+    #[test]
+    fn attachments_are_hashed_locally_and_a_missing_byte_degrades() {
+        let files = vec![("q3.pdf".to_string(), b"PDF".to_vec())];
+        let fixture = fixture(&files);
+        let to = vec![TO.to_string()];
+        let body = b"hello\nworld";
+        let present = [AttachmentEvidence {
+            name: "q3.pdf",
+            bytes: Some(b"PDF"),
+        }];
+        let outcome = verify(&input(&fixture, Some(body), FROM, &to, &present), &|_| {
+            found(&fixture)
+        });
+        assert_eq!(outcome.verdict, Verdict::Accept);
+
+        let tampered = [AttachmentEvidence {
+            name: "q3.pdf",
+            bytes: Some(b"PDG"),
+        }];
+        assert_eq!(
+            verify(&input(&fixture, Some(body), FROM, &to, &tampered), &|_| {
+                found(&fixture)
+            })
+            .reason,
+            Some(Reason::BodyHashMismatch)
+        );
+
+        let missing = [AttachmentEvidence {
+            name: "q3.pdf",
+            bytes: None,
+        }];
+        let outcome = verify(&input(&fixture, Some(body), FROM, &to, &missing), &|_| {
+            found(&fixture)
+        });
+        assert_eq!(outcome.reason, Some(Reason::AttachmentFetchFailed));
+        assert_eq!(outcome.verdict, Verdict::AcceptFlag);
+    }
+
+    #[test]
+    fn lifecycle_is_reported_as_revoked_or_expired() {
+        let fixture = fixture(&[]);
+        let to = vec![TO.to_string()];
+        let body = b"hello\nworld";
+        let mut revoked = fixture.anchor.clone();
+        revoked.revoked = true;
+        assert_eq!(
+            verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+                AnchorAnswer::Found(revoked.clone())
+            })
+            .reason,
+            Some(Reason::AnchorRevoked)
+        );
+        let mut expired = fixture.anchor.clone();
+        expired.valid_until = Some(T - 1);
+        assert_eq!(
+            verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
+                AnchorAnswer::Found(expired.clone())
+            })
+            .reason,
+            Some(Reason::AnchorExpired)
+        );
+    }
+}

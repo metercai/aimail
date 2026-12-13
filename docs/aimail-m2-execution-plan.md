@@ -2,7 +2,7 @@
 
 状态：执行计划 v2（2026-12-14，含 D-1/D-3/D-4/D-5/D-6 裁决）。
 契约锁定：[`aimail-m2-contract-lock.md`](aimail-m2-contract-lock.md)（wire schema / 规范化 / 版本 / 向量）。
-进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）；**M2.2 完成**（`FileKeystore`：`did/keys` 冻结布局、0600/0700、`did:key`、轮换保留旧钥）；**M2.3 完成**（内存签名缓存 + SDK 拼尾 + `Content-v1`/七行/头 + `body_signed`；无本地 DID 身份即 `did_unavailable`）。下一项：M2.4/M2.5（发行落地前所有现有绑定都会 fail-closed）。
+进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）；**M2.2 完成**（`FileKeystore`：`did/keys` 冻结布局、0600/0700、`did:key`、轮换保留旧钥）；**M2.3 完成**（内存签名缓存 + SDK 拼尾 + `Content-v1`/七行/头 + `body_signed`；无本地 DID 身份即 `did_unavailable`）；**M2.4a 完成**（`aimail-engine::verify` 纯裁决 + 11 条反向矩阵单测）。下一项：M2.4b 接线（Anchor HTTP/审计副本/ack）与 M2.5 网关发行（发行落地前所有现有绑定都会 fail-closed）。
 基线：**tag `M1` = `ba4f704f`**（本仓 `main` 同点）；分支 `M1` 是后续 M1 bug 修复线，`main` 继续 M2。
 规范：以 [`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) 为准；索引：[`aimail-m2-handoff.md`](aimail-m2-handoff.md)。
 本文只写交接文档**没写、写错、或必须先拍板**的部分，不重复规范条文。
@@ -392,7 +392,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **依赖**：M2.2。
 - **集成状态（2026-12-14）**：M2.5 的发行还没有写 `did_anchor_id`，所以现有绑定全部返回 `did_unavailable`。这是 D-5 的预期 fail-closed 状态；端到端要等 M2.5 落地。
 
-### M2.4 入站：复算 → 验签 → 锚定 → 裁决 → 三态 + ack（4–5 天）
+### M2.4 入站：复算 → 验签 → 锚定 → 裁决 → 三态 + ack（4–5 天，**核心裁决 ✅ 2026-12-14；接线待做**）
 
 - **产出**：`aimail-engine::verify`（纯裁决，依赖 protocol/host/types）+ `HttpAnchorResolver`（1.5s 硬超时、负缓存、限流）+ 投递链接线 + 审计副本 + ack。
 - **实现要点**：
@@ -406,6 +406,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **验收**：12 条反向用例逐条落 reason；拒收有审计副本 + 已 ack + 下一轮 pending 归零；台账能区分 `verified`/`failed`/`not_verifiable`/`absent`；`chain_unavailable` 不拒。
 - **证据**：每条用例的台账行 + 审计副本 + pending 查询；`verify` 的单测表（一条一测）。
 - **依赖**：M2.3、M2.5（载荷要带 `did` 与 `body_signed`）。
+- **已完成（M2.4a）**：`aimail-engine::verify`（纯函数；`AnchorAnswer` 注入；11 条反向用例已过）。剩余：`HttpAnchorResolver`、`PullService` 接线、`did/rejected` 审计副本、Dropped 的 ack 编排。
 
 ### M2.5 网关（独立仓，5–8 天，W1–W2 并行）
 
