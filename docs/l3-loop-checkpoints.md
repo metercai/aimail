@@ -107,7 +107,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 |---|---|---|
 | linux-amd64 | openclaw ✅ / hermes ✅ | 14/14，两个宿主都完整闭环 |
 | linux-arm64 | openclaw ✅ / hermes ✅ | gateway 工具注册较慢，等待上限已设 120s |
-| windows-amd64 | openclaw ✅ / hermes ✅ | hermes 曾报 `windows_breakaway_unavailable (WinError 5)`：**不是不支持 Windows**（官方 README 明确原生支持）。hermes 的 `spawn_unmanaged_gateway` 故意拒绝"不能 breakaway 的降级"（`CREATE_BREAKAWAY_FROM_JOB` 被父 job 拒绝即抛此错），而 GitHub Windows runner 的每个 step 都在缺少 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 的 job 里（hermes 自己的提交 `029d2ca` 也把 Windows 桌面检查移到 runner 外跑）。解决方式不是改 hermes，而是**在同一 job 内**先启动 gateway，客户端随即附着而不需要分离启动 |
+| windows-amd64 | openclaw ✅ / hermes ✅ / dsh ✅ / pi ✅ | hermes 曾报 `windows_breakaway_unavailable (WinError 5)`：**不是不支持 Windows**（官方 README 明确原生支持）。hermes 的 `spawn_unmanaged_gateway` 故意拒绝"不能 breakaway 的降级"（`CREATE_BREAKAWAY_FROM_JOB` 被父 job 拒绝即抛此错），而 GitHub Windows runner 的每个 step 都在缺少 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 的 job 里（hermes 自己的提交 `029d2ca` 也把 Windows 桌面检查移到 runner 外跑）。解决方式不是改 hermes，而是**在同一 job 内**先启动 gateway，客户端随即附着而不需要分离启动。pi 另有一个 home 分裂问题：CLI 用 `os.homedir()`（`C:\Users\…`），插件用 `$HOME`（cell 的 POSIX home），于是绑定写在一处、回读在另一处；turn 以 CLI 的 home 作为 `HOME` 运行、夹具同时查两处后解决 |
 | macos-arm64 | openclaw ✅ / hermes ✅ | openclaw 单宿主约 2h20m；hermes 14/14。hermes 把插件装进**每插件独立 venv**（`.hermes/installs/<hash>/environments/<hash>/venv`），早期"0.4.0"是夹具读到了**另一个解释器**里的旧副本，不是宿主钉版 |
 
 平台适配的硬性前置（都已在 prepare 里处理）：
@@ -129,3 +129,20 @@ tests/L3/dsh-v2.sh              dsh 同理
 | 平台排队 `cancelled` | 同时派发多个平台，被 concurrency 组排队取消 | **一次只派一个平台**，等完再派下一个 |
 | job `cancelled` 且耗时 = timeout | 该平台单格超时 | 提高 `timeout-minutes`，或按宿主拆分（`agents` 输入） |
 | `installed < registry latest` | 先确认**读的是不是宿主实际用的解释器**；hermes 每个插件有独立 venv，读错解释器会看到旧副本（实测：以为是宿主钉版，其实读到的是别的 venv） | 用启动器 shebang / `importlib.metadata` 定位真实解释器 |
+
+## 7. 当前矩阵结论（全部为 14/14、0 failed、0 missing）
+
+| 宿主 | linux-amd64 | linux-arm64 | macos-arm64 | windows-amd64 |
+|---|---|---|---|---|
+| openclaw | ✅ | ✅ | ✅ | ✅ |
+| hermes | ✅ | ✅ | ✅ | ✅ |
+| dsh | ✅ | ✅ | ✅ | ✅ |
+| pi | ✅ | ✅ | ✅ | ✅ |
+
+每个 cell 都是"一个 gateway + 该平台的宿主"，按 C0–C13 记录并在退出时打印汇总表；
+C9 在 hooks/会话推送型宿主上是有理由的 SKIP（传输由 C10 证明）。
+
+平台适配的完整清单（每一条都对应一次实测失败）：Node ≥ 24、npm 11 的 `allow-scripts`、
+Windows 的 `cygpath` 与 `.cmd` shim、bootstrap trace 在**宿主真实 home**、同机多宿主时导出
+`AIMAIL_HOST`、git-bash 里不要对混合 `C:\…/path` 用 `require()`、`PKG` 只取一行并去掉 CR、
+`</dev/null` 避免宿主等 stdin、以及 Windows 上 CLI 与插件的 home 必须一致。
