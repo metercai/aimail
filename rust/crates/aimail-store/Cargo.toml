@@ -18,6 +18,7 @@ serde_json.workspace = true
 sha2 = "0.10"
 # M2.2: the Keystore port (aimail-host) and the upstream did-sdk primitives (D-6).
 aimail-host.workspace = true
+aimail-protocol.workspace = true
 keyvault-core.workspace = true
 getrandom = "0.4"
 # FTS: the same engine the shipped Python uses (sqlite3), bundled so the kernel does not

@@ -21,6 +21,8 @@ use aimail_contract::{CONTENT_V1_FIRST_LINE, DID_SIGNATURE_HEADER};
 
 /// First line of the seven-line signing object (spec §3.3).
 pub const SIGNING_OBJECT_FIRST_LINE: &str = "DID-Signature-v1";
+/// First line of the activation bind proof (gateway M2.5).
+pub const BIND_PROOF_FIRST_LINE: &str = "AimailBind-v1";
 /// The separator the client writes before the approved agent signature (N3).
 pub const TAIL_SEPARATOR: &str = "\n\n-- \n";
 /// Upper bound of the signed body the gateway may carry (`body_signed`, spec §3.6).
@@ -275,6 +277,28 @@ pub fn content_v1_bytes(projection: &ContentProjection<'_>) -> Result<Vec<u8>, M
 /// `body_hash_mismatch` and not a silent pass.
 pub fn content_v1_hash(projection: &ContentProjection<'_>) -> Result<String, MailError> {
     Ok(sha256_prefixed(&content_v1_bytes(projection)?))
+}
+
+/// The activation bind proof: `AimailBind-v1\n{code}\n{email}\n{ts}\n{did}\n`.
+///
+/// Pins the one-time code, the address, a fresh timestamp and the DID: a proof cannot be moved to
+/// another address or replayed outside the window.
+pub fn bind_proof_preimage(
+    code: &str,
+    email: &str,
+    ts: i64,
+    did: &str,
+) -> Result<Vec<u8>, MailError> {
+    for (field, value) in [("code", code), ("email", email), ("did", did)] {
+        if value.contains('\n') || value.contains('\r') {
+            return Err(MailError::FieldNotALine(field));
+        }
+    }
+    Ok(format!(
+        "{BIND_PROOF_FIRST_LINE}\n{code}\n{}\n{ts}\n{did}\n",
+        email.trim().to_lowercase()
+    )
+    .into_bytes())
 }
 
 /// The bytes covered by the signature (spec §3.3): seven lines, each including the last, with `\n`.
@@ -729,6 +753,16 @@ mod tests {
         );
         assert!(canonical_from("not an address").is_err());
         assert!(canonical_from("a@b@c").is_err());
+    }
+
+    #[test]
+    fn bind_proof_is_four_lines_with_a_trailing_newline() {
+        let bytes = bind_proof_preimage("code", " Alice@Test.Local ", 7, "did:key:x").unwrap();
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            "AimailBind-v1\ncode\nalice@test.local\n7\ndid:key:x\n"
+        );
+        assert!(bind_proof_preimage("a\nb", "x", 1, "d").is_err());
     }
 
     #[test]

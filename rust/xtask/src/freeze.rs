@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 41] = [
+const FFI_EXPORTS: [&str; 45] = [
     "abi_version",
     "anchor_header",
     "anchor_id",
@@ -303,6 +303,10 @@ const FFI_EXPORTS: [&str; 41] = [
     "compute_api_signature",
     "contacts_path",
     "derive_agent_system_id",
+    "did_pending_adopt",
+    "did_pending_cleanup",
+    "did_pending_prepare",
+    "did_pending_sign",
     "ensure_private_dir",
     "evidence_line",
     "fill_template",
@@ -546,7 +550,7 @@ fn versions(root: &Path) -> Finding {
     // bindings, so it is the last one to move and the first whose answer carries host hooks.
     // 19: `signed_headers_json` — the header assembly was the last second copy of a rule in the
     // adapters (identity + signature + the host's own header, in that order).
-    finding.expect("abi minor", "19", &minor.to_string());
+    finding.expect("abi minor", "20", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

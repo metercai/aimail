@@ -10,7 +10,8 @@
 //! callers only until M2.3 wires the send path. Keeping that boundary is what makes the "no M1
 //! byte change" claim checkable.
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aimail_host::{HostError, Keystore};
@@ -220,6 +221,137 @@ fn host_error(error: StoreError) -> HostError {
     HostError::failed(format!("keystore: {error}"))
 }
 
+// ── Pending identity (activation) ─────────────────────────────────────────────────────────────
+//
+// Activation needs a DID before the gateway has told us the final address leaf (the `system_id`
+// is only known from the activation response). The key is therefore generated under
+// `~/.aimail/pending/<email>/`, signs the bind proof, and is adopted into the frozen
+// `did/keys` layout once the response arrives. The pending directory is removed afterwards.
+
+/// The per-email scratch directory used for the pre-activation key.
+#[must_use]
+pub fn pending_root(home: &Path, email: &str) -> PathBuf {
+    home.join("pending").join(safe_component(email))
+}
+
+/// Create (or reuse) the pending mail identity and return its `did:key`.
+pub fn pending_identity(home: &Path, email: &str, now: i64) -> Result<(String, String), HostError> {
+    let root = pending_root(home, email);
+    create_private_dir(&root)?;
+    let keystore = FileKeystore::new(&root);
+    let (key, did) = keystore.ensure_mail_identity(now)?;
+    Ok((did, key.0))
+}
+
+/// Sign the `AimailBind-v1` preimage with the pending key; base64url(no padding).
+pub fn pending_sign(home: &Path, email: &str, code: &str, ts: i64) -> Result<String, HostError> {
+    let root = pending_root(home, email);
+    let keystore = FileKeystore::new(&root);
+    let key = keystore
+        .store()
+        .primary(KeyPurpose::MailSigning)
+        .map_err(host_error)?
+        .ok_or_else(|| HostError::refused("no pending mail key"))?;
+    let did = keystore.key_did(&key)?;
+    let preimage = aimail_protocol::mail::bind_proof_preimage(code, email, ts, &did)
+        .map_err(|error| HostError::failed(error.to_string()))?;
+    let signature = keystore.sign_for(KeyPurpose::MailSigning, &key, &preimage)?;
+    Ok(aimail_protocol::mail::base64url_encode(&signature))
+}
+
+/// Move the pending key into the final address leaf (never overwriting an existing identity).
+///
+/// Returns the DID the address now uses. The pending directory is removed on success.
+pub fn adopt_pending(home: &Path, email: &str, binding_dir: &Path) -> Result<String, HostError> {
+    let root = pending_root(home, email);
+    let source = root.join("did").join("keys");
+    if !source.is_dir() {
+        return Err(HostError::refused("no pending mail key to adopt"));
+    }
+    let store = Store::at(binding_dir);
+    if let Some(existing) = store.primary(KeyPurpose::MailSigning).map_err(host_error)? {
+        if store.read_seed(&existing).map_err(host_error)?.is_some() {
+            let did = FileKeystore::from_store(store).key_did(&existing)?;
+            fs::remove_dir_all(&root).ok();
+            return Ok(did);
+        }
+    }
+    let target = binding_dir.join("did").join("keys");
+    if let Some(parent) = target.parent() {
+        create_private_dir(parent)?;
+    }
+    copy_tree(&source, &target)?;
+    let adopted = FileKeystore::new(binding_dir);
+    let key = adopted
+        .store()
+        .primary(KeyPurpose::MailSigning)
+        .map_err(host_error)?
+        .ok_or_else(|| HostError::failed("adopted key has no primary"))?;
+    let did = adopted.key_did(&key)?;
+    fs::remove_dir_all(&root).ok();
+    Ok(did)
+}
+
+/// Remove the scratch directory (failure paths call this explicitly; success does it in adopt).
+pub fn pending_cleanup(home: &Path, email: &str) {
+    let _ = fs::remove_dir_all(pending_root(home, email));
+}
+
+fn safe_component(email: &str) -> String {
+    let lowered = email.trim().to_lowercase();
+    let mut out = String::with_capacity(lowered.len());
+    for ch in lowered.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '@' | '-') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        "unknown".to_string()
+    } else {
+        out
+    }
+}
+
+fn create_private_dir(path: &Path) -> Result<(), HostError> {
+    fs::create_dir_all(path).map_err(|error| HostError::failed(format!("pending dir: {error}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
+fn copy_tree(source: &Path, target: &Path) -> Result<(), HostError> {
+    fs::create_dir_all(target).map_err(|error| HostError::failed(format!("adopt dir: {error}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(target, fs::Permissions::from_mode(0o700));
+    }
+    for entry in
+        fs::read_dir(source).map_err(|error| HostError::failed(format!("adopt read: {error}")))?
+    {
+        let entry = entry.map_err(|error| HostError::failed(format!("adopt entry: {error}")))?;
+        let from = entry.path();
+        let to = target.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to)?;
+        } else {
+            fs::copy(&from, &to)
+                .map_err(|error| HostError::failed(format!("adopt copy: {error}")))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&to, fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -391,5 +523,51 @@ mod tests {
         assert_eq!(stored.did_mail_primary, Some(true));
         assert_eq!(stored.did_binding_id, None, "issuance owns this field");
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_pending_identity_signs_the_bind_proof_and_is_adopted_then_removed() {
+        let home = temp_root("pending-home");
+        let binding = temp_root("pending-binding");
+        let (did, _key) = pending_identity(&home, "Alice@Test.Local", 1).unwrap();
+        let proof = pending_sign(&home, "alice@test.local", "code", 7).unwrap();
+        let public = keyvault_core::crypto::decode_did_key_pubkey(&did).unwrap();
+        let preimage =
+            aimail_protocol::mail::bind_proof_preimage("code", "alice@test.local", 7, &did)
+                .unwrap();
+        let signature = aimail_protocol::mail::base64url_decode(&proof).unwrap();
+        assert!(keyvault_core::crypto::ed25519::verify(
+            &public, &preimage, &signature
+        ));
+        assert!(pending_root(&home, "alice@test.local").is_dir());
+
+        let adopted = adopt_pending(&home, "alice@test.local", &binding).unwrap();
+        assert_eq!(adopted, did);
+        assert!(!pending_root(&home, "alice@test.local").exists());
+        let keystore = FileKeystore::new(&binding);
+        let key = keystore
+            .store()
+            .primary(KeyPurpose::MailSigning)
+            .unwrap()
+            .expect("adopted primary");
+        assert_eq!(keystore.key_did(&key).unwrap(), did);
+        assert!(keystore.sign(&key, b"x").is_ok());
+        std::fs::remove_dir_all(home).ok();
+        std::fs::remove_dir_all(binding).ok();
+    }
+
+    #[test]
+    fn adopting_never_overwrites_an_existing_identity() {
+        let home = temp_root("pending-home-2");
+        let binding = temp_root("pending-binding-2");
+        let keystore = FileKeystore::new(&binding);
+        let existing = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let existing_did = keystore.key_did(&existing).unwrap();
+        let (pending_did, _) = pending_identity(&home, "bob@test.local", 1).unwrap();
+        assert_ne!(pending_did, existing_did);
+        let adopted = adopt_pending(&home, "bob@test.local", &binding).unwrap();
+        assert_eq!(adopted, existing_did, "the local identity wins");
+        std::fs::remove_dir_all(home).ok();
+        std::fs::remove_dir_all(binding).ok();
     }
 }

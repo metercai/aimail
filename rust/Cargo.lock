@@ -146,6 +146,7 @@ version = "0.0.0"
 dependencies = [
  "aimail-contract",
  "aimail-host",
+ "aimail-protocol",
  "aimail-types",
  "getrandom 0.4.3",
  "keyvault-core",

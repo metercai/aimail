@@ -300,7 +300,9 @@ class _GatewayClient:
         }
 
     def activate_address_code(self, code: str, email_address: str,
-                              agent_system_id: str = "", anchor_id: str = "") -> dict:
+                              agent_system_id: str = "", anchor_id: str = "",
+                              did: str = "", proof_signature: str = "",
+                              proof_ts: int = 0) -> dict:
         """POST /api/v1/activate-address-code -- activate a shared_addr address
         code (open-application plan §2.4).
 
@@ -326,6 +328,12 @@ class _GatewayClient:
             # Registered with the gateway so every later pull can be checked against it (contract
             # §7.1): sha256(email + anchor). The gateway never sees the anchor itself.
             body["anchor_id"] = str(anchor_id).strip().lower()
+        if str(did or "").strip():
+            # M2.5: the DID and its bind proof ride the same request. The gateway verifies the
+            # proof before redeeming the code; a failure is fail-closed (the bind fails).
+            body["did"] = str(did).strip()
+            body["proof_signature"] = str(proof_signature or "").strip()
+            body["proof_ts"] = int(proof_ts or 0)
         result = self._request(
             "POST",
             "/api/v1/activate-address-code",
@@ -346,6 +354,10 @@ class _GatewayClient:
             # binding carry the same value the gateway wrote instead of
             # inferring it later (whoami needs the key this call just issued).
             "manager_address": result.get("manager_address", ""),
+            # M2.5: the DID anchor is issued here; nothing else can mint it later.
+            "did_anchor_id": result.get("did_anchor_id", "") or "",
+            "did_state": result.get("did_state", "") or "",
+            "issuer_did": result.get("issuer_did", "") or "",
         }
 
     def activate_address_code_persist(
@@ -401,11 +413,42 @@ class _GatewayClient:
             _kw["agent_system_id"] = asid
         if anchor:
             _kw["anchor_id"] = anchor
+        # M2.5: the address leaf is only known after activation (the system_id comes back in the
+        # response), so the key is born in ~/.aimail/pending/<email>/ and adopted afterwards.
+        from ..com import aimail_base as _abm_home_mod
+        home = _abm_home_mod.aimail_home()
+        pending_did = ""
+        try:
+            prepared = json.loads(
+                _ffi.did_pending_prepare(str(home), email_address, int(time.time()))
+            )
+            pending_did = str(prepared.get("did") or "")
+            if pending_did:
+                _kw["did"] = pending_did
+                _kw["proof_ts"] = int(time.time())
+                _kw["proof_signature"] = _ffi.did_pending_sign(
+                    str(home), email_address, code, _kw["proof_ts"]
+                )
+        except Exception:  # noqa: BLE001 — an unavailable kernel is a bind failure, not a fallback
+            _ffi.did_pending_cleanup(str(home), email_address)
+            return {
+                "success": False,
+                "error": "DID key generation failed; the bind was not attempted",
+                "code": "did_unavailable",
+            }
         try:
             act = self.activate_address_code(code, email_address, **_kw)
         except TypeError:
-            act = self.activate_address_code(code, email_address)
+            # A client that cannot carry the DID/proof must not fall back to an unsigned bind:
+            # the address would be claimed without an anchor and every send would fail later.
+            _ffi.did_pending_cleanup(str(home), email_address)
+            return {
+                "success": False,
+                "error": "the activation client does not accept DID fields",
+                "code": "did_unavailable",
+            }
         if not act.get("success"):
+            _ffi.did_pending_cleanup(str(home), email_address)
             return act
 
         from ..com import aimail_base as _abm
@@ -445,6 +488,30 @@ class _GatewayClient:
         #     With this, manage_contacts(add) no longer needs to say "no manager available".
         if str(act.get("manager_address") or "").strip():
             cfg["manager_address"] = str(act["manager_address"]).strip()
+
+        # M2.5: move the pending key into the frozen address leaf and record the DID facts. The
+        # anchor id is the gateway's issuance; `did_binding_id` stays for a future gateway record.
+        if pending_did:
+            binding_dir = _abm.aimail_home() / "systems" / sid / _abm._clean_agent_dir_name(email)
+            try:
+                adopted = _ffi.did_pending_adopt(
+                    str(home), email, str(binding_dir)
+                )
+            except Exception as error:  # noqa: BLE001 — a key we cannot place is a failed bind
+                _ffi.did_pending_cleanup(str(home), email)
+                return {
+                    "success": False,
+                    "error": "DID key could not be stored in the address leaf",
+                    "code": "did_unavailable",
+                    "detail": str(error),
+                }
+            cfg["did_mail"] = adopted or pending_did
+            cfg["did_mail_primary"] = True
+            if str(act.get("did_anchor_id") or "").strip():
+                cfg["did_anchor_id"] = str(act["did_anchor_id"]).strip()
+            if str(act.get("issuer_did") or "").strip():
+                cfg["did_issuer"] = str(act["issuer_did"]).strip()
+
         p = _abm.save_agent_config(aid, cfg, sid)
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.

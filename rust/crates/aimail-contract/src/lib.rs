@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 19;
+pub const ABI_MINOR: u16 = 20;
 
 /// Mail-layer protocol version (M2). The third version line the M1 freeze record registers as a
 /// GAP: bumps only when `Content-v1` / the signing object / the header grammar changes
@@ -226,10 +226,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn abi_version_is_one_nineteen() {
+    fn abi_version_is_one_twenty() {
         assert_eq!(
             abi_version(),
-            (1, 19),
+            (1, 20),
             "S7: additive exports ⇒ minor, never major"
         );
     }
