@@ -25,6 +25,15 @@ pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
 pub const ABI_MINOR: u16 = 19;
 
+/// Mail-layer protocol version (M2). The third version line the M1 freeze record registers as a
+/// GAP: bumps only when `Content-v1` / the signing object / the header grammar changes
+/// incompatibly, and always together with an `abi` bump for the frontends.
+pub const MAIL_PROTOCOL_VERSION: &str = "0.1";
+
+/// Anchor-layer protocol version (M2). Covers the three preimages and the payload-hash rule;
+/// it moves independently of the mail layer.
+pub const ANCHOR_PROTOCOL_VERSION: &str = "0.1";
+
 /// The `(major, minor)` pair the bindings assert at load time (rule F5).
 ///
 /// A mismatched major must produce a diagnosable error, never a best-effort run.
@@ -298,6 +307,8 @@ mod tests {
         assert_eq!(DID_SIGNATURE_PARAM_RCPT, "rh");
         assert_eq!(CONTENT_V1_FIRST_LINE, "Content-v1");
         assert_eq!(codes::DID_ABSENT, "did_absent");
+        assert_eq!(MAIL_PROTOCOL_VERSION, "0.1");
+        assert_eq!(ANCHOR_PROTOCOL_VERSION, "0.1");
     }
 
     /// Structural facts about the embedded spec. The tool *names* are pinned by

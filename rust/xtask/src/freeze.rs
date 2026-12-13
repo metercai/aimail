@@ -563,8 +563,35 @@ fn versions(root: &Path) -> Finding {
         root.join("check-version-consistency.sh").is_file(),
         "the product-version gate (check-version-consistency.sh) must exist".to_string(),
     );
-    // Protocol versions are the third line; M1 has no protocol constants yet, and pretending
-    // otherwise here would hide the gap the freeze record registers.
+    // Protocol versions are the third line (M2.0 closed the GAP M1 registered). Mail and anchor
+    // move independently: a byte change in one must not silently bless the other.
+    let contract_src = root.join("rust/crates/aimail-contract/src/lib.rs");
+    let mail_proto = read_rust_string(&contract_src, "pub const MAIL_PROTOCOL_VERSION: &str = \"");
+    let anchor_proto = read_rust_string(
+        &contract_src,
+        "pub const ANCHOR_PROTOCOL_VERSION: &str = \"",
+    );
+    match (mail_proto.as_deref(), anchor_proto.as_deref()) {
+        (Some(mail), Some(anchor)) => {
+            finding.expect("mail protocol version", "0.1", mail);
+            finding.expect("anchor protocol version", "0.1", anchor);
+        }
+        _ => finding.require(
+            false,
+            "cannot read MAIL_PROTOCOL_VERSION / ANCHOR_PROTOCOL_VERSION from aimail-contract"
+                .to_string(),
+        ),
+    }
+    finding.require(
+        root.join("rust/crates/aimail-protocol/src/mail.rs")
+            .is_file(),
+        "the mail byte module (aimail-protocol/src/mail.rs) must exist".to_string(),
+    );
+    finding.require(
+        root.join("rust/crates/aimail-protocol/src/anchor.rs")
+            .is_file(),
+        "the anchor byte module (aimail-protocol/src/anchor.rs) must exist".to_string(),
+    );
     finding.require(
         root.join("docs/aimail-protocol-spec.md").is_file(),
         "the protocol spec must exist: it is the authority the byte rules are frozen against"
@@ -655,6 +682,13 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+fn read_rust_string(path: &Path, prefix: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix(prefix))
+        .map(|rest| rest.trim_end_matches(['"', ';', ',']).to_string())
+}
+
 fn read_version(path: &Path, prefix: &str) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()
@@ -666,8 +700,11 @@ fn read_version(path: &Path, prefix: &str) -> Option<String> {
 
 /// The frozen vector set: a file added without an executor is already red in `cargo xtask
 /// vectors`; here the *names* are pinned so a rename cannot quietly drop a family of cases.
-const VECTOR_FILES: [&str; 9] = [
+const VECTOR_FILES: [&str; 12] = [
+    "anchor_binding_v1.json",
     "did_constants.json",
+    "mail_content_v1.json",
+    "mail_sign_v1.json",
     "entry_results.json",
     "hmac_v1.json",
     // S5: the pure enrichment core (persona math, recipients, template, ctx).

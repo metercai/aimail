@@ -77,15 +77,17 @@ Python 侧唯一入口是 `pysdk/aimail/_ffi.py`（ABI 不匹配在 **import** �
 |---|---|---|
 | abi | `1.19`（`aimail-contract`） | 冻结检查比对 major=1/minor=19；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行；`cargo xtask abi` 供脚本读取 |
 | 产品版本 | `pyproject.toml` 与 `pysdk/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
-| 协议版本 | **GAP**：`mailproto/anchorproto/httpsigproto/sealed` 的常量尚未落库 | 冻结检查只验协议规范文件存在，不假装有常量 |
+| 协议版本 | **M2.0 已补**：`MAIL_PROTOCOL_VERSION=0.1`、`ANCHOR_PROTOCOL_VERSION=0.1`（`aimail-contract`）；`httpsigproto`/`sealed` 仍留给 M3 | `cargo xtask freeze` 读取两个常量并比对 `0.1`，同时要求 `aimail-protocol/src/{mail,anchor}.rs` 存在 |
 
-GAP 的处理：协议版本要等 M2 的字节实现（`aimail-protocol` 目前只有 `Content-v1` 头解析与用例），
-M1 期间没有可冻结的协议版本号；登记在此，M2 落地时必须同时补齐"版本三线"的第三线。
+GAP 的处理（2026-12-14 更新）：M2.1 已落 `aimail-protocol::{mail,anchor}` 与两条协议版本常量，
+M2.0 的契约锁定见 [`aimail-m2-contract-lock.md`](aimail-m2-contract-lock.md)。`httpsigproto` / `sealed` 仍没有实现，仍登记给 M3。
 
 ## 7) 向量文件命名与结构
 
-目录 `rust/crates/aimail-conformance/vectors/`，文件名冻结为 6 个：`did_constants.json`、
+目录 `rust/crates/aimail-conformance/vectors/`。M1 冻结 6 个：`did_constants.json`、
 `entry_results.json`、`hmac_v1.json`、`ident.json`、`sealed_refuse.json`、`tools.json`。
+M2.1 追加 3 个：`mail_content_v1.json`、`mail_sign_v1.json`、`anchor_binding_v1.json`；
+加上 M1 期间已登记的 `preprocess_enrich.json` / `pull_timing.json` / `slot_policy.json`，当前共 12 个。
 每个文件必须带 `why`（为什么存在）与 `cases`（非空）或 `constants`（非空）；
 没有执行器的文件在 `cargo xtask vectors` 里直接红（"a vector nobody runs proves nothing"）。
 

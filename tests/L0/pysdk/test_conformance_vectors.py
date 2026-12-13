@@ -79,6 +79,19 @@ DECLARED_GAPS = {
     "sealed_refuse.json": (
         "M2: sealed-v1 refusal is DID mail-layer behaviour; no SDK implementation exists before M2"
     ),
+    "mail_content_v1.json": (
+        "M2.1: Content-v1 is kernel-only. The Python SDK assembles mail through the kernel "
+        "(aimail._core -> aimail-tools::send); there is no second byte implementation to "
+        "recompute here, so the Rust executor is the contract surface"
+    ),
+    "mail_sign_v1.json": (
+        "M2.1: the seven-line object and DID-Signature parsing live in aimail-protocol; Python "
+        "will consume them through the kernel in M2.3, not reimplement them"
+    ),
+    "anchor_binding_v1.json": (
+        "M2.1: anchor preimages and BLAKE2b-256 live in aimail-protocol::anchor; Python will "
+        "rebuild them through the kernel in M2.4, not reimplement them"
+    ),
 }
 
 

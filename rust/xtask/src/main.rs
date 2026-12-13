@@ -327,6 +327,9 @@ fn run_vectors(check: bool) -> ExitCode {
             "slot_policy.json" => run_slot_policy(&json),
             "pull_timing.json" => run_pull_timing(&json),
             "preprocess_enrich.json" => run_preprocess_enrich(&json),
+            "mail_content_v1.json" => run_mail_content_v1(&json),
+            "mail_sign_v1.json" => run_mail_sign_v1(&json),
+            "anchor_binding_v1.json" => run_anchor_binding_v1(&json),
             other => {
                 eprintln!("[vectors] {other}: no executor registered — a vector nobody runs proves nothing");
                 (0, 1)
@@ -726,6 +729,330 @@ fn run_tools(json: &serde_json::Value) -> (usize, usize) {
             eprintln!("[vectors] tools.json {kind}: input={input}");
             eprintln!("  expected {expected}");
             eprintln!("  actual   {actual}");
+        }
+    }
+    (ran, bad)
+}
+
+// ── M2.1: mail-layer bytes and anchor preimages ─────────────────────────────────────────
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).ok())
+        .collect()
+}
+
+fn text<'a>(value: &'a serde_json::Value, key: &str) -> &'a str {
+    value.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn run_mail_content_v1(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_protocol::mail::{
+        body_hash, content_v1_bytes, AttachmentDigest, ContentProjection, MailError,
+    };
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] mail_content_v1.json: no cases array");
+        return (0, 1);
+    };
+    let mut ran = 0;
+    let mut bad = 0;
+    for case in cases {
+        ran += 1;
+        let subject = text(case, "subject");
+        let body = text(case, "body");
+        let attachments: Vec<AttachmentDigest> = case
+            .get("attachments")
+            .and_then(|v| v.as_array())
+            .map(|list| {
+                list.iter()
+                    .filter_map(|att| {
+                        let name = text(att, "name");
+                        let bytes = from_hex(text(att, "file_hex"))?;
+                        Some(AttachmentDigest::from_bytes(name, &bytes))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let projection = ContentProjection {
+            subject,
+            body,
+            attachments: &attachments,
+        };
+        let actual = content_v1_bytes(&projection);
+        let ok = if let Some(want) = case.get("expect_error").and_then(|v| v.as_str()) {
+            matches!(
+                (want, &actual),
+                (
+                    "subject_not_a_line",
+                    Err(MailError::FieldNotALine("subject"))
+                ) | (
+                    "attachment_name_not_a_line",
+                    Err(MailError::AttachmentNameNotALine)
+                )
+            )
+        } else {
+            match &actual {
+                Ok(bytes) => {
+                    let expect = case.get("expect").cloned().unwrap_or_default();
+                    let mut ok = hex_bytes(bytes) == text(&expect, "projection_hex");
+                    if let Some(want_hash) = expect.get("body_hash").and_then(|v| v.as_str()) {
+                        ok &= body_hash(body) == want_hash;
+                    }
+                    if let Some(want_attachments) =
+                        expect.get("attachments").and_then(|v| v.as_array())
+                    {
+                        ok &= want_attachments.len() == attachments.len()
+                            && want_attachments
+                                .iter()
+                                .zip(&attachments)
+                                .all(|(want, got)| {
+                                    text(want, "name_hash") == got.name_hash
+                                        && text(want, "file_hash") == got.file_hash
+                                });
+                    }
+                    ok
+                }
+                Err(_) => false,
+            }
+        };
+        if !ok {
+            bad += 1;
+            eprintln!(
+                "  ✗ mail_content_v1: {} expected {:?}, got {:?}",
+                text(case, "name"),
+                case.get("expect").or_else(|| case.get("expect_error")),
+                actual.as_ref().map(|bytes| hex_bytes(bytes))
+            );
+        }
+    }
+    (ran, bad)
+}
+
+fn run_mail_sign_v1(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_protocol::mail::{
+        parse_header, render_header, signing_preimage, HeaderError, MailError, SigningObject,
+    };
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] mail_sign_v1.json: no cases array");
+        return (0, 1);
+    };
+    let mut ran = 0;
+    let mut bad = 0;
+    for case in cases {
+        ran += 1;
+        let kind = text(case, "kind");
+        let header = text(case, "header");
+        let object = case.get("object").cloned().unwrap_or_default();
+        let expected = case.get("expect").cloned().unwrap_or_default();
+        let ok = match kind {
+            "preimage" => {
+                let object = SigningObject {
+                    did: text(&object, "did"),
+                    from: text(&object, "from"),
+                    t: object.get("t").and_then(|v| v.as_i64()).unwrap_or(-1),
+                    vc: text(&object, "vc"),
+                    bh: text(&object, "bh"),
+                    rh: text(&object, "rh"),
+                };
+                match signing_preimage(&object) {
+                    Ok(bytes) => hex_bytes(&bytes) == text(&expected, "preimage_hex"),
+                    Err(_) => false,
+                }
+            }
+            "preimage_error" => matches!(
+                signing_preimage(&SigningObject {
+                    did: text(&object, "did"),
+                    from: text(&object, "from"),
+                    t: object.get("t").and_then(|v| v.as_i64()).unwrap_or(-1),
+                    vc: text(&object, "vc"),
+                    bh: text(&object, "bh"),
+                    rh: text(&object, "rh"),
+                }),
+                Err(MailError::FieldNotALine(_))
+            ),
+            "parse" => match parse_header(header) {
+                Ok(parsed) => {
+                    let extra_ok = expected
+                        .get("extra")
+                        .and_then(|v| v.as_object())
+                        .is_none_or(|want| {
+                            want.iter().all(|(key, value)| {
+                                parsed.extra.get(key).map(String::as_str) == value.as_str()
+                            }) && parsed.extra.len() == want.len()
+                        });
+                    parsed.v == expected.get("v").and_then(|v| v.as_u64()).unwrap_or(0) as u8
+                        && parsed.did == text(&expected, "did")
+                        && parsed.t == expected.get("t").and_then(|v| v.as_i64()).unwrap_or(-1)
+                        && parsed.s == text(&expected, "s")
+                        && parsed.vc == text(&expected, "vc")
+                        && parsed.bh == text(&expected, "bh")
+                        && parsed.rh == text(&expected, "rh")
+                        && extra_ok
+                }
+                Err(_) => false,
+            },
+            "parse_error" => {
+                let want = text(case, "expect_error");
+                match parse_header(header) {
+                    Err(HeaderError::Duplicate(_)) => want == "duplicate",
+                    Err(HeaderError::TooLong) => want == "too_long",
+                    Err(HeaderError::UnsupportedVersion(_)) => want == "did_unsupported",
+                    Err(HeaderError::Newline) => want == "newline",
+                    _ => false,
+                }
+            }
+            "render" => match parse_header(header).and_then(|parsed| {
+                render_header(&parsed).map_err(|_| HeaderError::BadValue("render"))
+            }) {
+                Ok(rendered) => rendered == text(&expected, "rendered"),
+                Err(_) => false,
+            },
+            "from" => {
+                let want = case.get("expect").and_then(|v| v.as_str()).unwrap_or("");
+                aimail_protocol::mail::canonical_from(text(case, "raw"))
+                    .is_ok_and(|value| value == want)
+            }
+            "from_error" => aimail_protocol::mail::canonical_from(text(case, "raw")).is_err(),
+            "rh" => {
+                let to = case
+                    .get("to")
+                    .and_then(|v| v.as_array())
+                    .map(|list| list.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                let cc = case
+                    .get("cc")
+                    .and_then(|v| v.as_array())
+                    .map(|list| list.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                let want = case.get("expect").and_then(|v| v.as_str()).unwrap_or("");
+                aimail_protocol::recipient_hash(to.iter().copied(), cc.iter().copied()) == want
+            }
+            other => {
+                eprintln!("[vectors] mail_sign_v1.json: unknown kind {other:?}");
+                false
+            }
+        };
+        if !ok {
+            bad += 1;
+            eprintln!(
+                "  ✗ mail_sign_v1: {} kind={kind} expected {:?}",
+                text(case, "name"),
+                case.get("expect").or_else(|| case.get("expect_error"))
+            );
+        }
+    }
+    (ran, bad)
+}
+
+fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
+    use aimail_protocol::anchor::{
+        check, domain_control_preimage, email_binding_preimage, key_encryption_preimage,
+        payload_hash, AnchorError, AnchorType,
+    };
+    use aimail_types::AnchorRecord;
+    let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
+        eprintln!("[vectors] anchor_binding_v1.json: no cases array");
+        return (0, 1);
+    };
+    let mut ran = 0;
+    let mut bad = 0;
+    for case in cases {
+        ran += 1;
+        let kind = text(case, "kind");
+        let expected = case.get("expect").cloned().unwrap_or_default();
+        let ok = match kind {
+            "email_binding" => {
+                let built = email_binding_preimage(
+                    text(case, "did"),
+                    text(case, "email"),
+                    text(case, "issuer"),
+                );
+                match built {
+                    Ok(bytes) => {
+                        hex_bytes(&bytes) == text(&expected, "preimage_hex")
+                            && payload_hash(&bytes) == text(&expected, "payload_hash")
+                    }
+                    Err(_) => false,
+                }
+            }
+            "domain_control" => {
+                match domain_control_preimage(text(case, "domain"), text(case, "issuer")) {
+                    Ok(bytes) => {
+                        hex_bytes(&bytes) == text(&expected, "preimage_hex")
+                            && payload_hash(&bytes) == text(&expected, "payload_hash")
+                    }
+                    Err(_) => false,
+                }
+            }
+            "key_encryption" => {
+                match key_encryption_preimage(
+                    text(case, "did"),
+                    text(case, "email"),
+                    text(case, "issuer"),
+                    text(case, "enc_pub_b64"),
+                ) {
+                    Ok(bytes) => {
+                        hex_bytes(&bytes) == text(&expected, "preimage_hex")
+                            && payload_hash(&bytes) == text(&expected, "payload_hash")
+                    }
+                    Err(_) => false,
+                }
+            }
+            "preimage_error" => {
+                matches!(
+                    email_binding_preimage(
+                        text(case, "did"),
+                        text(case, "email"),
+                        text(case, "issuer")
+                    ),
+                    Err(AnchorError::FieldNotALine(_))
+                )
+            }
+            "check" => {
+                let record = AnchorRecord {
+                    anchor_id: "a".repeat(64),
+                    anchor_type: text(case, "anchor_type").to_string(),
+                    payload_hash: Some(text(case, "payload_hash").to_string()),
+                    valid_until: case.get("valid_until").and_then(|v| v.as_i64()),
+                    revoked: case
+                        .get("revoked")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    extra: std::collections::BTreeMap::new(),
+                };
+                let anchor_type =
+                    AnchorType::parse(text(case, "claim_type")).unwrap_or(AnchorType::EmailBinding);
+                let now = case.get("now").and_then(|v| v.as_i64()).unwrap_or(0);
+                match check(&record, anchor_type, text(case, "expected_hash"), now) {
+                    Ok(_) => text(case, "expect") == "valid",
+                    Err(reason) => reason.as_str() == text(case, "expect"),
+                }
+            }
+            other => {
+                eprintln!("[vectors] anchor_binding_v1.json: unknown kind {other:?}");
+                false
+            }
+        };
+        if !ok {
+            bad += 1;
+            eprintln!(
+                "  ✗ anchor_binding_v1: {} kind={kind} expected {:?}",
+                text(case, "name"),
+                case.get("expect").or_else(|| case.get("expect_error"))
+            );
         }
     }
     (ran, bad)

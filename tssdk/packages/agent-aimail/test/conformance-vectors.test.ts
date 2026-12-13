@@ -73,6 +73,15 @@ const DECLARED_GAPS: Record<string, string> = {
     'M2: entry-side header parsing is DID mail-layer behaviour; no SDK implementation before the M2 trust loop',
   'sealed_refuse.json':
     'M2: sealed-v1 refusal is DID mail-layer behaviour; no SDK implementation before M2',
+  'mail_content_v1.json':
+    'M2.1: Content-v1 is kernel-only; the TS SDK assembles mail through the napi addon ' +
+    '(aimail-tools::send), so there is no second byte implementation to recompute here',
+  'mail_sign_v1.json':
+    'M2.1: the seven-line object and DID-Signature parsing live in aimail-protocol; TS will ' +
+    'consume them through the kernel in M2.3, not reimplement them',
+  'anchor_binding_v1.json':
+    'M2.1: anchor preimages and BLAKE2b-256 live in aimail-protocol::anchor; TS will rebuild ' +
+    'them through the kernel in M2.4, not reimplement them',
 }
 
 /**

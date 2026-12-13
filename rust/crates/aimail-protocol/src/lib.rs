@@ -15,6 +15,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod anchor;
+pub mod mail;
+
 use sha2::{Digest, Sha256};
 
 use aimail_contract::CONTENT_V1_FIRST_LINE;

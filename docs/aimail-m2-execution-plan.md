@@ -1,6 +1,8 @@
 # M2 执行计划：事实核对 → 决策 → 逐项步骤 → 证据
 
 状态：执行计划 v2（2026-12-14，含 D-1/D-3/D-4/D-5/D-6 裁决）。
+契约锁定：[`aimail-m2-contract-lock.md`](aimail-m2-contract-lock.md)（wire schema / 规范化 / 版本 / 向量）。
+进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）。下一项：M2.2。
 基线：**tag `M1` = `ba4f704f`**（本仓 `main` 同点）；分支 `M1` 是后续 M1 bug 修复线，`main` 继续 M2。
 规范：以 [`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) 为准；索引：[`aimail-m2-handoff.md`](aimail-m2-handoff.md)。
 本文只写交接文档**没写、写错、或必须先拍板**的部分，不重复规范条文。
@@ -303,7 +305,7 @@ W4  M2.9 发行与证据包
 
 > 每项都写"改动面 / 实现要点 / 验收 / 证据"。验收命令以本仓根目录为工作目录。
 
-### M2.0 契约锁定与版本线（0.5–1 天，阻塞后续）
+### M2.0 契约锁定与版本线（0.5–1 天，阻塞后续）✅ 2026-12-14
 
 - **产出**：`docs/aimail-m2-contract-lock.md`（或并入本文附录）：8 项裁决的落地、载荷 JSON Schema、`from`/`subject`/`body` 规范化清单、reason 优先级表、`body_signed` 边界声明；协议版本常量（`mailproto` / `anchorproto`）与冻结检查。
 - **改动面**：文档 + `aimail-protocol` 常量 + `xtask/src/freeze.rs`（把"规范文件存在"升级为"常量存在且匹配"）。
@@ -311,7 +313,7 @@ W4  M2.9 发行与证据包
 - **证据**：决策记录（谁、何时、为什么）；两端的样例 JSON 进向量目录。
 - **风险**：D-1 若拖到 W2，M2.4 会返工；因此设 **D1 18:00 硬截止**，未拍板则按建议值执行并记录为"临时裁决"。
 
-### M2.1 协议层 `mail` + `anchor` + 向量（2.5–3 天）
+### M2.1 协议层 `mail` + `anchor` + 向量（2.5–3 天）✅ 2026-12-14
 
 - **产出**：`aimail-protocol::mail`（`body_hash`、`ContentProjection`、`content_v1_bytes`、`SigningObject`、`signing_preimage`、`parse_header`/`render_header`）、`aimail-protocol::anchor`（三种 preimage、`payload_hash`、生命周期判定）。
 - **实现要点**：

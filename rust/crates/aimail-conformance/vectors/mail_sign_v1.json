@@ -1,0 +1,173 @@
+{
+  "why": "The seven-line object and the parameterized header are the signature's byte contract (N1/N5/N6/N8); a fold or a duplicate must be refused, an unknown parameter must survive.",
+  "generated_by": "rust/crates/aimail-conformance/scripts/gen_m2_vectors.py (Python hashlib; independent of the Rust implementation)",
+  "cases": [
+    {
+      "kind": "preimage",
+      "name": "minimal",
+      "object": {
+        "did": "did:key:z6MkpExampleKey",
+        "from": "alice@test.local",
+        "t": 1765144656,
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e"
+      },
+      "expect": {
+        "preimage_hex": "4449442d5369676e61747572652d76310a6469643a6b65793a7a364d6b704578616d706c654b65790a616c69636540746573742e6c6f63616c0a313736353134343635360a636861696e3a303132333435363738396162636465660a7368613235363a346131653637663266653164316363376233316430636132656334343164613437373832303361303336613737646131303334346338356532346666306639320a7368613235363a303132346532353161323137656334303330343863356633666634373263396432323862333935346566326631303866363730373730623361353065373932650a"
+      }
+    },
+    {
+      "kind": "preimage_error",
+      "name": "newline_in_from",
+      "object": {
+        "did": "did:key:z6MkpExampleKey",
+        "from": "a\nb@c",
+        "t": 1765144656,
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e"
+      },
+      "expect_error": "field_not_a_line"
+    },
+    {
+      "kind": "parse",
+      "name": "full_header",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect": {
+        "v": 1,
+        "did": "did:key:z6MkpExampleKey",
+        "t": 1765144656,
+        "s": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e"
+      }
+    },
+    {
+      "kind": "parse",
+      "name": "folded",
+      "header": "DID-Signature: v=1;\r\n did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect": {
+        "v": 1,
+        "did": "did:key:z6MkpExampleKey",
+        "t": 1765144656,
+        "s": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e"
+      }
+    },
+    {
+      "kind": "parse",
+      "name": "unknown_param",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"; zz=\"1\"",
+      "expect": {
+        "v": 1,
+        "did": "did:key:z6MkpExampleKey",
+        "t": 1765144656,
+        "s": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e",
+        "extra": {
+          "zz": "1"
+        }
+      }
+    },
+    {
+      "kind": "parse",
+      "name": "missing_rh",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"",
+      "expect": {
+        "v": 1,
+        "did": "did:key:z6MkpExampleKey",
+        "t": 1765144656,
+        "s": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+        "vc": "chain:0123456789abcdef",
+        "bh": "sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+        "rh": ""
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "duplicate",
+      "header": "DID-Signature: v=1; v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect_error": "duplicate"
+    },
+    {
+      "kind": "parse_error",
+      "name": "too_long",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"; padding=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"",
+      "expect_error": "too_long"
+    },
+    {
+      "kind": "parse_error",
+      "name": "bad_version",
+      "header": "DID-Signature: v=2; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect_error": "did_unsupported"
+    },
+    {
+      "kind": "parse_error",
+      "name": "bare_newline",
+      "header": "DID-Signature: v=1;\ndid=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect_error": "newline"
+    },
+    {
+      "kind": "render",
+      "name": "roundtrip_full",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"",
+      "expect": {
+        "rendered": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\""
+      }
+    },
+    {
+      "kind": "render",
+      "name": "roundtrip_unknown",
+      "header": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"; zz=\"1\"",
+      "expect": {
+        "rendered": "DID-Signature: v=1; did=\"did:key:z6MkpExampleKey\"; t=1765144656; s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw; vc=\"chain:0123456789abcdef\"; bh=\"sha256:4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92\"; rh=\"sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e\"; zz=\"1\""
+      }
+    },
+    {
+      "kind": "from",
+      "name": "display_name",
+      "raw": " Alice <Alice@Test.Local> ",
+      "expect": "alice@test.local"
+    },
+    {
+      "kind": "from",
+      "name": "bare_address",
+      "raw": "Bob@Test.Local",
+      "expect": "bob@test.local"
+    },
+    {
+      "kind": "from_error",
+      "name": "not_an_address",
+      "raw": "not an address"
+    },
+    {
+      "kind": "rh",
+      "name": "to_and_cc",
+      "to": [
+        "Alice@Test.Local",
+        "bob@test.local"
+      ],
+      "cc": [
+        "carol@test.local"
+      ],
+      "expect": "sha256:b80df124aa9f74aa61303506a01d86513ed73d5cf7936e32bcb57529e8cdc201"
+    },
+    {
+      "kind": "rh",
+      "name": "order_and_duplicates",
+      "to": [
+        "bob@test.local",
+        "ALICE@test.local",
+        "alice@test.local"
+      ],
+      "cc": [],
+      "expect": "sha256:0124e251a217ec403048c5f3ff472c9d228b3954ef2f108f670770b3a50e792e"
+    }
+  ]
+}
