@@ -1,0 +1,131 @@
+name: l2-matrix
+
+# L2 = the dev-built SDK pre-installed into pinned host images, judged against the PUBLISHED
+# gateway binary. It needs three things this repo can only get from a linux runner: bash ≥ 4
+# (the matrix runner uses associative arrays), docker (the host adapters drive a real container),
+# and the rust toolchain (the native addon is built as part of the dev SDK).
+#
+# Why a workflow and not a local command: on macOS the runner dies at `declare -A`, and without
+# docker there is no host to drive. L2 had no CI job at all, which is why "the gate is red" and
+# "L2 is green" could not be told apart.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: "Space-separated hosts to run (dsh pi openclaw hermes)"
+        required: false
+        default: "dsh"
+      stages:
+        description: "L2 stages (e.g. 's1 s2 s3')"
+        required: false
+        default: "s1 s2"
+      sdk:
+        description: "Which SDK side to build: ts | py | all"
+        required: false
+        default: "ts"
+
+permissions:
+  contents: read
+
+jobs:
+  l2:
+    name: "L2 ${{ inputs.hosts }} (${{ inputs.stages }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space (host images + bases do not fit otherwise)
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: tssdk/pnpm-lock.yaml
+
+      # Same reason as gate.yml: the runner image already has rustup, and downloading rustup-init
+      # again is a checksum-flake that kills the job before a single assertion runs.
+      - name: Rust toolchain (pinned, from the runner's rustup)
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
+          fi
+          for attempt in 1 2 3; do
+            rustup toolchain install 1.98.1 --profile minimal && break
+            echo "toolchain install attempt $attempt failed — retrying"; sleep 10
+          done
+          rustup default 1.98.1
+          rustc -V
+
+      - name: Gate deps (pinned)
+        run: python3 -m pip install --quiet pytest==9.1.1 pytest-xdist==3.8.0 pyflakes==3.4.0 PyYAML==6.0.2 "maturin==1.16.0"
+
+      - name: Build the host image(s)
+        env:
+          LLM_BASE_URL: https://api.xiaomimimo.com/v1
+          LLM_MODEL: mimo-v2.6-flash
+        run: |
+          set -euo pipefail
+          . tests/env/pins.env
+          for a in ${{ inputs.hosts }}; do
+            case "$a" in
+              hermes)   BASE="$BASE_HERMES" ;;
+              openclaw) BASE="$BASE_OPENCLAW" ;;
+              pi|dsh)   BASE="$BASE_NODE" ;;
+              *) echo "::error::unknown host $a"; exit 2 ;;
+            esac
+            CTX="$(mktemp -d)"
+            mkdir -p "$CTX/agent-env/lib" "$CTX/extras" "$CTX/docker"
+            cp tests/env/prepare.sh tests/env/verify.sh tests/env/pins.env \
+               tests/env/agent-paths.sh tests/env/set-llm-key.sh "$CTX/agent-env/"
+            cp tests/env/lib/llm-config.py "$CTX/agent-env/lib/"
+            cp tests/env/docker/pnpm-warm.json "$CTX/docker/"
+            cp "tests/env/docker/Dockerfile.$a" "$CTX/Dockerfile"
+            echo "── build $a (base=$BASE)"
+            docker build --network host -t "aimail-host-$a:latest" \
+              --build-arg BASE_IMG="$BASE" \
+              --build-arg LLM_BASE_URL="$LLM_BASE_URL" --build-arg LLM_MODEL="$LLM_MODEL" \
+              -f "$CTX/Dockerfile" "$CTX"
+            rm -rf "$CTX"
+          done
+          docker images | grep aimail-host || true
+
+      - name: L2 matrix (dev SDK → published gateway)
+        env:
+          LLM_API_KEY: ${{ secrets.XIAOMI_API_KEY }}
+          LLM_BASE_URL: https://api.xiaomimimo.com/v1
+          LLM_MODEL: mimo-v2.6-flash
+        run: |
+          set -uo pipefail
+          rc=0
+          for h in ${{ inputs.hosts }}; do
+            echo "════ L2 $h (${{ inputs.stages }}) sdk=${{ inputs.sdk }}"
+            bash tests/L2/hosts/run-matrix.sh --host "$h" --sdk "${{ inputs.sdk }}" --stages "${{ inputs.stages }}" || rc=$?
+          done
+          exit $rc
+
+      - name: Upload L2 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-evidence
+          path: |
+            tests/evidence/l2
+            /tmp/l2-*
+          if-no-files-found: warn
+          retention-days: 7
