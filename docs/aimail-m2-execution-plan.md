@@ -12,8 +12,8 @@
 ## 0. 五条结论（先读这一节）
 
 1. **M2 的主体是"接线"，不是重写。** 类型（`DidEnvelope` / `InboundEnvelope` / `OutboundMessage` / `Verdict` / `DeliverOutcome` / `AnchorRecord`）、端口（`Keystore` / `AnchorResolver`）、目录（`did/keys` / `did/rejected`）、常量、reason 词表、向量执行器、L0/L2/L3 骨架，M1 都已铺好；**它们目前没有任何生产调用者**。缺口集中在协议字节、密钥实现、出站拼装、入站裁决、网关四件事 + 三项配套（`body_signed` 载体、尾部停写、命名改名）。
-2. **8 个跨仓/产品决策全部裁决。** `body_signed` 随邮件走；尾部由 SDK 拼、签名保存在本地；载荷键名与 `from` 必须规范化；DID anchor 换新名；删除 `AIMAIL_DID`、100% 签名、失败即不发；原语用 did-sdk 0.3.0；`did sign`/`did status` 不进 M2。
-3. **三个隐藏依赖不在交接文档的排期里**：网关先发版（独立仓，M1 基线 = `6c5b85d`）、did-sdk 0.3.0 依赖（本地 checkout 仍是 0.2.1，含旧邮件层，不能用）、签名文本的本地落盘（当前只在网关，见 §2.6）。
+2. **8 个跨仓/产品决策全部裁决。** `body_signed` 随邮件走；尾部由 SDK 拼、签名只在内存；载荷键名与 `from` 必须规范化；DID anchor 换新名；删除 `AIMAIL_DID`、100% 签名、失败即不发；原语用 did-sdk 0.3.0；`did sign`/`did status` 不进 M2。
+3. **三个隐藏依赖不在交接文档的排期里**：网关先发版（独立仓，M1 基线 = `6c5b85d`）、did-sdk 0.3.0 依赖（本地 checkout 仍是 0.2.1，含旧邮件层，不能用）、签名文本的内存缓存与 whoami 来源（当前只在网关，见 §2.6）。
 4. **A2 的验收边界是"同一网关内的跨机跨宿主"，但机制不欠账。** `body_signed` 由发送方显式给出并随邮件走（D-1），跨网关在机制上成立；M2 只实测同网关，跨网关留给 M3 首测——转发逻辑不需要改。
 5. **关键路径**：`M2.0 契约锁定 → M2.1 协议字节 → M2.3 出站 → M2.5 网关（并行）→ M2.4 入站 → M2.8 门禁`；M2.2 / M2.7 可并行插入。
 
@@ -73,7 +73,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 | 2 | "网关仓库里 `anchor` / `did_bindings` 零命中" | `anchor` 有命中，但**是另一个概念**：网关的"地址绑定锚"（`address_anchor` 表、激活响应里的 `anchor_id`、拉取时的 `X-Aimail-Anchor`）。DID 确实零命中 | 直接按设计加 `anchor_id` / `GET /anchor/{id}` 会与既有字段**同名不同义**。必须先改名（见 D-4） |
 | 3 | "判据：`cargo test -p aimail-protocol` 的向量用例" | 向量由 **`cargo xtask vectors`** 执行（`xtask/src/main.rs:271-357`）；`aimail-conformance` 根本没有 crate（只有 `vectors/*.json`） | 验收命令要写对；CI 入口是 L0 的 `cargo xtask vectors --check`（`tests/L0/run.sh:71`） |
 | 4 | "向量文件命名遵循 M1 冻结命名（§7，6 个文件）" | 实际是 **9 个**（`freeze.rs:669-683`）；冻结文档 §7 仍写 6，属文档滞留 | 新增一个向量要改 **5 处**（见 §6 M2.1）；只加 JSON 会被判"no executor registered" |
-| 5 | "出站拼装（尾部归客户端 → Content-v1 → 七行 → 头）无" | 更准确：**尾部现在归网关**——`send.rs:96-102` 在发信时追加 `\n\n-- \n{agent_signature}`；SDK 侧完全不追加（全仓 0 命中），**且没有本地保存签名**（见 2.6）。`OutboundMessage::signed_body()` 存在但无调用者，且其字段注释（`types:184`，尾已含前缀）与实现（`types:199`，再加一次前缀）**自相矛盾** | M2.3 的第一件事不是"加签名"，是"把签名搬到本地 + 把拼尾搬回 SDK"：SDK 从本地签名拼尾后再哈希，网关删除追加（D-3；旧 SDK 下线，无兼容分支） |
+| 5 | "出站拼装（尾部归客户端 → Content-v1 → 七行 → 头）无" | 更准确：**尾部现在归网关**——`send.rs:96-102` 在发信时追加 `\n\n-- \n{agent_signature}`；SDK 侧完全不追加（全仓 0 命中），**且没有本地保存签名**（见 2.6）。`OutboundMessage::signed_body()` 存在但无调用者，且其字段注释（`types:184`，尾已含前缀）与实现（`types:199`，再加一次前缀）**自相矛盾** | M2.3 的第一件事不是"加签名"，是"把签名放进内存 + 把拼尾搬回 SDK"：SDK 从 whoami 缓存拼尾后再哈希，网关删除追加（D-3；旧 SDK 下线，无兼容分支） |
 | 6 | "审计行 `did sign` / `did verify` / `did dropped` / `anchor` 四类" | `AUDIT_TEMPLATES_DID` 只有 6 条，**没有 `did sign`**（`contract:187-194`）；且它们是纯字符串，**从未被渲染**（渲染走 `LedgerTemplate`）。`ledger_line` 的 FFI 只认 `pull.*`（`bindings/aimail-py/src/lib.rs:1013-1029`） | D-7 裁决：`did sign` 不做；M2.7 只接 `verify`/`dropped`/`anchor` 三条已有模板 |
 | 7 | 冻结文档："加枚举变体 ⇒ 编不过" | 实际是**数组逐项比对**（`freeze.rs:413` 的 `[(Reason, &str); 18]`），加变体**不会**编译失败，只会静默漏检 | 若 M2 新增 reason（当前 18 个已够用，建议不加），必须手动改数组；否则冻结形同虚设 |
 | 8 | 隐含"裁决结果落到 `DeliverOutcome` 三态" | `DeliverOutcome` 定义完整（`types:463`，含 `requires_ack`），但**投递链里完全没用到**；现行链只用 `HostVerdict`（`types:663`），且 `PullService::feed` 只在 `Accepted/Unconfirmed` 时 ack（`service.rs:908-925`） | M2.4 必须新增"裁决 → `DeliverOutcome` → ack/不 ack"的映射点。**Dropped 要 ack 这一条不会自动成立** |
@@ -114,7 +114,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 | 7 | 网关四件事 + `body_signed` 载体 + 尾部停写 + 命名改名 | 网关仓 DID 0 命中；`anchor` 同名不同义 |
 | 8 | 审计行接线（`did verify`/`did dropped`/`anchor`） | 三条模板已在 `AUDIT_TEMPLATES_DID`，但 `ledger_line` 无 `did.*` 映射；`did status` 不做（D-8） |
 | 9 | 协议版本第三线 | 冻结记录 §6 明写 GAP |
-| 10 | SDK 本地保存 agent 签名 + 拼尾 | `pysdk`/`tssdk` 源码 0 命中 `agent_signature`；绑定键里没有签名；`send.rs` 无 `-- `；网关 `send.rs:96-102` 独自追加 |
+| 10 | SDK 内存缓存 agent 签名 + 拼尾 | `pysdk`/`tssdk` 源码 0 命中 `agent_signature`；绑定键里没有签名；`send.rs` 无 `-- `；网关 `send.rs:96-102` 独自追加 |
 
 ### 2.5 网关的"内部投递"与"外部投递"不是同一条字节路径（D-1 的事实基础）
 
@@ -123,13 +123,18 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 - **外部**：`deliver_smtp`（`scheduler/deliver.rs:26`）→ SMTP → `receiver.rs` 解析 MIME（`receiver.rs:939` / `:1168`）→ `create_inbound`，再多一层 HTML→Markdown 重建，**更可能不等长**。
 - 结论：两条路径都**不能依赖交付的 body**；`body_signed` 必须是独立字段，且由发送方给出，不能由网关重建。
 
-### 2.6 agent 签名文本的现状（D-3 的事实基础）
+### 2.6 agent 签名文本的现状与新策略（D-3 的事实基础）
 
 - **当前唯一持有者是网关**：`domain_addr_meta.agent_signature`。管理员发 `[CMD] approve persona` 后由 `webhook.rs` 写入，并通过 `notify_agent_persona_applied` 给 agent 发 `[AIMail] Persona applied`，正文含 `signature  : {signature}`（`src/core/api/webhook.rs:1445-1458`）。
 - **网关在发信时拼尾**：`send.rs:96-102` 追加 `\n\n-- \n{agent_signature}`。
 - **SDK 侧没有本地保存**：`pysdk` / `tssdk` 源码 0 命中 `agent_signature`；绑定写入只有 `agent_id/email/gateway_url/...`（`pysdk/aimail/tools/aimail_tools.py:421-448`）；真实绑定文件与 L2 evidence 的键里也没有签名。
 - **SDK 也没有拼尾**：`aimail-tools/src/send.rs` 无 `-- ` 字面量；`OutboundMessage::signed_body` 有实现但无调用者。
-- 结论：本 checkout（`ba4f704f`）里"SDK 本地保存批准后的签名"**尚未实现**。若另有分支/提交已做，以该处为准；否则 M2.3 必须先补这一步——落盘点建议就用 `[AIMail] Persona applied` 的 `signature` 行（见 M2.3），不要在 send 时再查 `/whoami`。
+- **新策略（2026-12-14 裁决）**：签名**只在 SDK 进程内存**，不落盘：
+  1. 缓存为空 ⇒ 通过已认证的 `GET /api/v1/whoami` 取 `agent_signature`，按地址存入内存；
+  2. 收到 `[AIMail] Persona applied`（新签名被批准）⇒ 删除该地址缓存，下一次发信重新 whoami；
+  3. send 用内存值拼尾；**工具参数与 FFI 都不提供"设置签名"入口**，SDK 无法自行改写；
+  4. whoami 失败/为空 ⇒ 本次无尾照发（不阻塞 DID 发送）；空值短 TTL 重试，非空值长 TTL 兜底。
+- 落盘方案被否：落盘会产生一份可被编辑的副本，违背"SDK 不能自行修改签名"。
 
 ---
 
@@ -177,7 +182,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 |---|---|---|---|
 | D-1 | **`body_signed` 由发送方显式给出，并沿"发送 → 网关 → 收件方"传递**；同网关直投与跨网关外部投递用同一个字段 | SDK 在 `/api/v1/send` 里带 `body_signed`；网关**原样携带、不从 body 重建**（内部直投直接进 `did` 对象；外部写成 MIME 部件 `application/vnd.aimail.body-signed` 并在入站解出）；>1 MiB 不带 ⇒ `not_verifiable` | M2.3/M2.5 各加一处；转发逻辑不变，M3 跨网关不需要改 |
 | D-2 | **载荷键名与 `from` 必须规范化，没有"可选"** | 线名以规范 §3.6 为准，`DidEnvelope`/`AttachmentRef` 加 `#[serde(rename)]` 并把旧名留作 `alias`；`from` 统一"小写裸 addr-spec"，两侧同一个 `canonical_from()`；边界各一条向量 | 不做 ⇒ 全量 `not_verifiable` 或假 `signature_invalid`，M2 达不到 |
-| D-3 | **签名文本由 SDK 本地保存；SDK 拼尾后再哈希；网关删除追加** | 落盘点：收到 `[AIMail] Persona applied` 时解析 `signature  :`（可多行）写入本地；send 只读本地，**不查 `/whoami`**；无签名文本 ⇒ 不加尾、仍签；网关删 `send.rs:96-102` | 网关少一段；签名不再依赖运行时网络；旧 SDK 下线，无兼容分支 |
+| D-3 | **agent 签名只在 SDK 内存；唯一来源是 whoami；批准即失效重取；不落盘、不提供写入口** | 内存按地址缓存；空则 `GET /api/v1/whoami`；收到 `[AIMail] Persona applied` 清缓存；send 用内存值拼尾后再哈希；网关删 `send.rs:96-102` 追加 | 网关少一段；SDK 无法自行改写签名；旧 SDK 下线，无兼容分支 |
 | D-4 | DID anchor **必须换新名**，与既有地址锚定区隔 | 新表 `did_anchors`、路由 `/api/v1/did/anchor/{id}`、激活响应 `did_anchor_id`；既有 `address_anchor` / `anchor_id` 不动 | 两个"锚"不再同名；SDK 绑定字段用 `did_binding_id` |
 | D-5 | **删除 `AIMAIL_DID` 与 Off 档**；M2 SDK 100% 签名，不提供运行时选择 | 出站：无 key/VC ⇒ **发送失败**（`did_unavailable`），不回退到未签名；入站：永远验，`did_absent`（外部/历史）照收，`chain_unavailable` 收+标记，其余按证据拒收；`VerdictPolicy::Off` 保留在冻结枚举里但不可达 | C4 取消、C5 改写；回滚靠回退版本，不靠逐封开关 |
 | D-6 | Ed25519 / `did:key` / BLAKE2b **用上游 did-sdk `keyvault-core`**；邮件/锚定字节仍归 `aimail-protocol` | 依赖 `keyvault-core`（did-sdk **0.3.0**，无邮件层；未上 crates.io，按 git rev 钉）：`crypto::ed25519::{sign_with_seed,verify}`、`crypto::{encode_did_key,decode_did_key_pubkey}`、`crypto::blake2::blake2b256`；**不用** `keyvault-core::FileKeystore` | 不新增 ed25519-dalek/bs58 直接依赖；本地 `~/Desktop/chains/did-sdk` 仍是 0.2.1（含旧邮件层），不能用 |
@@ -211,7 +216,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 
 - 拼尾内容就是 agent 签名块：`body + "\n\n-- \n" + signature`；签名必须覆盖最终正文。
 - 今天网关在 SDK 之后拼（`send.rs:96-102`），SDK 签的正文不含尾 ⇒ 收件方复算必然不一致。
-- 签名文本当前只在网关（`domain_addr_meta`），SDK 没有本地副本（见 §2.6）。所以 M2.3 补两件事：**把批准后的签名落到本地**（从 `[AIMail] Persona applied` 的 `signature  :` 行），**send 从本地读并拼尾**。不查 `/whoami`。
+- 签名文本当前只在网关（`domain_addr_meta`），SDK 没有副本（见 §2.6）。新策略：**只在内存缓存，来源永远是 whoami**；批准通知到达时失效重取。不落盘，工具参数也不暴露签名，SDK 无法自行改写。
 - 旧 SDK 下线后没有兼容包袱：网关直接删除追加逻辑。
 
 **D-5：`AIMAIL_DID` 是设计文档里的开关，不是代码。**
@@ -253,7 +258,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 
 - 出站自定义头有白名单 `OUTBOUND_PASSTHROUGH_HEADERS`（`src/core/smtp/mx_deliverer.rs:26`，两个 MIME builder 共用），只有 4 个名字 → **加 `DID-Signature` 就是这一处 + 两个投递器复用**。
 - `SendEmailRequest.headers` 已存在（`types.rs`），SDK 可以通过 `payload["headers"]` 带签名头。
-- 尾部在网关追加（`send.rs:96-102`）；`whoami` 虽返回 `agent_signature`，但 M2.3 不依赖它——签名从 `[AIMail] Persona applied` 落到本地（§2.6、D-3）。
+- 尾部在网关追加（`send.rs:96-102`）；`whoami` 是 agent 签名的**唯一来源**，M2.3 在缓存空/失效时调用它（§2.6、D-3）。
 - 入站载荷在 `to_webhook_payload`（`webhook.rs:109`）构造，拉取响应在 `group_pending_batches`（`http.rs:3166`）组装。
 - 激活响应里的 `anchor_id` 是地址绑定锚（`activation.rs:861-1006`、`storage.rs:448`）→ D-4。
 - 没有任何 DID 路由、表、依赖（`blake2`/`ed25519` 均无）。
@@ -367,18 +372,20 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 
 ### M2.3 出站签名（3 天）
 
-- **产出**：本地保存批准后的 agent 签名；SDK 拼尾 → `Content-v1` 投影 → 七行 → `DID-Signature` 头；`body_signed` 随发送请求交给网关；无 key/VC 时发送失败，**不发未签名邮件**。
+- **产出**：SDK 内存缓存 agent 签名（唯一来源 whoami、批准即失效）；SDK 拼尾 → `Content-v1` 投影 → 七行 → `DID-Signature` 头；`body_signed` 随发送请求交给网关；无 key/VC 时发送失败。
 - **插入点**：`aimail-tools/src/send.rs` 的 `send()`，在 `to_payload()` 调用（`:794`）之后、POST 循环（`:814`）之前——body、subject、header map、附件 `(name, bytes)` 唯一同时在作用域的位置。
 - **实现要点**：
-  - **本地签名落盘**：入站预处理识别 `[AIMail] Persona applied` 系统邮件（正文由网关 `persona_applied_body` 生成，`signature  : {signature}`，读到 `my_profile :` 行为止），解析后写入本地（M2.0 二选一：绑定可选键 `agent_signature`，或地址目录下的私有文件）；写入必须原子、可重复、不得用空值覆盖已有值。
-  - **存量迁移**：已有绑定没有这条系统邮件。首次运行且本地签名为空时，调用**一次** `/whoami` 落盘（只发生在迁移路径，之后 send 不再查）；新地址走 `Persona applied`。这条是迁移例外，不是 send 时依赖。
-  - **拼尾**：`signed = raw_body + "\n\n-- \n" + local_signature`（签名为空则不加尾）；**不查 `/whoami`**。同时修正 `OutboundMessage` 注释/实现矛盾，并给它第一个生产调用者。
-  - **哈希与签名**：算 `bh`（对 `signed`）与 `rh`（To ∪ Cc）；组七行；`MailSigning` 签名；`render_header`。**N6**：`bh`/`rh` 只算一次，同时喂给对象与头部回显。
-  - 附件：上传拿 `id`，哈希用**本地字节**（`send.rs:729-739` 已有 name/bytes）。
+  - **签名来源与缓存**（新增 `aimail-host::signature_cache`，进程全局、按地址键；`aimail-tools` 增加 `aimail-host` 依赖）：
+    - `get(email)` 命中且未过期 ⇒ 用；否则通过 `Sender::get("/api/v1/whoami")` 取 `agent_signature`，写入内存。
+    - **空值 TTL 30s**（未批准时避免每封都打 whoami）；**非空值 TTL 1h**（兜底漏掉的批准通知）；`invalidate(email)` 立即清；whoami **失败**按 10s 退避，不写入空值。
+    - 只存内存：**不写绑定、不写文件**；工具 schema 与 FFI **不增加签名参数**，SDK 无法自行改写。
+  - **失效点**：入站预处理识别 `[AIMail] Persona applied`（系统邮件）⇒ `invalidate(收件地址)`；`aimail_address(bind)` 成功后也 `invalidate`；进程重启自然清空。
+  - **端口**：`Sender` 增加 `fn get(&self, path: &str) -> Reply`；py/node 的 `HttpSender` 用同一个 `signed_headers_for(..., "GET", ...)` 实现；whoami 路径放 `contract::endpoints::WHOAMI`。
+  - **拼尾**：`signed = raw_body + "\n\n-- \n" + cached_signature`（缓存为空则不加尾）；然后算 `bh`/`rh`、签七行、发头。修正 `OutboundMessage` 注释/实现矛盾，并给它第一个生产调用者。
   - **`body_signed`**：把 `signed` 原样放进 `/api/v1/send` 的新字段；>1 MiB 不带（收件方 `not_verifiable`）。
-  - 失败路径：无 key / 无 VC / 权限不足 ⇒ **发送失败**，错误码 `did_unavailable`；无签名文本不算失败（不加尾，仍签）。
-- **验收**：与 M2.1 向量逐字节一致；`[AIMail] Persona applied` → 本地落盘 → send 拼出的字节与期望一致（含多行签名、无签名、CRLF 三种）；真实邮件头 dump；无 key 时发送返回明确错误；网关收到正文**不带**第二个 `--`。
-- **证据**：本地签名文件/绑定键 + 拼尾字节向量 + 头 dump + 发送失败用例。
+  - 失败路径：whoami 失败/为空 ⇒ **无尾照发**（agent 签名是展示层，不阻塞 DID）；无 key / 无 VC / 权限不足 ⇒ **发送失败**（`did_unavailable`）。
+- **验收**：缓存 miss → whoami 一次；`[AIMail] Persona applied` → invalidate → 下一封重新 whoami；whoami 失败仍能发（无尾）；多行签名/无签名/CRLF 三种字节正确；工具 schema 无签名参数；网关收到的正文只有一个 `--`。
+- **证据**：whoami 调用计数 + 缓存失效日志 + 拼尾字节向量 + 头 dump + 发送失败用例。
 - **依赖**：M2.2。
 
 ### M2.4 入站：复算 → 验签 → 锚定 → 裁决 → 三态 + ack（4–5 天）
@@ -410,7 +417,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 | 6 | 尾部停写：网关不再追加 agent 签名（D-3） | 删除 `send.rs:96-102` 的 `agent_signature` 追加 | 新客户端不双尾；未签名请求不再被网关补尾 |
 | 7 | 命名改名（避开既有 `anchor_id`，D-4） | 表/路由/响应字段 | 同一响应里不再出现两个 `anchor_id` |
 
-- `whoami` 仍可返回 `agent_signature`（兼容/L3 断言），但 SDK 不再依赖它；签名来自本地落盘（D-3）。
+- `whoami` 是 agent 签名的**唯一来源**，M2.5 必须保留该字段与路由；SDK 只在缓存空/失效时调用。
 - **硬约束**：网关是**独立仓**，按 M1 既定顺序**网关先发版**；本仓随后抬 `tests/env/pins.env`（`GATEWAY_VERSION` + 4 个 sha256）。网关侧任何 DID 行为不得在旧 tag 上"顺手带出"。
 - **证据**：网关单测/集成测试 + 新 tag 的四平台资产 + 本仓 pins diff。
 
@@ -519,7 +526,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 | R-8 | did-sdk 依赖漂移 | 本地 checkout 0.2.1 仍含旧邮件层，误用会把 `DID-Signature-v1.` 带回来 | 依赖钉 0.3.0 的 rev `c2c69ce`；评审时 grep 旧邮件层 0 命中 |
 | R-9 | L2/L3 夹具漂移 | 默认宿主不一致（workflow `openclaw hermes` vs 脚本 `dsh pi`） | M2.8 前统一默认值，写进 GATE |
 | R-10 | 冻结面被"顺手改" | `cargo xtask freeze` 红 | 改冻结面 = ADR + abi；M2 不允许 |
-| R-13 | 本地签名落盘缺失/格式漂移 | send 拼出的正文与期望不一致；Persona applied 解析失败 | M2.3 先写解析+落盘用例；签名行格式进向量；空值不得覆盖已有值 |
+| R-13 | whoami 缓存漏失效或 whoami 不可用 | 批准后仍用旧签名；或每封都重试 whoami | 失效点（Persona applied / bind 成功）+ 空值 30s、非空 1h TTL；whoami 失败降级为无尾，不阻塞发送 |
 | R-11 | 内部直投绕过 MIME，外部走 MIME | 两条路径的 body 字节不一致 | D-1 的 `body_signed` 是唯一判据；两条路径各写一条用例 |
 | R-12 | 网关本地仓落后于 origin | 用旧 commit 打基线 | 已 fast-forward 到 `6c5b85d`；M1 标签就钉在这个点 |
 
@@ -535,9 +542,9 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 [ ] 把 M2.1 的 5 处注册清单贴进 PR 模板（漏一处就红）
 [ ] 确认 did-sdk 依赖钉在 0.3.0 的 rev `c2c69ce`（本地 `~/Desktop/chains/did-sdk` 是 0.2.1，含旧邮件层，不能用）
 [ ] 跑一次 L0 基线：bash tests/L0/run.sh（需要可写 cargo registry 与网络；受限环境改用 CI）
-[ ] 确认本地签名落盘位置（绑定可选键或地址目录私有文件，M2.0 二选一）
+[ ] 确认 `GET /api/v1/whoami` 的 `agent_signature` 字段和认证头在 py/node 两个 `Sender` 实现里都能拿到
 [ ] 确认 L2 的 gate/rustup 遗留已修（M1 报告 §5.2）
-[ ] 确认 `[AIMail] Persona applied` 的 `signature  :` 行格式（含多行）并写进 M2.3 的解析用例
+[ ] 确认签名缓存 TTL（空 30s / 非空 1h）与失效点（`[AIMail] Persona applied`、bind 成功）
 [ ] 给 M2.4 写 12 条反向用例的空壳（每条一个 `#[test]`，先红）
 [ ] 给 C5 准备 `git worktree /tmp/aimail-m1 'M1^{}'`
 [ ] 把本文 §3.1 的 reason 优先级表变成 verify 的测试表（一条一测）
@@ -588,7 +595,7 @@ git worktree add /tmp/aimail-m1 'M1^{}'
 | 文件 | M2 角色 |
 |---|---|
 | `rust/crates/aimail-protocol/src/lib.rs` | 新增 `mail` / `anchor` 模块（当前仅 Content-v1 头 + `rh`） |
-| `rust/crates/aimail-host/src/lib.rs` | `FileKeystore`、`HttpAnchorResolver` 实现（trait 不动） |
+| `rust/crates/aimail-host/src/lib.rs` | `FileKeystore`、`HttpAnchorResolver` 实现；`signature_cache`（进程内存、按地址） |
 | `rust/crates/aimail-tools/src/send.rs` | 出站尾部 + 投影 + 七行 + 头（`:687`/`:794`/`:814`） |
 | `rust/crates/aimail-transport/src/service.rs` | 入站裁决接线 + ack（`:789`/`:819`/`:908`/`:1602`） |
 | `rust/crates/aimail-engine/src/` | 新增 `verify`（纯裁决，可单测） |
