@@ -450,7 +450,7 @@ BS_REG="$(registered_plugin)"
 say "  [evidence] bootstrap trace: ${BS_TRACE:-<none>}"
 say "  [evidence] on disk        : ${BS_PATHS:-<none>}"
 say "  [evidence] host registry  : ${BS_REG:-0} hit(s)"
-PKG="$(printf '%s\n' "$BS_PATHS" | head -1)"
+PKG="$(printf '%s\n' "$BS_PATHS" | tr -d '\r' | head -1)"
 if [ -z "$PKG" ]; then
   case "$BS_TRACE" in
     *status=ok*)   die "the bootstrap trace says ok but no agent-aimail is on disk — packaging/install defect (trace: $BS_TRACE)" ;;

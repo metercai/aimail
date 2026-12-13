@@ -122,7 +122,7 @@ plugin_pkg()   {
   # agent installed through npm into <cell>/npm-global, which is outside $PI_HOME (measured: the
   # pull stream and the binding existed while this probe still reported "never installed").
   find "$PI_HOME" -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1
-  _pfx="$(npm prefix -g 2>/dev/null || true)"
+  _pfx="$(npm prefix -g 2>/dev/null | tr -d '\r' || true)"
   for _c in "$_pfx/lib/node_modules/agent-aimail/package.json" \
             "$_pfx/node_modules/agent-aimail/package.json" \
             "$(dirname "$PI_HOME")/npm-global/lib/node_modules/agent-aimail/package.json"; do
@@ -445,7 +445,7 @@ for _d in "$HOME/agent" "${USERPROFILE:-/nonexistent}/agent"; do
 done
 
 say "[2/7] turn 1 — clean pi environment (no plugin) receives the activation prompt"
-[ -z "$(plugin_pkg)" ] || die "agent-aimail already installed before the journey ($(plugin_pkg)) — environment not clean"
+[ -z "$(plugin_pkg | head -1)" ] || die "agent-aimail already installed before the journey ($(plugin_pkg | head -1)) — environment not clean"
 grep -qa 'agent-aimail' "$PI_HOME/agent/settings.json" 2>/dev/null \
   && die "pi settings still declare npm:agent-aimail ($PI_HOME/agent/settings.json) — pi would re-install it by itself, so the bootstrap could not be attributed to the agent"
 [ -z "$(binding_path)" ] || die "a binding already exists before any bind turn ($(binding_path)) — environment not clean"
@@ -467,8 +467,8 @@ then retry the activation with the same code. I do not have a terminal here — 
 PROMPT
   pi_host_turn "$WORK/turn1b-nudge.txt" || say "  nudge turn exited non-zero"
 fi
-for _w in $(seq 1 60); do [ -n "$(plugin_pkg)" ] && break; sleep 3; done
-PKG="$(plugin_pkg)"
+for _w in $(seq 1 60); do [ -n "$(plugin_pkg | head -1)" ] && break; sleep 3; done
+PKG="$(plugin_pkg | tr -d '\r' | head -1)"
 [ -n "$PKG" ] || die "the agent never installed agent-aimail: the activation prompt did not drive the bootstrap (see $WORK/pi-turns.log)"
 # Plain text extraction first: on Windows neither `require()` nor fs.readFileSync reliably accepted
 # the mixed C:\…/node_modules path handed to node by the shell (measured: file exists, version empty).
