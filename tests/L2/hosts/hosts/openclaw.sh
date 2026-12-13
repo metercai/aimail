@@ -34,6 +34,10 @@ host_journey() {
   case " ${STAGES:-} " in *" s7 "*) S7FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s8 "*) S8FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s6 "*) S6FLAG=1 ;; esac
+  # The image's default user is not the host runner's uid, and /out is a host directory: every
+  # write inside the container failed with "Permission denied" (phases/binding/audit all lost,
+  # which read as "no binding written and no environment error" — measured 2026-12-13).
+  mkdir -p "$out"; chmod 777 "$out" 2>/dev/null || true
   docker run --rm --network host --name "l2oc-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
