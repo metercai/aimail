@@ -212,7 +212,13 @@ print(json.dumps(out))
 PY
 
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/bindings_count 2>/dev/null || echo 0 > /out/bindings_count
-      if [ -n "$B" ] && [ "$LIFECYCLE" != "1" ]; then
+      # S9 needs a long-lived puller, so it keeps the gateway path. The s1-s3 path must NOT rely on
+      # the gateway for delivery: this adapter runs every turn as `openclaw agent --local` (embedded,
+      # no gateway), so a gateway that pulls the probe has no agent process to hand it to and answers
+      # the hook dispatch with 502 — the probe enters the inbound chain and never gets acked
+      # (measured 2026-12-13). L3 closes the same loop the other way round: the mail is pulled DURING
+      # a host turn, where the plugin arms at load and acks in-process.
+      if [ -n "$B" ] && [ "$LIFECYCLE" != "1" ] && [ "${S9:-0}" = "1" ]; then
         _ph gateway_boot_start
         pkill -f "openclaw gateway" 2>/dev/null; sleep 4
         setsid nohup openclaw gateway --force >/tmp/gw2.log 2>&1 &
@@ -246,6 +252,21 @@ PY
           fi
           [ -f /out/inject_done ] && { _ph inject_done_seen "waited_s=$_inj"; break; }
           _inj=$((_inj+1)); sleep 1
+        done
+      elif [ -n "$B" ] && [ "$LIFECYCLE" != "1" ]; then
+        # L3 alignment: the probe is pulled by a HOST TURN (plugin loads, pulls, dispatches, acks
+        # in-process), not by a gateway with no session behind it.
+        date +%s > /out/ready
+        _ph ready_embedded
+        _inj=0
+        while [ ! -f /out/inject_done ] && [ "$_inj" -lt 180 ]; do _inj=$((_inj+1)); sleep 1; done
+        _ph inject_done_seen "waited_s=$_inj"
+        _turn "Check your AIMail inbox now and confirm whether a new message arrived." -
+        _ph s3_turn_done
+        _i=0
+        while [ "$_i" -lt 60 ]; do
+          grep -qa '"event":"ack"' /app/.aimail/systems/*/*/agentmail.log 2>/dev/null && { _ph ledger_ack_seen "waited_s=$_i"; break; }
+          _i=$((_i+1)); sleep 1
         done
       else
         date +%s > /out/ready
