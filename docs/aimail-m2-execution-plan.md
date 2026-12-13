@@ -125,15 +125,16 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 
 ### 2.6 agent 签名文本的现状与新策略（D-3 的事实基础）
 
+- **未 bind 不能发信**：`send()` 在 `configured` / `api_key` / `base_email` 任一缺失时直接拒绝（`aimail-tools/src/send.rs:687-707`）。welcome 是网关的 `create_inbound`（`welcome.rs:423`），不是 SDK 发送；角色校准的回复才是 send。所以"首封"只能是 **bind 之后、批准之前**。
 - **当前唯一持有者是网关**：`domain_addr_meta.agent_signature`。管理员发 `[CMD] approve persona` 后由 `webhook.rs` 写入，并通过 `notify_agent_persona_applied` 给 agent 发 `[AIMail] Persona applied`，正文含 `signature  : {signature}`（`src/core/api/webhook.rs:1445-1458`）。
 - **网关在发信时拼尾**：`send.rs:96-102` 追加 `\n\n-- \n{agent_signature}`。
 - **SDK 侧没有本地保存**：`pysdk` / `tssdk` 源码 0 命中 `agent_signature`；绑定写入只有 `agent_id/email/gateway_url/...`（`pysdk/aimail/tools/aimail_tools.py:421-448`）；真实绑定文件与 L2 evidence 的键里也没有签名。
 - **SDK 也没有拼尾**：`aimail-tools/src/send.rs` 无 `-- ` 字面量；`OutboundMessage::signed_body` 有实现但无调用者。
 - **新策略（2026-12-14 裁决）**：签名**只在 SDK 进程内存**，不落盘：
-  1. 缓存为空 ⇒ 通过已认证的 `GET /api/v1/whoami` 取 `agent_signature`，按地址存入内存；
+  1. 缓存**未取过** ⇒ 通过已认证的 `GET /api/v1/whoami` 取 `agent_signature`，按地址存入内存（成功但为空也记为已取）；
   2. 收到 `[AIMail] Persona applied`（新签名被批准）⇒ 删除该地址缓存，下一次发信重新 whoami；
   3. send 用内存值拼尾；**工具参数与 FFI 都不提供"设置签名"入口**，SDK 无法自行改写；
-  4. whoami 返回 NULL / 空 / 失败 ⇒ **一律视为空签名**；照常发（不加尾），**不 TTL、不重试**；只在失效（新批准 / bind / 进程重启）后重新取一次。
+  4. whoami **成功但返回 NULL / 空** ⇒ 记为"已取的空签名"（不加尾，不重试）；whoami **失败**（网络/超时/401）⇒ **保持"未取"**，本次不加尾，**下一次发信重新拉取**。无 TTL。
 - 落盘方案被否：落盘会产生一份可被编辑的副本，违背"SDK 不能自行修改签名"。
 
 ---
@@ -182,7 +183,7 @@ git rev-parse refs/tags/M1^{} # 标签指向的提交
 |---|---|---|---|
 | D-1 | **`body_signed` 由发送方显式给出，并沿"发送 → 网关 → 收件方"传递**；同网关直投与跨网关外部投递用同一个字段 | SDK 在 `/api/v1/send` 里带 `body_signed`；网关**原样携带、不从 body 重建**（内部直投直接进 `did` 对象；外部写成 MIME 部件 `application/vnd.aimail.body-signed` 并在入站解出）；>1 MiB 不带 ⇒ `not_verifiable` | M2.3/M2.5 各加一处；转发逻辑不变，M3 跨网关不需要改 |
 | D-2 | **载荷键名与 `from` 必须规范化，没有"可选"** | 线名以规范 §3.6 为准，`DidEnvelope`/`AttachmentRef` 加 `#[serde(rename)]` 并把旧名留作 `alias`；`from` 统一"小写裸 addr-spec"，两侧同一个 `canonical_from()`；边界各一条向量 | 不做 ⇒ 全量 `not_verifiable` 或假 `signature_invalid`，M2 达不到 |
-| D-3 | **agent 签名只在 SDK 内存；唯一来源是 whoami；批准即失效重取；不落盘、不提供写入口** | 内存按地址缓存；**未取过**才 `GET /api/v1/whoami`（NULL/空/失败都记为空，不重试）；收到 `[AIMail] Persona applied` 清缓存；send 用内存值拼尾后再哈希；网关删 `send.rs:96-102` 追加 | 网关少一段；SDK 无法自行改写签名；旧 SDK 下线，无兼容分支 |
+| D-3 | **agent 签名只在 SDK 内存；唯一来源是 whoami；批准即失效重取；不落盘、不提供写入口** | 内存按地址缓存；**未取过**才 `GET /api/v1/whoami`（成功但 NULL/空记为空；失败保持未取，下次重拉）；收到 `[AIMail] Persona applied` 清缓存；send 用内存值拼尾后再哈希；网关删 `send.rs:96-102` 追加 | 网关少一段；SDK 无法自行改写签名；旧 SDK 下线，无兼容分支 |
 | D-4 | DID anchor **必须换新名**，与既有地址锚定区隔 | 新表 `did_anchors`、路由 `/api/v1/did/anchor/{id}`、激活响应 `did_anchor_id`；既有 `address_anchor` / `anchor_id` 不动 | 两个"锚"不再同名；SDK 绑定字段用 `did_binding_id` |
 | D-5 | **删除 `AIMAIL_DID` 与 Off 档**；M2 SDK 100% 签名，不提供运行时选择 | 出站：无 key/VC ⇒ **发送失败**（`did_unavailable`），不回退到未签名；入站：永远验，`did_absent`（外部/历史）照收，`chain_unavailable` 收+标记，其余按证据拒收；`VerdictPolicy::Off` 保留在冻结枚举里但不可达 | C4 取消、C5 改写；回滚靠回退版本，不靠逐封开关 |
 | D-6 | Ed25519 / `did:key` / BLAKE2b **用上游 did-sdk `keyvault-core`**；邮件/锚定字节仍归 `aimail-protocol` | 依赖 `keyvault-core`（did-sdk **0.3.0**，无邮件层；未上 crates.io，按 git rev 钉）：`crypto::ed25519::{sign_with_seed,verify}`、`crypto::{encode_did_key,decode_did_key_pubkey}`、`crypto::blake2::blake2b256`；**不用** `keyvault-core::FileKeystore` | 不新增 ed25519-dalek/bs58 直接依赖；本地 `~/Desktop/chains/did-sdk` 仍是 0.2.1（含旧邮件层），不能用 |
@@ -377,14 +378,14 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **实现要点**：
   - **签名来源与缓存**（新增 `aimail-host::signature_cache`，进程全局、按地址键；`aimail-tools` 增加 `aimail-host` 依赖）：
     - 缓存只区分"未取过"与"已取（含空）"：已取 ⇒ 直接用（空则不加尾）；未取过 ⇒ 通过 `Sender::get("/api/v1/whoami")` 取 `agent_signature` 并写入。
-    - **不做 TTL、不做重试**：whoami 返回 NULL / 空 / 失败都写为"空签名"；之后每封都不加尾，直到 `invalidate(email)`（新批准 / bind）或进程重启。
+    - **不做 TTL**：whoami **成功但 NULL / 空** ⇒ 写为"已取空"（之后不加尾，不重试）；whoami **失败** ⇒ 保持"未取"（本次不加尾，下次发信再拉）。失效（新批准 / bind）或重启会清空。
     - 只存内存：**不写绑定、不写文件**；工具 schema 与 FFI **不增加签名参数**，SDK 无法自行改写。
   - **失效点**：入站预处理识别 `[AIMail] Persona applied`（系统邮件）⇒ `invalidate(收件地址)`；`aimail_address(bind)` 成功后也 `invalidate`；进程重启自然清空。
   - **端口**：`Sender` 增加 `fn get(&self, path: &str) -> Reply`；py/node 的 `HttpSender` 用同一个 `signed_headers_for(..., "GET", ...)` 实现；whoami 路径放 `contract::endpoints::WHOAMI`。
   - **拼尾**：`signed = raw_body + "\n\n-- \n" + cached_signature`（缓存为空则不加尾）；然后算 `bh`/`rh`、签七行、发头。修正 `OutboundMessage` 注释/实现矛盾，并给它第一个生产调用者。
   - **`body_signed`**：把 `signed` 原样放进 `/api/v1/send` 的新字段；>1 MiB 不带（收件方 `not_verifiable`）。
-  - 失败路径：whoami 失败/为空 ⇒ **无尾照发且不重试**（agent 签名是展示层，不阻塞 DID）；无 key / 无 VC / 权限不足 ⇒ **发送失败**（`did_unavailable`）。
-- **验收**：缓存 miss → whoami 一次；`[AIMail] Persona applied` → invalidate → 下一封重新 whoami；whoami 失败仍能发（无尾且后续不重试）；多行签名/无签名/CRLF 三种字节正确；工具 schema 无签名参数；网关收到的正文只有一个 `--`。
+  - 失败路径：whoami 成功但为空 ⇒ 无尾照发、不重试；whoami 失败 ⇒ 无尾照发、**下次发信重试**（agent 签名是展示层，不阻塞 DID）；无 key / 无 VC / 权限不足 ⇒ **发送失败**（`did_unavailable`）。
+- **验收**：缓存 miss → whoami 一次；`[AIMail] Persona applied` → invalidate → 下一封重新 whoami；whoami 失败 → 无尾；下一次发信再次 whoami，成功后才缓存；多行签名/无签名/CRLF 三种字节正确；工具 schema 无签名参数；网关收到的正文只有一个 `--`。
 - **证据**：whoami 调用计数 + 缓存失效日志 + 拼尾字节向量 + 头 dump + 发送失败用例。
 - **依赖**：M2.2。
 
@@ -526,7 +527,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 | R-8 | did-sdk 依赖漂移 | 本地 checkout 0.2.1 仍含旧邮件层，误用会把 `DID-Signature-v1.` 带回来 | 依赖钉 0.3.0 的 rev `c2c69ce`；评审时 grep 旧邮件层 0 命中 |
 | R-9 | L2/L3 夹具漂移 | 默认宿主不一致（workflow `openclaw hermes` vs 脚本 `dsh pi`） | M2.8 前统一默认值，写进 GATE |
 | R-10 | 冻结面被"顺手改" | `cargo xtask freeze` 红 | 改冻结面 = ADR + abi；M2 不允许 |
-| R-13 | whoami 失败被固化为空签名 | 本进程生命周期内一直无尾（直到新批准 / bind / 重启） | D-3 的明确取舍：不重试优先于"偶发失败变成每封请求"；失效点覆盖正常批准路径 |
+| R-13 | whoami 持续失败 ⇒ 每封发送都重试一次 | 网关不可达时每封多一次 GET | 失败不缓存（保持未取），只有成功才写缓存；这是 D-3 的取舍：失败时重试，成功空值不重试 |
 | R-11 | 内部直投绕过 MIME，外部走 MIME | 两条路径的 body 字节不一致 | D-1 的 `body_signed` 是唯一判据；两条路径各写一条用例 |
 | R-12 | 网关本地仓落后于 origin | 用旧 commit 打基线 | 已 fast-forward 到 `6c5b85d`；M1 标签就钉在这个点 |
 
@@ -544,7 +545,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 [ ] 跑一次 L0 基线：bash tests/L0/run.sh（需要可写 cargo registry 与网络；受限环境改用 CI）
 [ ] 确认 `GET /api/v1/whoami` 的 `agent_signature` 字段和认证头在 py/node 两个 `Sender` 实现里都能拿到
 [ ] 确认 L2 的 gate/rustup 遗留已修（M1 报告 §5.2）
-[ ] 确认缓存语义：未取过 vs 已取（NULL/空/失败都算空），无 TTL、无重试；失效点 = `[AIMail] Persona applied` 与 bind 成功
+[ ] 确认缓存语义：未取（含失败）vs 已取（NULL/空=空签名），无 TTL；失败下次重拉，成功空值不重拉；失效点 = `[AIMail] Persona applied` 与 bind 成功
 [ ] 给 M2.4 写 12 条反向用例的空壳（每条一个 `#[test]`，先红）
 [ ] 给 C5 准备 `git worktree /tmp/aimail-m1 'M1^{}'`
 [ ] 把本文 §3.1 的 reason 优先级表变成 verify 的测试表（一条一测）

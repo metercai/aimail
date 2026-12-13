@@ -8,7 +8,7 @@
 > **2026-12-14 裁决修订（覆盖本文与设计文档中的下列旧口径）**
 > - D-1：`body_signed` 由发送方显式给出并随邮件走（内部直投直接把 SDK 给的值放进载荷，外部投递写 MIME 部件）；不再有"同网关捷径"。
 > - D-2：载荷键名与 `from` **必须规范化**（规范 §3.6 线名 + 小写裸 addr-spec），无"可选"。
-> - D-3：agent 签名**只在 SDK 内存**，唯一来源是 `GET /api/v1/whoami`；收到 `[AIMail] Persona applied` 即失效重取；NULL/空/失败都按空签名、不重试；不落盘、无写入口，send 在 SDK 侧拼尾后再哈希；网关删除追加。
+> - D-3：agent 签名**只在 SDK 内存**，唯一来源是 `GET /api/v1/whoami`；收到 `[AIMail] Persona applied` 即失效重取；成功但 NULL/空按空签名（不重试），失败保持未取、下次重拉；不落盘、无写入口，send 在 SDK 侧拼尾后再哈希；网关删除追加。
 > - D-4：DID anchor 换新名（`did_anchors` / `/api/v1/did/anchor/{id}` / `did_anchor_id`），不复用地址锚定的 `anchor_id`。
 > - D-5：**取消 `AIMAIL_DID` 与 `Off` 档**；M2 SDK 100% 签名，无 key/VC 即发送失败；入站永远验，`did_absent` 照收。
 > - D-6：Ed25519/`did:key`/BLAKE2b 用 did-sdk **0.3.0** 的 `keyvault-core` 原语；邮件/锚定字节仍归 `aimail-protocol`。
