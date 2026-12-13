@@ -76,6 +76,13 @@
 
 ### H. 拉取与入站
 
+- [ ] 确认宿主的**投递模型**：常驻拉取（dsh/gateway 型）还是"会话内拉取"（turn 型）
+- [ ] hook 型宿主必须给宿主配置提供**可派发的默认会话**（例如 `hooks.defaultSessionKey`），
+      否则 `/hooks/agent` 返回 **502**、邮件进了 inbound 链却永远不 ack（openclaw 实测）
+- [ ] 判定 ack 只能用 SDK 自己的 ledger：`event=ack` 且要能归属到**这一封**（subject/计数），
+      不能用"pending 表为空"或"任意一条 ack"
+
+
 - [ ] `aimail_address(bind)` 成功后 SDK 建立 SSE/长轮（或宿主 push 通道）
 - [ ] 入站邮件必须能进入 agent 会话（welcome / 批准通知）
 - [ ] 校准：`role_calibrator` 的 role prompt 能被注入（技能 + 内核 prompt chain）

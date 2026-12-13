@@ -11,7 +11,7 @@
 | M1 出口条件（master plan §8） | 状态 | 依据 |
 |---|---|---|
 | 六宿主可用 | **部分达成（4/6 已被 L3 实证）** | dsh / pi / openclaw / hermes × 4 平台 = **16/16 全绿**；deerflow 与 PI-Desktop 不在 L3 范围（见 §5.1） |
-| L2 零 assertion 改动全绿 | **部分达成（3/4 宿主绿）** | gate 已修绿（`49112127125`）；L2 首次有 CI 入口（`l2-matrix.yml`）：dsh `PASS=13`、pi `PASS=12`、hermes(py) `PASS=12` 全绿；openclaw `RED=1`（S1/S2 已绿，S3 的 ack 因 hook 派发 502 未发生），见 §5.2 |
+| L2 零 assertion 改动全绿 | **达成（4/4 宿主绿）** | gate 双绿（`49131135169` @ `d4c12292`）；L2 首次有 CI 入口（`l2-matrix.yml`）：dsh `PASS=13`、pi `PASS=12`、hermes(py) `PASS=12`、openclaw `PASS=12`，全部 `RED=0 GAP=0`，见 §5.2 |
 | 可发含原生库的 SDK | **达成** | npm `agent-aimail@0.6.9` + 4 个平台包；PyPI `agent-aimail 0.4.9` |
 | 24 项地基落地并冻结 | **达成（冻结记录在案）** | [`aimail-m1-freeze.md`](aimail-m1-freeze.md) 逐条对 diff；本轮未触碰 §5.3/§5.4 冻结对象 |
 
@@ -139,16 +139,23 @@ tests/L3/dsh-v2.sh                /
 | dsh | ✅ `PASS=13 RED=0 GAP=0` | `49112045771` |
 | pi | ✅ `PASS=12 RED=0 GAP=0 N/A=1` | `49113067872` |
 | hermes (py) | ✅ `PASS=12 RED=0 GAP=0 N/A=1` | `49113095574` |
-| openclaw | ❌ `RED=1 GAP=0 N/A=1` | `49121849039` |
+| openclaw | ✅ `PASS=12 RED=0 GAP=0 N/A=1` | `49131138341` |
 
-openclaw 的残留 RED 已有精确成因（两处夹具缺陷已修，一处仍是产品/宿主行为）：
+`N/A=1` 是 dsh 专属的"composed profile 携带 tool-mail 行"一项，其余宿主没有这个概念（不是跳过，是该项不适用）。
+
+openclaw 走过的四个夹具缺陷（**全部是夹具/宿主配置，不是 SDK 逻辑**，且没有给它单独的投递路径）：
+
+1. 插件"已安装已启用"但**没加载** → 写 `plugins.load.paths`（与 L3 同一机制）；
+2. 容器以非 runner uid 运行，`/out` 全部 `Permission denied` → 运行前 `chmod 777 /out`（此前表现为"没绑定也没报错"的假 RED）；
+3. `/hooks/agent` 返回 **502**：没有可派发的默认会话 → `hooks.defaultSessionKey=agent:main:main`（与 `hooks.enabled`/`token` 同属宿主配置）；
+4. 取证缺口：`gw2.log` 里没有 dispatch 细节，verdict 行又把 JSON 的 `error` 字段截断在 140 字符 → 改为输出 ledger 的 dispatch 行、并把 verdict 放宽到 600 字符。
+
+> 方法上的一句话：**先让失败自证，再改**。这四步里有三步是在"让证据落到日志"，只有第 1、3 步才是真正的修复。
+
+openclaw 的 RED 已收口，成因逐条如下（现已全部修复）：
 
 - 已修①：插件"已安装已启用"但**没加载** → 写 `plugins.load.paths`（与 L3 同一机制）；
 - 已修②：容器以非 runner uid 运行，`/out` 全部 `Permission denied`，导致"没绑定也没报错"的假 RED → 运行前 `chmod 777 /out`；
-- 仍红：S1 绑定、S2 拉流**已 PASS**，probe 也进入了 inbound 链，但 **ack 没有发生**——
-  `{"event":"dispatch","status":"dispatch_failed","detail":"hooks/agent HTTP 502"}`：
-  该适配器在"嵌入模式（无 gateway）"下跑 turn，随后启 gateway，但 hook 派发时没有可投递的会话端点，于是 502。
-  这是适配器的会话模型与 hook 投递方式的冲突，需要改适配器（gateway 驻留 + 通过 gateway 建会话），不是产品逻辑缺陷。
 
 ### 5.3 其它
 
