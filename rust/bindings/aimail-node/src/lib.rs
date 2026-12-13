@@ -648,6 +648,33 @@ impl Task for ManageContacts {
     }
 }
 
+/// Bind one address: key + proof + activation HTTP + adoption + binding (one kernel call).
+#[napi]
+pub fn bind_address(
+    gateway_url: String,
+    code: String,
+    email: String,
+    home: String,
+    agent_id: String,
+    agent_system_id: String,
+    workspace_path: String,
+    now: String,
+    timeout_ms: u32,
+) -> String {
+    aimail_transport::bind::bind_address(&aimail_transport::bind::BindRequest {
+        gateway_url: &gateway_url,
+        code: &code,
+        email: &email,
+        home: std::path::Path::new(&home),
+        agent_id: &agent_id,
+        agent_system_id: &agent_system_id,
+        workspace_path: &workspace_path,
+        now: &now,
+        timeout_ms: u64::from(timeout_ms),
+    })
+    .to_string()
+}
+
 /// `send_mail`: the whole tool, one call (see the Python binding's twin).
 ///
 /// `AsyncTask`, like every blocking export here: the retry ladder sleeps and the uploads read files,

@@ -13,8 +13,6 @@ import * as path from 'node:path'
 import { getAgentSystemId } from './agent-system-id.js'
 import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
 import { kernel } from '../com/native.js'
-import { BINDING_SOURCE_ACTIVATION } from './binding-provenance.js'
-import { anchorId } from './anchor-id.js'
 import {
   PULL_MODE_ENV,
   parsePullMode,
@@ -28,7 +26,6 @@ import {
   AIMAIL_HOME,
   cleanAddr,
   gatewayConfigPath,
-  saveAgentConfig,
 } from './config.js'
 import { BINDING_FILE, POINTER_FILE } from './contract.js'
 import { getAddressModel } from './host-capabilities.js'
@@ -261,57 +258,59 @@ export async function activateAddressCodePersist(
       'contract §7.1 for this address; pass workspacePath from the host adapter',
     )
   }
-  const act = await activateAddressCode(client, code, emailAddress, {
-    agentSystemId: await getAgentSystemId(),
-    ...(anchoredWorkspace ? { anchorId: anchorId(emailAddress, anchoredWorkspace) } : {}),
-  })
-  if (!act.success || !act.raw_key) {
-    return act // failure envelope: no raw_key by construction
+  // The whole bind is one kernel call now: pending key, AimailBind-v1 proof, activation HTTP,
+  // adoption into the frozen leaf, and the binding file. The adapter keeps only its platform
+  // facts and the profile pointer below.
+  const bound = JSON.parse(
+    kernel().bindAddress(
+      gatewayUrl,
+      code,
+      emailAddress,
+      AIMAIL_HOME(),
+      opts.agentId ?? '',
+      String(await getAgentSystemId()),
+      anchoredWorkspace,
+      new Date().toISOString(),
+      30_000,
+    ),
+  ) as {
+    success: boolean
+    error?: string
+    detail?: unknown
+    status?: number
+    retryable?: boolean
+    system_id?: string
+    email_address?: string
+    domain?: string
+    expires_at?: string
+    manager_address?: string
+    binding_path?: string
   }
-  if (!act.system_id || !act.email_address) {
-    // Key present but identity incomplete: persisting would orphan the key
-    // and echoing it back would leak it into the agent context (F1). Discard
-    // it and fail cleanly — the binding is not written on this path.
+  if (!bound.success) {
+    return bound as unknown as ActivateAddressCodePersistResult
+  }
+  const sid = String(bound.system_id ?? '')
+  const email = String(bound.email_address ?? '')
+  if (!sid || !email) {
     return {
       success: false,
-      error: 'activation returned a key without a complete identity ' +
-        '(system_id/email_address missing); nothing was persisted, key discarded',
+      error: 'the kernel bind returned no system_id/email_address; nothing was persisted',
     }
   }
-  const sid = act.system_id
-  const email = act.email_address
-  const domain = email.includes('@') ? email.split('@').pop()! : ''
-  const agentId = opts.agentId || email.split('@')[0] || 'agent'
-
-  // 1. Address-keyed agentmail.json (register-isomorphic + expires_at).
-  const cfg: AgentConfig = {
-    email,
-    gateway_url: gatewayUrl,
-    domain,
-    system_id: sid,
-    agent_system_id: await getAgentSystemId(),
-    api_key: act.raw_key,
-    // The anchor that was hashed into `anchor_id` is persisted HERE: the pull side re-hashes
-    // `workspace_path`, so a binding without it would present an empty claim and be refused (403)
-    // by the very registration it just made. One value, one writer.
-    ...(anchoredWorkspace ? { workspace_path: anchoredWorkspace } : {}),
-    // `workspace_path`, so a binding without it would present an empty claim and be refused (403)
-    // by the very registration it just made. One value, one writer.
-    ...(anchoredWorkspace ? { workspace_path: anchoredWorkspace } : {}),
-    agent_id: agentId,
-    // Provenance: this is the ONLY place a binding is minted. A hand-written file has no way to
-    // produce a matching key (the gateway issues it), and core/binding-provenance.ts reports any
-    // file that lacks this stamp.
-    binding_source: BINDING_SOURCE_ACTIVATION,
-    activated_at: new Date().toISOString(),
+  const domain = String(
+    bound.domain ?? (email.includes('@') ? email.split('@').pop()! : ''),
+  )
+  let cfg: AgentConfig
+  try {
+    cfg = JSON.parse(
+      await fs.readFile(String(bound.binding_path), 'utf8'),
+    ) as AgentConfig
+  } catch {
+    return {
+      success: false,
+      error: 'the binding written by the kernel could not be read back',
+    }
   }
-  if (act.expires_at) cfg.expires_at = act.expires_at
-  // Manager = what the gateway actually stored during activation (read back
-  // in the activation transaction and returned in the response). Carried
-  // into the binding so `manageContacts(add)` can send its approval request
-  // without inferring the manager later; the gateway stays authoritative.
-  if (act.manager_address) cfg.manager_address = act.manager_address
-  const p = await saveAgentConfig(cfg, sid)
   // hot-add: the runtime that is already running must start polling this
   // mailbox now, not after the next host restart.
   await fireBindingCreated(cfg)
@@ -361,8 +360,8 @@ export async function activateAddressCodePersist(
     // binding file above and must not travel back into the agent context.
     system_id: sid,
     email_address: email,
-    expires_at: act.expires_at,
-    config_path: p,
+    expires_at: bound.expires_at,
+    config_path: String(bound.binding_path ?? ''),
     pointer_written: pointerWritten,
     pointer_path: pointerPath,
   }

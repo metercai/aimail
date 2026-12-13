@@ -179,6 +179,21 @@ export interface KernelNative {
     timeoutMs: number,
   ): Promise<string>
   /**
+   * Bind one address: pending key + AimailBind-v1 proof + activation HTTP + adoption + binding.
+   * Returns the kernel's JSON result.
+   */
+  bindAddress(
+    gatewayUrl: string,
+    code: string,
+    email: string,
+    home: string,
+    agentId: string,
+    agentSystemId: string,
+    workspacePath: string,
+    now: string,
+    timeoutMs: number,
+  ): string
+  /**
    * `send_mail`: the whole tool — resolve and upload the attachments, compose, retry, record.
    *
    * A Promise because the addon does the work on a worker thread (uploads read files, the retry
