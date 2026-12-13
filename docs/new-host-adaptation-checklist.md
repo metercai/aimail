@@ -48,13 +48,13 @@
 
 - [ ] 15 个工具的**名称与 schema** 由共享 registry 提供，不允许宿主各自改名
 - [ ] `aimail_address` / `role_calibrator` / `send_mail` 必须在 agent 可见工具表里
-- [ ] 若宿主有 toolset/平台门控（hermes 的 `platform_toolsets`），必须把 `agentmail` 加进去
+- [ ] 若宿主有 toolset/平台门控（hermes 的 `platform_toolsets`），必须把邮件工具集的名字加进去（以契约命名面为准）
 - [ ] 证据：`[evidence] … mail tools: N` 或等价日志
 
 ### E. 技能目录与语义
 
 - [ ] 技能目录：`resources/skills/{email,board,activation}/SKILL.md`（**每个技能一个目录**）
-- [ ] frontmatter `name` 三者唯一：`agentmail` / `agentmail-board` / `agentmail-activation`
+- [ ] frontmatter `name` 三者唯一（邮件 / 看板 / 激活各一个，名字以契约命名面为准）
 - [ ] `description` 各自领域、互不重叠（会被注入系统提示词，决定语义命中）
 - [ ] 适配器把 `skills/<dir>` 安装到宿主的技能根目录（不是 `skills/SKILL.md`）
 - [ ] 安装逻辑放在内核（`stageShippedSkills`），适配器只调用

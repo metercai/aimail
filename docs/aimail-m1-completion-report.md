@@ -69,7 +69,7 @@ tests/L3/dsh-v2.sh                /
 | 混合 `C:\…/path` 不用 `require()` | windows | 包路径正确却 `cannot read the installed SDK version` |
 | `PKG` 只取一行、去 CR | windows | `ls` 报错里同一路径出现两次（多行拼接） |
 | `</dev/null` | windows | 两轮各空转 20 分钟（宿主等 stdin） |
-| CLI 与插件的 home 必须一致 | windows（pi） | `no binding for pointer …\home\.pi\.agentmail` |
+| CLI 与插件的 home 必须一致 | windows（pi） | `no binding for pointer …/home/.pi/<绑定指针>`（agent 原文） |
 | hermes 在同 job 内启 gateway | windows | `Gateway inaccessible: windows_breakaway_unavailable (WinError 5)` |
 | 可移植 `timeout`、按 pid 过滤 kill、平台/宿主错峰、job 超时 150min | 全平台 | macOS 无 GNU timeout；宽泛 `pkill` 曾杀共享 gateway |
 
@@ -103,7 +103,7 @@ tests/L3/dsh-v2.sh                /
 
 ## 4. 本轮修掉的真实缺陷（按层次）
 
-1. **产品/适配器**：dsh 插件行指向无 `apply` 的模块（插件永不加载）；技能三名字拆分（`agentmail` / `board` / `activation`）；适配器从 `skills/<dir>` 安装；`@aimail` 作用域原生包。
+1. **产品/适配器**：dsh 插件行指向无 `apply` 的模块（插件永不加载）；技能三名字拆分（邮件 / 看板 / 激活各一个唯一名）；适配器从 `skills/<dir>` 安装；`@aimail` 作用域原生包。
 2. **宿主装配**：openclaw 需 `plugins.load.paths` + 等 `mail tools: 15` 再现新进程；hermes 的 gateway 是**长驻共享**（不能杀）+ `plugins enable` 顺序；pi/ dsh 的进程模型差异。
 3. **夹具正确性**：C5 版本解析、C6 的 `grep -q "a|b"`（BRE 字面量）、C7 证据归属、C9 的 hooks 型宿主、pi 编造的日志模式、dsh/pi 的 C3–C5 兜底（曾把缺失 trace 判成通过）。
 4. **环境**：`PIP_USER=1` 直接导致 agent 自己的 pip 安装失败；`HERMES_HOME` 路径加倍；npm 全局前缀不在 PATH；Windows 路径/CR/多行 `PKG`/stdin。

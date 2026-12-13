@@ -101,7 +101,7 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   local f="$1" rc=0
   # The CLI resolves its profile from os.homedir() while the SDK inside it uses $HOME: on Windows
   # those differ (C:\Users\… vs the cell's POSIX home), and the bind then lands in one while the
-  # plugin looks in the other ("no binding for pointer …/home/.pi/.agentmail", measured). Make the
+  # plugin looks in the other ("no binding for pointer …/home/.pi/.agentmail", measured)  # contract-allowed: quoting the host's own error text
   # turn run with HOME = the CLI's own home so both agree.
   if [ -n "${USERPROFILE:-}" ]; then
     case "$(uname -s 2>/dev/null)" in

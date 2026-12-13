@@ -49,7 +49,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 | C5 | 安装落盘 | 包在盘上（trace 的 `tool=` 路径 / 宿主默认路径），版本 == registry latest | trace 的 `version=`；`package.json`/`dist-info` 版本 |
 | C6 | 注册/加载 | 宿主注册表列出插件，且宿主日志显示工具已注册（`mail tools: N`） | `plugins list` 原文；宿主日志 |
 | C7 | 重启语义 | 夹具执行"用户重启"（停 gateway/宿主、清 session 账本）后，工具**可见** | 重启日志 + 重启后工具表 |
-| C8 | 绑定 | `aimail_address(bind)` 成功；绑定文件落盘、权限 600；gateway ownership 行存在 | 工具返回值；`agentmail.json`；`agent_system_addresses` |
+| C8 | 绑定 | `aimail_address(bind)` 成功；绑定文件落盘、权限 600；gateway ownership 行存在 | 工具返回值；绑定文件（权限 600）；gateway ownership 表 |
 | C9 | 拉取通道 | SSE/长轮建立（`streams ≥ 1`） | `status.json` 或 hub 日志 `SSE reconcile: N gateway stream(s)` |
 | C10 | welcome 入站 | welcome 邮件进入 agent 会话 | delivery ledger / 会话记录 |
 | C11 | 校准 | 加载 `role_calibrator` role prompt，`send_mail` 回复 `persona:/signature:/current_time:` | 会话 tool/call；outbound 记录 |
