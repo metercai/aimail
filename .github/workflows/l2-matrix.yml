@@ -116,6 +116,14 @@ jobs:
           for h in ${{ inputs.hosts }}; do
             echo "════ L2 $h (${{ inputs.stages }}) sdk=${{ inputs.sdk }}"
             bash tests/L2/hosts/run-matrix.sh --host "$h" --sdk "${{ inputs.sdk }}" --stages "${{ inputs.stages }}" || rc=$?
+            for d in /tmp/aimail-l2-*/"$h"; do
+              [ -d "$d" ] || continue
+              echo "── evidence dir: $d"
+              ls -l "$d" 2>/dev/null | head -20
+              for f in rc phases.log ledger-watch.log inject.log; do
+                [ -f "$d/$f" ] && { echo "── $f"; tail -20 "$d/$f"; }
+              done
+            done
           done
           exit $rc
 
@@ -126,6 +134,7 @@ jobs:
           name: l2-evidence
           path: |
             tests/evidence/l2
+            /tmp/aimail-l2-*
             /tmp/l2-*
           if-no-files-found: warn
           retention-days: 7
