@@ -11,7 +11,7 @@
 | M1 出口条件（master plan §8） | 状态 | 依据 |
 |---|---|---|
 | 六宿主可用 | **部分达成（4/6 已被 L3 实证）** | dsh / pi / openclaw / hermes × 4 平台 = **16/16 全绿**；deerflow 与 PI-Desktop 不在 L3 范围（见 §5.1） |
-| L2 零 assertion 改动全绿 | **本轮未验证** | gate workflow 在 rustup 安装步骤失败（基础设施），见 §5.2 |
+| L2 零 assertion 改动全绿 | **部分达成（3/4 宿主绿）** | gate 已修绿（`49112127125`）；L2 首次有 CI 入口（`l2-matrix.yml`）：dsh `PASS=13`、pi `PASS=12`、hermes(py) `PASS=12` 全绿；openclaw `RED=1`（S1/S2 已绿，S3 的 ack 因 hook 派发 502 未发生），见 §5.2 |
 | 可发含原生库的 SDK | **达成** | npm `agent-aimail@0.6.9` + 4 个平台包；PyPI `agent-aimail 0.4.9` |
 | 24 项地基落地并冻结 | **达成（冻结记录在案）** | [`aimail-m1-freeze.md`](aimail-m1-freeze.md) 逐条对 diff；本轮未触碰 §5.3/§5.4 冻结对象 |
 
@@ -121,11 +121,34 @@ tests/L3/dsh-v2.sh                /
 | deerflow | 代码注释明确"不在 L3 范围"；L2 侧有插件 | 若要进 L3，按 [`new-host-adaptation-checklist.md`](new-host-adaptation-checklist.md) 补 A–H 八个适配面 |
 | PI-Desktop | 无 CLI 自举路径（L3 的前提是"宿主能自己装 SDK"） | 保持 L2 覆盖；L3 不纳入，报告中明确写"L3 不覆盖桌面形态" |
 
-### 5.2 L2 未在本轮重跑
+### 5.2 gate 已绿；L2 首次有 CI 入口，3/4 宿主绿
 
-- gate workflow（`sdk-gates (L0: contract + pytest + tssdk)`）在 **rustup 安装步骤**失败（网络/checksum），不是断言失败；
-- 影响：M1 出口条件里的"L2 零 assertion 改动全绿"**尚无本轮证据**；
-- 处理：先把 gate 的 rustup 安装改为固定 toolchain 拉取或加重试，再跑一轮全绿；在那之前不得宣称 L2 通过。
+**gate**（两层原因，依次修掉）：
+
+1. `dtolnay/rust-toolchain` 每次下载并校验 `rustup-init`，CDN 返回截断体时五连重试后 exit 1 —— **一个断言都没跑就红**。
+   改为用 runner 自带的 rustup 只装 pinned 1.98.1（三次重试 + 打印 `rustc -V`）。
+2. rustup 修好后 gate 立刻报出真问题：我这轮文档**逐字复制了契约值**（skill 名、指针文件、绑定文件），
+   触发字面量棘轮 5 处。已改成语义描述，唯一引用宿主原文的那行加 `contract-allowed:` 并写明理由。
+3. 结果：`sdk-gates` 与 `plugin-artifact` **双绿**（run `49112127125` @ `a91dfa21`）。
+
+**L2**：本机跑不了（`declare -A` 需要 bash ≥ 4；宿主适配器全部是容器驱动，本机无 docker），
+因此新增 `l2-matrix.yml`（ubuntu-latest：bash 5 + docker + pinned rust），构建 pinned 宿主机镜像后跑矩阵。
+
+| 宿主 | 结果 | 运行 |
+|---|---|---|
+| dsh | ✅ `PASS=13 RED=0 GAP=0` | `49112045771` |
+| pi | ✅ `PASS=12 RED=0 GAP=0 N/A=1` | `49113067872` |
+| hermes (py) | ✅ `PASS=12 RED=0 GAP=0 N/A=1` | `49113095574` |
+| openclaw | ❌ `RED=1 GAP=0 N/A=1` | `49121849039` |
+
+openclaw 的残留 RED 已有精确成因（两处夹具缺陷已修，一处仍是产品/宿主行为）：
+
+- 已修①：插件"已安装已启用"但**没加载** → 写 `plugins.load.paths`（与 L3 同一机制）；
+- 已修②：容器以非 runner uid 运行，`/out` 全部 `Permission denied`，导致"没绑定也没报错"的假 RED → 运行前 `chmod 777 /out`；
+- 仍红：S1 绑定、S2 拉流**已 PASS**，probe 也进入了 inbound 链，但 **ack 没有发生**——
+  `{"event":"dispatch","status":"dispatch_failed","detail":"hooks/agent HTTP 502"}`：
+  该适配器在"嵌入模式（无 gateway）"下跑 turn，随后启 gateway，但 hook 派发时没有可投递的会话端点，于是 502。
+  这是适配器的会话模型与 hook 投递方式的冲突，需要改适配器（gateway 驻留 + 通过 gateway 建会话），不是产品逻辑缺陷。
 
 ### 5.3 其它
 
