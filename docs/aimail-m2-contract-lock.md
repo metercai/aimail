@@ -159,7 +159,9 @@ AimailBind-v1
 
 网关仓已通过 `aimail-protocol` 路径依赖复用 `AimailBind-v1` 与 `EmailBinding` preimage/哈希（本地为 sibling path；发版前改为 pin 的 git rev 或发布 crate）。
 
-同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。外部投递的 `body_signed` MIME 部件与 SDK 侧绑定（生成 DID + 证明 + 持久化 `did_anchor_id`）仍是下一步。
+同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。外部投递的 `body_signed` 已由网关用 MIME 部件 `application/vnd.aimail.body-signed` 承载（inline、无文件名，接收端抽出后回填隐藏头；`DID-Signature` 同时保留），不再是邮件头。
+
+网关的 DID 字节现状：`aimail-protocol`（preimage/哈希）+ `keyvault-core`（did-sdk 同 rev，did:key 解码/Ed25519 验签）。**尚未依赖 chain-sdk**：其 0.1.1 pin 的 did-sdk v0.2.1 与本图 0.3.0 冲突，且没有公开的 did:key 验签入口；待 chain-sdk 升级并暴露该原语后再换。
 
 ---
 
