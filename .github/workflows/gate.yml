@@ -71,10 +71,27 @@ jobs:
         run: pnpm install --frozen-lockfile
       # rust/ is part of the SDK, so it is judged by the same gate. The toolchain comes from
       # rust/rust-toolchain.toml, which is why no version is written here: one place to bump.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.98.1
-          components: rustfmt, clippy
+      #
+      # Installed through the runner's own rustup instead of dtolnay/rust-toolchain: that action
+      # downloads and checksum-verifies rustup-init on every run, and when the CDN serves a
+      # truncated body the whole gate dies before a single test runs (measured 2026-12-12/13:
+      # "curl … sh.rustup.rs | sh" then exit 1, five retries, no assertion ever ran). GitHub's
+      # ubuntu image already ships rustup, so this only installs the pinned toolchain — with its
+      # own retries, and it prints rustc -V so the log shows what actually ran.
+      - name: Rust toolchain (pinned, from the runner's rustup)
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
+          fi
+          for attempt in 1 2 3; do
+            rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy && break
+            echo "toolchain install attempt $attempt failed — retrying"; sleep 10
+          done
+          rustup default 1.98.1
+          rustc -V; cargo -V
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
@@ -99,9 +116,20 @@ jobs:
       # The surface tests and the smoke bundle call `kernel()` (the native addon), so the gate
       # builds it: cargo is required. Version pinned like sdk-gates (rust/rust-toolchain.toml is the
       # single bump point, and the cache keeps repeat runs cheap).
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.98.1
+      - name: Rust toolchain (pinned, from the runner's rustup)
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
+          fi
+          for attempt in 1 2 3; do
+            rustup toolchain install 1.98.1 --profile minimal && break
+            echo "toolchain install attempt $attempt failed — retrying"; sleep 10
+          done
+          rustup default 1.98.1
+          rustc -V
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
