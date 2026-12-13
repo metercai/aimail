@@ -157,6 +157,8 @@ AimailBind-v1
 
 只读代理：`GET /api/v1/did/anchor/{anchor_id}` → `{anchor_id,anchor_type,issuer_did,payload_hash,revoked,valid_until}`；404 = `anchor_not_found`。
 
+网关仓已通过 `aimail-protocol` 路径依赖复用 `AimailBind-v1` 与 `EmailBinding` preimage/哈希（本地为 sibling path；发版前改为 pin 的 git rev 或发布 crate）。
+
 同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。外部投递的 `body_signed` MIME 部件与 SDK 侧绑定（生成 DID + 证明 + 持久化 `did_anchor_id`）仍是下一步。
 
 ---

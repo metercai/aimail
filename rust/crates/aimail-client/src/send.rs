@@ -7,7 +7,7 @@
 use aimail_tools::send::{Reply, Sender};
 use serde_json::Value;
 
-use crate::http::HttpConfig;
+use aimail_transport::http::HttpConfig;
 
 /// One authenticated HTTP client, as the send tool's port sees it.
 #[derive(Debug, Clone)]
@@ -45,7 +45,7 @@ impl HttpSender {
 
 impl Sender for HttpSender {
     fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply {
-        let mut headers = crate::service::signed_headers_for(
+        let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
             &self.api_key,
             &self.identity,
@@ -55,7 +55,7 @@ impl Sender for HttpSender {
             body,
         );
         headers.push(("Content-Type".to_string(), content_type.to_string()));
-        let reply = crate::blocking::request(
+        let reply = aimail_transport::blocking::request(
             HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
             "POST",
             path,
@@ -66,7 +66,7 @@ impl Sender for HttpSender {
     }
 
     fn get(&self, path: &str) -> Reply {
-        let headers = crate::service::signed_headers_for(
+        let headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
             &self.api_key,
             &self.identity,
@@ -75,7 +75,7 @@ impl Sender for HttpSender {
             path,
             b"",
         );
-        let reply = crate::blocking::request(
+        let reply = aimail_transport::blocking::request(
             HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
             "GET",
             path,

@@ -650,6 +650,7 @@ impl Task for ManageContacts {
 
 /// Bind one address: key + proof + activation HTTP + adoption + binding (one kernel call).
 #[napi]
+#[allow(clippy::too_many_arguments)]
 pub fn bind_address(
     gateway_url: String,
     code: String,
@@ -661,7 +662,7 @@ pub fn bind_address(
     now: String,
     timeout_ms: u32,
 ) -> String {
-    aimail_transport::bind::bind_address(&aimail_transport::bind::BindRequest {
+    aimail_client::bind::bind_address(&aimail_client::bind::BindRequest {
         gateway_url: &gateway_url,
         code: &code,
         email: &email,
@@ -781,7 +782,7 @@ impl Task for SendMail {
         } else {
             std::path::PathBuf::from(&self.cwd)
         };
-        let sender = aimail_transport::send::HttpSender::new(
+        let sender = aimail_client::send::HttpSender::new(
             self.base_url.clone(),
             self.api_key.clone(),
             self.identity.clone(),

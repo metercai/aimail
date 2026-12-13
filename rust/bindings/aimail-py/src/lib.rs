@@ -524,7 +524,7 @@ fn bind_address(
     timeout_ms: u64,
 ) -> String {
     py.allow_threads(|| {
-        aimail_transport::bind::bind_address(&aimail_transport::bind::BindRequest {
+        aimail_client::bind::bind_address(&aimail_client::bind::BindRequest {
             gateway_url,
             code,
             email,
@@ -766,7 +766,7 @@ fn tool_send_mail(
     } else {
         std::path::PathBuf::from(cwd)
     };
-    let sender = aimail_transport::send::HttpSender::new(
+    let sender = aimail_client::send::HttpSender::new(
         base_url.to_string(),
         api_key.to_string(),
         identity.to_string(),

@@ -13,7 +13,7 @@ use aimail_store::Store;
 use aimail_types::{Binding, Secret};
 use serde_json::{json, Value};
 
-use crate::http::HttpConfig;
+use aimail_transport::http::HttpConfig;
 
 /// Everything the bind needs from the caller.
 #[derive(Debug, Clone)]
@@ -89,7 +89,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         ));
     }
     let bytes = body.to_string();
-    let reply = crate::blocking::request(
+    let reply = aimail_transport::blocking::request(
         HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
         "POST",
         "/api/v1/activate-address-code",

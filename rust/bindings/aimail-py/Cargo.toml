@@ -21,6 +21,7 @@ aimail-host.workspace = true
 aimail-store.workspace = true
 aimail-tools.workspace = true
 aimail-transport.workspace = true
+aimail-client.workspace = true
 aimail-preprocess.workspace = true
 aimail-auth.workspace = true
 aimail-ident.workspace = true

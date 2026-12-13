@@ -7,6 +7,7 @@ members = [
     "crates/aimail-contract",
     "crates/aimail-types",
     "crates/aimail-host",
+    "crates/aimail-client",
     "crates/aimail-store",
     "crates/aimail-protocol",
     "crates/aimail-transport",
@@ -34,6 +35,7 @@ keyvault-core = { git = "https://github.com/metercai/did-sdk", rev = "c2c69cef10
 aimail-contract = { path = "crates/aimail-contract" }
 aimail-types = { path = "crates/aimail-types" }
 aimail-host = { path = "crates/aimail-host" }
+aimail-client = { path = "crates/aimail-client" }
 aimail-store = { path = "crates/aimail-store" }
 aimail-protocol = { path = "crates/aimail-protocol" }
 aimail-transport = { path = "crates/aimail-transport" }
