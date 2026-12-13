@@ -1,0 +1,248 @@
+//! Activation + DID bind, in the kernel (M2.5d).
+//!
+//! The adapters used to own this whole chain (pending key, proof, HTTP, binding fields), which
+//! meant two copies that could drift. It is not host-specific: one request, one response, one
+//! frozen binding layout. The adapter now supplies only its platform facts (home, agent id,
+//! profile pointer) and writes the pointer afterwards.
+
+use std::path::Path;
+
+use aimail_store::binding::BindingFile;
+use aimail_store::keystore::{adopt_pending, pending_identity, pending_sign};
+use aimail_store::Store;
+use aimail_types::{Binding, Secret};
+use serde_json::{json, Value};
+
+use crate::http::HttpConfig;
+
+/// Everything the bind needs from the caller.
+#[derive(Debug, Clone)]
+pub struct BindRequest<'a> {
+    /// Gateway base URL.
+    pub gateway_url: &'a str,
+    /// One-time activation code.
+    pub code: &'a str,
+    /// Address being bound (lowercased by the gateway response).
+    pub email: &'a str,
+    /// `AIMAIL_HOME` root.
+    pub home: &'a Path,
+    /// Host agent id; empty means the address local-part.
+    pub agent_id: &'a str,
+    /// AgentSystemId, when the host has one.
+    pub agent_system_id: &'a str,
+    /// Workspace path (also the address-anchor source).
+    pub workspace_path: &'a str,
+    /// ISO timestamp for `activated_at` (the caller's clock).
+    pub now: &'a str,
+    /// HTTP timeout.
+    pub timeout_ms: u64,
+}
+
+/// Bind one address: key, proof, activation, adoption, binding file.
+///
+/// Returns the JSON the tool layer hands back (success or a typed failure). The profile pointer
+/// and gateway connection file stay with the adapter: they are platform/profile facts.
+#[must_use]
+pub fn bind_address(request: &BindRequest<'_>) -> Value {
+    let email = request.email.trim().to_lowercase();
+    let ts = unix_now();
+    let (did, _key) = match pending_identity(request.home, &email, ts) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": "DID key generation failed; the bind was not attempted",
+                "code": "did_unavailable",
+                "detail": error.detail,
+            });
+        }
+    };
+    let proof = match pending_sign(request.home, &email, request.code, ts) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": "DID bind proof failed; the bind was not attempted",
+                "code": "did_unavailable",
+                "detail": error.detail,
+            });
+        }
+    };
+    let anchor = aimail_ident::anchor_id(&email, request.workspace_path);
+    let mut body = json!({
+        "code": request.code,
+        "email_address": email,
+        "scopes": ["agent"],
+        "did": did,
+        "proof_ts": ts,
+        "proof_signature": proof,
+    });
+    if !anchor.is_empty() {
+        body["anchor_id"] = Value::String(anchor);
+    }
+
+    let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
+    if !request.agent_system_id.trim().is_empty() {
+        headers.push((
+            "X-Agent-System-Id".to_string(),
+            request.agent_system_id.trim().to_string(),
+        ));
+    }
+    let bytes = body.to_string();
+    let reply = crate::blocking::request(
+        HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
+        "POST",
+        "/api/v1/activate-address-code",
+        Some(bytes.as_bytes()),
+        &headers,
+    );
+    if reply.status != 200 {
+        let message = reply
+            .fields
+            .get("error")
+            .and_then(|value| value.as_str())
+            .unwrap_or("activation failed");
+        return json!({
+            "success": false,
+            "error": message,
+            "detail": reply
+                .error
+                .clone()
+                .or_else(|| reply.fields.get("detail").and_then(|value| value.as_str()).map(str::to_string)),
+            "status": reply.status,
+            "retryable": reply.status == 0,
+        });
+    }
+    let raw_key = reply
+        .fields
+        .get("raw_key")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    if raw_key.is_empty() {
+        return json!({
+            "success": false,
+            "error": "activation response carried no raw_key",
+            "detail": Value::Object(reply.fields),
+            "retryable": false,
+        });
+    }
+    let system_id = text(&reply.fields, "system_id");
+    let email_address = {
+        let value = text(&reply.fields, "email_address");
+        if value.is_empty() {
+            email.clone()
+        } else {
+            value.to_lowercase()
+        }
+    };
+    let domain = email_address
+        .rsplit_once('@')
+        .map(|(_, domain)| domain.to_string())
+        .unwrap_or_default();
+    let did_anchor_id = text(&reply.fields, "did_anchor_id");
+    let issuer_did = text(&reply.fields, "issuer_did");
+
+    let leaf = BindingFile::at(request.home).address_dir(&system_id, &email_address);
+    let adopted = match adopt_pending(request.home, &email_address, &leaf) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": "DID key could not be stored in the address leaf",
+                "code": "did_unavailable",
+                "detail": error.detail,
+            });
+        }
+    };
+    let mut extra = aimail_types::JsonMap::new();
+    if !did_anchor_id.is_empty() {
+        extra.insert("did_anchor_id".to_string(), json!(did_anchor_id));
+    }
+    if !issuer_did.is_empty() {
+        extra.insert("did_issuer".to_string(), json!(issuer_did));
+    }
+    let agent_id = if request.agent_id.trim().is_empty() {
+        email_address.split('@').next().unwrap_or("").to_string()
+    } else {
+        request.agent_id.trim().to_string()
+    };
+    let binding = Binding {
+        email: email_address.clone(),
+        gateway_url: request.gateway_url.trim_end_matches('/').to_string(),
+        domain,
+        system_id: system_id.clone(),
+        agent_system_id: request.agent_system_id.trim().to_string(),
+        api_key: Secret::new(raw_key.clone()),
+        agent_id,
+        expires_at: optional(&reply.fields, "expires_at"),
+        manager_address: optional(&reply.fields, "manager_address"),
+        paused: None,
+        workspace_id: None,
+        workspace_path: optional_text(request.workspace_path),
+        binding_source: Some("activate-address-code".to_string()),
+        activated_at: Some(request.now.to_string()),
+        system_name: None,
+        did_mail: Some(adopted),
+        did_api: None,
+        did_mail_primary: Some(true),
+        key_encryption_ref: None,
+        did_binding_id: None,
+        extra,
+    };
+    if let Err(error) = Store::at(&leaf).write_binding(&binding) {
+        return json!({
+            "success": false,
+            "error": "the binding could not be written after activation",
+            "detail": error.to_string(),
+        });
+    }
+
+    json!({
+        "success": true,
+        "raw_key": raw_key,
+        "system_id": system_id,
+        "email_address": email_address,
+        "domain": binding.domain,
+        "expires_at": binding.expires_at,
+        "manager_address": binding.manager_address,
+        "agent_system_id": binding.agent_system_id,
+        "did_mail": binding.did_mail,
+        "did_anchor_id": did_anchor_id,
+        "did_state": if did_anchor_id.is_empty() { "absent" } else { "bound" },
+        "issuer_did": issuer_did,
+        "binding_path": leaf.join(aimail_contract::naming::BINDING_FILE).to_string_lossy(),
+    })
+}
+
+fn text(fields: &serde_json::Map<String, Value>, key: &str) -> String {
+    fields
+        .get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn optional(fields: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    fields
+        .get(key)
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn optional_text(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or_default()
+}

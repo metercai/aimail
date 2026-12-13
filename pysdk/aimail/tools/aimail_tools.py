@@ -396,117 +396,36 @@ class _GatewayClient:
         activateAddressCode flow has no separate agent concept — the
         mailbox IS the agent).
         """
-        asid = str(agent_system_id or "").strip()
-        # V1 callers keep the exact 2-arg seam (monkeypatched fakes in older host code);
-        # only a V2 activation passes the AgentSystemId through.
-        anchor = ""
-        try:
-            import aimail.com.anchor as _anchor_mod
-            anchor = _anchor_mod.anchor_id(email_address, str(workspace_path or ""))
-        except Exception:  # noqa: BLE001 — no anchor claimed is always allowed
-            anchor = ""
-        # Hosts (and their older test fakes) may override the 2-arg seam; fall back to it rather
-        # than break activation. The anchor claim is then absent — the gateway simply has nothing to
-        # compare for this address (documented behaviour, not a silent downgrade of an active check).
-        _kw = {}
-        if asid:
-            _kw["agent_system_id"] = asid
-        if anchor:
-            _kw["anchor_id"] = anchor
-        # M2.5: the address leaf is only known after activation (the system_id comes back in the
-        # response), so the key is born in ~/.aimail/pending/<email>/ and adopted afterwards. One
-        # kernel call prepares the DID and the AimailBind-v1 proof.
-        from ..com import aimail_base as _abm_home_mod
-        home = _abm_home_mod.aimail_home()
-        pending_did = ""
-        try:
-            prepared = json.loads(
-                _ffi.did_bind_prepare(str(home), email_address, code, int(time.time()))
-            )
-            pending_did = str(prepared.get("did") or "")
-            if pending_did:
-                _kw["did"] = pending_did
-                _kw["proof_ts"] = int(time.time())
-                _kw["proof_signature"] = str(prepared.get("proof") or "")
-        except Exception as error:  # noqa: BLE001 — no proof means no bind, never an unsigned one
-            return {
-                "success": False,
-                "error": "DID key/proof generation failed; the bind was not attempted",
-                "code": "did_unavailable",
-                "detail": str(error),
-            }
-        try:
-            act = self.activate_address_code(code, email_address, **_kw)
-        except TypeError:
-            # A client that cannot carry the DID/proof must not fall back to an unsigned bind:
-            # the address would be claimed without an anchor and every send would fail later.
-            return {
-                "success": False,
-                "error": "the activation client does not accept DID fields",
-                "code": "did_unavailable",
-            }
+        from ..com import aimail_base as _abm
+
+        # The whole bind is one kernel call: pending key + AimailBind-v1 proof, activation HTTP,
+        # key adoption into the frozen address leaf, and the binding file. The adapter only
+        # supplies platform facts (home, ids, workspace, clock) and writes the pointer below.
+        home = _abm.aimail_home()
+        act = json.loads(_ffi.bind_address(
+            self.gateway_url,
+            code,
+            email_address,
+            str(home),
+            str(agent_id or ""),
+            str(agent_system_id or "").strip(),
+            str(workspace_path or "").strip(),
+            datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+            int(float(getattr(self, "timeout", 30) or 30) * 1000),
+        ))
         if not act.get("success"):
             return act
 
-        from ..com import aimail_base as _abm
-
         sid = act["system_id"]
         email = act["email_address"]
-        domain = email.rsplit("@", 1)[-1] if "@" in email else ""
-        aid = agent_id or email.split("@")[0]
-
-        # 1. Address-keyed agentmail.json — register-isomorphic fields.
-        cfg = {
-            "agent_id": aid,
-            "email": email,
-            "gateway_url": self.gateway_url,
-            "domain": domain,
-            "system_id": sid,
-            "api_key": act["raw_key"],
-        }
-        if asid:
-            # V2 binding (contract §7.1): the AgentSystemId is what the aggregate SSE
-            # authorizes, and workspace_path is the routing space. Both are written here,
-            # by the activation path, so no second process has to guess them.
-            cfg["agent_system_id"] = asid
-        ws = str(workspace_path or "").strip()
-        if ws:
-            cfg["workspace_path"] = ws
-        # Provenance (2026-11-25): this is the ONLY place a binding is minted. A hand-written
-        # agentmail.json cannot produce a key the gateway accepts, and pysdk/aimail/com/binding.py reports
-        # any file that lacks this stamp (strict mode refuses it outright).
-        cfg["binding_source"] = "activate-address-code"
-        cfg["activated_at"] = datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z")
-        if act.get("expires_at"):
-            cfg["expires_at"] = act["expires_at"]
-        # 1c. Security officer (manager) = the value **actually written** by the gateway in the activation transaction (returned as-is in the activation response).
-        #     This is the first source on the agent side: whoami can only be queried after the key is readable, and it reads
-        #     the same domain_addr_meta table ⇒ no more secondary inference/self-parsing of prompt text.
-        #     With this, manage_contacts(add) no longer needs to say "no manager available".
-        if str(act.get("manager_address") or "").strip():
-            cfg["manager_address"] = str(act["manager_address"]).strip()
-
-        p = _abm.save_agent_config(aid, cfg, sid)
-
-        # M2.5: adopt the pending key into the frozen address leaf and stamp did_mail/anchor into
-        # the binding. The leaf path and the field names stay in the kernel; the adapter only
-        # relays the gateway's issuance response.
-        if pending_did:
+        domain = act.get("domain") or (email.rsplit("@", 1)[-1] if "@" in email else "")
+        binding_path = str(act.get("binding_path") or "")
+        cfg = {}
+        if binding_path:
             try:
-                _ffi.did_bind_commit(
-                    str(home),
-                    sid,
-                    email,
-                    str(act.get("did_anchor_id") or ""),
-                    str(act.get("issuer_did") or ""),
-                )
-            except Exception as error:  # noqa: BLE001 — a key we cannot place is a failed bind
-                return {
-                    "success": False,
-                    "error": "DID key could not be stored in the address leaf",
-                    "code": "did_unavailable",
-                    "detail": str(error),
-                }
+                cfg = json.loads(Path(binding_path).read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 — hot-add is best-effort
+                cfg = {}
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.
         #    Audit D3: here we once wrote the agent-level raw_key into a field named admin_key —— semantic mismatch
@@ -551,8 +470,8 @@ class _GatewayClient:
             "system_id": sid,
             "email_address": email,
             "expires_at": act.get("expires_at", ""),
-            "manager_address": str(cfg.get("manager_address") or ""),
-            "config_path": str(p),
+            "manager_address": str(cfg.get("manager_address") or act.get("manager_address") or ""),
+            "config_path": binding_path,
             "pointer_written": pointer_written,
             "pointer_path": pointer_path,
         }

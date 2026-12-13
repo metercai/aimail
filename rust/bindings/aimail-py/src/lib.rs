@@ -508,34 +508,35 @@ fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
     })
 }
 
-/// Prepare the pre-activation DID and its bind proof (one kernel call).
+/// Bind one address: pending key + proof, activation HTTP, adoption, binding file (one kernel call).
 #[pyfunction]
-fn did_bind_prepare(home: &str, email: &str, code: &str, ts: i64) -> PyResult<String> {
-    let home = std::path::Path::new(home);
-    let (did, _key) = aimail_store::keystore::pending_identity(home, email, ts)
-        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
-    let proof = aimail_store::keystore::pending_sign(home, email, code, ts)
-        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
-    Ok(serde_json::json!({ "did": did, "proof": proof }).to_string())
-}
-
-/// Adopt the pending key and stamp the DID facts into the binding (one kernel call).
-#[pyfunction]
-fn did_bind_commit(
-    home: &str,
-    system_id: &str,
+#[pyo3(signature = (gateway_url, code, email, home, agent_id="", agent_system_id="", workspace_path="", now="", timeout_ms=30_000))]
+fn bind_address(
+    py: Python<'_>,
+    gateway_url: &str,
+    code: &str,
     email: &str,
-    anchor_id: &str,
-    issuer_did: &str,
-) -> PyResult<String> {
-    aimail_store::keystore::bind_commit(
-        std::path::Path::new(home),
-        system_id,
-        email,
-        anchor_id,
-        issuer_did,
-    )
-    .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
+    home: &str,
+    agent_id: &str,
+    agent_system_id: &str,
+    workspace_path: &str,
+    now: &str,
+    timeout_ms: u64,
+) -> String {
+    py.allow_threads(|| {
+        aimail_transport::bind::bind_address(&aimail_transport::bind::BindRequest {
+            gateway_url,
+            code,
+            email,
+            home: std::path::Path::new(home),
+            agent_id,
+            agent_system_id,
+            workspace_path,
+            now,
+            timeout_ms,
+        })
+        .to_string()
+    })
 }
 
 /// The module definition. `module-name = "aimail._core"` in pyproject decides where it lands.
@@ -548,8 +549,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
     m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
-    m.add_function(wrap_pyfunction!(did_bind_prepare, m)?)?;
-    m.add_function(wrap_pyfunction!(did_bind_commit, m)?)?;
+    m.add_function(wrap_pyfunction!(bind_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;
@@ -711,59 +711,6 @@ fn signed_headers_json(
     )
 }
 
-/// One signed POST, as the tool crate's `Sender` port sees it.
-///
-/// The signing rule is the transport's (`signed_headers_for`), the request is its client, and the
-/// answer is the reply the kernel normalised — this struct exists only because `aimail-tools` must
-/// not depend on a client to say what a send does.
-struct HttpSender {
-    base_url: String,
-    api_key: String,
-    identity: String,
-    timeout_ms: u64,
-}
-
-impl aimail_tools::send::Sender for HttpSender {
-    fn get(&self, path: &str) -> aimail_tools::send::Reply {
-        let headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.api_key,
-            &self.identity,
-            "",
-            "GET",
-            path,
-            b"",
-        );
-        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
-            .with_timeout_ms(self.timeout_ms);
-        let reply = aimail_transport::blocking::request(config, "GET", path, None, &headers);
-        aimail_tools::send::Reply {
-            status: i64::from(reply.status),
-            body: serde_json::Value::Object(reply.fields.clone()),
-        }
-    }
-
-    fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
-        let mut headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.api_key,
-            &self.identity,
-            "",
-            "POST",
-            path,
-            body,
-        );
-        headers.push(("Content-Type".to_string(), content_type.to_string()));
-        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
-            .with_timeout_ms(self.timeout_ms);
-        let reply = aimail_transport::blocking::request(config, "POST", path, Some(body), &headers);
-        aimail_tools::send::Reply {
-            status: i64::from(reply.status),
-            body: serde_json::Value::Object(reply.fields.clone()),
-        }
-    }
-}
-
 /// `send_mail`: the whole tool, one call.
 ///
 /// The attachment references arrive as the model wrote them — resolving a bare filename, the size
@@ -819,12 +766,12 @@ fn tool_send_mail(
     } else {
         std::path::PathBuf::from(cwd)
     };
-    let sender = HttpSender {
-        base_url: base_url.to_string(),
-        api_key: api_key.to_string(),
-        identity: identity.to_string(),
+    let sender = aimail_transport::send::HttpSender::new(
+        base_url.to_string(),
+        api_key.to_string(),
+        identity.to_string(),
         timeout_ms,
-    };
+    );
     let signing = match aimail_tools::send::resolve_signing(std::path::Path::new(binding_dir)) {
         Ok(Some(signing)) => signing,
         Ok(None) => {

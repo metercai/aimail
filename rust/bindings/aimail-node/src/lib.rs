@@ -648,63 +648,6 @@ impl Task for ManageContacts {
     }
 }
 
-/// One signed POST, as the tool crate's `Sender` port sees it (see the Python binding's twin).
-struct HttpSender {
-    base_url: String,
-    api_key: String,
-    identity: String,
-    timeout_ms: u64,
-}
-
-impl aimail_tools::send::Sender for HttpSender {
-    fn get(&self, path: &str) -> aimail_tools::send::Reply {
-        let headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.api_key,
-            &self.identity,
-            "",
-            "GET",
-            path,
-            b"",
-        );
-        let reply = aimail_transport::blocking::request(
-            config(&self.base_url, self.timeout_ms),
-            "GET",
-            path,
-            None,
-            &headers,
-        );
-        aimail_tools::send::Reply {
-            status: i64::from(reply.status),
-            body: serde_json::Value::Object(reply.fields.clone()),
-        }
-    }
-
-    fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
-        let mut headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.api_key,
-            &self.identity,
-            "",
-            "POST",
-            path,
-            body,
-        );
-        headers.push(("Content-Type".to_string(), content_type.to_string()));
-        let reply = aimail_transport::blocking::request(
-            config(&self.base_url, self.timeout_ms),
-            "POST",
-            path,
-            Some(body),
-            &headers,
-        );
-        aimail_tools::send::Reply {
-            status: i64::from(reply.status),
-            body: serde_json::Value::Object(reply.fields.clone()),
-        }
-    }
-}
-
 /// `send_mail`: the whole tool, one call (see the Python binding's twin).
 ///
 /// `AsyncTask`, like every blocking export here: the retry ladder sleeps and the uploads read files,
@@ -811,12 +754,12 @@ impl Task for SendMail {
         } else {
             std::path::PathBuf::from(&self.cwd)
         };
-        let sender = HttpSender {
-            base_url: self.base_url.clone(),
-            api_key: self.api_key.clone(),
-            identity: self.identity.clone(),
-            timeout_ms: self.timeout_ms,
-        };
+        let sender = aimail_transport::send::HttpSender::new(
+            self.base_url.clone(),
+            self.api_key.clone(),
+            self.identity.clone(),
+            self.timeout_ms,
+        );
         let signing =
             match aimail_tools::send::resolve_signing(std::path::Path::new(&self.binding_dir)) {
                 Ok(Some(signing)) => signing,
