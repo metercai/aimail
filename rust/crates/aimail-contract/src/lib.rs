@@ -71,6 +71,8 @@ pub mod ledger;
 pub mod endpoints {
     /// Batch contact profile lookup: `?addresses=<comma-joined>` (B1 in the enrichment pipeline).
     pub const CONTACTS: &str = "/api/v1/contacts";
+    /// The authenticated identity document; the SDK reads `agent_signature` from here (D-3).
+    pub const WHOAMI: &str = "/api/v1/whoami";
 }
 
 /// Error codes the mail layer reports (spec §5), snake_case and stable.

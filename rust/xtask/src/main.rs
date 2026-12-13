@@ -811,6 +811,11 @@ fn run_mail_content_v1(json: &serde_json::Value) -> (usize, usize) {
                     if let Some(want_hash) = expect.get("body_hash").and_then(|v| v.as_str()) {
                         ok &= body_hash(body) == want_hash;
                     }
+                    if let Some(want_hash) = expect.get("projection_hash").and_then(|v| v.as_str())
+                    {
+                        ok &= aimail_protocol::mail::content_v1_hash(&projection)
+                            .is_ok_and(|got| got == want_hash);
+                    }
                     if let Some(want_attachments) =
                         expect.get("attachments").and_then(|v| v.as_array())
                     {

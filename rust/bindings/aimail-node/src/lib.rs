@@ -657,6 +657,29 @@ struct HttpSender {
 }
 
 impl aimail_tools::send::Sender for HttpSender {
+    fn get(&self, path: &str) -> aimail_tools::send::Reply {
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            "",
+            "GET",
+            path,
+            b"",
+        );
+        let reply = aimail_transport::blocking::request(
+            config(&self.base_url, self.timeout_ms),
+            "GET",
+            path,
+            None,
+            &headers,
+        );
+        aimail_tools::send::Reply {
+            status: i64::from(reply.status),
+            body: serde_json::Value::Object(reply.fields.clone()),
+        }
+    }
+
     fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
         let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
@@ -711,6 +734,7 @@ pub fn tool_send_mail(
     cwd: String,
     save_snapshots: bool,
     now: String,
+    now_unix: i64,
     timeout_ms: u32,
 ) -> AsyncTask<SendMail> {
     AsyncTask::new(SendMail {
@@ -736,6 +760,7 @@ pub fn tool_send_mail(
         cwd,
         save_snapshots,
         now,
+        now_unix,
         timeout_ms: u64::from(timeout_ms),
     })
 }
@@ -764,6 +789,7 @@ pub struct SendMail {
     cwd: String,
     save_snapshots: bool,
     now: String,
+    now_unix: i64,
     timeout_ms: u64,
 }
 
@@ -791,6 +817,28 @@ impl Task for SendMail {
             identity: self.identity.clone(),
             timeout_ms: self.timeout_ms,
         };
+        let signing =
+            match aimail_tools::send::resolve_signing(std::path::Path::new(&self.binding_dir)) {
+                Ok(Some(signing)) => signing,
+                Ok(None) => {
+                    return Ok(serde_json::json!({
+                        "success": false,
+                        "error": "Send failed (terminal, local): no local DID identity",
+                        "code": aimail_contract::codes::DID_UNAVAILABLE,
+                        "detail": "bind the address and complete DID issuance before sending (M2)",
+                    })
+                    .to_string());
+                }
+                Err(error) => {
+                    return Ok(serde_json::json!({
+                    "success": false,
+                    "error": "Send failed (terminal, local): the local binding could not be read",
+                    "code": aimail_contract::codes::DID_UNAVAILABLE,
+                    "detail": error,
+                })
+                .to_string());
+                }
+            };
         let result = aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {
@@ -822,6 +870,8 @@ impl Task for SendMail {
                 save_snapshots: self.save_snapshots,
                 now: &self.now,
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+                signing: Some(&signing),
+                now_unix: self.now_unix,
             },
         );
         Ok(result.to_string())

@@ -692,6 +692,25 @@ struct HttpSender {
 }
 
 impl aimail_tools::send::Sender for HttpSender {
+    fn get(&self, path: &str) -> aimail_tools::send::Reply {
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            "",
+            "GET",
+            path,
+            b"",
+        );
+        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
+            .with_timeout_ms(self.timeout_ms);
+        let reply = aimail_transport::blocking::request(config, "GET", path, None, &headers);
+        aimail_tools::send::Reply {
+            status: i64::from(reply.status),
+            body: serde_json::Value::Object(reply.fields.clone()),
+        }
+    }
+
     fn post(&self, path: &str, content_type: &str, body: &[u8]) -> aimail_tools::send::Reply {
         let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
@@ -721,7 +740,7 @@ impl aimail_tools::send::Sender for HttpSender {
 /// and its clock, and appends the log line the kernel renders.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000))]
+#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000, now_unix=0))]
 fn tool_send_mail(
     py: Python<'_>,
     base_url: &str,
@@ -747,6 +766,7 @@ fn tool_send_mail(
     save_snapshots: bool,
     now: &str,
     timeout_ms: u64,
+    now_unix: i64,
 ) -> String {
     let to: serde_json::Value = serde_json::from_str(to_json).unwrap_or(serde_json::Value::Null);
     let cc: serde_json::Value = serde_json::from_str(cc_json).unwrap_or(serde_json::Value::Null);
@@ -773,6 +793,27 @@ fn tool_send_mail(
         identity: identity.to_string(),
         timeout_ms,
     };
+    let signing = match aimail_tools::send::resolve_signing(std::path::Path::new(binding_dir)) {
+        Ok(Some(signing)) => signing,
+        Ok(None) => {
+            return serde_json::json!({
+                "success": false,
+                "error": "Send failed (terminal, local): no local DID identity",
+                "code": aimail_contract::codes::DID_UNAVAILABLE,
+                "detail": "bind the address and complete DID issuance before sending (M2)",
+            })
+            .to_string();
+        }
+        Err(error) => {
+            return serde_json::json!({
+                "success": false,
+                "error": "Send failed (terminal, local): the local binding could not be read",
+                "code": aimail_contract::codes::DID_UNAVAILABLE,
+                "detail": error,
+            })
+            .to_string();
+        }
+    };
     let result = py.allow_threads(|| {
         aimail_tools::send::send(
             &sender,
@@ -797,6 +838,8 @@ fn tool_send_mail(
                 save_snapshots,
                 now,
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+                signing: Some(&signing),
+                now_unix,
             },
         )
     });

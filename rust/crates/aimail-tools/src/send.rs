@@ -10,6 +10,10 @@
 
 use serde_json::Value;
 
+use aimail_host::Keystore;
+use aimail_store::{FileKeystore, Store};
+use aimail_types::{KeyPurpose, KeyRef};
+
 /// Recipients as a list: split on commas, strip, drop empties.
 ///
 /// This is the only place a recipient string is parsed. `to` arrives as a string, a list, or a
@@ -157,6 +161,9 @@ pub trait Sender {
     /// The content type is a parameter because a send makes two kinds of request: the JSON mail
     /// itself, and a multipart upload for each attachment.
     fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply;
+
+    /// One authenticated GET (today: `/api/v1/whoami`, the only source of the agent signature).
+    fn get(&self, path: &str) -> Reply;
 }
 
 /// A new `Message-ID` header value: `<32 hex>@domain`, the shape both SDKs have always minted.
@@ -633,6 +640,94 @@ pub fn month_of(now: &str) -> String {
 }
 
 /// Everything one send needs from its caller.
+/// The local identity a send signs with (D-3/D-5).
+pub struct SigningIdentity {
+    /// The `did:key` the mail is signed as.
+    pub did: String,
+    /// `chain:<anchor_id>` from the issuance response.
+    pub vc: String,
+    /// The mail-signing key in [`FileKeystore`].
+    pub key: KeyRef,
+    /// The address-local file keystore.
+    pub keystore: FileKeystore,
+}
+
+/// Resolve the local signing identity from one address leaf.
+///
+/// `did_anchor_id` lives in the binding's preserved extra map until M2.5 writes it from the
+/// issuance response. Missing any of did/anchor/key means "no identity": a caller must not send,
+/// because an unsigned mail would silently violate the M2 product rule.
+pub fn resolve_signing(root: &std::path::Path) -> Result<Option<SigningIdentity>, String> {
+    let store = Store::at(root);
+    let Some(binding) = store.read_binding().map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    let Some(did) = binding.did_mail.clone() else {
+        return Ok(None);
+    };
+    let Some(anchor) = binding
+        .extra
+        .get("did_anchor_id")
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+    else {
+        return Ok(None);
+    };
+    let keystore = FileKeystore::new(root);
+    let Some(key) = keystore
+        .store()
+        .primary(KeyPurpose::MailSigning)
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(None);
+    };
+    let vc = if anchor.starts_with("chain:") {
+        anchor
+    } else {
+        format!("chain:{anchor}")
+    };
+    Ok(Some(SigningIdentity {
+        did,
+        vc,
+        key,
+        keystore,
+    }))
+}
+
+/// The approved agent signature, from memory or a single authenticated whoami.
+///
+/// A failed fetch leaves the cache `Unfetched`, so the next send asks again; a successful
+/// NULL/empty answer is cached and is not retried (D-3).
+fn fetch_agent_signature(sender: &dyn Sender, email: &str) -> Option<String> {
+    use aimail_host::signature_cache::{self, SignatureState};
+    match signature_cache::get(email) {
+        SignatureState::Fetched(value) => value,
+        SignatureState::Unfetched => {
+            let reply = sender.get(aimail_contract::endpoints::WHOAMI);
+            if reply.status != 200 {
+                return None;
+            }
+            let value = reply
+                .body
+                .get("agent_signature")
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+            signature_cache::store(email, value.clone());
+            value.filter(|text| !text.is_empty())
+        }
+    }
+}
+
+fn signing_failure(detail: &str) -> Value {
+    serde_json::json!({
+        "success": false,
+        "error": "Send failed (terminal, local): DID signing failed",
+        "code": aimail_contract::codes::DID_UNAVAILABLE,
+        "detail": detail,
+        "instruction": GUARDRAIL,
+    })
+}
+
 pub struct Send<'a> {
     /// The mail leaf (`…/<address>/mail`): meta, threads, snapshots and the index live there.
     pub mail_dir: &'a std::path::Path,
@@ -674,6 +769,11 @@ pub struct Send<'a> {
     pub now: &'a str,
     /// How long to wait before the next attempt, so a test does not.
     pub sleep: &'a dyn Fn(u64),
+    /// The local DID identity. `None` means "no identity", and `send` refuses rather than
+    /// silently emitting an unsigned mail (D-5).
+    pub signing: Option<&'a SigningIdentity>,
+    /// Unix seconds for the signature timestamp; the caller's clock, not a second one.
+    pub now_unix: i64,
 }
 
 /// Send one mail: resolve and upload the attachments, then compose, attempt, and record.
@@ -720,6 +820,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
     }
 
     let mut uploaded: Vec<String> = Vec::new();
+    let mut attachment_digests: Vec<aimail_protocol::mail::AttachmentDigest> = Vec::new();
     let mut attachment_errors: Vec<String> = Vec::new();
     for path in &resolved {
         if let Some(error) = size_error(std::path::Path::new(path)) {
@@ -739,7 +840,12 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         let reply = sender.post(UPLOAD_PATH, &content_type, &upload_body(&name, &content));
         if reply.status == 201 {
             match uploaded_id(&reply.body) {
-                Some(id) => uploaded.push(id),
+                Some(id) => {
+                    uploaded.push(id);
+                    attachment_digests.push(aimail_protocol::mail::AttachmentDigest::from_bytes(
+                        &name, &content,
+                    ));
+                }
                 None => {
                     attachment_errors.push(format!("Upload failed for {name}: no attachment id"))
                 }
@@ -777,13 +883,78 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         req.persona,
         req.persona_approved,
     );
+
+    // ── D-3/D-5: sign the final body, or refuse to send ────────────────────────────────────
+    let Some(identity) = req.signing else {
+        return signing_failure("no local DID identity (bind + issuance are required)");
+    };
+    let agent_signature = fetch_agent_signature(sender, req.base_email).unwrap_or_default();
+    let signed_body = aimail_protocol::mail::append_tail(req.body, &agent_signature);
+    let signing_from = match aimail_protocol::mail::canonical_from(&from) {
+        Ok(value) => value,
+        Err(error) => return signing_failure(&error.to_string()),
+    };
+    let mut signing_recipients: Vec<String> = Vec::new();
+    for address in address_list(req.to)
+        .into_iter()
+        .chain(cc_list(req.cc).unwrap_or_default())
+    {
+        match aimail_protocol::mail::canonical_from(&address) {
+            Ok(value) => signing_recipients.push(value),
+            Err(error) => return signing_failure(&error.to_string()),
+        }
+    }
+    let projection = aimail_protocol::mail::ContentProjection {
+        subject: req.subject,
+        body: &signed_body,
+        attachments: &attachment_digests,
+    };
+    let bh = match aimail_protocol::mail::content_v1_hash(&projection) {
+        Ok(value) => value,
+        Err(error) => return signing_failure(&error.to_string()),
+    };
+    let rh = aimail_protocol::recipient_hash(
+        signing_recipients.iter().map(String::as_str),
+        std::iter::empty(),
+    );
+    let object = aimail_protocol::mail::SigningObject {
+        did: &identity.did,
+        from: &signing_from,
+        t: req.now_unix,
+        vc: &identity.vc,
+        bh: &bh,
+        rh: &rh,
+    };
+    let preimage = match aimail_protocol::mail::signing_preimage(&object) {
+        Ok(value) => value,
+        Err(error) => return signing_failure(&error.to_string()),
+    };
+    let signature = match identity.keystore.sign(&identity.key, &preimage) {
+        Ok(value) => value,
+        Err(error) => return signing_failure(&error.detail),
+    };
+    let did_header =
+        match aimail_protocol::mail::render_header(&aimail_protocol::mail::DidSignature {
+            v: 1,
+            did: identity.did.clone(),
+            t: req.now_unix,
+            s: aimail_protocol::mail::base64url_encode(&signature),
+            vc: identity.vc.clone(),
+            bh: bh.clone(),
+            rh: rh.clone(),
+            extra: std::collections::BTreeMap::new(),
+        }) {
+            Ok(value) => value,
+            Err(error) => return signing_failure(&error.to_string()),
+        };
+
     let (in_reply_to, references) = threading(req.reply_to, req.subject, &stored_references);
     let message_id = new_message_id(req.domain);
     let payload = Envelope {
         to: req.to,
         cc: req.cc,
         subject: req.subject,
-        body: req.body,
+        body: &signed_body,
         sender: &from,
         message_id: &message_id,
         in_reply_to: in_reply_to.as_deref(),
@@ -792,6 +963,16 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         agent_header: req.agent_header,
     }
     .to_payload();
+    let mut payload = payload;
+    if let Some(headers) = payload.get_mut("headers").and_then(Value::as_object_mut) {
+        headers.insert("DID-Signature".to_string(), Value::String(did_header));
+    }
+    if let Some(object) = payload.as_object_mut() {
+        object.insert(
+            "body_signed".to_string(),
+            Value::String(signed_body.clone()),
+        );
+    }
     let Ok(bytes) = serde_json::to_vec(&payload) else {
         return serde_json::json!({
             "success": false,
@@ -1165,6 +1346,8 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
+    use aimail_host::signature_cache;
+
     /// A sender that answers from two queues (uploads and sends) and records what it was given.
     struct Script {
         uploads: RefCell<Vec<Reply>>,
@@ -1192,6 +1375,13 @@ mod tests {
     }
 
     impl Sender for Script {
+        fn get(&self, _path: &str) -> Reply {
+            Reply {
+                status: 0,
+                body: Value::Null,
+            }
+        }
+
         fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply {
             let parsed = if content_type.starts_with("multipart/") {
                 serde_json::json!({ "upload_bytes": body.len() })
@@ -1213,6 +1403,7 @@ mod tests {
         root: PathBuf,
         mail: PathBuf,
         binding: PathBuf,
+        signing: SigningIdentity,
     }
 
     fn workspace(tag: &str) -> Workspace {
@@ -1226,10 +1417,20 @@ mod tests {
         let binding = root.join("binding");
         std::fs::create_dir_all(&mail).expect("mail");
         std::fs::create_dir_all(&binding).expect("binding");
+        let keystore = FileKeystore::new(&binding);
+        let key = keystore.generate(KeyPurpose::MailSigning).expect("key");
+        let did = keystore.key_did(&key).expect("did");
+        let signing = SigningIdentity {
+            did,
+            vc: "chain:test".to_string(),
+            key,
+            keystore,
+        };
         Workspace {
             root,
             mail,
             binding,
+            signing,
         }
     }
 
@@ -1262,6 +1463,8 @@ mod tests {
             save_snapshots: true,
             now: "2026-12-03T10:00:00",
             sleep,
+            signing: Some(&space.signing),
+            now_unix: 1_765_144_656,
         }
     }
 
@@ -1922,6 +2125,110 @@ mod tests {
             sent["headers"]["References"],
             json!("<root@test.local> <p@test.local>")
         );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_signed_mail_carries_the_header_body_signed_and_the_agent_tail() {
+        let space = workspace("signed");
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!("b@y");
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.base_email = "signer@test.local";
+        signature_cache::store("signer@test.local", Some("-- A".into()));
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(true), "{out}");
+
+        let post = script
+            .posts
+            .borrow()
+            .iter()
+            .find(|post| post.0 == SEND_PATH)
+            .cloned()
+            .expect("the send post");
+        let payload = &post.2;
+        let markdown = payload["markdown"].as_str().expect("markdown");
+        assert_eq!(markdown, "hello\n\n-- \n-- A");
+        assert_eq!(payload["body_signed"], json!(markdown));
+        let header = payload["headers"]["DID-Signature"]
+            .as_str()
+            .expect("DID-Signature header");
+        let parsed = aimail_protocol::mail::parse_header(header).expect("parse header");
+        let projection = aimail_protocol::mail::ContentProjection {
+            subject: "budget",
+            body: markdown,
+            attachments: &[],
+        };
+        assert_eq!(
+            parsed.bh,
+            aimail_protocol::mail::content_v1_hash(&projection).unwrap(),
+            "N6: the header echoes the projection hash"
+        );
+        assert_eq!(
+            parsed.rh,
+            aimail_protocol::recipient_hash(["a@x", "b@y"], std::iter::empty()),
+            "rh covers To ∪ Cc"
+        );
+        signature_cache::invalidate("signer@test.local");
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_send_without_a_local_identity_is_refused_not_sent_unsigned() {
+        let space = workspace("no-identity");
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.signing = None;
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(false));
+        assert_eq!(out["code"], json!(aimail_contract::codes::DID_UNAVAILABLE));
+        assert!(script.posts.borrow().is_empty(), "nothing was sent");
+        cleanup(&space);
+    }
+
+    #[test]
+    fn resolve_signing_reads_did_anchor_and_key_from_the_address_leaf() {
+        let space = workspace("resolve");
+        assert!(
+            resolve_signing(&space.binding).unwrap().is_none(),
+            "no binding"
+        );
+
+        let keystore = FileKeystore::new(&space.binding);
+        let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let mut binding: aimail_types::Binding = serde_json::from_value(json!({
+            "email": "agent@test.local",
+            "gateway_url": "https://gw.test",
+            "domain": "test.local",
+            "system_id": "sys",
+            "api_key": "k"
+        }))
+        .unwrap();
+        binding.did_mail = Some(did.clone());
+        binding
+            .extra
+            .insert("did_anchor_id".to_string(), json!("anchor-1"));
+        Store::at(&space.binding).write_binding(&binding).unwrap();
+
+        let resolved = resolve_signing(&space.binding).unwrap().expect("identity");
+        assert_eq!(resolved.did, did);
+        assert_eq!(resolved.vc, "chain:anchor-1");
         cleanup(&space);
     }
 }

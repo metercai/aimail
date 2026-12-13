@@ -881,6 +881,7 @@ def send_mail(
         bool(config.get("save_raw_snapshots", True)),
         datetime.now().isoformat(),
         int(float(getattr(config, "timeout", 30) or 30) * 1000),
+        int(datetime.now(tz=timezone.utc).timestamp()),
     ))
     line = out.pop("log_line", "")
     if line:

@@ -2,7 +2,7 @@
 
 状态：执行计划 v2（2026-12-14，含 D-1/D-3/D-4/D-5/D-6 裁决）。
 契约锁定：[`aimail-m2-contract-lock.md`](aimail-m2-contract-lock.md)（wire schema / 规范化 / 版本 / 向量）。
-进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）；**M2.2 完成**（`FileKeystore`：`did/keys` 冻结布局、0600/0700、`did:key`、轮换保留旧钥；未接发信）。下一项：M2.3。
+进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）；**M2.2 完成**（`FileKeystore`：`did/keys` 冻结布局、0600/0700、`did:key`、轮换保留旧钥）；**M2.3 完成**（内存签名缓存 + SDK 拼尾 + `Content-v1`/七行/头 + `body_signed`；无本地 DID 身份即 `did_unavailable`）。下一项：M2.4/M2.5（发行落地前所有现有绑定都会 fail-closed）。
 基线：**tag `M1` = `ba4f704f`**（本仓 `main` 同点）；分支 `M1` 是后续 M1 bug 修复线，`main` 继续 M2。
 规范：以 [`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) 为准；索引：[`aimail-m2-handoff.md`](aimail-m2-handoff.md)。
 本文只写交接文档**没写、写错、或必须先拍板**的部分，不重复规范条文。
@@ -373,7 +373,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **证据**：单测输出 + 权限日志；`git diff` 证明 `send.rs` 未动。
 - **依赖**：M2.1。
 
-### M2.3 出站签名（3 天）
+### M2.3 出站签名（3 天）✅ 2026-12-14
 
 - **产出**：SDK 内存缓存 agent 签名（唯一来源 whoami、批准即失效）；SDK 拼尾 → `Content-v1` 投影 → 七行 → `DID-Signature` 头；`body_signed` 随发送请求交给网关；无 key/VC 时发送失败。
 - **插入点**：`aimail-tools/src/send.rs` 的 `send()`，在 `to_payload()` 调用（`:794`）之后、POST 循环（`:814`）之前——body、subject、header map、附件 `(name, bytes)` 唯一同时在作用域的位置。
@@ -390,6 +390,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **验收**：缓存 miss → whoami 一次；`[AIMail] Persona applied` → invalidate → 下一封重新 whoami；whoami 失败 → 无尾；下一次发信再次 whoami，成功后才缓存；多行签名/无签名/CRLF 三种字节正确；工具 schema 无签名参数；网关收到的正文只有一个 `--`。
 - **证据**：whoami 调用计数 + 缓存失效日志 + 拼尾字节向量 + 头 dump + 发送失败用例。
 - **依赖**：M2.2。
+- **集成状态（2026-12-14）**：M2.5 的发行还没有写 `did_anchor_id`，所以现有绑定全部返回 `did_unavailable`。这是 D-5 的预期 fail-closed 状态；端到端要等 M2.5 落地。
 
 ### M2.4 入站：复算 → 验签 → 锚定 → 裁决 → 三态 + ack（4–5 天）
 

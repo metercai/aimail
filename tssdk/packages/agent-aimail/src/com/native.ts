@@ -208,6 +208,7 @@ export interface KernelNative {
     cwd: string,
     saveSnapshots: boolean,
     now: string,
+    nowUnix: number,
     timeoutMs: number,
   ): Promise<string>
   /**

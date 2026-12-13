@@ -58,7 +58,7 @@ DID-Signature-v1\n
 {rh}\n
 ```
 
-- `bh`/`rh` = `sha256:<64hex>`；`vc` = `chain:<anchor_id>`；每行含末行都以 `\n` 结尾（N1）。
+- `bh` = `sha256:<64hex>` of the **whole `Content-v1` projection**（R24）；`rh` = 收件人集合哈希；`vc` = `chain:<anchor_id>`；每行含末行都以 `\n` 结尾（N1）。投影里的 `sha256:<body_hash>` 是嵌套的正文哈希，`bh` 覆盖它 + subject + 附件行。
 - 头：`DID-Signature: v=1; did="…"; t=…; s=…; vc="…"; bh="…"; rh="…"`；参数顺序由 `DID_SIGNATURE_PARAMS` + `rh` 决定。
 - 解析（N5）：先 unfold；unfold 后 > 998 拒绝；重复参数拒绝；未知参数保留；缺 `rh` 不是解析失败（后续 `signature_invalid`）。
 - 归因顺序：先比对回显（`bh`/`rh`），再验签；验签始终权威（N8）。

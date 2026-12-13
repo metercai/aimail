@@ -1058,6 +1058,11 @@ impl<L: Link> PullService<L> {
             other => json!({ "body": other }),
         };
         let subject = text(&payload, "subject");
+        // D-3: a new approval invalidates the in-memory agent signature. The value itself is
+        // fetched lazily from whoami on the next send; nothing is parsed out of this mail.
+        if subject.trim() == "[AIMail] Persona applied" {
+            aimail_host::signature_cache::invalidate(&self.config.identity);
+        }
         // 1. control mail terminates here: the agent must not run for a keepalive.
         if let Some(id) = subject.trim().strip_prefix(PING_PREFIX) {
             return Err(Intercepted::Ping {

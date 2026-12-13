@@ -158,7 +158,10 @@ name = "aimail-tools"
 version = "0.0.0"
 dependencies = [
  "aimail-contract",
+ "aimail-host",
+ "aimail-protocol",
  "aimail-store",
+ "aimail-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -308,6 +308,7 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
       process.cwd(),
       cfg?.save_raw_snapshots !== false,
       new Date().toISOString(),
+      Math.floor(Date.now() / 1000),
       30_000,
     ),
   ) as ToolResult

@@ -20,6 +20,7 @@
 
 pub mod carrier;
 pub mod fake;
+pub mod signature_cache;
 
 pub use carrier::{
     ClockPort, ContextPort, HostContext, HostVerdict, LedgerPort, ManualClock, SessionPort,

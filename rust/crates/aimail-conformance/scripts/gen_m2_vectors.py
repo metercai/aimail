@@ -105,7 +105,12 @@ def main() -> None:
         ("one_attachment", "s", "b", attachments[:1]),
         ("two_attachments", "report", "body\n", attachments[:2]),
     ]:
-        expect = {"projection_hex": projection(subject, body, atts).hex(), "body_hash": body_hash(body)}
+        proj = projection(subject, body, atts)
+        expect = {
+            "projection_hex": proj.hex(),
+            "projection_hash": sha(proj),
+            "body_hash": body_hash(body),
+        }
         if atts:
             expect["attachments"] = [
                 {

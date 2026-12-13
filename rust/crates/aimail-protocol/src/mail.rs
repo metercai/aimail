@@ -268,6 +268,15 @@ pub fn content_v1_bytes(projection: &ContentProjection<'_>) -> Result<Vec<u8>, M
     Ok(out.into_bytes())
 }
 
+/// `sha256:<64hex>` of the whole `Content-v1` projection (R24: "assemble `Content-v1`, compare `bh`").
+///
+/// This is the value the header's `bh` echoes and the seven-line object signs. It covers the
+/// subject, the body hash and every attachment row, which is why replacing an attachment byte is a
+/// `body_hash_mismatch` and not a silent pass.
+pub fn content_v1_hash(projection: &ContentProjection<'_>) -> Result<String, MailError> {
+    Ok(sha256_prefixed(&content_v1_bytes(projection)?))
+}
+
 /// The bytes covered by the signature (spec §3.3): seven lines, each including the last, with `\n`.
 pub fn signing_preimage(object: &SigningObject<'_>) -> Result<Vec<u8>, MailError> {
     for (field, value) in [
