@@ -472,6 +472,12 @@ PKG="$(plugin_pkg)"
 [ -n "$PKG" ] || die "the agent never installed agent-aimail: the activation prompt did not drive the bootstrap (see $WORK/pi-turns.log)"
 # Plain text extraction first: on Windows neither `require()` nor fs.readFileSync reliably accepted
 # the mixed C:\…/node_modules path handed to node by the shell (measured: file exists, version empty).
+# What is at that path, really? (measured: the probe printed an existing package.json and both the
+# sed and the node read came back empty — the file's shape is the missing fact.)
+say "  [evidence] PKG=$PKG"
+say "  [evidence]   ls: $(ls -l "$PKG" 2>&1 | head -2 | tr '\n' ' ')"
+say "  [evidence]   bytes: $(wc -c < "$PKG" 2>/dev/null || echo '?')"
+say "  [evidence]   head: $(head -c 160 "$PKG" 2>/dev/null | tr '\n' ' ')"
 GOT_SDK="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PKG" 2>/dev/null | head -1)"
 [ -n "$GOT_SDK" ] || GOT_SDK="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$PKG" 2>/dev/null || true)"
 [ -n "$GOT_SDK" ] || die "cannot read the installed SDK version from $PKG"
