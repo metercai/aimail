@@ -508,47 +508,34 @@ fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
     })
 }
 
-/// Prepare the pre-activation DID in `~/.aimail/pending/<email>/` (M2.5).
+/// Prepare the pre-activation DID and its bind proof (one kernel call).
 #[pyfunction]
-fn did_pending_prepare(home: &str, email: &str, now: i64) -> PyResult<String> {
-    let (did, _key) = aimail_store::keystore::pending_identity(
+fn did_bind_prepare(home: &str, email: &str, code: &str, ts: i64) -> PyResult<String> {
+    let home = std::path::Path::new(home);
+    let (did, _key) = aimail_store::keystore::pending_identity(home, email, ts)
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+    let proof = aimail_store::keystore::pending_sign(home, email, code, ts)
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+    Ok(serde_json::json!({ "did": did, "proof": proof }).to_string())
+}
+
+/// Adopt the pending key and stamp the DID facts into the binding (one kernel call).
+#[pyfunction]
+fn did_bind_commit(
+    home: &str,
+    system_id: &str,
+    email: &str,
+    anchor_id: &str,
+    issuer_did: &str,
+) -> PyResult<String> {
+    aimail_store::keystore::bind_commit(
         std::path::Path::new(home),
+        system_id,
         email,
-        now,
+        anchor_id,
+        issuer_did,
     )
-    .map_err(|error| {
-        pyo3::exceptions::PyRuntimeError::new_err(format!("{}: {}", error.code, error.detail))
-    })?;
-    Ok(serde_json::json!({ "did": did }).to_string())
-}
-
-/// Sign the `AimailBind-v1` proof with the pending key.
-#[pyfunction]
-fn did_pending_sign(home: &str, email: &str, code: &str, ts: i64) -> PyResult<String> {
-    aimail_store::keystore::pending_sign(std::path::Path::new(home), email, code, ts).map_err(
-        |error| {
-            pyo3::exceptions::PyRuntimeError::new_err(format!("{}: {}", error.code, error.detail))
-        },
-    )
-}
-
-/// Move the pending key into the final address leaf; returns the adopted DID.
-#[pyfunction]
-fn did_pending_adopt(home: &str, email: &str, binding_dir: &str) -> PyResult<String> {
-    aimail_store::keystore::adopt_pending(
-        std::path::Path::new(home),
-        email,
-        std::path::Path::new(binding_dir),
-    )
-    .map_err(|error| {
-        pyo3::exceptions::PyRuntimeError::new_err(format!("{}: {}", error.code, error.detail))
-    })
-}
-
-/// Remove the scratch directory (failure paths; success removes it in adopt).
-#[pyfunction]
-fn did_pending_cleanup(home: &str, email: &str) {
-    aimail_store::keystore::pending_cleanup(std::path::Path::new(home), email);
+    .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
 }
 
 /// The module definition. `module-name = "aimail._core"` in pyproject decides where it lands.
@@ -561,10 +548,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
     m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
-    m.add_function(wrap_pyfunction!(did_pending_prepare, m)?)?;
-    m.add_function(wrap_pyfunction!(did_pending_sign, m)?)?;
-    m.add_function(wrap_pyfunction!(did_pending_adopt, m)?)?;
-    m.add_function(wrap_pyfunction!(did_pending_cleanup, m)?)?;
+    m.add_function(wrap_pyfunction!(did_bind_prepare, m)?)?;
+    m.add_function(wrap_pyfunction!(did_bind_commit, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;

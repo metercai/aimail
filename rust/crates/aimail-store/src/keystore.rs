@@ -297,6 +297,41 @@ pub fn pending_cleanup(home: &Path, email: &str) {
     let _ = fs::remove_dir_all(pending_root(home, email));
 }
 
+/// Adopt the pending key into the address leaf and write the DID facts into the binding.
+///
+/// The leaf path comes from the store's frozen layout (`BindingFile::address_dir`), so the
+/// adapter never re-implements it. The binding must already exist (activation wrote it); a
+/// missing binding still gets the key, but there is nothing to stamp.
+pub fn bind_commit(
+    home: &Path,
+    system_id: &str,
+    email: &str,
+    anchor_id: &str,
+    issuer_did: &str,
+) -> Result<String, HostError> {
+    let leaf = crate::binding::BindingFile::at(home).address_dir(system_id, email);
+    let did = adopt_pending(home, email, &leaf)?;
+    let store = Store::at(&leaf);
+    if let Some(mut binding) = store.read_binding().map_err(host_error)? {
+        binding.did_mail = Some(did.clone());
+        binding.did_mail_primary = Some(true);
+        if !anchor_id.trim().is_empty() {
+            binding.extra.insert(
+                "did_anchor_id".to_string(),
+                serde_json::json!(anchor_id.trim()),
+            );
+        }
+        if !issuer_did.trim().is_empty() {
+            binding.extra.insert(
+                "did_issuer".to_string(),
+                serde_json::json!(issuer_did.trim()),
+            );
+        }
+        store.write_binding(&binding).map_err(host_error)?;
+    }
+    Ok(did)
+}
+
 fn safe_component(email: &str) -> String {
     let lowered = email.trim().to_lowercase();
     let mut out = String::with_capacity(lowered.len());
