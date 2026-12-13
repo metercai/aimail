@@ -258,16 +258,23 @@ PY
         # in-process), not by a gateway with no session behind it.
         date +%s > /out/ready
         _ph ready_embedded
+        # The turn must be RUNNING while the host injects: the probe sits pending until a puller
+        # exists, and a turn started after the injection window simply reports an empty inbox
+        # (measured 2026-12-13: inject waited 180s for an ack, the later turn found count=0).
+        # So the turn polls for a while, the host injects into that window, and the ack lands
+        # inside the same turn — the L3 shape.
+        _turn "Check your AIMail inbox. If it is empty, wait 20 seconds and check again — repeat for up to two minutes — then report what you find." - &
+        _turn_pid=$!
         _inj=0
-        while [ ! -f /out/inject_done ] && [ "$_inj" -lt 180 ]; do _inj=$((_inj+1)); sleep 1; done
+        while [ ! -f /out/inject_done ] && [ "$_inj" -lt 240 ]; do _inj=$((_inj+1)); sleep 1; done
         _ph inject_done_seen "waited_s=$_inj"
-        _turn "Check your AIMail inbox now and confirm whether a new message arrived." -
-        _ph s3_turn_done
         _i=0
-        while [ "$_i" -lt 60 ]; do
+        while [ "$_i" -lt 90 ]; do
           grep -qa '"event":"ack"' /app/.aimail/systems/*/*/agentmail.log 2>/dev/null && { _ph ledger_ack_seen "waited_s=$_i"; break; }
           _i=$((_i+1)); sleep 1
         done
+        wait "$_turn_pid" 2>/dev/null || true
+        _ph s3_turn_done
       else
         date +%s > /out/ready
       fi
