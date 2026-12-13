@@ -5,6 +5,14 @@
 > 上游结论：[`aimail-m1-completion-report.md`](aimail-m1-completion-report.md)（M1 已冻结地基、L3 16/16 全绿）。
 > 本文回答四个问题：**现在有什么 → 还缺什么 → 先做什么 → 怎么证明做对了**。
 
+> **2026-12-14 裁决修订（覆盖本文与设计文档中的下列旧口径）**
+> - D-1：`body_signed` 由发送方显式给出并随邮件走（内部直投直接把 SDK 给的值放进载荷，外部投递写 MIME 部件）；不再有"同网关捷径"。
+> - D-3：尾部（agent 签名块）由 **SDK 拼**后再哈希，网关删除追加逻辑；旧 SDK 下线，无需兼容分支。
+> - D-4：DID anchor 换新名（`did_anchors` / `/api/v1/did/anchor/{id}` / `did_anchor_id`），不复用地址锚定的 `anchor_id`。
+> - D-5：**取消 `AIMAIL_DID` 与 `Off` 档**；M2 SDK 100% 签名，无 key/VC 即发送失败；入站永远验，`did_absent` 照收。
+> - D-6：Ed25519/`did:key`/BLAKE2b 用 did-sdk **0.3.0** 的 `keyvault-core` 原语；邮件/锚定字节仍归 `aimail-protocol`。
+> - 因此 C4/C5 被改写/取消。详见 [`aimail-m2-execution-plan.md`](aimail-m2-execution-plan.md) §4。
+
 ---
 
 ## 0. 一句话交接
@@ -54,8 +62,8 @@ M2 不是"加了签名"，而是**一条可证伪的信任闭环**。验收分�
 | C1 | 拒收留证 | Enforce 每次拒收都有 `did/rejected/<mail_id>.json`（含 reason 与关键字段） | 文件清单 + 内容 |
 | C2 | 拒收必 ack | 该 mail_id 已 ack，且下一轮 pending 归零（不无限重投） | 台账 + pending 查询 |
 | C3 | Record 可区分 | 全部投递，台账能区分 `verified/failed/not_verifiable/absent` | 四种结论各一条 |
-| C4 | 策略可回退 | `Enforce` → `Record` **立即**生效（不重启） | 切换前后行为日志 |
-| C5 | 关闭等价 M1 | `AIMAIL_DID=off` 的宿主行为与 M1 **字节一致** | diff |
+| C4 | ~~策略可回退~~ **已取消（D-5）** | 无运行时策略开关；回退 = 回退版本 | 回退演练日志 |
+| C5 | **已改写（D-5）** | 新 SDK 无未签名发送路径；未签名入站按 `did_absent` 照收 | 发送失败用例 + 台账 |
 | C6 | 旧宿主不回归 | 六宿主 L2 全绿 | L2 运行 ID + 证据目录 |
 
 ### D. 退出判据（一句话）
@@ -286,7 +294,7 @@ M2 不是"加了签名"，而是**一条可证伪的信任闭环**。验收分�
 [ ] 拒收后该地址 pending 下一轮归零（不无限重投）
 [ ] Record 下全部投递，台账能区分 verified / failed / not_verifiable / absent
 [ ] Enforce → Record 切换立即生效（不重启）
-[ ] 六宿主 L2 全绿；AIMAIL_DID=off 的宿主行为与 M1 完全一致
+[ ] 六宿主 L2 全绿；未签名入站按 `did_absent` 照收（`AIMAIL_DID` 已取消，见 D-5）
 ```
 
 ### 6.4 L3 侧如何承接（**新增检测点，不复用 M1 的 14 个**）
