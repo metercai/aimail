@@ -82,6 +82,18 @@ PY
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "plugin install failed"; tail -8 /tmp/plugin.log; exit 3; }
       openclaw plugins enable agent-aimail --accept-capabilities >/tmp/enable.log 2>&1 || true
       openclaw config set plugins.allow "[\"agent-aimail\"]" --json >>/tmp/enable.log 2>&1 || true
+      # An enabled plugin is not a LOADED one: L3 measured this host listing the plugin in its
+      # registry while the session had none of its tools. The only route that actually loads it is
+      # an explicit `plugins.load.paths` entry pointing at the package directory — write it from
+      # wherever the install landed, then prove the load with `plugins list`.
+      _pkgdir="$(find /app/.openclaw -maxdepth 7 -path '*agent-aimail/package.json' 2>/dev/null | head -1)"
+      if [ -n "$_pkgdir" ]; then
+        _pkgdir="$(dirname "$_pkgdir")"
+        openclaw config set plugins.load.paths "[\"$_pkgdir\"]" --json >>/tmp/enable.log 2>&1 || true
+      fi
+      { echo "── plugins list (aimail rows)"; openclaw plugins list 2>&1 | grep -i aimail || echo "<no aimail row>";
+        echo "── plugins.load.paths"; openclaw config get plugins.load.paths 2>&1 | head -3;
+        echo "── package dir: ${_pkgdir:-<none>}"; } > /out/plugin-evidence.log 2>&1
       fi
       _ph plugin_installed
       pkill -f "openclaw gateway" 2>/dev/null; sleep 2
