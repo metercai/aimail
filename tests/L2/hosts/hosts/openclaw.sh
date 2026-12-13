@@ -237,6 +237,12 @@ PY
         # whole window and burned 240 s — same verdict, two very different run times.
         # Handshake instead: the host writes /out/inject_done when its probe finishes, this waits for it.
         _ph gateway_up_for_inject
+        # The artifact upload has been unreliable for this host, so the dispatch facts are printed on
+        # stdout as well: without them "inbound but no ack" is unreadable from the outside.
+        { echo "── gw2.log dispatch lines";
+          grep -aiE "dispatch|hooks|ack|error" /tmp/gw2.log 2>/dev/null | tail -25;
+          echo "── hooks config in effect";
+          openclaw config get hooks 2>&1 | head -12; } || true
         # The container is the pull client, so it must outlive the ack. Two release conditions:
         # (a) the SDK ledger already carries `event=ack` — that is the product saying it happened
         #     (usually within 1-2 s); (b) the host probe finished (fallback, e.g. no ledger write).
