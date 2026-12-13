@@ -36,7 +36,7 @@ fi
 if ledger_has_delivered "$audit"; then
   pass "inbound stored (SDK ledger: $(ledger_delivered_last "$audit"))"
 else
-  red "the mail never entered the inbound chain (no inbound/dispatch line in the SDK ledger) — last line: $(tail -1 "$audit" 2>/dev/null | cut -c1-140)"
+  red "the mail never entered the inbound chain (no inbound/dispatch line in the SDK ledger) — last line: $(tail -1 "$audit" 2>/dev/null | cut -c1-600)"
   return 0
 fi
 

@@ -242,7 +242,9 @@ PY
         { echo "── gw2.log dispatch lines";
           grep -aiE "dispatch|hooks|ack|error" /tmp/gw2.log 2>/dev/null | tail -25;
           echo "── hooks config in effect";
-          openclaw config get hooks 2>&1 | head -12; } || true
+          openclaw config get hooks 2>&1 | head -12;
+          echo "── ledger dispatch lines";
+          grep -ah "dispatch" /app/.aimail/systems/*/*/agentmail.log 2>/dev/null | tail -5; } || true
         # The container is the pull client, so it must outlive the ack. Two release conditions:
         # (a) the SDK ledger already carries `event=ack` — that is the product saying it happened
         #     (usually within 1-2 s); (b) the host probe finished (fallback, e.g. no ledger write).
