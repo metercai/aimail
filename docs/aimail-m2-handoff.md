@@ -1,6 +1,7 @@
 # M2 执行交接（SDK 中心的端到端可信最小闭环）
 
 > 设计规范：[`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md)（**以它为准**，本文只做执行交接，不重复其条文）。
+> 执行排期与事实核对：[`aimail-m2-execution-plan.md`](aimail-m2-execution-plan.md)（**先读它的 §2**：本文有 9 处与代码现状不一致，已逐条登记）。
 > 上游结论：[`aimail-m1-completion-report.md`](aimail-m1-completion-report.md)（M1 已冻结地基、L3 16/16 全绿）。
 > 本文回答四个问题：**现在有什么 → 还缺什么 → 先做什么 → 怎么证明做对了**。
 
