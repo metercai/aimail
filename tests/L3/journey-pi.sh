@@ -128,7 +128,16 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
 # Sessions written before this moment belong to earlier runs (see pi_leak_check).
 _RUN_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
-binding_path() { ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1; }
+binding_path() {
+  # The turn runs with HOME = the CLI's own home on Windows (see pi_host_turn), so the binding can
+  # land under either AIMAIL_HOME: look in both before declaring "never bound" (measured).
+  ls "$AIMAIL_HOME"/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1
+  if [ -n "${USERPROFILE:-}" ]; then
+    _bp="$(case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE" ;; *) printf '%s' "$USERPROFILE" ;; esac)"
+    [ -n "$_bp" ] && ls "$_bp"/.aimail/systems/*/*/"$BINDING_FILE" 2>/dev/null | head -1
+  fi
+  return 0
+}
 plugin_pkg()   {
   # pi's own tree first, then npm's global prefix and the path the bootstrap traced: on windows the
   # agent installed through npm into <cell>/npm-global, which is outside $PI_HOME (measured: the
