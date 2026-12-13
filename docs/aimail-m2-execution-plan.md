@@ -2,7 +2,7 @@
 
 状态：执行计划 v2（2026-12-14，含 D-1/D-3/D-4/D-5/D-6 裁决）。
 契约锁定：[`aimail-m2-contract-lock.md`](aimail-m2-contract-lock.md)（wire schema / 规范化 / 版本 / 向量）。
-进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）。下一项：M2.2。
+进度（2026-12-14）：**M2.0 完成**（契约锁定 + `mailproto/anchorproto 0.1` + freeze 检查）；**M2.1 完成**（`mail`/`anchor` + 3 个向量共 34 case、五处注册；Python/TS 声明为 kernel-only gap）；**M2.2 完成**（`FileKeystore`：`did/keys` 冻结布局、0600/0700、`did:key`、轮换保留旧钥；未接发信）。下一项：M2.3。
 基线：**tag `M1` = `ba4f704f`**（本仓 `main` 同点）；分支 `M1` 是后续 M1 bug 修复线，`main` 继续 M2。
 规范：以 [`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) 为准；索引：[`aimail-m2-handoff.md`](aimail-m2-handoff.md)。
 本文只写交接文档**没写、写错、或必须先拍板**的部分，不重复规范条文。
@@ -360,7 +360,7 @@ pub fn payload_hash(t: AnchorType, preimage: &[u8]) -> String; // "blake2b:" + B
 - **证据**：向量 diff + `cargo xtask vectors` 的 PASS 行；网关 CI 跑**同一批文件**（跨仓共享机制尚未存在，见风险 R-6）。
 - **依赖**：M2.0。**红线**：理解错了要改向量，说明回到规范，不是改判据。
 
-### M2.2 `FileKeystore` + DID 生成 + 落盘（2 天，**不参与发信**）
+### M2.2 `FileKeystore` + DID 生成 + 落盘（2 天，**不参与发信**）✅ 2026-12-14
 
 - **产出**：`aimail_host::Keystore` 的薄文件实现（`FileKeystore`）：**原语来自 did-sdk `keyvault-core`，文件布局仍用 aimail 冻结路径**；两地址互不覆盖；权限 700/600。
 - **实现要点**：

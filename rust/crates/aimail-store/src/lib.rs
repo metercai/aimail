@@ -16,6 +16,9 @@
 #![forbid(unsafe_code)]
 
 pub mod alias;
+pub mod keystore;
+
+pub use keystore::FileKeystore;
 pub mod attachments;
 pub mod binding;
 pub mod board;
