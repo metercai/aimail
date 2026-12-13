@@ -127,3 +127,37 @@ DID-Signature-v1\n
 ---
 
 改本文件的任何线名、规范化或优先级，都视为协议变更：先改向量，再改实现，最后抬 `mailproto`/`anchorproto`（必要时同时抬 abi）。
+
+
+## 9. 绑定发行（M2.5 网关侧已落地）
+
+激活请求 `/api/v1/activate-address-code` 新增三个字段（均为可选；不带 DID 时保持 M1 行为）：
+
+| 字段 | 含义 |
+|---|---|
+| `did` | `did:key:z…`（Ed25519） |
+| `proof_ts` | Unix 秒，±300s |
+| `proof_signature` | base64url(no padding)，对下面四行签名 |
+
+```text
+AimailBind-v1
+{code}
+{email}          # 小写、去空白
+{proof_ts}
+{did}
+```
+
+每行含末行都以 `\n` 结尾。网关校验 `did` 控制权、时间窗、地址码后可重复提交（同 `did+address` 返回既有锚定）。响应新增：
+
+```json
+{ "did_anchor_id": "<64 hex>", "did_state": "bound", "issuer_did": "did:web:<host>" }
+```
+
+锚定记录由网关保存：`did_bindings(did,address,purpose,anchor_id)` + `did_anchors(anchor_id,anchor_type,issuer_did,payload_hash,revoked,valid_until)`。`payload_hash` = `blake2b:` over `EmailBinding-v1\n{did}\n{email}\n{issuer_did}\n`。
+
+只读代理：`GET /api/v1/did/anchor/{anchor_id}` → `{anchor_id,anchor_type,issuer_did,payload_hash,revoked,valid_until}`；404 = `anchor_not_found`。
+
+同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。外部投递的 `body_signed` MIME 部件与 SDK 侧绑定（生成 DID + 证明 + 持久化 `did_anchor_id`）仍是下一步。
+
+---
+
