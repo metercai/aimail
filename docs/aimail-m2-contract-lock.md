@@ -161,7 +161,7 @@ AimailBind-v1
 
 同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。外部投递的 `body_signed` 已由网关用 MIME 部件 `application/vnd.aimail.body-signed` 承载（inline、无文件名，接收端抽出后回填隐藏头；`DID-Signature` 同时保留），不再是邮件头。
 
-网关的 DID 字节现状：`aimail-protocol`（preimage/哈希）+ `keyvault-core`（did-sdk 同 rev，did:key 解码/Ed25519 验签）。**尚未依赖 chain-sdk**：其 0.1.1 pin 的 did-sdk v0.2.1 与本图 0.3.0 冲突，且没有公开的 did:key 验签入口；待 chain-sdk 升级并暴露该原语后再换。
+网关依赖：`chain-sdk` + `aimail-protocol`。`aimail-protocol` 提供 preimage/哈希；`chain-sdk` 已升级到 did-sdk/keyvault-core `c2c69ce`（0.3.0），并公开 `resolve_did_key` / `verify_ed25519` / `verify_did_key_signature`，网关不再直接依赖 keyvault 或自带 did:key 解码。chain-sdk 的 subxt 已收进 `ChainProvider`（默认 `SubxtProvider`），可通过 `build_chain_mode_sdk_with_provider` 注入其他链 SDK。
 
 ---
 
