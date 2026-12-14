@@ -88,8 +88,7 @@ dsh PASS=16  pi PASS=14  openclaw PASS=15  hermes PASS=14  deerflow PASS=15
 
 **同网关 5 并发** 下 openclaw 的激活/agent turn 会因同一 LLM key/宿主资源互相拖慢，仍出现
 S9 admission timeout / 激活未落盘；这是 L2 运行形态与 openclaw agent runner/LLM 的并发限制，
-不是 gateway 验签或 SDK 投递逻辑。M2 采用“四宿主矩阵 + openclaw 单跑”的拆分证据；
-`--serial` 结果见 `tests/evidence/l2/m2-20261214/l2-m2-serial`（若该轮未完成，以单跑证据为准）。
+不是 gateway 验签或 SDK 投递逻辑。M2 采用“四宿主矩阵 + openclaw 单跑”的拆分证据。
 
 ### 3.3 第六宿主 PI-Desktop
 
