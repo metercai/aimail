@@ -229,6 +229,10 @@ PY
           i=$((i+1)); sleep 2
         done
         _ph gateway_ready "waited_s=$(( $(date +%s) - _gw_t0 ))"
+        # The pull arm is not the model runtime: the 2026-12-14 M2 run injected within 15 ms of
+        # `sidecars.reply-runtime` and the hook answered 502 "prepared model runtime publication was
+        # superseded". Let the publication settle before revealing `ready` to the injector.
+        sleep "${OC_READY_SETTLE:-8}"
         date +%s > /out/ready
         # This container IS the pull client: if it exits, the host-side ack probe below can never see
         # the ack (measured 2026-11-29: exiting right after gateway_ready left `final=1` for the full
