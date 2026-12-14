@@ -70,7 +70,7 @@ Gateway 资产和 sha256 已写入 `tests/env/pins.env`（`GATEWAY_VERSION=v1.1.
 | core-boundary ratchet | 7373 < 7374，通过 |
 | gateway release CI | fmt / clippy / 四平台 build / release 全部成功 |
 
-### 3.2 L2（published gateway v1.1.0，不设 `GW_BIN`）
+### 3.2 L2
 
 五宿主 quick（s1–s4 + neg）：
 
@@ -82,9 +82,11 @@ dsh PASS=16  pi PASS=14  openclaw PASS=15  hermes PASS=14  deerflow PASS=15
 
 完整 stage（含 s9/C15）：
 
-- 四宿主（dsh/pi/hermes/deerflow）full：`PASS=63 RED=0 GAP=0 N/A=3`；
-- openclaw 单跑 full：`PASS=16 RED=0 GAP=0 N/A=1`（含 S9；A completion wait 597s）；
-- 合计 **PASS=79 RED=0 GAP=0 N/A=4**。
+- quick 用 **published v1.1.0**、不设 `GW_BIN`：74/0（见上）。
+- full（含 s9）用 `GW_BIN` 本地 M2 构建（与 v1.1.0 同源，pre-release 证据）：
+  - 四宿主（dsh/pi/hermes/deerflow）：`PASS=63 RED=0 GAP=0 N/A=3`；
+  - openclaw 单跑：`PASS=16 RED=0 GAP=0 N/A=1`（含 S9；A completion wait 597s）；
+  - 合计 **PASS=79 RED=0 GAP=0 N/A=4**。
 
 **同网关 5 并发** 下 openclaw 的激活/agent turn 会因同一 LLM key/宿主资源互相拖慢，仍出现
 S9 admission timeout / 激活未落盘；这是 L2 运行形态与 openclaw agent runner/LLM 的并发限制，
