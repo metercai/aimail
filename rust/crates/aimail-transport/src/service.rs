@@ -80,6 +80,8 @@ pub struct ServiceConfig {
     pub mode: Mode,
     /// Per-request budget.
     pub timeout_ms: u64,
+    /// Long-poll hold budget (the gateway may answer earlier when mail arrives).
+    pub hold_ms: u64,
     /// Stream idle budget (the stall detector, i.e. the ping window).
     pub ping_timeout_ms: u64,
     /// The aimail home (`~/.aimail`), when routing should be resolved against the local store.
@@ -110,6 +112,7 @@ impl ServiceConfig {
             interval_ms: 30_000,
             mode: Mode::Auto,
             timeout_ms: 65_000,
+            hold_ms: PULL_HOLD_MAX_MS,
             ping_timeout_ms: 30_000,
             home: None,
             system_id: String::new(),
@@ -1969,7 +1972,7 @@ impl Link for HttpLink {
     }
 
     fn poll(&self, limit: u32) -> PollAnswer {
-        let body = json!({"limit": limit, "timeout_ms": PULL_HOLD_MAX_MS});
+        let body = json!({"limit": limit, "timeout_ms": self.config.hold_ms});
         let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
         let reply = blocking::request(
             self.http(),
@@ -2261,6 +2264,9 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
     }
     if let Some(timeout) = value.get("timeout_ms").and_then(Value::as_u64) {
         config.timeout_ms = timeout;
+    }
+    if let Some(hold) = value.get("hold_ms").and_then(Value::as_u64) {
+        config.hold_ms = hold;
     }
     if let Some(ping) = value.get("ping_timeout_ms").and_then(Value::as_u64) {
         config.ping_timeout_ms = ping;
