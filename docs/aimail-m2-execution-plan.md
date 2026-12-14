@@ -626,3 +626,6 @@ git worktree add /tmp/aimail-m1 'M1^{}'
 8. 增加 M2.0（契约锁定）与 M2.9（发行证据）两个交接文档没有的阶段。
 9. 原语依赖纠正为 did-sdk 0.3.0 `keyvault-core`（D-6）；本地 did-sdk 是 0.2.1，含旧邮件层。
 10. 网关基线补记：tag `M1` = `6c5b85d`（v1.0.26），分支 `M1`。
+
+
+> M2 收口：见 `docs/aimail-m2-summary.md`（发布物、六宿主证据、openclaw 修复、L3 不在范围）。
