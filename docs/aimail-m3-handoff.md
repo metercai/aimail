@@ -5,8 +5,7 @@
 > 前序：[`aimail-m2-summary.md`](aimail-m2-summary.md)（M2 完成口径、证据与已知限制）。
 > 本文只做执行交接：**现在有什么 → M3 还缺什么 → 先做什么 → 怎么证明做对了**。
 >
-> 状态：待启动。M2 已在两个仓的主分支打 `M2` tag（2026-12-14）；`M3` 工作分支已从 `main` 创建
-> （`aimail` 与 `aimail-gateway` 两个仓均已推送）。
+> 状态：待启动。M2 已在两个仓的主分支打 `M2` tag（2026-12-14）。**M3 直接在 `main` 上迭代，不建 M3 分支。**
 
 ---
 
@@ -154,7 +153,7 @@ mode C 完整性复算、`recipient_binding=strict`、HMAC 全量退役、前向
 ## 6. 启动动作（建议第一周）
 
 1. 评审会拍板 Q1–Q10，形成 ADR（放 `docs/adr/`，不把决定只留在聊天）。
-2. 在 `aimail`/`aimail-gateway` 从 `main` 拉 M3 工作分支（命名沿用团队惯例），每个 M3.x 独立小 PR。
+2. M3 直接在 `aimail`/`aimail-gateway` 的 `main` 上迭代，每个 M3.x 独立小 PR/提交；不建 M3 长期分支。
 3. 先写协议向量（sealed/httpsig）并冻结，再写实现；向量变更视为设计错误。
 4. M3.1 先落地 mode B + 结果头（只加字段、不切默认），用 M2 基线确保不回归。
 5. M3.2/M3.5 的默认切换放最后，带 feature flag/地址级灰度。
