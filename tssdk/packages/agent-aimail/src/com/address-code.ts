@@ -206,21 +206,10 @@ export interface ActivateAddressCodePersistOptions {
    * gateway (contract §7.1), so every later pull is checked against it.
    */
   workspacePath?: string
-  /**
-   * Test seam: replace the kernel bind call. Production leaves it unset so
-   * `kernel().bindAddress` (the one implementation) runs.
-   */
-  binder?: (args: {
-    gatewayUrl: string
-    code: string
-    emailAddress: string
-    home: string
-    agentId: string
-    agentSystemId: string
-    workspacePath: string
-    now: string
-    timeoutMs: number
-  }) => string
+  /** @internal test seam; production uses kernel().bindAddress. */
+  binder?: (gatewayUrl: string, code: string, email: string, home: string,
+    agentId: string, agentSystemId: string, workspacePath: string,
+    now: string, timeoutMs: number) => string
 }
 
 export interface ActivateAddressCodePersistResult
@@ -276,43 +265,12 @@ export async function activateAddressCodePersist(
   // The whole bind is one kernel call now: pending key, AimailBind-v1 proof, activation HTTP,
   // adoption into the frozen leaf, and the binding file. The adapter keeps only its platform
   // facts and the profile pointer below.
-  const bindArgs = {
-    gatewayUrl,
-    code,
-    emailAddress,
-    home: AIMAIL_HOME(),
-    agentId: opts.agentId ?? '',
-    agentSystemId: String(await getAgentSystemId()),
-    workspacePath: anchoredWorkspace,
-    now: new Date().toISOString(),
-    timeoutMs: 30_000,
-  }
-  const rawBound = opts.binder
-    ? opts.binder(bindArgs)
-    : kernel().bindAddress(
-        bindArgs.gatewayUrl,
-        bindArgs.code,
-        bindArgs.emailAddress,
-        bindArgs.home,
-        bindArgs.agentId,
-        bindArgs.agentSystemId,
-        bindArgs.workspacePath,
-        bindArgs.now,
-        bindArgs.timeoutMs,
-      )
-  const bound = JSON.parse(rawBound) as {
-    success: boolean
-    error?: string
-    detail?: unknown
-    status?: number
-    retryable?: boolean
-    system_id?: string
-    email_address?: string
-    domain?: string
-    expires_at?: string
-    manager_address?: string
-    binding_path?: string
-  }
+  const rawBound = (opts.binder ?? kernel().bindAddress)(
+    gatewayUrl, code, emailAddress, AIMAIL_HOME(), opts.agentId ?? '',
+    String(await getAgentSystemId()), anchoredWorkspace,
+    new Date().toISOString(), 30_000,
+  )
+  const bound = JSON.parse(rawBound) as Record<string, unknown> & { success: boolean }
   if (!bound.success) {
     return bound as unknown as ActivateAddressCodePersistResult
   }
@@ -324,9 +282,7 @@ export async function activateAddressCodePersist(
       error: 'the kernel bind returned no system_id/email_address; nothing was persisted',
     }
   }
-  const domain = String(
-    bound.domain ?? (email.includes('@') ? email.split('@').pop()! : ''),
-  )
+  const domain = String(bound.domain ?? (email.includes('@') ? email.split('@').pop()! : ''))
   let cfg: AgentConfig
   try {
     cfg = JSON.parse(
@@ -387,7 +343,7 @@ export async function activateAddressCodePersist(
     // binding file above and must not travel back into the agent context.
     system_id: sid,
     email_address: email,
-    expires_at: bound.expires_at,
+    expires_at: bound.expires_at as string | undefined,
     config_path: String(bound.binding_path ?? ''),
     pointer_written: pointerWritten,
     pointer_path: pointerPath,

@@ -172,31 +172,23 @@ describe('activateAddressCode failure → typed envelope', () => {
  * the same JSON shape. The production path (`kernel().bindAddress`) is covered by the M2 bind
  * test and by the gateway e2e; these cases stay about the pointer/connection-file behaviour. */
 function fakeBinder(act: Record<string, unknown>) {
-  return (args: {
-    gatewayUrl: string
-    code: string
-    emailAddress: string
-    home: string
-    agentId: string
-    agentSystemId: string
-    workspacePath: string
-    now: string
-    timeoutMs: number
-  }): string => {
+  return (gatewayUrl: string, _code: string, _emailAddress: string, _home: string,
+    agentId: string, agentSystemId: string, _workspacePath: string,
+    now: string, _timeoutMs: number): string => {
     const sid = String(act.system_id)
     const email = String(act.email_address)
     const domain = email.includes('@') ? email.split('@').pop()! : ''
     const dir = path.join(home, 'systems', sid, email.replace('@', '_'))
     const cfg: Record<string, unknown> = {
       email,
-      gateway_url: args.gatewayUrl,
+      gateway_url: gatewayUrl,
       domain,
       system_id: sid,
-      agent_system_id: args.agentSystemId,
+      agent_system_id: agentSystemId,
       api_key: String(act.raw_key),
-      agent_id: args.agentId || email.split('@')[0],
+      agent_id: agentId || email.split('@')[0],
       binding_source: 'activate-address-code',
-      activated_at: args.now,
+      activated_at: now,
     }
     if (act.expires_at) cfg.expires_at = act.expires_at
     if (act.manager_address) cfg.manager_address = act.manager_address
