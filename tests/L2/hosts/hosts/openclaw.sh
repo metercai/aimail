@@ -344,6 +344,14 @@ PY
 import smtplib, sys
 from email.message import EmailMessage
 addr, token, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+# Warm the model runtime with one throwaway mail: the first hook after a fresh boot can answer
+# 502 "prepared model runtime publication was superseded" and the probe would then be unacked.
+import time
+w = EmailMessage(); w["From"] = "ext-sender@example.com"; w["To"] = addr
+w["Subject"] = "L2 warmup"; w["Message-ID"] = "<l2-warmup@example.com>"
+w.set_content("warmup")
+s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(w); s.quit()
+time.sleep(8)
 m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr
 m["Subject"] = "L2 delivery probe"; m["Message-ID"] = "<l2-s3@example.com>"
 m.set_content("delivery probe token " + token)
