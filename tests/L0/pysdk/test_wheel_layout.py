@@ -111,6 +111,16 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
         env=env,
         check=False,
     )
+    # Clean, then build the cdylib explicitly: maturin only stages it, and on a cold/racy CI
+    # target it can otherwise finish without target/debug/lib_core.so.
+    subprocess.run(
+        ["cargo", "build", "-p", "aimail-py"],
+        cwd=REPO / "rust",
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
     proc = subprocess.run(
         [sys.executable, "-m", "maturin", "build", "--compatibility", "off", "--out", str(out)],
         cwd=REPO,
