@@ -159,7 +159,7 @@ AimailBind-v1
 
 网关仓已通过 `aimail-protocol` 路径依赖复用 `AimailBind-v1` 与 `EmailBinding` preimage/哈希（本地为 sibling path；发版前改为 pin 的 git rev 或发布 crate）。
 
-同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。M2.4b 入站顺序：`DeliveryVerifier` 在路由/宿主之前调用纯 `verify`；所有裁决都写 `did verify …`（接受也写 `accept reason=… anchor=…`），`Reject` 额外写 `anchor …`/`did rejected copy …`/`did dropped …`，`Reject` 也 ack（N33），只留 `did/rejected/<message_id>.json`，不进宿主、不进索引。`gateway_time` 必须由网关按 RFC 3339/SQLite 两种 `created_at` 形状解析为 Unix 秒。
+同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。M2.4b 入站顺序：`DeliveryVerifier` 在路由/宿主之前调用纯 `verify`；所有裁决都写 `did verify …`（接受也写 `accept reason=… anchor=…`），`Reject` 额外写 `anchor …`/`did rejected copy …`/`did dropped …`，`Reject` 也 ack（N33），只留 `did/rejected/<message_id>.json`，不进宿主、不进索引。`gateway_time` 必须由网关按 RFC 3339/SQLite 两种 `created_at` 形状解析为 Unix 秒。`ServiceConfig.hold_ms` 可缩短 aggregate long-poll（默认 50s）；Reject 的 e2e 证据是 `did/rejected/<id>.json` + `pending_acked acked=1`。
 
 外部投递的 `body_signed` 已由网关用 MIME 部件 `application/vnd.aimail.body-signed` 承载（inline、无文件名，接收端抽出后回填隐藏头；`DID-Signature` 同时保留），不再是邮件头。
 
