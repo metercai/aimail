@@ -233,6 +233,11 @@ PY
         # `sidecars.reply-runtime` and the hook answered 502 "prepared model runtime publication was
         # superseded". Let the publication settle before revealing `ready` to the injector.
         sleep "${OC_READY_SETTLE:-8}"
+        # First hook after a fresh boot answers 502 "prepared model runtime publication was
+        # superseded" even after the pull arm; run one no-op agent turn to publish the runtime
+        # before the L2 probe is injected.
+        timeout 120 openclaw agent --local --message "Reply with the single word: ready." \
+          >/tmp/oc-warmup.log 2>&1 || true
         date +%s > /out/ready
         # This container IS the pull client: if it exits, the host-side ack probe below can never see
         # the ack (measured 2026-11-29: exiting right after gateway_ready left `final=1` for the full
