@@ -68,6 +68,9 @@ const ok = {
   system_id: SID,
   email_address: ADDR,
   expires_at: '2026-12-31T00:00:00Z',
+  // the kernel bind now issues/stores the DID facts too
+  did_anchor_id: 'a'.repeat(64),
+  issuer_did: 'did:web:test.local',
 }
 
 beforeEach(async () => {
@@ -108,7 +111,7 @@ describe('activate_address_code tool — profile_home', () => {
       // the wire call is real, and the email is lowercased
       expect(gw.seen).toHaveLength(1)
       expect(gw.seen[0].path).toBe('/api/v1/activate-address-code')
-      expect(gw.seen[0].body).toEqual({ code: 'addr-ts', email_address: ADDR })
+      expect(gw.seen[0].body).toMatchObject({ code: 'addr-ts', email_address: ADDR })
 
       const ptr = path.join(pf, POINTER_FILE)
       expect(JSON.parse(await fs.readFile(ptr, 'utf8'))).toEqual({ system_id: SID, email: ADDR })

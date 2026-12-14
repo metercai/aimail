@@ -209,7 +209,7 @@ export interface ActivateAddressCodePersistOptions {
   /** @internal test seam; production uses kernel().bindAddress. */
   binder?: (gatewayUrl: string, code: string, email: string, home: string,
     agentId: string, agentSystemId: string, workspacePath: string,
-    now: string, timeoutMs: number) => string
+    now: string, timeoutMs: number) => string | Promise<string>
 }
 
 export interface ActivateAddressCodePersistResult
@@ -265,7 +265,7 @@ export async function activateAddressCodePersist(
   // The whole bind is one kernel call now: pending key, AimailBind-v1 proof, activation HTTP,
   // adoption into the frozen leaf, and the binding file. The adapter keeps only its platform
   // facts and the profile pointer below.
-  const rawBound = (opts.binder ?? kernel().bindAddress)(
+  const rawBound = await (opts.binder ?? kernel().bindAddress)(
     gatewayUrl, code, emailAddress, AIMAIL_HOME(), opts.agentId ?? '',
     String(await getAgentSystemId()), anchoredWorkspace,
     new Date().toISOString(), 30_000,

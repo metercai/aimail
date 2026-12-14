@@ -23,6 +23,7 @@ aimail-engine.workspace = true
 aimail-types.workspace = true
 aimail-store.workspace = true
 aimail-tools.workspace = true
-napi = { version = "2", default-features = false, features = ["napi4"] }
+napi = { version = "2", default-features = false, features = ["napi4", "tokio_rt"] }
 napi-derive = "2"
 serde_json.workspace = true
+tokio.workspace = true

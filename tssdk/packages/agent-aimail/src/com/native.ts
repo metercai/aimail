@@ -192,7 +192,7 @@ export interface KernelNative {
     workspacePath: string,
     now: string,
     timeoutMs: number,
-  ): string
+  ): Promise<string>
   /**
    * `send_mail`: the whole tool — resolve and upload the attachments, compose, retry, record.
    *

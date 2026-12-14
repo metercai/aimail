@@ -651,7 +651,7 @@ impl Task for ManageContacts {
 /// Bind one address: key + proof + activation HTTP + adoption + binding (one kernel call).
 #[napi]
 #[allow(clippy::too_many_arguments)]
-pub fn bind_address(
+pub async fn bind_address(
     gateway_url: String,
     code: String,
     email: String,
@@ -662,20 +662,32 @@ pub fn bind_address(
     now: String,
     timeout_ms: u32,
 ) -> String {
-    aimail_client::bind::bind_address(&aimail_client::bind::BindRequest {
-        gateway_url: &gateway_url,
-        code: &code,
-        email: &email,
-        home: std::path::Path::new(&home),
-        agent_id: &agent_id,
-        agent_system_id: &agent_system_id,
-        workspace_path: &workspace_path,
-        now: &now,
-        timeout_ms: u64::from(timeout_ms),
+    // The kernel HTTP stack is blocking; run it off the napi/tokio worker so the JS event loop
+    // (and an in-process test gateway) can answer while the bind is in flight.
+    let result = tokio::task::spawn_blocking(move || {
+        aimail_client::bind::bind_address(&aimail_client::bind::BindRequest {
+            gateway_url: &gateway_url,
+            code: &code,
+            email: &email,
+            home: std::path::Path::new(&home),
+            agent_id: &agent_id,
+            agent_system_id: &agent_system_id,
+            workspace_path: &workspace_path,
+            now: &now,
+            timeout_ms: u64::from(timeout_ms),
+        })
+        .to_string()
     })
-    .to_string()
+    .await;
+    result.unwrap_or_else(|error| {
+        serde_json::json!({
+            "success": false,
+            "error": "the bind worker failed",
+            "detail": error.to_string(),
+        })
+        .to_string()
+    })
 }
-
 /// `send_mail`: the whole tool, one call (see the Python binding's twin).
 ///
 /// `AsyncTask`, like every blocking export here: the retry ladder sleeps and the uploads read files,
