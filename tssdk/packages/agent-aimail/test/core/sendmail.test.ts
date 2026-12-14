@@ -17,6 +17,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { sendMail, setAgentIdentity } from '../../src/tools/tools.js'
+import { kernel } from '../../src/com/native.js'
 import { agentMailDir, saveLocalMeta } from '../../src/com/meta.js'
 import { cleanAddr } from '../../src/com/config.js'
 
@@ -55,6 +56,14 @@ async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
   await fs.writeFile(path.join(dir, 'agentmail.json'), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 })
 }
 
+/** Create the M2 signing identity through the real kernel bind path. */
+async function bindIdentity(): Promise<void> {
+  await kernel().bindAddress(
+    gateway, 'test-code', EMAIL, home, 'agent1', 'asid-test', '',
+    new Date().toISOString(), 30_000,
+  )
+}
+
 /** Every local meta document on disk, wherever its shard is. */
 async function metaDocuments(): Promise<Array<Record<string, unknown>>> {
   const base = path.join(agentMailDir(EMAIL), 'meta')
@@ -85,9 +94,14 @@ beforeAll(async () => {
       }
       calls.push({ path: req.url ?? '', body })
       const answer: [number, Record<string, unknown>] =
-        (req.url ?? '').includes('/api/v1/send')
-          ? (sendAnswers.shift() ?? [200, { email_id: 'api-returned-id' }])
-          : [201, { attachment_id: 'att-1' }]
+        (req.url ?? '').includes('/activate-address-code')
+          ? [200, {
+              raw_key: 'deadbeef', system_id: SYSTEM_ID, email_address: EMAIL,
+              did_anchor_id: 'a'.repeat(64), issuer_did: 'did:web:test.local',
+            }]
+          : (req.url ?? '').includes('/api/v1/send')
+            ? (sendAnswers.shift() ?? [200, { email_id: 'api-returned-id' }])
+            : [201, { attachment_id: 'att-1' }]
       res.writeHead(answer[0], { 'content-type': 'application/json' })
       res.end(JSON.stringify(answer[1]))
     })()
@@ -105,7 +119,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = home
   calls = []
   sendAnswers = []
-  await writeConfig()
+  await bindIdentity()
   setAgentIdentity('dsh/9.9.9')
 })
 
@@ -165,7 +179,10 @@ describe('sendMail through the kernel', () => {
     expect((snapshot.attachments as string[]).length).toBe(1)
 
     const sent = calls.find(c => c.path.includes('/api/v1/send'))!.body
-    expect(sent.attachments).toEqual([{ id: 'att-1' }])
+    expect(sent.attachments).toEqual([{
+      attachment_id: 'att-1', filename: 'report.txt',
+      content_type: 'application/octet-stream',
+    }])
   })
 
   it('a reply takes its thread persona and reference chain from the stored meta', async () => {
