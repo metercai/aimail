@@ -117,6 +117,13 @@ PY
   inbound_mid="$(ledger_count "$out/audit.log" inbound)"
   inbound_mid="${inbound_mid:-0}"
   echo "t=$(date +%s) phase=s9_mail_a_done acked=$acked_mid" >> "$out/phases.txt" 2>/dev/null || true
+  # Hosts that answer 503 while a previous agent turn is still running ask the probe to wait for
+  # that turn before sending B (the file is written by the host-specific container handshake).
+  if [ -n "${SLOT_A_DONE_FILE:-}" ]; then
+    _w=0
+    while [ ! -f "$SLOT_A_DONE_FILE" ] && [ "$_w" -lt 900 ]; do _w=$((_w+1)); sleep 1; done
+    echo "slot_check: A completion wait_s=$_w" >>"$out/s9_inject.log"
+  fi
 
   # Second client: same key, different client id, one request. 409 = refused; 200 = the slot was free.
   # OPT-IN (`L2_SLOT_SECOND=1`). The authoritative C1.1 check is the gateway-level

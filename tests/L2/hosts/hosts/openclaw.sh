@@ -41,7 +41,7 @@ host_journey() {
   docker run --rm --network host --name "l2oc-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
-    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" \
+    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "OPENCLAW_SKIP_CRON=1" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
@@ -63,6 +63,14 @@ prov["apiKey"] = os.environ["LLM_API_KEY"]
 c.setdefault("agents", {}).setdefault("defaults", {})["model"] = "custom-api-xiaomimimo-com/mimo-v2.6-flash"
 c.setdefault("plugins", {}).update({"enabled": True, "allow": ["agent-aimail"]})
 c["plugins"].setdefault("entries", {})["agent-aimail"] = {"enabled": True}
+# The image default starts a managed memory-core dreaming cron job; its agent turn competes
+# with S3/S9 and is what produced the 503 "did not start before admission timeout".
+mc = c["plugins"]["entries"].setdefault("memory-core", {})
+mc["enabled"] = False
+mc.setdefault("config", {}).setdefault("dreaming", {})["enabled"] = False
+# The image also has a managed cron (heartbeat/dreaming) that runs an agent turn and holds
+# the runner; disable scheduling at the config and environment level.
+c.setdefault("cron", {})["enabled"] = False
 # capability-registered tools: no tools.alsoAllow (a stale allow-list hides them)
 c.setdefault("hooks", {}).update({"enabled": True, "token": "l2-hook-token",
                                    "defaultSessionKey": "agent:main:main"})
@@ -229,6 +237,32 @@ PY
           i=$((i+1)); sleep 2
         done
         _ph gateway_ready "waited_s=$(( $(date +%s) - _gw_t0 ))"
+        # Warm the model runtime with a direct hook (not a mail: an unacked warmup mail is retried
+        # forever and competes with the S3 probe). The first call can answer 502 publication
+        # superseded; retry until accepted, then wait for the accepted run to finish.
+        _warm_code=000
+        for _attempt in 1 2 3 4 5; do
+          _warm_code="$(curl -sS --max-time 30 -o /tmp/oc-warmup.out -w "%{http_code}" \
+            -X POST "http://127.0.0.1:39200/hooks/agent" \
+            -H "Authorization: Bearer l2-oc-token" -H "Content-Type: application/json" \
+            -d "{\"message\":\"Reply with the single word: ready.\",\"name\":\"aimail\",\"agentId\":\"main\",\"deliver\":false}" \
+            2>/tmp/oc-warmup.err || true)"
+          [ "$_warm_code" = "200" ] && break
+          sleep 5
+        done
+        echo "warmup HTTP $_warm_code" >> /tmp/gw2.log
+        if [ "$_warm_code" = "200" ]; then
+          _warm_before="$(grep -c "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true)"
+          _warm_before="${_warm_before:-0}"
+          i=0
+          while [ $i -lt 300 ]; do
+            _warm_now="$(grep -c "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true)"
+            _warm_now="${_warm_now:-0}"
+            [ "$_warm_now" -gt "$_warm_before" ] && break
+            i=$((i+1)); sleep 2
+          done
+          _ph warmup_done "waited_s=$((i*2))"
+        fi
         date +%s > /out/ready
         # This container IS the pull client: if it exits, the host-side ack probe below can never see
         # the ack (measured 2026-11-29: exiting right after gateway_ready left `final=1` for the full
@@ -268,6 +302,53 @@ PY
         i=0
         while [ ! -f /out/s9_go ] && [ $i -lt 240 ]; do i=$((i+1)); sleep 1; done
         echo "s9_go seen after ${i}s" >> /out/s9_go_seen.log
+        # S3 is acked when admitted, while its agent turn may still be running. Wait for that
+        # turn to complete before releasing the S9 probe (five-host concurrency otherwise
+        # answers 503 "hook agent run did not start before admission timeout").
+        python3 - <<PY
+import glob, json, re, time
+from datetime import datetime, timezone
+
+def parse(value):
+    when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+s3 = None
+for path in glob.glob("/app/.aimail/systems/*/*/agentmail.log"):
+    for line in open(path, errors="ignore"):
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        if row.get("event") == "inbound" and row.get("subject") == "L2 delivery probe":
+            s3 = row.get("ts") or s3
+if s3:
+    want = parse(s3)
+    for _ in range(450):
+        for path in ("/tmp/gw2.log", "/tmp/gw.log"):
+            try:
+                lines = open(path, errors="ignore")
+            except OSError:
+                continue
+            for line in lines:
+                match = re.match(r"^(\d{4}-\d\d-\d\dT[0-9:.+-]+) \[hooks\] hook agent run completed", line)
+                if match and parse(match.group(1)) >= want:
+                    raise SystemExit(0)
+        time.sleep(2)
+    print("s9: timed out waiting for the S3 hook run to finish", flush=True)
+PY
+        : > /out/s9_ready
+        # S9 sends A, then B. B must not race the A agent turn (the same admission limit).
+        _a_before="$(grep -c "hook agent run completed" /tmp/gw2.log 2>/dev/null || true)"
+        _a_before="${_a_before:-0}"
+        i=0
+        while [ $i -lt 900 ]; do
+          _a_now="$(grep -c "hook agent run completed" /tmp/gw2.log 2>/dev/null || true)"
+          _a_now="${_a_now:-0}"
+          [ "$_a_now" -gt "$_a_before" ] && break
+          i=$((i+1)); sleep 1
+        done
+        : > /out/s9_a_done
         : > /out/s9_waited
         i=0
         while [ ! -f /out/s9_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
@@ -344,14 +425,6 @@ PY
 import smtplib, sys
 from email.message import EmailMessage
 addr, token, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
-# Warm the model runtime with one throwaway mail: the first hook after a fresh boot can answer
-# 502 "prepared model runtime publication was superseded" and the probe would then be unacked.
-import time
-w = EmailMessage(); w["From"] = "ext-sender@example.com"; w["To"] = addr
-w["Subject"] = "L2 warmup"; w["Message-ID"] = "<l2-warmup@example.com>"
-w.set_content("warmup")
-s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(w); s.quit()
-time.sleep(8)
 m = EmailMessage(); m["From"] = "ext-sender@example.com"; m["To"] = addr
 m["Subject"] = "L2 delivery probe"; m["Message-ID"] = "<l2-s3@example.com>"
 m.set_content("delivery probe token " + token)
@@ -374,8 +447,9 @@ PY
     # Keep the host (and its gateway pull) alive for the slot check: the container now waits on
     # s9_go/s9_done (see the S9 block in the container body). Before this handshake the entrypoint
     # had already exited at journey_end, so the injected mail had no puller at all.
-    rm -f "$out/s9_done"; : > "$out/s9_go"
-    SLOT_SETTLE_S="${SLOT_SETTLE_S:-180}" slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    rm -f "$out/s9_done" "$out/s9_ready" "$out/s9_a_done"; : > "$out/s9_go"
+    i=0; while [ ! -f "$out/s9_ready" ] && [ $i -lt 500 ]; do i=$((i+1)); sleep 2; done
+    SLOT_A_DONE_FILE="$out/s9_a_done" slot_check "$out" "$addr" "$((GW_SMTP + 1))"
     : > "$out/s9_done"
     ;;
   esac
