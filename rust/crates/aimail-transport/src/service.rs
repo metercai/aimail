@@ -609,11 +609,31 @@ enum Owed {
 }
 
 /// The loop, driven by the host one delivery at a time.
+/// What a delivery verifier says about one mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyDrop {
+    /// Stable reason (`signature_invalid`, `anchor_not_found`, …).
+    pub reason: String,
+    /// Human-readable detail for the audit line.
+    pub detail: String,
+    /// Ledger lines the verifier wants written.
+    pub audit: Vec<String>,
+}
+
+/// Inbound trust verdict hook (the pure verdict lives in `aimail-engine`).
+///
+/// A `Some` means "do not deliver": the mail is acked and only the rejection copy remains.
+pub trait DeliveryVerifier: Send + Sync {
+    /// Judge one preprocessed envelope.
+    fn verify(&self, envelope: &Envelope) -> Option<VerifyDrop>;
+}
+
 pub struct PullService<L: Link> {
     config: ServiceConfig,
     machine: PullMachine,
     link: L,
     router: Box<dyn Router>,
+    verifier: Option<std::sync::Arc<dyn DeliveryVerifier>>,
     attachments: Box<dyn AttachmentSource>,
     profiles: Box<dyn ProfileSource>,
     pending: Vec<Effect>,
@@ -666,6 +686,7 @@ impl<L: Link> PullService<L> {
             machine,
             link,
             router,
+            verifier: None,
             attachments,
             profiles,
             pending: Vec::new(),
@@ -683,6 +704,11 @@ impl<L: Link> PullService<L> {
             lines: Vec::new(),
             epoch: Instant::now(),
         }
+    }
+
+    /// Install the inbound verifier (M2.4b). Without one the service delivers every mail.
+    pub fn set_verifier(&mut self, verifier: std::sync::Arc<dyn DeliveryVerifier>) {
+        self.verifier = Some(verifier);
     }
 
     /// Replace the attachment source (a host with its own store, and tests).
@@ -785,6 +811,19 @@ impl<L: Link> PullService<L> {
                     // 1 ms, not 0: a host that keeps calling advance() without feeding must not spin
                     // the CPU — the delivery is waiting for ITS verdict, not for more work.
                     return Step::Idle(1);
+                }
+                if let Some(verifier) = &self.verifier {
+                    if let Some(drop) = verifier.verify(&envelope) {
+                        // N33: a rejected mail is still landed (acked); only the audit copy and
+                        // the ledger retain it.
+                        self.landed.push(delivery.handle());
+                        self.lines.extend(drop.audit);
+                        self.lines.push(format!(
+                            "did dropped {} reason={} detail={}",
+                            envelope.message_id, drop.reason, drop.detail
+                        ));
+                        continue;
+                    }
                 }
                 match self.router.route(&delivery, &envelope, &mut fresh) {
                     Ok(route) => {

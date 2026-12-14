@@ -21,5 +21,6 @@
 #![forbid(unsafe_code)]
 
 pub mod arm;
+pub mod delivery;
 pub mod reconcile;
 pub mod verify;

@@ -1145,12 +1145,17 @@ impl PullService {
         let config = aimail_transport::service::config_from_json(config_json)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let link = aimail_transport::service::HttpLink::new(config.clone());
+        let verifier = std::sync::Arc::new(
+            aimail_engine::delivery::HttpDidVerifier::from_service_config(&config),
+        );
+        let mut service = aimail_transport::service::PullService::new(
+            config,
+            aimail_transport::service::AnyLink::Http(Box::new(link)),
+        );
+        service.set_verifier(verifier);
         Ok(Self {
             inner: Self::shared(PullState {
-                service: aimail_transport::service::PullService::new(
-                    config,
-                    aimail_transport::service::AnyLink::Http(Box::new(link)),
-                ),
+                service,
                 last_route: None,
             }),
         })

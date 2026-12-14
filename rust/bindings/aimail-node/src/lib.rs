@@ -1088,12 +1088,15 @@ impl PullService {
         let config = aimail_transport::service::config_from_json(&config_json)
             .map_err(napi::Error::from_reason)?;
         let link = aimail_transport::service::HttpLink::new(config.clone());
-        Ok(Self {
-            inner: aimail_transport::service::PullService::new(
-                config,
-                aimail_transport::service::AnyLink::Http(Box::new(link)),
-            ),
-        })
+        let verifier = std::sync::Arc::new(
+            aimail_engine::delivery::HttpDidVerifier::from_service_config(&config),
+        );
+        let mut service = aimail_transport::service::PullService::new(
+            config,
+            aimail_transport::service::AnyLink::Http(Box::new(link)),
+        );
+        service.set_verifier(verifier);
+        Ok(Self { inner: service })
     }
 
     /// A service over a scripted gateway (tests only).
