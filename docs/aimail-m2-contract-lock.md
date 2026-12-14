@@ -161,6 +161,8 @@ AimailBind-v1
 
 同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。M2.4b 入站顺序：`DeliveryVerifier` 在路由/宿主之前调用纯 `verify`；所有裁决都写 `did verify …`（接受也写 `accept reason=… anchor=…`），`Reject` 额外写 `anchor …`/`did rejected copy …`/`did dropped …`，`Reject` 也 ack（N33），只留 `did/rejected/<message_id>.json`，不进宿主、不进索引。`gateway_time` 必须由网关按 RFC 3339/SQLite 两种 `created_at` 形状解析为 Unix 秒。`ServiceConfig.hold_ms` 可缩短 aggregate long-poll（默认 50s）；Reject 的 e2e 证据是 `did/rejected/<id>.json` + `pending_acked acked=1`。
 
+外部投递已实测两网关链路；但**锚定发现仍是缺口**：`vc="chain:<id>"` 只带 id，收件网关无法仅凭它定位发送方网关的锚定。当前 e2e 通过复制 `did_anchors` 行验证了 MIME 载体与验签，不构成真实跨网关信任。需要后续定义锚定发现（issuer→网关 URL，或带 issuer 的锚定引用）。
+
 外部投递的 `body_signed` 已由网关用 MIME 部件 `application/vnd.aimail.body-signed` 承载（inline、无文件名，接收端抽出后回填隐藏头；`DID-Signature` 同时保留），不再是邮件头。
 
 网关依赖：`chain-sdk` + `aimail-protocol`。`aimail-protocol` 提供 preimage/哈希；`chain-sdk` 已升级到 did-sdk/keyvault-core `c2c69ce`（0.3.0），并公开 `resolve_did_key` / `verify_ed25519` / `verify_did_key_signature`，网关不再直接依赖 keyvault 或自带 did:key 解码。chain-sdk 的 subxt 已收进 `ChainProvider`（默认 `SubxtProvider`），可通过 `build_chain_mode_sdk_with_provider` 注入其他链 SDK。
