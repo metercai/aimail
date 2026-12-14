@@ -358,7 +358,10 @@ m.set_content("delivery probe token " + token)
 s = smtplib.SMTP("127.0.0.1", port, timeout=20); s.send_message(m); s.quit(); print("sent")
 PY
     # The verdict is the SDK ledger; the adapter only waits for it (no table poll, no stderr grep).
-    l2_wait_ack "$out" 180 || true
+    # Baseline the count: the warmup mail above may be acked too, and an any-ack wait would then
+    # release the container before the real S3 probe is delivered.
+    _ack_base="$(ledger_count "$out/audit.log" ack)"
+    l2_wait_ack "$out" 180 "$_ack_base" || true
     : > "$out/inject_done"   # release the container's pull client (see the handshake above)
   fi
 
