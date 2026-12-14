@@ -101,6 +101,16 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     # cache hygiene: when a restored `rust/target` carries cargo fingerprints but not the
     # cdylib, cargo says "Finished" and the audit fails reading a file that was never written —
     # a red on a correct wheel (observed in dry-run 46502639123).
+    # A restored target cache can carry fingerprints without the cdylib; cargo then says
+    # "Finished" and maturin fails opening target/maturin/lib_core.so. Force the crate rebuild.
+    subprocess.run(
+        ["cargo", "clean", "-p", "aimail-py"],
+        cwd=REPO / "rust",
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
     proc = subprocess.run(
         [sys.executable, "-m", "maturin", "build", "--compatibility", "off", "--out", str(out)],
         cwd=REPO,
