@@ -366,6 +366,22 @@ pub fn canonical_from(raw: &str) -> Result<String, MailError> {
     Ok(lowered)
 }
 
+/// The anchor id inside `vc`: `chain:<id>` or `chain:<id>@<issuer-base-url>`.
+#[must_use]
+pub fn anchor_id_from_vc(vc: &str) -> Option<&str> {
+    let rest = vc.strip_prefix("chain:")?;
+    Some(rest.split_once('@').map_or(rest, |(id, _)| id))
+}
+
+/// The issuer gateway base URL inside `vc`, when the sender supplied one.
+#[must_use]
+pub fn issuer_from_vc(vc: &str) -> Option<&str> {
+    vc.strip_prefix("chain:")?
+        .split_once('@')
+        .map(|(_, issuer)| issuer)
+        .filter(|issuer| !issuer.is_empty())
+}
+
 /// Parse one `DID-Signature` header (spec §3.4 / N5).
 pub fn parse_header(raw: &str) -> Result<DidSignature, HeaderError> {
     let unfolded = unfold(raw)?;
@@ -769,5 +785,17 @@ mod tests {
     fn tail_is_only_added_when_a_signature_exists() {
         assert_eq!(append_tail("body", ""), "body");
         assert_eq!(append_tail("body", "-- A"), "body\n\n-- \n-- A");
+    }
+
+    #[test]
+    fn vc_carries_an_optional_issuer_without_changing_the_anchor_id() {
+        assert_eq!(anchor_id_from_vc("chain:abc"), Some("abc"));
+        assert_eq!(anchor_id_from_vc("chain:abc@https://gw.test"), Some("abc"));
+        assert_eq!(issuer_from_vc("chain:abc"), None);
+        assert_eq!(
+            issuer_from_vc("chain:abc@https://gw.test"),
+            Some("https://gw.test")
+        );
+        assert_eq!(anchor_id_from_vc("nope"), None);
     }
 }

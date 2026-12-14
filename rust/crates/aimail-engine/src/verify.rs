@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use aimail_protocol::anchor::{check, email_binding_preimage, payload_hash, AnchorState};
+use aimail_protocol::mail::anchor_id_from_vc;
 use aimail_protocol::mail::{
     body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
     ContentProjection, DidSignature, SigningObject, MAX_BODY_SIGNED,
@@ -206,7 +207,7 @@ pub fn verify(
     }
 
     // 10. anchor
-    let Some(anchor_id) = signature.vc.strip_prefix("chain:") else {
+    let Some(anchor_id) = anchor_id_from_vc(&signature.vc) else {
         return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
     };
     if anchor_id.is_empty() {

@@ -65,6 +65,8 @@ pub struct ServiceConfig {
     pub base_url: String,
     /// The address's API key. Empty means "unsigned" (hosts that authenticate some other way).
     pub api_key: String,
+    /// Cross-gateway anchor sources that may be fetched from a `vc` issuer, as exact base URLs.
+    pub anchor_sources: Vec<String>,
     /// `X-Api-Identity` value (the address).
     pub identity: String,
     /// `X-Aimail-Anchor` value, when the binding has an anchor.
@@ -105,6 +107,7 @@ impl ServiceConfig {
         Self {
             base_url: base_url.into(),
             api_key: api_key.into(),
+            anchor_sources: Vec::new(),
             identity: String::new(),
             anchor: String::new(),
             agent_system_id: String::new(),
@@ -2250,6 +2253,14 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
     };
     let mut config = ServiceConfig::new(text_of("base_url"), text_of("api_key"));
     config.identity = text_of("identity");
+    if let Some(sources) = value.get("anchor_sources").and_then(Value::as_array) {
+        config.anchor_sources = sources
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|source| source.trim().trim_end_matches('/').to_string())
+            .filter(|source| !source.is_empty())
+            .collect();
+    }
     config.anchor = text_of("anchor");
     // The AgentSystemId a V2 binding carries: it selects the aggregate pull surface and rides on
     // every leg. Absent means a pre-V2 binding, which keeps the admin endpoints.

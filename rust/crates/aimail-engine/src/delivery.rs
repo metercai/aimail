@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use aimail_protocol::mail::{parse_header, DidSignature};
+use aimail_protocol::mail::{anchor_id_from_vc, issuer_from_vc, parse_header, DidSignature};
 use aimail_store::binding::BindingFile;
 use aimail_transport::http::HttpConfig;
 use aimail_transport::service::{DeliveryVerifier, Envelope, VerifyDrop, VerifyReport};
@@ -21,6 +21,7 @@ pub struct HttpDidVerifier {
     api_key: String,
     identity: String,
     anchor: String,
+    allowed_sources: Vec<String>,
     timeout_ms: u64,
     home: PathBuf,
     system_id: String,
@@ -40,6 +41,7 @@ impl HttpDidVerifier {
             api_key: String::new(),
             identity: String::new(),
             anchor: String::new(),
+            allowed_sources: Vec::new(),
             timeout_ms,
             home: home.into(),
             system_id: system_id.into(),
@@ -58,25 +60,30 @@ impl HttpDidVerifier {
         verifier.api_key = config.api_key.clone();
         verifier.identity = config.identity.clone();
         verifier.anchor = config.anchor.clone();
+        verifier.allowed_sources = config.anchor_sources.clone();
         verifier
     }
 
-    fn anchor(&self, anchor_id: &str) -> AnchorAnswer {
+    fn anchor(&self, base_url: &str, with_auth: bool, anchor_id: &str) -> AnchorAnswer {
         if anchor_id.trim().is_empty() {
             return AnchorAnswer::NotFound;
         }
         let path = format!("/api/v1/did/anchor/{}", anchor_id.trim());
-        let headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.api_key,
-            &self.identity,
-            &self.anchor,
-            "GET",
-            &path,
-            b"",
-        );
+        let headers = if with_auth {
+            aimail_transport::service::signed_headers_for(
+                base_url,
+                &self.api_key,
+                &self.identity,
+                &self.anchor,
+                "GET",
+                &path,
+                b"",
+            )
+        } else {
+            Vec::new()
+        };
         let reply = aimail_transport::blocking::request(
-            HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
+            HttpConfig::new(base_url.to_string()).with_timeout_ms(self.timeout_ms),
             "GET",
             &path,
             None,
@@ -176,6 +183,19 @@ impl DeliveryVerifier for HttpDidVerifier {
             })
             .collect::<Vec<_>>();
 
+        let vc = signature
+            .and_then(|text| parse_header(text).ok())
+            .map(|parsed| parsed.vc)
+            .unwrap_or_default();
+        let (anchor_base, anchor_auth) = issuer_from_vc(&vc)
+            .filter(|issuer| {
+                self.allowed_sources
+                    .iter()
+                    .any(|source| source.trim_end_matches('/') == issuer.trim_end_matches('/'))
+            })
+            .map_or((self.base_url.clone(), true), |issuer| {
+                (issuer.to_string(), false)
+            });
         let anchor_seen = Cell::new("not_called");
         let signature_text = signature.map(str::to_string);
         let body_bytes = body_signed.map(str::to_string);
@@ -195,7 +215,7 @@ impl DeliveryVerifier for HttpDidVerifier {
             now: unix_now(),
         };
         let outcome = verify(&input, &|anchor_id| {
-            let answer = self.anchor(anchor_id);
+            let answer = self.anchor(&anchor_base, anchor_auth, anchor_id);
             anchor_seen.set(match &answer {
                 AnchorAnswer::Found(_) => "found",
                 AnchorAnswer::NotFound => "not_found",
@@ -206,13 +226,7 @@ impl DeliveryVerifier for HttpDidVerifier {
 
         let anchor_id = signature
             .and_then(|text| parse_header(text).ok())
-            .map(|parsed: DidSignature| {
-                parsed
-                    .vc
-                    .strip_prefix("chain:")
-                    .unwrap_or(&parsed.vc)
-                    .to_string()
-            })
+            .and_then(|parsed: DidSignature| anchor_id_from_vc(&parsed.vc).map(str::to_string))
             .unwrap_or_default();
         let verdict = verdict_token(outcome.verdict);
         let reason_text = outcome.reason.map(Reason::as_str).unwrap_or("accept");

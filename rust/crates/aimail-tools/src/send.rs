@@ -698,10 +698,14 @@ pub fn resolve_signing(root: &std::path::Path) -> Result<Option<SigningIdentity>
     else {
         return Ok(None);
     };
-    let vc = if anchor.starts_with("chain:") {
-        anchor
+    let anchor_id = anchor.strip_prefix("chain:").unwrap_or(&anchor);
+    let issuer = binding.gateway_url.trim().trim_end_matches('/');
+    // `vc` is signed; the optional issuer lets a receiver find the anchor on THIS gateway when the
+    // mail crosses gateways. Old `chain:<id>` remains valid for the local proxy.
+    let vc = if issuer.is_empty() {
+        format!("chain:{anchor_id}")
     } else {
-        format!("chain:{anchor}")
+        format!("chain:{anchor_id}@{issuer}")
     };
     Ok(Some(SigningIdentity {
         did,
@@ -2271,7 +2275,7 @@ mod tests {
 
         let resolved = resolve_signing(&space.binding).unwrap().expect("identity");
         assert_eq!(resolved.did, did);
-        assert_eq!(resolved.vc, "chain:anchor-1");
+        assert_eq!(resolved.vc, "chain:anchor-1@https://gw.test");
         cleanup(&space);
     }
 }
