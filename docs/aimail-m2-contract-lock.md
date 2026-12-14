@@ -161,7 +161,7 @@ AimailBind-v1
 
 同网关投递的 `did` 对象已由网关 `to_webhook_payload` 生成（`signature`/`body_signed`/`rcpt_*_raw`/`attachments`/`gateway_time`/`results`，无哈希）。M2.4b 入站顺序：`DeliveryVerifier` 在路由/宿主之前调用纯 `verify`；所有裁决都写 `did verify …`（接受也写 `accept reason=… anchor=…`），`Reject` 额外写 `anchor …`/`did rejected copy …`/`did dropped …`，`Reject` 也 ack（N33），只留 `did/rejected/<message_id>.json`，不进宿主、不进索引。`gateway_time` 必须由网关按 RFC 3339/SQLite 两种 `created_at` 形状解析为 Unix 秒。`ServiceConfig.hold_ms` 可缩短 aggregate long-poll（默认 50s）；Reject 的 e2e 证据是 `did/rejected/<id>.json` + `pending_acked acked=1`。
 
-外部投递已实测两网关链路；但**锚定发现仍是缺口**：`vc="chain:<id>"` 只带 id，收件网关无法仅凭它定位发送方网关的锚定。当前 e2e 通过复制 `did_anchors` 行验证了 MIME 载体与验签，不构成真实跨网关信任。需要后续定义锚定发现（issuer→网关 URL，或带 issuer 的锚定引用）。
+外部投递的锚定发现已落地：SDK 在签名的 `vc` 里写 `chain:<anchor_id>@<gateway_base_url>`（issuer 在签名对象内，不可篡改）；`verify` 只取 anchor id，`HttpDidVerifier` 仅当 issuer 精确命中 `ServiceConfig.anchor_sources`（JSON 数组，默认空）时才去该网关取锚定，否则只用本地代理。网关的 `GET /api/v1/did/anchor/{id}` 改为**公开只读**，跨网关不需要共享 API key。安全边界：`anchor_sources` 是运营方显式信任列表；不配置就没有跨网关发现。
 
 外部投递的 `body_signed` 已由网关用 MIME 部件 `application/vnd.aimail.body-signed` 承载（inline、无文件名，接收端抽出后回填隐藏头；`DID-Signature` 同时保留），不再是邮件头。
 
