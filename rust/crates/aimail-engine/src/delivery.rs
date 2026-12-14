@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use aimail_protocol::mail::{parse_header, DidSignature};
 use aimail_store::binding::BindingFile;
 use aimail_transport::http::HttpConfig;
-use aimail_transport::service::{DeliveryVerifier, Envelope, VerifyDrop};
+use aimail_transport::service::{DeliveryVerifier, Envelope, VerifyDrop, VerifyReport};
 use aimail_types::{AnchorRecord, Reason, Verdict};
 
 use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
@@ -18,6 +18,9 @@ use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 /// HTTP anchor lookup + local rejection copy.
 pub struct HttpDidVerifier {
     base_url: String,
+    api_key: String,
+    identity: String,
+    anchor: String,
     timeout_ms: u64,
     home: PathBuf,
     system_id: String,
@@ -34,6 +37,9 @@ impl HttpDidVerifier {
     ) -> Self {
         Self {
             base_url: base_url.into(),
+            api_key: String::new(),
+            identity: String::new(),
+            anchor: String::new(),
             timeout_ms,
             home: home.into(),
             system_id: system_id.into(),
@@ -43,12 +49,16 @@ impl HttpDidVerifier {
     /// Build from the service's own config (the bindings call this).
     #[must_use]
     pub fn from_service_config(config: &aimail_transport::service::ServiceConfig) -> Self {
-        Self::new(
+        let mut verifier = Self::new(
             config.base_url.clone(),
             1_500,
             config.home.clone().unwrap_or_default(),
             config.system_id.clone(),
-        )
+        );
+        verifier.api_key = config.api_key.clone();
+        verifier.identity = config.identity.clone();
+        verifier.anchor = config.anchor.clone();
+        verifier
     }
 
     fn anchor(&self, anchor_id: &str) -> AnchorAnswer {
@@ -56,12 +66,21 @@ impl HttpDidVerifier {
             return AnchorAnswer::NotFound;
         }
         let path = format!("/api/v1/did/anchor/{}", anchor_id.trim());
+        let headers = aimail_transport::service::signed_headers_for(
+            &self.base_url,
+            &self.api_key,
+            &self.identity,
+            &self.anchor,
+            "GET",
+            &path,
+            b"",
+        );
         let reply = aimail_transport::blocking::request(
             HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
             "GET",
             &path,
             None,
-            &[],
+            &headers,
         );
         match reply.status {
             200 => serde_json::from_value::<AnchorRecord>(serde_json::Value::Object(reply.fields))
@@ -116,8 +135,13 @@ impl HttpDidVerifier {
 }
 
 impl DeliveryVerifier for HttpDidVerifier {
-    fn verify(&self, envelope: &Envelope) -> Option<VerifyDrop> {
-        let did = envelope.payload.get("did")?;
+    fn verify(&self, envelope: &Envelope) -> VerifyReport {
+        let Some(did) = envelope.payload.get("did") else {
+            return VerifyReport {
+                drop: None,
+                audit: vec![format!("did verify {} absent", envelope.message_id)],
+            };
+        };
         let signature = did.get("signature").and_then(|value| value.as_str());
         let body_signed = did.get("body_signed").and_then(|value| value.as_str());
         let from = envelope
@@ -190,27 +214,32 @@ impl DeliveryVerifier for HttpDidVerifier {
                     .to_string()
             })
             .unwrap_or_default();
+        let verdict = verdict_token(outcome.verdict);
+        let reason_text = outcome.reason.map(Reason::as_str).unwrap_or("accept");
+        let mut audit = vec![format!(
+            "did verify {} {} reason={} anchor={}",
+            envelope.message_id,
+            verdict,
+            reason_text,
+            anchor_seen.get()
+        )];
+        if anchor_seen.get() != "not_called" {
+            audit.push(format!("anchor {} {}", anchor_id, anchor_seen.get()));
+        }
         if outcome.verdict != Verdict::Reject {
-            return None;
+            return VerifyReport { drop: None, audit };
         }
         let reason = outcome.reason.unwrap_or(Reason::SignatureInvalid);
         let copy = self.write_rejection(envelope, reason, outcome.verdict);
-        let audit = vec![
-            format!(
-                "did verify {} {} reason={} anchor={}",
-                envelope.message_id,
-                verdict_token(outcome.verdict),
-                reason.as_str(),
-                anchor_seen.get()
-            ),
-            format!("anchor {} {}", anchor_id, anchor_seen.get()),
-            copy,
-        ];
-        Some(VerifyDrop {
-            reason: reason.as_str().to_string(),
-            detail: verdict_token(outcome.verdict).to_string(),
+        audit.push(copy);
+        VerifyReport {
+            drop: Some(VerifyDrop {
+                reason: reason.as_str().to_string(),
+                detail: verdict.to_string(),
+                audit: Vec::new(),
+            }),
             audit,
-        })
+        }
     }
 }
 
@@ -286,11 +315,12 @@ mod tests {
     fn an_invalid_signature_is_dropped_and_copied() {
         let home = std::env::temp_dir().join(format!("aimail-verify-{}", std::process::id()));
         let verifier = HttpDidVerifier::new("http://127.0.0.1:1", 200, &home, "sys1");
-        let drop = verifier
-            .verify(&envelope("DID-Signature: v=1; did=\"did:key:x\"; t=1; s=bad; vc=\"chain:a\"; bh=\"sha256:00\"; rh=\"sha256:00\""))
-            .expect("a bad signature is a drop");
+        let report = verifier.verify(&envelope(
+            "DID-Signature: v=1; did=\"did:key:x\"; t=1; s=bad; vc=\"chain:a\"; bh=\"sha256:00\"; rh=\"sha256:00\"",
+        ));
+        let drop = report.drop.expect("a bad signature is a drop");
         assert_eq!(drop.reason, "body_hash_mismatch");
-        assert!(drop
+        assert!(report
             .audit
             .iter()
             .any(|line| line.starts_with("did rejected copy")));

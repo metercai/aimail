@@ -593,6 +593,8 @@ pub struct ServiceStats {
     pub skipped: u64,
     /// Deliveries the host failed (not acked).
     pub failed: u64,
+    /// Deliveries the verifier rejected (acked, rejection copy only).
+    pub dropped: u64,
     /// Control mail consumed without reaching an agent (pings, pongs).
     pub intercepted: u64,
     /// Rounds the gateway failed (transport errors, not host failures).
@@ -620,12 +622,19 @@ pub struct VerifyDrop {
     pub audit: Vec<String>,
 }
 
+/// The verifier's answer for one delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyReport {
+    /// `Some` means "do not deliver": the mail is acked and only the rejection copy remains.
+    pub drop: Option<VerifyDrop>,
+    /// Audit lines for every verdict (`did verify …`, `anchor …`), accepted or rejected.
+    pub audit: Vec<String>,
+}
+
 /// Inbound trust verdict hook (the pure verdict lives in `aimail-engine`).
-///
-/// A `Some` means "do not deliver": the mail is acked and only the rejection copy remains.
 pub trait DeliveryVerifier: Send + Sync {
     /// Judge one preprocessed envelope.
-    fn verify(&self, envelope: &Envelope) -> Option<VerifyDrop>;
+    fn verify(&self, envelope: &Envelope) -> VerifyReport;
 }
 
 pub struct PullService<L: Link> {
@@ -813,11 +822,13 @@ impl<L: Link> PullService<L> {
                     return Step::Idle(1);
                 }
                 if let Some(verifier) = &self.verifier {
-                    if let Some(drop) = verifier.verify(&envelope) {
+                    let report = verifier.verify(&envelope);
+                    self.lines.extend(report.audit);
+                    if let Some(drop) = report.drop {
                         // N33: a rejected mail is still landed (acked); only the audit copy and
                         // the ledger retain it.
                         self.landed.push(delivery.handle());
-                        self.lines.extend(drop.audit);
+                        self.stats.dropped = self.stats.dropped.saturating_add(1);
                         self.lines.push(format!(
                             "did dropped {} reason={} detail={}",
                             envelope.message_id, drop.reason, drop.detail
@@ -1068,6 +1079,7 @@ impl<L: Link> PullService<L> {
             "acked": stats.acked,
             "skipped": stats.skipped,
             "failed": stats.failed,
+            "dropped": stats.dropped,
             "intercepted": stats.intercepted,
             "round_errors": stats.round_errors,
         })

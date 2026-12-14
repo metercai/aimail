@@ -1271,6 +1271,14 @@ impl PullService {
         fed.ok_or_else(|| pyo3::exceptions::PyRuntimeError::new_err("the service lock is poisoned"))
     }
 
+    /// Drain the audit/ledger lines written since the last call.
+    fn drain_ledger(&self) -> Vec<String> {
+        let Ok(mut state) = self.lock() else {
+            return Vec::new();
+        };
+        state.service.drain_ledger()
+    }
+
     /// Stop at the next safe point.
     fn stop(&self) {
         if let Ok(mut state) = self.inner.lock() {
@@ -1289,6 +1297,7 @@ impl PullService {
             "acked": stats.acked,
             "skipped": stats.skipped,
             "failed": stats.failed,
+            "dropped": stats.dropped,
             "intercepted": stats.intercepted,
             "round_errors": stats.round_errors,
         })

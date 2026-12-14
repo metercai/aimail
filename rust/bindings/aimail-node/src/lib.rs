@@ -1128,6 +1128,12 @@ impl PullService {
             .map_err(napi::Error::from_reason)
     }
 
+    /// Drain the audit/ledger lines written since the last call.
+    #[napi]
+    pub fn drain_ledger(&mut self) -> Vec<String> {
+        self.inner.drain_ledger()
+    }
+
     /// Stop at the next safe point.
     #[napi]
     pub fn stop(&mut self) {
