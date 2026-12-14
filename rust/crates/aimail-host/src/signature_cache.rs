@@ -71,8 +71,18 @@ mod tests {
 
     use super::*;
 
+    /// The cache is process-global; these tests must not clear/store it in parallel.
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn guard() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn states_are_unfetched_fetched_empty_and_fetched_value() {
+        let _guard = guard();
         clear();
         assert_eq!(get("A@Test.Local"), SignatureState::Unfetched);
         store("a@test.local", Some(String::new()));
@@ -88,6 +98,7 @@ mod tests {
 
     #[test]
     fn addresses_are_independent() {
+        let _guard = guard();
         clear();
         store("a@test.local", Some("A".into()));
         assert_eq!(get("b@test.local"), SignatureState::Unfetched);
