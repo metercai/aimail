@@ -375,7 +375,7 @@ PY
     # s9_go/s9_done (see the S9 block in the container body). Before this handshake the entrypoint
     # had already exited at journey_end, so the injected mail had no puller at all.
     rm -f "$out/s9_done"; : > "$out/s9_go"
-    SLOT_SETTLE_S="${SLOT_SETTLE_S:-20}" slot_check "$out" "$addr" "$((GW_SMTP + 1))"
+    slot_check "$out" "$addr" "$((GW_SMTP + 1))"
     : > "$out/s9_done"
     ;;
   esac
