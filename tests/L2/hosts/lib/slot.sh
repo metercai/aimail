@@ -47,6 +47,9 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
       --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
     return 0
   fi
+  # Hosts whose agent runner is still busy with the warmup/S3 turn can answer 503 admission
+  # timeout; they opt into a settle window. 0 = old behaviour.
+  sleep "${SLOT_SETTLE_S:-0}"
   local acked_before acked_after=0 acked_mid=0 inbound_before inbound_after inbound_mid=0
   # Contract C15/§8: the host is client #1 and holds the single slot for (AgentSystemId, Gateway).
   # A second client with the SAME key but a DIFFERENT client id must be refused 409 and must not
