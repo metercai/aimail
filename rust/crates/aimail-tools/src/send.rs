@@ -262,6 +262,17 @@ pub fn verdict(status: i64, body: &Value, attempt: u8, max_attempts: u8) -> Verd
     Verdict::Retry(u64::from(2u32.pow(u32::from(attempt.max(1) - 1)).min(8)))
 }
 
+/// One uploaded attachment, in the shape the gateway's `AttachmentRef` expects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadedAttachment {
+    /// Upload id.
+    pub id: String,
+    /// Original file name (the MIME part name and the extension source).
+    pub filename: String,
+    /// MIME type recorded with the upload.
+    pub content_type: String,
+}
+
 /// The `/api/v1/send` body.
 #[derive(Debug, Clone)]
 pub struct Envelope<'a> {
@@ -281,8 +292,8 @@ pub struct Envelope<'a> {
     pub in_reply_to: Option<&'a str>,
     /// `References`, when this is a reply.
     pub references: Option<&'a str>,
-    /// Attachment ids, already uploaded.
-    pub attachments: &'a [String],
+    /// Uploaded attachments (id + name + type).
+    pub attachments: &'a [UploadedAttachment],
     /// The host's identity for `X-AIMail-Agent`.
     pub agent_header: &'a str,
 }
@@ -310,7 +321,13 @@ impl Envelope<'_> {
             let ids: Vec<Value> = self
                 .attachments
                 .iter()
-                .map(|id| serde_json::json!({ "id": id }))
+                .map(|item| {
+                    serde_json::json!({
+                        "attachment_id": item.id,
+                        "filename": item.filename,
+                        "content_type": item.content_type,
+                    })
+                })
                 .collect();
             payload.insert("attachments".to_string(), Value::Array(ids));
         }
@@ -819,7 +836,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         });
     }
 
-    let mut uploaded: Vec<String> = Vec::new();
+    let mut uploaded: Vec<UploadedAttachment> = Vec::new();
     let mut attachment_digests: Vec<aimail_protocol::mail::AttachmentDigest> = Vec::new();
     let mut attachment_errors: Vec<String> = Vec::new();
     for path in &resolved {
@@ -841,7 +858,11 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         if reply.status == 201 {
             match uploaded_id(&reply.body) {
                 Some(id) => {
-                    uploaded.push(id);
+                    uploaded.push(UploadedAttachment {
+                        id,
+                        filename: name.clone(),
+                        content_type: "application/octet-stream".to_string(),
+                    });
                     attachment_digests.push(aimail_protocol::mail::AttachmentDigest::from_bytes(
                         &name, &content,
                     ));
@@ -1058,7 +1079,7 @@ struct Snapshot<'a> {
     message_id: &'a str,
     from: &'a str,
     resolved: &'a [String],
-    uploaded: &'a [String],
+    uploaded: &'a [UploadedAttachment],
     in_reply_to: &'a str,
     references: &'a str,
 }
@@ -1087,7 +1108,7 @@ fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
     let attachment_ids: Vec<Value> = snapshot
         .uploaded
         .iter()
-        .map(|id| serde_json::json!({ "id": id }))
+        .map(|item| serde_json::json!({ "id": item.id }))
         .collect();
     let to_list = address_list(req.to);
     let cc = cc_list(req.cc).unwrap_or_default();
@@ -1596,7 +1617,11 @@ mod tests {
     fn the_payload_carries_only_what_the_gateway_should_see() {
         let to = json!(["a@x", "b@x"]);
         let cc = json!("c@x, d@x");
-        let ids = vec!["att-1".to_string()];
+        let ids = vec![UploadedAttachment {
+            id: "att-1".to_string(),
+            filename: "a.txt".to_string(),
+            content_type: "text/plain".to_string(),
+        }];
         let payload = Envelope {
             to: &to,
             cc: &cc,
@@ -1615,7 +1640,14 @@ mod tests {
         assert_eq!(payload["subject"], json!("hi"));
         assert_eq!(payload["sender"], json!("agent@x"));
         assert_eq!(payload["cc"], json!(["c@x", "d@x"]));
-        assert_eq!(payload["attachments"], json!([{"id": "att-1"}]));
+        assert_eq!(
+            payload["attachments"],
+            json!([{
+                "attachment_id": "att-1",
+                "filename": "a.txt",
+                "content_type": "text/plain",
+            }])
+        );
         assert_eq!(
             payload["headers"],
             json!({
@@ -1835,7 +1867,14 @@ mod tests {
         assert_eq!(posts[0].0, UPLOAD_PATH);
         assert!(posts[0].1.starts_with("multipart/form-data; boundary="));
         let sent = posts.last().expect("send").2.clone();
-        assert_eq!(sent["attachments"], json!([{"id": "att-1"}]));
+        assert_eq!(
+            sent["attachments"],
+            json!([{
+                "attachment_id": "att-1",
+                "filename": "report.txt",
+                "content_type": "application/octet-stream",
+            }])
+        );
         assert_eq!(sent["to"], json!("a@x,b@x"));
         drop(posts);
 
@@ -1985,7 +2024,11 @@ mod tests {
         let sent = script.posts.borrow().last().expect("send").2.clone();
         assert_eq!(
             sent["attachments"],
-            json!([{"id": "att-1"}]),
+            json!([{
+                "attachment_id": "att-1",
+                "filename": "good.txt",
+                "content_type": "application/octet-stream",
+            }]),
             "the one that worked"
         );
         cleanup(&space);
