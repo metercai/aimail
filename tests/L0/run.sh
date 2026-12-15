@@ -255,7 +255,7 @@ for f in $(find test packages -type f -name '*.test.ts' | sort); do
   if ! ./node_modules/.bin/vitest run "$f" --reporter=dot >/tmp/aimail-vitest-$$.log 2>&1; then
     ts_fail=$((ts_fail + 1))
     echo "  ✗ tssdk test file failed: $f"
-    tail -8 /tmp/aimail-vitest-$$.log
+    tail -80 /tmp/aimail-vitest-$$.log
   fi
 done
 [ "$ts_fail" -eq 0 ] || { echo "[L0] FAIL: $ts_fail tssdk test file(s) failed"; exit 1; }

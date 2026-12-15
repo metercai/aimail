@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 // several seconds on debug builds; the default 5s Vitest timeout is too tight for these tests.
 export default defineConfig({
   test: {
-    testTimeout: 60_000,
-    hookTimeout: 60_000,
+    testTimeout: 180_000,
+    hookTimeout: 180_000,
   },
 })

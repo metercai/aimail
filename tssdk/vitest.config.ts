@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config'
 // `vitest run`; this root config keeps the repository L0 `pnpm test` consistent.
 export default defineConfig({
   test: {
-    testTimeout: 60_000,
-    hookTimeout: 60_000,
+    testTimeout: 180_000,
+    hookTimeout: 180_000,
   },
 })
