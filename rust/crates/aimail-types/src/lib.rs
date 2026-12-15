@@ -496,11 +496,11 @@ impl DeliverOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum VerdictPolicy {
     /// Compute nothing, deliver everything.
-    #[default]
     Off,
     /// Compute and record, never reject.
     Record,
-    /// Compute and refuse where the verdict says so.
+    /// Compute and refuse where the verdict says so (M3 default).
+    #[default]
     Enforce,
 }
 
@@ -568,6 +568,30 @@ pub struct AnchorRecord {
     /// Unknown fields survive (rule F2).
     #[serde(flatten)]
     pub extra: JsonMap,
+}
+
+/// G8 chain-owner attestation proof for one anchor read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorProof {
+    /// Proof format version (currently 1).
+    pub version: u8,
+    /// Fresh base64url nonce supplied by the SDK.
+    pub nonce: String,
+    /// Unix seconds when the proof was produced.
+    pub attested_at: u64,
+    /// Attestation signer DID (`did:key`).
+    pub signer: String,
+    /// Lowercase hex Ed25519 signature.
+    pub signature: String,
+}
+
+/// G8 attested anchor response; `anchor_json` is the exact chain-owner anchor bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttestedAnchor {
+    /// Exact UTF-8 anchor JSON.
+    pub anchor_json: String,
+    /// Chain-owner proof over nonce/attested_at/anchor_json.
+    pub proof: AnchorProof,
 }
 
 /// One KEM slot of a `sealed-v1` envelope (M1 F14).
@@ -923,7 +947,7 @@ mod tests {
     /// difference between "the switch exists" and "the switch is off".
     #[test]
     fn the_verdict_policy_defaults_to_off_and_round_trips() {
-        assert_eq!(VerdictPolicy::default(), VerdictPolicy::Off);
+        assert_eq!(VerdictPolicy::default(), VerdictPolicy::Enforce);
         for (policy, wire) in [
             (VerdictPolicy::Off, "\"off\""),
             (VerdictPolicy::Record, "\"record\""),

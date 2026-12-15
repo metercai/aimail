@@ -1,14 +1,12 @@
-//! The file-backed `Keystore` port (M2.2).
+//! The file-backed address `Keystore` (M2.2).
 //!
 //! The bytes live under the frozen layout the store already owns — `did/keys/<keyid>/seed` +
 //! `meta.json`, `did/keys/primary.json` — and the cryptography is the upstream did-sdk
-//! `keyvault-core` primitives (D-6). That split is deliberate: the key *material* rules
-//! (Ed25519, `did:key`, deterministic signing) are upstream, the *placement* rules (one address
-//! leaf, `0600`/`0700`, rotation never overwrites) are this crate's frozen surface.
+//! primitives. The placement rules (one address leaf, `0600`/`0700`, rotation never overwrites)
+//! remain this crate's frozen surface.
 //!
-//! M2.2 does not sign any mail: [`FileKeystore`] is exercised by tests and by `did status`-style
-//! callers only until M2.3 wires the send path. Keeping that boundary is what makes the "no M1
-//! byte change" claim checkable.
+//! User-visible signing (send and activation) goes through did-sdk's `sign_with_did` via the
+//! address `AimailDid`; [`FileKeystore`] owns key material and layout.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,9 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use aimail_host::{HostError, Keystore};
 use aimail_types::{Binding, KeyPurpose, KeyRef, PublicKey};
-use keyvault_core::crypto::ed25519::sign_with_seed;
-use keyvault_core::crypto::ed25519_dalek::SigningKey;
-use keyvault_core::crypto::encode_did_key;
+use did_sdk::crypto::ed25519::sign_with_seed;
+use did_sdk::crypto::encode_did_key;
 use sha2::{Digest, Sha256};
 
 use crate::{KeyMeta, Store, StoreError};
@@ -136,14 +133,14 @@ impl FileKeystore {
 
     fn public_bytes(&self, key: &KeyRef) -> Result<[u8; 32], HostError> {
         let seed = self.read_seed(key)?;
-        Ok(SigningKey::from_bytes(&seed).verifying_key().to_bytes())
+        Ok(did_sdk::crypto::ed25519::public_key_from_seed(&seed))
     }
 }
 
 impl FileKeystore {
     fn generate_at(&self, purpose: KeyPurpose, now: i64) -> Result<KeyRef, HostError> {
         let seed = random_seed()?;
-        let public = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
         let key = KeyRef::new(format!(
             "{}-{}",
             purpose_tag(purpose),
@@ -234,29 +231,74 @@ pub fn pending_root(home: &Path, email: &str) -> PathBuf {
     home.join("pending").join(safe_component(email))
 }
 
-/// Create (or reuse) the pending mail identity and return its `did:key`.
-pub fn pending_identity(home: &Path, email: &str, now: i64) -> Result<(String, String), HostError> {
+/// Create (or reuse) a pending identity of one purpose and return `(did, key_ref)`.
+pub fn pending_identity_for(
+    home: &Path,
+    email: &str,
+    purpose: KeyPurpose,
+    now: i64,
+) -> Result<(String, String), HostError> {
     let root = pending_root(home, email);
     create_private_dir(&root)?;
     let keystore = FileKeystore::new(&root);
-    let (key, did) = keystore.ensure_mail_identity(now)?;
+    let key = match purpose {
+        KeyPurpose::MailSigning => keystore.ensure_mail_identity(now)?.0,
+        KeyPurpose::ApiAccess | KeyPurpose::KeyEncryption => {
+            if let Some(key) = keystore
+                .store()
+                .primary(KeyPurpose::ApiAccess)
+                .map_err(host_error)?
+            {
+                if keystore.store().read_seed(&key).map_err(host_error)?.is_some() {
+                    key
+                } else {
+                    keystore.generate_at(KeyPurpose::ApiAccess, now)?
+                }
+            } else {
+                keystore.generate_at(KeyPurpose::ApiAccess, now)?
+            }
+        }
+    };
+    let did = keystore.key_did(&key)?;
     Ok((did, key.0))
 }
 
-/// Sign the `AimailBind-v1` preimage with the pending key; base64url(no padding).
-pub fn pending_sign(home: &Path, email: &str, code: &str, ts: i64) -> Result<String, HostError> {
+/// Create (or reuse) the pending mail identity and return its `did:key`.
+pub fn pending_identity(home: &Path, email: &str, now: i64) -> Result<(String, String), HostError> {
+    pending_identity_for(home, email, KeyPurpose::MailSigning, now)
+}
+
+/// Sign the `AimailBind-v1` preimage with a pending key of one purpose; base64url(no padding).
+pub fn pending_sign_for(
+    home: &Path,
+    email: &str,
+    code: &str,
+    ts: i64,
+    purpose: KeyPurpose,
+) -> Result<String, HostError> {
     let root = pending_root(home, email);
     let keystore = FileKeystore::new(&root);
     let key = keystore
         .store()
-        .primary(KeyPurpose::MailSigning)
+        .primary(purpose)
         .map_err(host_error)?
-        .ok_or_else(|| HostError::refused("no pending mail key"))?;
+        .ok_or_else(|| HostError::refused("no pending key for purpose"))?;
     let did = keystore.key_did(&key)?;
     let preimage = aimail_protocol::mail::bind_proof_preimage(code, email, ts, &did)
         .map_err(|error| HostError::failed(error.to_string()))?;
-    let signature = keystore.sign_for(KeyPurpose::MailSigning, &key, &preimage)?;
+    let signer = crate::keyvault::AimailDid::for_address(
+        &root,
+        &did,
+        &key,
+        Some(format!("pending-{}", purpose_tag(purpose))),
+    )?;
+    let signature = signer.sign(&preimage, "activation", "AIMail bind proof", None)?;
     Ok(aimail_protocol::mail::base64url_encode(&signature))
+}
+
+/// Sign the `AimailBind-v1` preimage with the pending mail key; base64url(no padding).
+pub fn pending_sign(home: &Path, email: &str, code: &str, ts: i64) -> Result<String, HostError> {
+    pending_sign_for(home, email, code, ts, KeyPurpose::MailSigning)
 }
 
 /// Move the pending key into the final address leaf (never overwriting an existing identity).
@@ -392,7 +434,7 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
-    use keyvault_core::crypto::decode_did_key_pubkey;
+    use did_sdk::crypto::decode_did_key_pubkey;
     use serde_json::json;
 
     fn temp_root(tag: &str) -> PathBuf {
@@ -462,7 +504,7 @@ mod tests {
         let key = ks.generate(KeyPurpose::MailSigning).expect("generate");
         let public = ks.public(&key).expect("public");
         let signature = ks.sign(&key, b"hello").expect("sign");
-        assert!(keyvault_core::crypto::ed25519::verify(
+        assert!(did_sdk::crypto::ed25519::verify(
             &public.bytes.as_slice().try_into().unwrap(),
             b"hello",
             &signature
@@ -566,12 +608,12 @@ mod tests {
         let binding = temp_root("pending-binding");
         let (did, _key) = pending_identity(&home, "Alice@Test.Local", 1).unwrap();
         let proof = pending_sign(&home, "alice@test.local", "code", 7).unwrap();
-        let public = keyvault_core::crypto::decode_did_key_pubkey(&did).unwrap();
+        let public = did_sdk::crypto::decode_did_key_pubkey(&did).unwrap();
         let preimage =
             aimail_protocol::mail::bind_proof_preimage("code", "alice@test.local", 7, &did)
                 .unwrap();
         let signature = aimail_protocol::mail::base64url_decode(&proof).unwrap();
-        assert!(keyvault_core::crypto::ed25519::verify(
+        assert!(did_sdk::crypto::ed25519::verify(
             &public, &preimage, &signature
         ));
         assert!(pending_root(&home, "alice@test.local").is_dir());

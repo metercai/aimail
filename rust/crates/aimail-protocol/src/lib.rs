@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anchor;
+pub mod httpsig;
 pub mod mail;
 
 use sha2::{Digest, Sha256};

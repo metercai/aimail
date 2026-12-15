@@ -32,23 +32,26 @@
 | `G1` / `G2` / `G3` | 端到端可信 / 端到端私密 / 身份不可替代 | "三层增强""三特性" |
 | `M1`–`M4` | 四个里程碑（总纲 §8） | `P0–P9`、`K0–K7`、`S0–S9`、`H0–H4` |
 | `L0`–`L3` | 四层归属（总纲 §4.1） | "邮件层/锚点层/接线层"（仅在解释历史时提） |
-| `L0`–`L3`（密级）会与层号冲突 ⇒ 密级一律写 **`C0` 明文 / `C1` / `C2` / `C3`** | 机密性四级（§6.2） | `L0/L1/L2/L3` 表示密级 |
+| 密级（四级） | 机密性四级（§6.2）：**`plain` / `restricted` / `confidential` / `secret`** | `L0/L1/L2/L3`、`C0–C3` |
 | `A1`–`A5` | 总纲的五条原理 | "公理一/二" |
 | `N1`–`N28` | 本文不变量（§9） | — |
 
-> 密级改名说明：旧文档用 `L1/L2/L3` 表示密级，与四层归属的 `L0–L3` 撞名。本文统一为 **`C0`–`C3`**
-> （C = confidentiality）。总纲与 M3 同步改用 `C0`–`C3`。
+> 密级改名说明：旧文档用 `L1/L2/L3` 表示密级，与四层归属的 `L0–L3` 撞名；M2/M3 一度改用
+> `C0–C3`（C = confidentiality），但名称过写实、无等级阶梯。v7 统一为
+> **`plain` / `restricted` / `confidential` / `secret`**（等级递增），总纲与 M3 同步。
 
-### 0.3 与上游 did-sdk 的关系（实测 v0.2.1，已裁决）
+### 0.3 与上游 did-sdk 的关系（当前 v0.3.0；v0.2.1 为历史对照）
 
 **裁决（owner 2026-12-01）**：did-sdk 不承接邮件层字节，且**必须退出邮件层**——删除它已经实现过的另一套
 （`DID-Signature-v1.` JSON 头、六字段无尾随 `\n` 的对象、无 `Content-v1`），只保留通用原语
 （Ed25519 / `did:key` / VC / VP / keystore）。这是 M1 的**前置步 M1.0'**，判据见 M1 §4.2（代码文件里 `DID-Signature-v1.` 与 `did_signature` **0 命中**，
 只在文档的历史说明里出现）。上游已按此执行（2026-12-01，did-sdk `main`：17 文件 +4/−459）。
 
-下表保留为**历史依据**（差异在哪、为什么不能沿用），不再是"待对齐"清单——那套字节将被删除，不是被改写。
+**v0.3.0（commit `c2c69ce`）已删除邮件层**：`did_signature`/`DID-Signature-v1.` 在代码中 0 命中，
+但仍无 v0.3.0 tag；AIMail M3 钉该 commit。下表保留为 **v0.2.1 的历史依据**（差异在哪、为什么
+不能沿用），不再是"待对齐"清单。
 
-| 项 | did-sdk v0.2.1 现状 | 本文要求 |
+| 项 | did-sdk v0.2.1 历史现状 | 本文要求 |
 |---|---|---|
 | `DID-Signature` 头 | `DID-Signature-v1.<base64url(JSON)>` | 参数化头 `v=1; did=…; t=…; s=…; vc=…; bh=…; rh=…`（§3.4） |
 | 签名对象 | 末行**无** `\n` | 七行**每行含末行都尾随** `\n`（N1） |
@@ -61,7 +64,7 @@
 |---|---|---|
 | 1 | 邮件层字节归**本仓 `aimail-protocol`**，不归 did-sdk；did-sdk 侧删掉它自己的邮件面 | 协议版本不被 did-sdk semver 绑架；同一对象不留两份实现（A3）；上游不必知道邮件信封（N21 要求收件方自行重建 payload） |
 | 2 | 锚点层收敛为 `aimail-protocol::anchor` | 收件方 SDK 要重建 `payload_hash`，第二份实现会违反 N21 |
-| 3 | 密级编号由 `L0–L3` 改为 `C0–C3` | 与四层归属 `L0–L3` 解耦（§0.2） |
+| 3 | 密级由 `L0–L3` / `C0–C3` 改为 `plain`/`restricted`/`confidential`/`secret` | 与四层归属 `L0–L3` 解耦，并表达等级阶梯（§0.2） |
 | 4 | 不实现指令类邮件的 `aud`/`nonce` | 属产品层，不在协议层扩字段（§12） |
 | 5 | `DeliverOutcome` 保持三态 | 降级走 `Delivered` + 标记，不引入第四态（§5.5） |
 
@@ -336,7 +339,7 @@ payload_hash = "blake2b:" + BLAKE2b-256( "KeyEncryption-v1\n{did}\n{email}\n{iss
 
 理由具体：若用 `submitter_id`，同一条绑定在"自提交"与"代理提交"两条路径上哈希会跳变 ⇒ 续期后所有
 已发出的 VC 的 `anchor_id → payload_hash` 全部失配。推论：**先查锚定、再重建哈希**；发行方轮换
-`controller_did` 不影响旧锚定（记录冻结创建时的值）。
+`controller_did` 不影响已创建的锚定（记录冻结创建时的值）。
 
 ### 4.6 生命周期
 
@@ -400,16 +403,16 @@ payload_hash = "blake2b:" + BLAKE2b-256( "KeyEncryption-v1\n{did}\n{email}\n{iss
 
 `not_verifiable` 永不等于 `verified`（N11）。
 
-### 5.4 入口模式 a / b / c（网关侧）
+### 5.4 入口模式 transparent / verified / trusted（网关侧）
 
-| | **a 透明转发** | **b 只验地址**（默认） | **c 地址 + 完整性** |
+| | **transparent 透明转发** | **verified 只验地址**（默认） | **trusted 地址 + 完整性** |
 |---|---|---|---|
-| 网关做什么 | 完全不验：不解析、不查锚定、不写结论 | R12–R18 的地址维度 | b ＋ 用**同一份**规范复算外签（不解密） |
-| 网关写什么 | 不写 `DID-Auth-Results` | `address=…`、`integrity=delegated` | 同上，`integrity=pass|fail`（标注来源） |
+| 网关做什么 | 完全不验：不解析、不查锚定、不写结论 | R12–R18 的地址维度 | verified ＋ 用**同一份**规范复算外签（不解密） |
+| 网关写什么 | 不写 `DID-Auth-Results` | `address=…`、`integrity=delegated` | 同上，`integrity=pass\|fail`（标注来源） |
 | 入口能拒收吗 | 否 | 仅"锚定失败 + 归因通过" | 同上 ＋ 可选"完整性失败且归因通过"（`enforce`） |
 | 对下游要求 | **必须自验身份**（自查锚定）＋ 自算完整性 | 自算完整性即可 | 无需自算也能用结论，但**能自算仍必须自算**（N24） |
 
-三条边界：①`a` 不是"更安全"是"更省"（选它必须在启动日志与指标里告警）；②`c` 不违反"一份实现"（同一份规范执行两次）；
+三条边界：①`transparent` 不是"更安全"是"更省"（选它必须在启动日志与指标里告警）；②`trusted` 不违反"一份实现"（同一份规范执行两次）；
 ③任何模式下结论**都不是担保**，SDK 必须自算。
 
 ### 5.5 与"落地/ack"的关系
@@ -441,14 +444,14 @@ payload_hash = "blake2b:" + BLAKE2b-256( "KeyEncryption-v1\n{did}\n{email}\n{iss
 |---|---|
 | 解封后无来源背书 | 只证明"这段密文是某人发的"，证明不了"明文是他写的"——任何持密文者可解封后用自己的密钥重封再签 |
 
-### 6.2 机密性四级（`C0`–`C3`，由发件人选择）
+### 6.2 机密性四级（`plain`–`secret`，由发件人选择）
 
 | 级 | 形态 | 强度 | 体积代价 |
 |---|---|---|---|
-| **`C0` 明文（默认）** | 只签名 | 无机密性（只有真实性与完整性） | 0 |
-| **`C1` 共享内容密钥** | 1 份密文 + 每收件人 1 个 KEM 槽 | 抗服务商；**收件人之间可对照正文** | +约 350 B/收件人 |
-| **`C2` 逐收件人独立内容密钥** | 正文逐人独立密文；附件仍共享 | 正文逐人隔离 | 正文 ×收件人数 |
-| **`C3` 逐人独立 + 附件独立** | 正文与每个附件都逐人独立 | 正文与附件全部逐人隔离 | （正文+附件）×收件人数 |
+| **`plain` 明文（默认）** | 只签名 | 无机密性（只有真实性与完整性） | 0 |
+| **`restricted` 共享内容密钥** | 1 份密文 + 每收件人 1 个 KEM 槽 | 抗服务商；**收件人之间可对照正文** | +约 350 B/收件人 |
+| **`confidential` 逐收件人独立内容密钥** | 正文逐人独立密文；附件仍共享 | 正文逐人隔离 | 正文 ×收件人数 |
+| **`secret` 逐人独立 + 附件独立** | 正文与每个附件都逐人独立 | 正文与附件全部逐人隔离 | （正文+附件）×收件人数 |
 
 四级都不提供**前向保密**（静态 X25519）；`kem` 槽位可日后换棘轮，本期不承诺。
 不变式：**无自己的槽 ⇒ 不得读到明文**（N28）。
@@ -578,23 +581,16 @@ Authorization: AIMail-DID v=1; did="did:key:z6Mk…"; addr="alice@example.com"; 
 
 见 §2.4：**锚定到期不关 API**；显式撤销绑定才关。两条授权线互不影响。
 
-### 7.6 双轨与退役（阶段见 M3/M4）
+### 7.6 M3 鉴权（全新安装）
 
-```text
-每地址 auth_scheme = hmac | did，切换需四条同时成立：
-  ① binding.did_api 存在且本地自检通过
-  ② 网关能力位 did_auth = true
-  ③ SDK capabilities() 含 did-http-auth
-  ④ 该地址至少一次成功完成 "DID 拉取 + ack + 发信" 全链
-退役：切换后 30 天 0 次 HMAC ⇒ legacy-retirable ⇒ 按产品版本 N + 契约截止日拒绝 HMAC（401 auth_scheme_retired）
-```
+M3 用户/agent 请求只使用 DID 鉴权；**没有 HMAC 双轨、`auth_scheme` 切换或退役阶段**。
+M1/M2 的共享秘密、旧 key 和旧客户端不进入 M3。
 
 ### 7.7 算力与可选项（实测参考）
 
 | 项 | 数值 |
 |---|---|
 | Ed25519 验签 | 128 µs（Python+OpenSSL 实测；Rust 预期 50–70 µs） |
-| HMAC-SHA256（现方案） | 1.8 µs |
 | 每请求增量 | 约 +126 µs ⇒ 100 rps 占单核约 1.3% |
 | 负载分布 | 收信走 SSE，鉴权落在**建连**与 pending/ack，不按信计费 |
 | 可选 | 挑战换 15 分钟会话令牌（仍是 DID 派生物；库里无共享秘密） |
@@ -617,7 +613,7 @@ Authorization: AIMail-DID v=1; did="did:key:z6Mk…"; addr="alice@example.com"; 
 | 不可验 | `not_verifiable` | 收件 | degrade（≠ verified） |
 | 发送侧 | `did_unavailable` / `did_rcpt_filtered` / `domain_control_required` | 发送 | 发送失败 |
 | 密封 | `sealed_unsupported` / `kem_no_slot` / `kem_no_key` / `downgrade` | 收/发 | §6.7 |
-| HTTP 认证 | `did_unbound` / `timestamp_out_of_window` / `replay_detected` / `signature_invalid` / `not_the_did_owner` / `auth_scheme_retired` | 网关 | 401/403/409 |
+| HTTP 认证 | `did_unbound` / `timestamp_out_of_window` / `replay_detected` / `signature_invalid` / `not_the_did_owner` | 网关 | 401/403/409 |
 
 ---
 
@@ -678,7 +674,7 @@ Authorization: AIMail-DID v=1; did="did:key:z6Mk…"; addr="alice@example.com"; 
 | **N32** | 能力位缺失或为 false ⇒ 显式报 `*_unsupported`，**不得静默走替代路径**；四前端对同一能力位必须给出一致结论 |
 | **N33** | 拒收（`Refused`）与落地式丢弃（`Dropped`）必须先落审计副本再 ack（A4）；用"不 ack"表达拒收属于缺陷 |
 | **N23** | 锚定查询有负缓存、限流与硬超时；超时按 `chain_unavailable` 放行 |
-| **N24** | `integrity=pass` 只能由 mode c 且由 MTA 计算得出并标注来源；任何模式下 SDK 都必须自算 |
+| **N24** | `integrity=pass` 只能由 trusted 且由 MTA 计算得出并标注来源；任何模式下 SDK 都必须自算 |
 | **N25** | 多收件人共享同一份签名对象：不得假定"逐副本不同签名"；需逐人不同内容时必须发多封 |
 
 ---

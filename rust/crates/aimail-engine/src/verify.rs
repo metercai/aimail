@@ -17,6 +17,7 @@ use aimail_protocol::mail::{
     body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
     ContentProjection, DidSignature, SigningObject, MAX_BODY_SIGNED,
 };
+use aimail_transport::{EntryClaim, IntegrityClaim, parse_entry_results};
 use aimail_types::{AnchorRecord, Reason, Verdict};
 
 /// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
@@ -61,6 +62,8 @@ pub struct VerifyInput<'a> {
     pub gateway_time: Option<i64>,
     /// The verifier's clock, used for anchor lifecycle only.
     pub now: i64,
+    /// Gateway `DID-Auth-Results` header value, if the gateway carried one.
+    pub gateway_results: Option<&'a str>,
 }
 
 /// The intermediate values the evidence line must be able to reproduce.
@@ -82,6 +85,12 @@ pub struct VerifyFacts {
     pub anchor_id: Option<String>,
     /// How many attachments the projection committed to.
     pub attachment_count: usize,
+    /// Gateway's address-dimension claim, when the results header parsed.
+    pub gateway_address: Option<EntryClaim>,
+    /// Gateway's integrity claim, recorded but never authoritative.
+    pub gateway_integrity: Option<IntegrityClaim>,
+    /// Whether the gateway address claim conflicts with the local selfcheck.
+    pub address_conflict: bool,
 }
 
 /// The verdict plus the facts that justify it.
@@ -109,9 +118,31 @@ impl VerifyOutcome {
     }
 }
 
-/// Judge one delivery. `anchor_lookup` is called at most once, only after every local check passed.
+/// Judge one delivery and cross-check any gateway results.
+///
+/// The gateway's `address` claim can disagree with the local selfcheck; the local verdict always
+/// wins and the disagreement is recorded in `facts`. The gateway's `integrity` claim is recorded
+/// only and is never authoritative.
 #[must_use]
 pub fn verify(
+    input: &VerifyInput<'_>,
+    anchor_lookup: &dyn Fn(&str) -> AnchorAnswer,
+) -> VerifyOutcome {
+    let mut outcome = verify_local(input, anchor_lookup);
+    if let Some(text) = input.gateway_results.filter(|text| !text.trim().is_empty()) {
+        if let Ok(results) = parse_entry_results(text) {
+            let local_address_verified = outcome.verdict == Verdict::Accept;
+            let gateway_address_verified = results.address == EntryClaim::Verified;
+            outcome.facts.gateway_address = Some(results.address);
+            outcome.facts.gateway_integrity = Some(results.integrity);
+            outcome.facts.address_conflict =
+                local_address_verified != gateway_address_verified;
+        }
+    }
+    outcome
+}
+
+fn verify_local(
     input: &VerifyInput<'_>,
     anchor_lookup: &dyn Fn(&str) -> AnchorAnswer,
 ) -> VerifyOutcome {
@@ -249,13 +280,13 @@ pub fn verify(
 }
 
 fn verify_signature(signature: &DidSignature, preimage: &[u8]) -> bool {
-    let Ok(public) = keyvault_core::crypto::decode_did_key_pubkey(&signature.did) else {
+    let Ok(public) = did_sdk::crypto::decode_did_key_pubkey(&signature.did) else {
         return false;
     };
     let Ok(bytes) = signature.signature_bytes() else {
         return false;
     };
-    keyvault_core::crypto::ed25519::verify(&public, preimage, &bytes)
+    did_sdk::crypto::ed25519::verify(&public, preimage, &bytes)
 }
 
 #[cfg(test)]
@@ -267,8 +298,7 @@ mod tests {
         base64url_encode, content_v1_hash, render_header, signing_preimage, AttachmentDigest,
         ContentProjection, DidSignature, SigningObject,
     };
-    use keyvault_core::crypto::ed25519_dalek::SigningKey;
-    use keyvault_core::crypto::encode_did_key;
+    use did_sdk::crypto::encode_did_key;
     use std::collections::BTreeMap;
 
     const SEED: [u8; 32] = [7u8; 32];
@@ -286,7 +316,7 @@ mod tests {
     }
 
     fn fixture(attachments: &[(String, Vec<u8>)]) -> Fixture {
-        let public = SigningKey::from_bytes(&SEED).verifying_key().to_bytes();
+        let public = did_sdk::crypto::ed25519::public_key_from_seed(&SEED);
         let did = encode_did_key(&public);
         let subject = "budget";
         let body = "hello\nworld";
@@ -310,7 +340,7 @@ mod tests {
             rh: &rh,
         };
         let preimage = signing_preimage(&object).unwrap();
-        let signature = keyvault_core::crypto::ed25519::sign_with_seed(&SEED, &preimage);
+        let signature = did_sdk::crypto::ed25519::sign_with_seed(&SEED, &preimage);
         let header = render_header(&DidSignature {
             v: 1,
             did: did.clone(),
@@ -359,6 +389,7 @@ mod tests {
             attachments,
             gateway_time: Some(T + 10),
             now: T,
+            gateway_results: None,
         }
     }
 
@@ -386,6 +417,58 @@ mod tests {
             Some(fixture.rcpt_hash.as_str())
         );
         assert_eq!(outcome.facts.timestamp_delta, Some(-10));
+    }
+
+    #[test]
+    fn gateway_failed_address_with_local_verified_is_a_conflict_but_local_wins() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut input = input(&fixture, Some(body), FROM, &to, &[]);
+        input.gateway_results = Some("result=failed; integrity=pass; address=failed");
+        let outcome = verify(&input, &|_| found(&fixture));
+        assert_eq!(outcome.verdict, Verdict::Accept);
+        assert!(outcome.facts.address_conflict);
+        assert_eq!(outcome.facts.gateway_address, Some(EntryClaim::Failed));
+        assert_eq!(outcome.facts.gateway_integrity, Some(IntegrityClaim::Pass));
+    }
+
+    #[test]
+    fn gateway_verified_address_with_local_reject_is_a_conflict_and_local_rejects() {
+        let mut fixture = fixture(&[]);
+        fixture.anchor.revoked = true;
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut input = input(&fixture, Some(body), FROM, &to, &[]);
+        input.gateway_results = Some("result=verified; integrity=pass; address=verified");
+        let outcome = verify(&input, &|_| found(&fixture));
+        assert_eq!(outcome.verdict, Verdict::Reject);
+        assert!(outcome.facts.address_conflict);
+    }
+
+    #[test]
+    fn malformed_gateway_results_are_treated_as_missing() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut input = input(&fixture, Some(body), FROM, &to, &[]);
+        input.gateway_results = Some("not-a-results-header");
+        let outcome = verify(&input, &|_| found(&fixture));
+        assert_eq!(outcome.verdict, Verdict::Accept);
+        assert!(!outcome.facts.address_conflict);
+        assert!(outcome.facts.gateway_address.is_none());
+    }
+
+    #[test]
+    fn matching_gateway_address_is_not_a_conflict() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        let mut input = input(&fixture, Some(body), FROM, &to, &[]);
+        input.gateway_results = Some("result=verified; integrity=delegated; address=verified");
+        let outcome = verify(&input, &|_| found(&fixture));
+        assert_eq!(outcome.verdict, Verdict::Accept);
+        assert!(!outcome.facts.address_conflict);
     }
 
     #[test]

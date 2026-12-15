@@ -58,6 +58,35 @@ pub const AGENT_SYSTEM_STREAM_PATH: &str = "/api/v1/agent-system/pending/stream"
 /// How long the gateway may hold an empty long-poll (it answers earlier when mail arrives).
 pub const PULL_HOLD_MAX_MS: u64 = 50_000;
 
+/// Host-provided signer for `AIMail-HttpSig-v1` request headers (M3.5).
+pub trait RequestSigner: Send + Sync {
+    /// The api-access DID.
+    fn did(&self) -> &str;
+    /// Sign the canonical request input, returning Ed25519 signature bytes.
+    fn sign(&self, input: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+impl RequestSigner for aimail_store::AimailDid {
+    fn did(&self) -> &str {
+        self.did()
+    }
+
+    fn sign(&self, input: &[u8]) -> Result<Vec<u8>, String> {
+        self.sign(input, "api-access", "HTTP request", None)
+            .map_err(|error| format!("{}: {}", error.code, error.detail))
+    }
+}
+
+/// Cloneable, debug-printable request signer handle.
+#[derive(Clone)]
+pub struct SharedRequestSigner(pub std::sync::Arc<dyn RequestSigner>);
+
+impl std::fmt::Debug for SharedRequestSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SharedRequestSigner").field(&self.0.did()).finish()
+    }
+}
+
 /// Everything the loop needs that is not the host's business.
 #[derive(Debug, Clone)]
 pub struct ServiceConfig {
@@ -67,6 +96,8 @@ pub struct ServiceConfig {
     pub api_key: String,
     /// Cross-gateway anchor sources that may be fetched from a `vc` issuer, as exact base URLs.
     pub anchor_sources: Vec<String>,
+    /// Pinned chain-owner attestation signer per cross-gateway anchor source (base URL → did:key).
+    pub anchor_source_trust_roots: std::collections::BTreeMap<String, String>,
     /// `X-Api-Identity` value (the address).
     pub identity: String,
     /// `X-Aimail-Anchor` value, when the binding has an anchor.
@@ -98,6 +129,12 @@ pub struct ServiceConfig {
     pub host_context: aimail_host::HostContext,
     /// `YYYYMM` override for the attachment directory (tests); `None` = local clock.
     pub month: Option<String>,
+    /// Inbound DID verdict policy (M3 default: enforce).
+    pub verdict_policy: aimail_types::VerdictPolicy,
+    /// Pinned chain-owner attestation signer for G8 anchor reads.
+    pub attestation_trust_root: Option<String>,
+    /// Optional DID request signer; when set, requests use `AIMail-HttpSig-v1` instead of HMAC.
+    pub request_signer: Option<SharedRequestSigner>,
 }
 
 impl ServiceConfig {
@@ -108,6 +145,7 @@ impl ServiceConfig {
             base_url: base_url.into(),
             api_key: api_key.into(),
             anchor_sources: Vec::new(),
+            anchor_source_trust_roots: std::collections::BTreeMap::new(),
             identity: String::new(),
             anchor: String::new(),
             agent_system_id: String::new(),
@@ -122,6 +160,9 @@ impl ServiceConfig {
             system_name: String::new(),
             host_context: aimail_host::HostContext::empty(),
             month: None,
+            verdict_policy: aimail_types::VerdictPolicy::Enforce,
+            attestation_trust_root: None,
+            request_signer: None,
         }
     }
 }
@@ -1810,7 +1851,31 @@ fn signed_headers(
     body: &[u8],
 ) -> Vec<(String, String)> {
     let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
-    if !config.api_key.is_empty() {
+    if let Some(signer) = &config.request_signer {
+        let timestamp = wall_clock_ms();
+        let nonce = aimail_protocol::httpsig::fresh_nonce().unwrap_or_default();
+        let address = config.identity.to_ascii_lowercase();
+        let parts = aimail_protocol::httpsig::HttpSigParts {
+            method,
+            path_and_query: path,
+            timestamp_ms: timestamp,
+            nonce: &nonce,
+            body,
+            did: signer.0.did(),
+            address: &address,
+        };
+        let input = aimail_protocol::httpsig::signing_input(&parts);
+        if let Ok(signature) = signer.0.sign(&input) {
+            headers.push(("X-Aimail-Did".to_string(), signer.0.did().to_string()));
+            headers.push(("X-Aimail-Address".to_string(), address));
+            headers.push(("X-Aimail-Timestamp".to_string(), timestamp.to_string()));
+            headers.push(("X-Aimail-Nonce".to_string(), nonce));
+            headers.push((
+                "X-Aimail-Signature".to_string(),
+                aimail_protocol::mail::base64url_encode(&signature),
+            ));
+        }
+    } else if !config.api_key.is_empty() {
         if !config.identity.is_empty() {
             headers.push(("X-Api-Identity".to_string(), config.identity.clone()));
         }
@@ -2240,6 +2305,57 @@ impl PullService<HttpLink> {
 // behaviour the SDKs need is reached through `advance` / `feed` / `stop` — if an adapter ever needs a
 // fourth call, that is a signal the boundary moved, not that the surface should grow.
 
+/// If the SDK has a local address binding with an api-access DID, install a DID request signer.
+///
+/// This is the host seam: the Python/Node SDKs already pass `home` and the address `identity` in
+/// their config document, so M3.5 request signatures do not need a separate host call. A host that
+/// wants HMAC can omit `home`/`identity`; a binding without `did_api` keeps the legacy path.
+fn install_binding_request_signer(config: &mut ServiceConfig) {
+    if config.request_signer.is_some() {
+        return;
+    }
+    let Some(home) = config.home.clone() else {
+        return;
+    };
+    if config.identity.trim().is_empty() {
+        return;
+    }
+    let identity = config.identity.trim().to_lowercase();
+    let Some((leaf, doc)) = aimail_store::binding::BindingFile::at(&home)
+        .scan("")
+        .into_iter()
+        .find(|(_, doc)| doc.email() == identity)
+    else {
+        return;
+    };
+    let leaf = leaf.parent().map(std::path::Path::to_path_buf);
+    let Some(leaf) = leaf else {
+        return;
+    };
+    let did_api = doc.text("did_api");
+    if did_api.is_empty() {
+        return;
+    }
+    let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
+    let Ok(Some(key)) = keystore.store().primary(aimail_types::KeyPurpose::ApiAccess) else {
+        return;
+    };
+    let Ok(did) = keystore.key_did(&key) else {
+        return;
+    };
+    if did != did_api {
+        return;
+    }
+    if let Ok(signer) = aimail_store::AimailDid::for_address(
+        &leaf,
+        &did,
+        &key,
+        Some("api-access".to_string()),
+    ) {
+        config.request_signer = Some(SharedRequestSigner(std::sync::Arc::new(signer)));
+    }
+}
+
 /// Build a config from the JSON the bindings pass (one document, so the field names cannot drift
 /// between Python and TypeScript).
 pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
@@ -2259,6 +2375,23 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
             .filter_map(Value::as_str)
             .map(|source| source.trim().trim_end_matches('/').to_string())
             .filter(|source| !source.is_empty())
+            .collect();
+    }
+    if let Some(roots) = value
+        .get("anchor_source_trust_roots")
+        .and_then(Value::as_object)
+    {
+        config.anchor_source_trust_roots = roots
+            .iter()
+            .filter_map(|(source, root)| {
+                root.as_str().map(|root| {
+                    (
+                        source.trim().trim_end_matches('/').to_string(),
+                        root.trim().to_string(),
+                    )
+                })
+            })
+            .filter(|(source, root)| !source.is_empty() && !root.is_empty())
             .collect();
     }
     config.anchor = text_of("anchor");
@@ -2330,6 +2463,7 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
         }
         config.host_context = context;
     }
+    install_binding_request_signer(&mut config);
     Ok(config)
 }
 
@@ -3790,6 +3924,118 @@ mod scenarios {
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
         assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
+    }
+
+    #[test]
+    fn did_signer_emits_httpsig_headers_instead_of_hmac() {
+        struct TestSigner {
+            did: String,
+            seed: [u8; 32],
+        }
+        impl RequestSigner for TestSigner {
+            fn did(&self) -> &str {
+                &self.did
+            }
+            fn sign(&self, input: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(did_sdk::crypto::ed25519::sign_with_seed(&self.seed, input))
+            }
+        }
+        let seed = [5u8; 32];
+        let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
+        let did = did_sdk::crypto::encode_did_key(&public);
+        let mut config = ServiceConfig::new("http://gw.test", "");
+        config.identity = "Alice@Example.com".into();
+        config.request_signer = Some(SharedRequestSigner(std::sync::Arc::new(TestSigner {
+            did: did.clone(),
+            seed,
+        })));
+        let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
+        let get = |name: &str| {
+            headers
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(get("X-Aimail-Did").as_deref(), Some(did.as_str()));
+        assert_eq!(get("X-Aimail-Address").as_deref(), Some("alice@example.com"));
+        assert!(!headers.iter().any(|(key, _)| key == "X-Api-Signature"));
+        let nonce = get("X-Aimail-Nonce").unwrap();
+        let signature = get("X-Aimail-Signature").unwrap();
+        let parts = aimail_protocol::httpsig::HttpSigParts {
+            method: "GET",
+            path_and_query: "/api/v1/whoami",
+            timestamp_ms: get("X-Aimail-Timestamp").unwrap().parse().unwrap(),
+            nonce: &nonce,
+            body: b"",
+            did: &did,
+            address: "alice@example.com",
+        };
+        assert!(aimail_protocol::httpsig::verify_signature(
+            &parts, &signature
+        ));
+    }
+
+    #[test]
+    fn config_json_installs_the_api_access_request_signer_from_the_address_binding() {
+        use aimail_host::Keystore as _;
+
+        let home = std::env::temp_dir().join(format!(
+            "aimail-did-signer-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let email = "alice@test.local";
+        let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
+        std::fs::create_dir_all(&leaf).unwrap();
+        let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
+        let key = keystore.generate(aimail_types::KeyPurpose::ApiAccess).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let doc = aimail_store::binding::BindingDoc::parse(
+            serde_json::json!({"email": email, "did_api": did}).to_string().as_bytes(),
+        )
+        .unwrap();
+        aimail_store::binding::BindingFile::at(&home)
+            .write("sys1", email, &doc)
+            .unwrap();
+        let config = config_from_json(
+            &serde_json::json!({
+                "base_url": "http://gw.test",
+                "identity": email,
+                "home": home,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(config.request_signer.is_some(), "api-access signer was not installed");
+        let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
+        assert!(headers.iter().any(|(name, _)| name == "X-Aimail-Did"));
+        assert!(!headers.iter().any(|(name, _)| name == "X-Api-Signature"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn config_json_parses_per_source_attestation_trust_roots() {
+        let config = config_from_json(
+            &serde_json::json!({
+                "base_url": "http://gw.test",
+                "anchor_sources": ["https://peer.example/"],
+                "anchor_source_trust_roots": {
+                    "https://peer.example/": "did:key:z6MkPeer"
+                }
+            })
+            .to_string(),
+        )
+        .expect("config");
+        assert_eq!(
+            config
+                .anchor_source_trust_roots
+                .get("https://peer.example")
+                .map(String::as_str),
+            Some("did:key:z6MkPeer")
+        );
     }
 
     #[test]

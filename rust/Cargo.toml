@@ -29,9 +29,9 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# D-6: upstream did-sdk primitives (Ed25519 / did:key / BLAKE2b). Pinned to the 0.3.0
-# commit: the version that removed did-sdk's own mail layer. It is not on crates.io yet.
-keyvault-core = { git = "https://github.com/metercai/did-sdk", rev = "c2c69cef10a724e391bafa7260974456f15f1959" }
+# M3/S3: user-side crates consume did-sdk's crypto facade; no direct keyvault-core.
+# Development uses the sibling did-sdk until v0.3.0 is tagged.
+did-sdk = { path = "../../did-sdk" }
 aimail-contract = { path = "crates/aimail-contract" }
 aimail-types = { path = "crates/aimail-types" }
 aimail-host = { path = "crates/aimail-host" }

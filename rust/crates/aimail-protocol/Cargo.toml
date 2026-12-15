@@ -16,4 +16,6 @@ aimail-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
-keyvault-core.workspace = true
+getrandom = "0.4"
+hex = "0.4"
+did-sdk.workspace = true

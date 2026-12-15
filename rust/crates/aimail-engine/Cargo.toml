@@ -13,8 +13,9 @@ workspace = true
 [dependencies]
 aimail-contract.workspace = true
 aimail-transport.workspace = true
+getrandom = "0.4"
 aimail-protocol.workspace = true
-keyvault-core.workspace = true
+did-sdk.workspace = true
 aimail-types.workspace = true
 aimail-store.workspace = true
 serde_json.workspace = true

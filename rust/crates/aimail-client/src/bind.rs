@@ -8,9 +8,12 @@
 use std::path::Path;
 
 use aimail_store::binding::BindingFile;
-use aimail_store::keystore::{adopt_pending, pending_identity, pending_sign};
+use aimail_store::keystore::{
+    FileKeystore, adopt_pending, pending_identity, pending_identity_for, pending_sign,
+    pending_sign_for,
+};
 use aimail_store::Store;
-use aimail_types::{Binding, Secret};
+use aimail_types::{Binding, KeyPurpose, Secret};
 use serde_json::{json, Value};
 
 use aimail_transport::http::HttpConfig;
@@ -68,6 +71,39 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
+    let (did_api, _api_key) = match pending_identity_for(
+        request.home,
+        &email,
+        KeyPurpose::ApiAccess,
+        ts,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": "API-access DID generation failed; the bind was not attempted",
+                "code": "did_unavailable",
+                "detail": error.detail,
+            });
+        }
+    };
+    let api_proof = match pending_sign_for(
+        request.home,
+        &email,
+        request.code,
+        ts,
+        KeyPurpose::ApiAccess,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": "API-access DID bind proof failed; the bind was not attempted",
+                "code": "did_unavailable",
+                "detail": error.detail,
+            });
+        }
+    };
     let anchor = aimail_ident::anchor_id(&email, request.workspace_path);
     let mut body = json!({
         "code": request.code,
@@ -76,6 +112,9 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "did": did,
         "proof_ts": ts,
         "proof_signature": proof,
+        "did_api": did_api,
+        "api_proof_ts": ts,
+        "api_proof_signature": api_proof,
     });
     if !anchor.is_empty() {
         body["anchor_id"] = Value::String(anchor);
@@ -155,6 +194,10 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
+    let api_did = FileKeystore::new(&leaf)
+        .primary_did(KeyPurpose::ApiAccess)
+        .ok()
+        .flatten();
     let mut extra = aimail_types::JsonMap::new();
     if !did_anchor_id.is_empty() {
         extra.insert("did_anchor_id".to_string(), json!(did_anchor_id));
@@ -184,7 +227,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         activated_at: Some(request.now.to_string()),
         system_name: None,
         did_mail: Some(adopted),
-        did_api: None,
+        did_api: api_did,
         did_mail_primary: Some(true),
         key_encryption_ref: None,
         did_binding_id: None,

@@ -19,8 +19,10 @@ sha2 = "0.10"
 # M2.2: the Keystore port (aimail-host) and the upstream did-sdk primitives (D-6).
 aimail-host.workspace = true
 aimail-protocol.workspace = true
-keyvault-core.workspace = true
+did-sdk.workspace = true
 getrandom = "0.4"
+async-trait = "0.1"
+futures-executor = "0.3"
 # FTS: the same engine the shipped Python uses (sqlite3), bundled so the kernel does not
 # depend on whatever sqlite a host happens to ship.
 rusqlite = { version = "0.31", features = ["bundled"] }

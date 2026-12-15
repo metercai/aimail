@@ -10,9 +10,8 @@
 
 use serde_json::Value;
 
-use aimail_host::Keystore;
-use aimail_store::{FileKeystore, Store};
-use aimail_types::{KeyPurpose, KeyRef};
+use aimail_store::{AimailDid, FileKeystore, Store};
+use aimail_types::KeyPurpose;
 
 /// Recipients as a list: split on commas, strip, drop empties.
 ///
@@ -663,10 +662,8 @@ pub struct SigningIdentity {
     pub did: String,
     /// `chain:<anchor_id>` from the issuance response.
     pub vc: String,
-    /// The mail-signing key in [`FileKeystore`].
-    pub key: KeyRef,
-    /// The address-local file keystore.
-    pub keystore: FileKeystore,
+    /// did-sdk signer bound to this address and mail-signing key.
+    pub signer: AimailDid,
 }
 
 /// Resolve the local signing identity from one address leaf.
@@ -707,12 +704,14 @@ pub fn resolve_signing(root: &std::path::Path) -> Result<Option<SigningIdentity>
     } else {
         format!("chain:{anchor_id}@{issuer}")
     };
-    Ok(Some(SigningIdentity {
-        did,
-        vc,
-        key,
-        keystore,
-    }))
+    let signer = AimailDid::for_address(
+        root,
+        &did,
+        &key,
+        Some("mail-signing".to_string()),
+    )
+    .map_err(|error| error.detail)?;
+    Ok(Some(SigningIdentity { did, vc, signer }))
 }
 
 /// The approved agent signature, from memory or a single authenticated whoami.
@@ -954,7 +953,12 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         Ok(value) => value,
         Err(error) => return signing_failure(&error.to_string()),
     };
-    let signature = match identity.keystore.sign(&identity.key, &preimage) {
+    let signature = match identity.signer.sign(
+        &preimage,
+        "mail",
+        "outbound mail signing",
+        None,
+    ) {
         Ok(value) => value,
         Err(error) => return signing_failure(&error.detail),
     };
@@ -1290,6 +1294,7 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
+    use aimail_host::Keystore;
     use serde_json::json;
 
     #[test]
@@ -1445,11 +1450,17 @@ mod tests {
         let keystore = FileKeystore::new(&binding);
         let key = keystore.generate(KeyPurpose::MailSigning).expect("key");
         let did = keystore.key_did(&key).expect("did");
+        let signer = AimailDid::for_address(
+            &binding,
+            &did,
+            &key,
+            Some("mail-signing".to_string()),
+        )
+        .expect("signer");
         let signing = SigningIdentity {
             did,
             vc: "chain:test".to_string(),
-            key,
-            keystore,
+            signer,
         };
         Workspace {
             root,
