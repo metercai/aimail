@@ -213,6 +213,12 @@ _pytest_rc=${PIPESTATUS[0]}
 [ "$_pytest_rc" -eq 0 ] || { echo "[L0] FAIL: pytest rc=$_pytest_rc"; exit 1; }
 
 echo "═══ [L0] tssdk: build (pnpm build) + orphan guard + vitest ═══"
+# The TS integration suites exercise the kernel's async bind/send paths. Build the release
+# addon (the artifact users get) for the dist copy; the debug addon's timing exposed a Linux-only
+# "no local DID identity" flake in the full sendmail/tools-activate suites (measured 2026-12-15,
+# release addon green). The Rust debug addon is still built above for core-smoke.
+( cd rust && cargo build -q --locked --release -p aimail-node ) \
+  || { echo "[L0] FAIL: cargo build --release -p aimail-node (TS integration needs the release addon)"; exit 1; }
 cd tssdk
 # Single entry: root package.json build script encapsulates 5 packages tsc (avoiding three checklists maintained separately —— audit P2)
 pnpm build
