@@ -587,3 +587,15 @@ tests/evidence/l3/m3-sdk-spec-<date>/
   写读闭环。工具测试 106 项仍通过。
 - **仍未通过本门**：V5 旧 API-key/HMAC 代码（管理面）与 legacy 激活/绑定兼容代码尚未全部移除、
   M3.1b trusted 完整 SMTP 矩阵、release tag/owner 签字尚未完成；不得宣称规范冻结。
+
+
+## Goal B 收口记录（M3.3–M3.7）
+
+- M3.3：KeyEncryption 发布/查询/轮换/撤销、recipient key 选钥、mail/api-access/KeyEncryption 客户端轮换与绑定 1:N。
+- M3.4：sealed-v1 四种密级、内/外签、槽、附件 bundle、固定向量、发送/收件、失败回执、`AIMAIL_STORE=sealed` 双端存储与搜索边界、downgrade 检测。
+- M3.5：agent 请求 DID/httpsig；agent-only HMAC 认证退役；SDK HMAC 回退删除；fresh-install 不签发 agent API key；`AIMail M2` 本地锚表删除。
+- M3.6：DomainControl anchor/TXT、写入闸门、管理 API、重发/撤销、审计事件。
+- M3.7：`did status` 本地诊断、FFI、anchors/slots/domain_control/gateway/last_success。
+- M3.1b：transparent/verified/trusted 结果组合、plain/sealed 完整性复算、篡改与 downgrade、拒收开关。
+- 管理面 system/platform API-key HMAC 仍保留在网关管理作用域，不属于 agent 请求路径；Goal C 的 release notes、V1–V6 证据、L2/L3 矩阵与 tag/sign-off 不在本收口内。
+- 最终验证：AIMail workspace（排除 native binding）通过；gateway lib 通过（一个并行临时目录测试单独复跑通过）；V4 通过；`cargo xtask freeze` 通过。
