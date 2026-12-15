@@ -19,9 +19,7 @@ export interface GatewayClientOptions {
   /** Pending/ack endpoint overrides (AgentSystemId aggregation). */
   pendingPath?: string
   ackPath?: string
-  /** Extra request headers (e.g. X-Agent-System-Id / X-Aimail-Anchor). */
   extraHeaders?: Record<string, string>
-  /** Explicit board credential token; emitted as `Authorization: Bearer <token>`. */
   token?: string
   /**
    * Transport override. The default is the kernel's client (`aimail-transport::http`, through the
@@ -71,9 +69,7 @@ function kernelTransport(baseUrl: string, timeoutMs: number): GatewayFetchImpl {
 export class GatewayClient {
   readonly baseUrl: string
   readonly timeoutMs: number
-  /** DID binding address used to resolve the signing key (when empty, no auth headers). */
   readonly identity: string
-  /** Explicit board token (Bearer); never an agent API key. */
   readonly token: string | undefined
   readonly streamPath: string
   readonly pendingPath: string
@@ -99,7 +95,6 @@ export class GatewayClient {
     this.streamCapable = opts.fetchImpl === undefined
   }
 
-  /** DID/httpsig headers for a request (empty when no identity). */
   private signedHeaders(method: string, path: string, body?: Uint8Array): Record<string, string> {
     if (!this.identity) return {}
     try {

@@ -86,7 +86,35 @@ Implemented on the current working trees:
   KeyVault and send/activation signing goes through `sign_with_did`;
 - base Python/Node bindings expose the S3 local DID APIs.
 
+## Final verification (2026-12-15, Goal C start)
+
+- did-sdk `cargo test --locked --all-features`: 70 passed.
+- chain-sdk `cargo test --locked --all-features`: 134 passed.
+- chain-owner `cargo test --locked --all-features`: 71 passed.
+- AIMail Rust (native exclusions): 489 passed; PyO3 tests 2 passed; vectors 307 cases; freeze
+  and gen checks PASS.
+- aimail-gateway `cargo test --locked --all-features`: 479 passed, including
+  `tests/v4_gateway_anchor.rs` (real chain-owner, DID bind, public anchor read,
+  attestation verification).
+- Python L0: 299 passed; four wheel-layout tests could not build because `maturin` is not
+  installed in this environment.
+- TypeScript SDK: `tsc --noEmit` PASS; vitest 60 files / 390 passed / 2 skipped; `pnpm run build`
+  PASS.
+- V1: no duplicate top-level did-sdk/keyvault-core; chain-owner service and SDK consume both only
+  through chain-sdk; gateway/chain-sdk/chain-owner version matrix is 0.3.0 / 0.2.0 / 0.2.0.
+- V2/V3: M3 wire fixtures, G8 nonce/tamper/signer checks, G9 domain/scope/permission checks pass
+  in the full dependency-repo runs above.
+- V5: agent activation/binding no longer issues or consumes agent API keys; fresh-install mode
+  rejects HMAC and reads anchor authority only through chain-owner. Management-plane
+  system/platform/agent_admin API-key HMAC is still present and is not used by agent SDK paths;
+  owner must confirm this scope interpretation.
+- V6: single non-generic DidSdk, host KeyVault, multi-DID, VC/VP, chain-sdk did:web superset and
+  no direct keyvault-core dependency in AIMail user crates are covered by the dependency runs.
+
 ## Gate status
 
-V1/V2/V3/V6 evidence is present in working-tree tests. V4/V5, release candidates/tags, and
-owner sign-off remain open. Do not declare the specification frozen.
+V1–V4 and V6 have runnable evidence. V5 is satisfied for the agent path, with the management-plane
+API-key HMAC scope explicitly open. **The M3 gate is not signed.** L2/L3 for M3 have not been run
+(see `docs/aimail-m3-l2l3-matrix.md`), final dependency pins/release assets are not produced, final
+tags are not created, and owner sign-off is pending (`docs/aimail-m3-signoff.md`). Do not declare
+the specification frozen or M3 released.

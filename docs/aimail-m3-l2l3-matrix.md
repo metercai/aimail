@@ -1,0 +1,87 @@
+# AIMail M3 L2/L3 矩阵（M3.8）
+
+状态：**M3 尚未运行 L2/L3；本文件记录已执行/未执行边界，不得把未执行项记为通过。**
+参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
+[L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
+
+## 1. L0 基线（本机，2026-12-15）
+
+| 范围 | 结果 |
+|---|---|
+| did-sdk `cargo test --locked --all-features` | 70 passed |
+| chain-sdk `cargo test --locked --all-features` | 134 passed |
+| chain-owner `cargo test --locked --all-features` | 71 passed |
+| AIMail Rust（native exclusions） | 489 passed |
+| PyO3 unit tests | 2 passed |
+| aimail-gateway `cargo test --locked --all-features` | 479 passed（含 V4、SMTP receiver trusted） |
+| Python L0 | 299 passed；4 个 `test_wheel_layout` 因缺 `maturin` 无法构建 wheel |
+| TypeScript | 60 files / 390 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS |
+| vectors / freeze / gen | 307 cases PASS / freeze PASS / gen check PASS |
+| L0 contract gates | boundary/carrier/legacy/zero-bridge/file-ownership/contract-source PASS |
+
+L0 的 wheel-layout 结果需在安装 `maturin` 后重跑；当前为环境错误，不是断言通过。
+
+## 2. L2（宿主矩阵）
+
+### 2.1 范围
+
+- 宿主：`dsh`、`pi`、`openclaw`、`hermes`、`deerflow`，以及 PI-Desktop。
+- quick：`s1–s4 + negatives`；full：含 `s9`/C15（按发布节奏）。
+- M3 计划新增（建议项）：`s10` sealed restricted + 1 附件 + 内签；`s11` 新地址 DID 鉴权；
+  `s12` trusted / recipient_binding 入站结果与 SDK 判决一致。
+- 每个 `(AgentSystemId, Gateway)` 聚合流；openclaw 按 Q10 采用四宿主矩阵 + 单跑/串行口径。
+
+### 2.2 当前状态
+
+| 层/宿主 | 阶段 | 当前状态 | 阻塞/前置 |
+|---|---|---|---|
+| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 需 Docker 宿主镜像、LLM API key、M3 发布 gateway/SDK；L2 harness 绑定探针仍用旧 api_key |
+| L2 hermes / deerflow | quick s1–s4 + neg | **NOT RUN (M3)** | 同上 |
+| L2 four hosts | full（含 s9/C15） | **NOT RUN (M3)** | 同上 |
+| L2 openclaw | full 单跑/串行 | **NOT RUN (M3)** | 同上 |
+| L2 PI-Desktop | plugin gate | **NOT RUN (M3)** | 需 PI-Desktop 宿主与 M3 SDK；`.piplug` 未生成 |
+| L2 M3 s10/s11/s12 | M3 additions | **NOT IMPLEMENTED / NOT RUN** | 需先实现 case 并由 owner 确认资源预算 |
+
+L2 的 M3 证据目录尚未生成；不得引用 M2 的 `tests/evidence/l2/m2-20261214/` 作为 M3 证据。
+
+## 3. L3（最小矩阵）
+
+M3 的 L3 范围按 Q8：至少一条最小矩阵，覆盖
+
+1. 加密跨语言（Rust ↔ Python ↔ Node 互发互解）；
+2. DID 请求鉴权（重放/用途/撤销）；
+3. DID-only 全链；
+4. verified/trusted 归因（真实 SMTP）；
+5. 无槽、降级、失败回执；
+6. trusted 篡改/跨网关复算、recipient_binding 边界、附件包跨网关；
+7. 手工轮换/撤销；
+8. chain-owner 跨进程锚读写、非 Issuer 拒绝、chain-owner 重启/不可用；
+9. 断言读取 SDK 台账、接收方解封结果、附件哈希，不只看网关日志。
+
+### 3.1 历史矩阵（M2 基线，仅作运行框架参考）
+
+现有证据 `tests/evidence/l3/20261128T1425Z-matrix-green/` 记录 4 平台 × dsh/pi 的 8 个历史
+cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sealed/trusted/chain-owner 新用例。
+
+### 3.2 当前状态
+
+| 平台 × agent | M3 状态 | 阻塞 |
+|---|---|---|
+| linux-amd64 / dsh | **NOT RUN** | 需已发布 gateway + 已发布 SDK；无 GitHub 凭据/运行器 |
+| linux-arm64 / dsh | **NOT RUN** | 同上 |
+| macos-arm64 / dsh | **NOT RUN** | 同上 |
+| windows-amd64 / dsh | **NOT RUN** | 同上 |
+| linux-amd64 / pi | **NOT RUN** | 同上 |
+| linux-arm64 / pi | **NOT RUN** | 同上 |
+| macos-arm64 / pi | **NOT RUN** | 同上 |
+| windows-amd64 / pi | **NOT RUN** | 同上 |
+
+L3 的 M3 证据目录尚未生成。当前环境没有 Docker、dsh/pi 宿主运行器、GitHub 凭据、LLM API key
+或已发布的 M3 gateway/SDK；无法执行 L3。L3 的“未运行”不是 GAP/PASS 的替代，不进入发布通过计数。
+
+## 4. 发布判定
+
+- L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
+- L3 M3 最小矩阵必须执行并有可复跑证据；
+- 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
+- 在 L2/L3 完成前：**最终 tag、release assets、pins.env、owner sign-off 均保持未完成**。

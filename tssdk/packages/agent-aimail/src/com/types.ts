@@ -22,27 +22,17 @@ export interface AgentConfig {
   /** prompt rules: subject/body/sender/recipient → role file stem
    * (ruling 2026-09-23; loose-validated by readPromptRules) */
   prompt_rules?: unknown[]
-  /** Mail-signing DID for this address (M3 DID-only binding). */
+  /** M3 DID binding: mail/api DIDs, primary/anchor ids, issuer, KeyEncryption and DomainControl refs. */
   did_mail?: string
-  /** API-access DID used to sign gateway HTTP requests (M3 DID-only binding). */
   did_api?: string
-  /** Deployment-verification anchor for the mail-signing DID. */
   did_mail_primary?: boolean
-  /** EmailBinding anchor id for the mail-signing DID. */
   did_anchor_id?: string
-  /** EmailBinding anchor id for the api-access DID. */
   did_api_anchor_id?: string
-  /** Issuer DID returned by activation. */
   did_issuer?: string
-  /** Current KeyEncryption anchor id (the encryption key itself stays local). */
   key_encryption_ref?: string
-  /** Historical KeyEncryption anchor id -> local key reference. */
   key_encryption_keys?: Record<string, string>
-  /** Gateway binding id for audit/revocation. */
   did_binding_id?: string
-  /** DomainControl anchor id accepted at activation. */
   domain_control_anchor_id?: string
-  /** Expected DNS TXT value for the DomainControl anchor. */
   domain_control_txt_value?: string
   /** platform agent id (OpenClaw/DeerFlow) */
   agent_id?: string

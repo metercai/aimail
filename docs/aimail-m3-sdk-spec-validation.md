@@ -620,3 +620,16 @@ tests/evidence/l3/m3-sdk-spec-<date>/
 - Python SDK：`GatewayClient`、system pull、board fallback、binding provenance、activation/persist 均去掉 agent API key；新增 DID 必填判定。Python L0：299 passed，4 个 wheel-layout 用例因本机未安装 `maturin` 无法构建 wheel（环境问题）。
 - TypeScript SDK：`GatewayClient` 改用 `signedHeadersJson`；激活、binding、pull、host、board 仅 DID 或显式 board Bearer token；删除 HMAC helper。`tsc --noEmit`、`pnpm run build`、vitest（60 files / 390 passed / 2 skipped）通过。
 - 管理面 system/platform/agent_admin API-key HMAC 仍作为管理认证保留；agent 侧不再有 API-key 兼容路径。
+
+## Goal C 启动状态（M3.8，2026-12-15）
+
+- V1–V4/V6 已在本机最终工作树上复跑（did-sdk 70 / chain-sdk 134 / chain-owner 71 /
+  AIMail Rust 489 / gateway 479 / Python L0 299 / TS 390 passed；详见
+  [M3 release notes](aimail-m3-release-notes.md) 与证据目录 README）。
+- V5 的 agent 路径已清理为 DID-only、fresh install 无本地 did_anchors、无 agent API key；
+  管理面 system/platform/agent_admin API-key HMAC 仍存在，需 owner 确认其是否在 Q22 的
+  “无 HMAC/API key”范围之外。
+- L2/L3 M3 矩阵尚未运行；当前环境缺少宿主镜像、LLM API key、已发布的 M3 gateway/SDK。
+  L2/L3 脚本中的旧 binding api_key 探针仍需迁移。
+- 最终 tag、release assets、pins.env、owner sign-off 均未创建/完成；M3.0a 与 M3.8 签字仍
+  pending。当前不能宣称规范冻结或 M3 发布。
