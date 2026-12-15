@@ -12,8 +12,8 @@
 | chain-sdk | 0.2.0 | `v0.2.0` | `7c5736e`（`v0.2.0-rc.1`） |
 | chain-owner | 0.2.0 | `v0.2.0` | `aed61cb`（`v0.2.0-rc.1`） |
 | aimail-gateway | 1.2.0 | `v1.2.0` | `38b52f4`（`v1.2.0-rc.1`） |
-| AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | aimail `e5641543` 之后 |
-| AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | aimail `e5641543` 之后 |
+| AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | `f848c38d` |
+| AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | `f848c38d` |
 
 依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`。
 M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端；M4 才做链升级。
