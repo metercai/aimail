@@ -599,6 +599,16 @@ json.dump(cfg, open(cfg_path, "w", encoding="utf-8"), indent=2)
 PYJSON
 fi
 
+# The agent's own `openclaw plugins install` rewrites openclaw.json. It can drop the model
+# provider credentials, which made the restarted gateway answer 401 invalid_key in the bind
+# turn even though the plugin's tools were loaded. Re-assert the provider after registration
+# (the writer reads the current config and preserves the plugin registry/load settings).
+if [ -n "${LLM_API_KEY:-}" ]; then
+  python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform openclaw --home "$OPENCLAW_HOME" \
+    --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --api-key "$LLM_API_KEY" >/dev/null \
+    || die "llm-config re-write after openclaw plugin install failed"
+fi
+
 # Bring the Gateway back so the bind turn talks to a host that knows the plugin.
 if command -v openclaw >/dev/null 2>&1; then
   _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
