@@ -1,0 +1,28 @@
+{"ts": "2026-12-15T23:07:17.896240", "event": "stream", "streams": 1, "transport": "sse", "gateway": "http://127.0.0.1:18092", "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2"}
+{"ts": "2026-12-15T23:07:17.897976", "event": "anchor", "sent": "f0818e730161", "workspace": "/opt/l2home"}
+{"ts": "2026-12-15T23:07:17.896240", "event": "stream", "streams": 1, "transport": "sse", "gateway": "http://127.0.0.1:18092", "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2"}
+{"ts": "2026-12-15T23:07:17.897976", "event": "anchor", "sent": "f0818e730161", "workspace": "/opt/l2home"}
+{"ts": "2026-12-15T23:07:17.896240", "event": "stream", "streams": 1, "transport": "sse", "gateway": "http://127.0.0.1:18092", "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2"}
+{"ts": "2026-12-15T23:07:17.897976", "event": "anchor", "sent": "f0818e730161", "workspace": "/opt/l2home"}
+{"ts":"2026-12-15T23:07:25","event":"inbound","from":"ext-sender@example.com","to":"","subject":"L2 delivery probe"}
+{"ts": "2026-12-15T23:07:25.468051", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "l2-hermes-s3@example.com", "sessionId": "aimail:f50850d8fa9f", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:25","event":"ack","delivery_id":1,"acked":1}
+{"ts": "2026-12-15T23:07:17.896240", "event": "stream", "streams": 1, "transport": "sse", "gateway": "http://127.0.0.1:18092", "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2"}
+{"ts": "2026-12-15T23:07:17.897976", "event": "anchor", "sent": "f0818e730161", "workspace": "/opt/l2home"}
+{"ts":"2026-12-15T23:07:25","event":"inbound","from":"ext-sender@example.com","to":"","subject":"L2 delivery probe"}
+{"ts": "2026-12-15T23:07:25.468051", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "l2-hermes-s3@example.com", "sessionId": "aimail:f50850d8fa9f", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:25","event":"ack","delivery_id":1,"acked":1}
+{"ts":"2026-12-15T23:07:27","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe A"}
+{"ts": "2026-12-15T23:07:27.780209", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "s9-A-43036-1797376047@example.com", "sessionId": "aimail:ef1183d0ed1f", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:27","event":"ack","delivery_id":2,"acked":1}
+{"ts": "2026-12-15T23:07:17.896240", "event": "stream", "streams": 1, "transport": "sse", "gateway": "http://127.0.0.1:18092", "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2"}
+{"ts": "2026-12-15T23:07:17.897976", "event": "anchor", "sent": "f0818e730161", "workspace": "/opt/l2home"}
+{"ts":"2026-12-15T23:07:25","event":"inbound","from":"ext-sender@example.com","to":"","subject":"L2 delivery probe"}
+{"ts": "2026-12-15T23:07:25.468051", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "l2-hermes-s3@example.com", "sessionId": "aimail:f50850d8fa9f", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:25","event":"ack","delivery_id":1,"acked":1}
+{"ts":"2026-12-15T23:07:27","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe A"}
+{"ts": "2026-12-15T23:07:27.780209", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "s9-A-43036-1797376047@example.com", "sessionId": "aimail:ef1183d0ed1f", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:27","event":"ack","delivery_id":2,"acked":1}
+{"ts":"2026-12-15T23:07:31","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe B"}
+{"ts": "2026-12-15T23:07:31.956441", "event": "dispatch", "status": "delivered", "reason": "thread-session", "threadRoot": "s9-B-43157-1797376051@example.com", "sessionId": "aimail:4199057e55f6", "to": "l2hermes@test.local", "detail": "delivered"}
+{"ts":"2026-12-15T23:07:31","event":"ack","delivery_id":3,"acked":1}

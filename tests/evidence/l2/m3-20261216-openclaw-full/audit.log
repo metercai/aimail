@@ -1,0 +1,12 @@
+{"ts":"2026-12-15T22:45:20","event":"inbound","from":"ext-sender@example.com","to":"","subject":"L2 delivery probe"}
+{"ts":"2026-12-15T22:45:20.786Z","event":"anchor","sent":"37a6fad965f1","workspace":"/app/.openclaw/workspace"}
+{"ts":"2026-12-15T22:45:24.176Z","event":"dispatch","status":"delivered","detail":"hooks/agent accepted","to":"l2openclaw@test.local","agentId":"main","dispatchAgentIdRaw":"","resolvedFrom":"default","sessionKey":"agent:main:aimail:974e07daceef6c21da1ccc2e","sessionKeyRequested":false,"sessionModeRequested":"isolated","sessionKeySource":"thread","routingWorkspace":"/app/.openclaw/workspace","deliveryConfirmation":"admission-only","bindingAgentId":"l2openclaw","bindingSystemId":"system-cf52","agentSystemId":"asid_67c946d777e5bec6bb789aedf0dc1e44"}
+{"ts":"2026-12-15T22:45:24","event":"ack","delivery_id":1,"acked":1}
+{"ts":"2026-12-15T22:52:40","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe A"}
+{"ts":"2026-12-15T22:52:43.122Z","event":"dispatch","status":"delivered","detail":"hooks/agent accepted","to":"l2openclaw@test.local","agentId":"main","dispatchAgentIdRaw":"","resolvedFrom":"default","sessionKey":"agent:main:aimail:1ec684ff68a719eb6b4bb9b8","sessionKeyRequested":false,"sessionModeRequested":"isolated","sessionKeySource":"thread","routingWorkspace":"/app/.openclaw/workspace","deliveryConfirmation":"admission-only","bindingAgentId":"l2openclaw","bindingSystemId":"system-cf52","agentSystemId":"asid_67c946d777e5bec6bb789aedf0dc1e44"}
+{"ts":"2026-12-15T22:52:43","event":"ack","delivery_id":2,"acked":1}
+{"ts":"2026-12-15T23:02:45","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe B"}
+{"ts":"2026-12-15T23:02:45.456Z","event":"dispatch","status":"delivered","detail":"hooks/agent accepted","to":"l2openclaw@test.local","agentId":"main","dispatchAgentIdRaw":"","resolvedFrom":"default","sessionKey":"agent:main:aimail:49ee0e58f60be828e89a804f","sessionKeyRequested":false,"sessionModeRequested":"isolated","sessionKeySource":"thread","routingWorkspace":"/app/.openclaw/workspace","deliveryConfirmation":"admission-only","bindingAgentId":"l2openclaw","bindingSystemId":"system-cf52","agentSystemId":"asid_67c946d777e5bec6bb789aedf0dc1e44"}
+{"ts":"2026-12-15T23:02:45","event":"ack","delivery_id":3,"acked":1}
+{"ts":"2026-12-15T22:45:20.786Z","event":"anchor","sent":"14532b6c1f33","workspace":"/app/.openclaw/workspace"}
+{"ts":"2026-12-15T22:45:20.818Z","event":"stream","streams":1,"bindings":2,"transport":"sse","reason":"enabled"}

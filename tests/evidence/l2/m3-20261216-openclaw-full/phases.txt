@@ -1,0 +1,16 @@
+t=1797374436 phase=container_start 
+t=1797374481 phase=plugin_installed 
+t=1797374483 phase=turn_start Dispatch_exactly_this_tool_call_and_noth
+t=1797374516 phase=turn_end ms=30000 how=effect
+t=1797374516 phase=bind_done 
+t=1797374518 phase=gateway_boot_start 
+t=1797374542 phase=gateway_ready waited_s=20
+t=1797374717 phase=gateway_up_for_inject 
+t=1797374726 phase=inject_done_seen waited_s=6
+t=1797374726 phase=journey_end 
+t=1797375160 phase=s9_mail_a_start
+t=1797375165 phase=s9_mail_a_done acked=2
+t=1797375762 phase=s9_second_start
+t=1797375762 phase=s9_second_done {"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}
+t=1797375764 phase=s9_mail_b_start
+t=1797375766 phase=s9_mail_b_done acked=3

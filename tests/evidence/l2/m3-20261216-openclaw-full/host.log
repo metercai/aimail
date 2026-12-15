@@ -1,0 +1,215 @@
+/tmp/turns.log:[plugins] agent-aimail: OpenClaw can't verify where this plugin came from. Review it with 'openclaw plugins inspect agent-aimail'. Adding it to plugins.allow lets it load, but does not make it trusted. If it's an official plugin, reinstall it from its official npm package or its official ClawHub listing to enable trusted features. reason=provenance-invalid; registryPath="/app/.openclaw/state/openclaw.sqlite"; origin="config"; installSource="archive"; installSpec=null. (/app/.openclaw/extensions/agent-aimail/dist/hosts/openclaw/index.js)
+/tmp/turns.log:[agent-aimail] mail tools: 15
+/tmp/gw2.log:2026-12-15T22:42:22.085+00:00 [gateway] startup trace: plugins.gateway-load.plugin.agent-aimail configValidationMs=0.2 artifactPreparationMs=0.9 loadMs=1224.5 modulePreparationMs=785.0 loadFailedCount=0.0 registerMs=1652.2 loadAndRegisterMs=2877.6 registerFailedCount=0.0 workersStarted=1 workerScripts=plugin-generation-preparation.worker.js:1
+/tmp/gw2.log:2026-12-15T22:42:22.093+00:00 [gateway] [plugins] OpenClaw can't verify where this plugin came from. Review it with 'openclaw plugins inspect agent-aimail'. Adding it to plugins.allow lets it load, but does not make it trusted. If it's an official plugin, reinstall it from its official npm package or its official ClawHub listing to enable trusted features. reason=provenance-invalid; registryPath="/app/.openclaw/state/openclaw.sqlite"; origin="config"; installSource="archive"; installSpec=null. (plugin=agent-aimail, source=/app/.openclaw/extensions/agent-aimail/dist/hosts/openclaw/index.js)
+/tmp/gw2.log:2026-12-15T22:42:22.119+00:00 [gateway] http server listening (1 plugin: agent-aimail; 13.2s)
+/tmp/gw2.log:2026-12-15T22:45:20.809+00:00 [aimail-pull] SSE reconcile: 1 gateway stream(s) from 2 binding(s)
+/tmp/gw2.log:2026-12-15T22:45:21.379+00:00 [agent-aimail] pull entry armed for 1 agent-scope binding(s)
+/tmp/gw2.log:2026-12-15T22:47:36.212+00:00 [agent-aimail] mail tools: 15
+/tmp/gw2.log:2026-12-15T22:52:40.817+00:00 [agent-aimail] mail tools: 15
+/tmp/gw2.log:2026-12-15T22:52:43.135+00:00 [agent-aimail] mail tools: 15
+/tmp/gw2.log:2026-12-15T23:02:45.468+00:00 [agent-aimail] mail tools: 15
+==> /tmp/gw.log <==
+boot: embedded agent mode (no gateway during turns)
+
+==> /tmp/gw2.log <==
+[gateway] startup phase: cli.environment.config-read starting total=1656.0ms
+[gateway] startup phase: cli.environment.config-read 42.7ms total=1698.7ms start=1656.0ms rssMb=212.5 heapUsedMb=96.8 workers=0 workerHeapSamples=0/0 workerHeapMb=0.0 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-recovery starting total=1699.7ms
+[gateway] startup phase: cli.environment.config.recovery.health-read starting total=1703.7ms
+[gateway] startup phase: cli.environment.config.recovery.health-read 749.1ms total=2452.8ms start=1703.7ms rssMb=267.7 heapUsedMb=99.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-recovery 754.4ms total=2454.1ms start=1699.7ms rssMb=267.7 heapUsedMb=99.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-guard 1025.6ms total=2456.6ms start=1431.0ms rssMb=268.0 heapUsedMb=99.9 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.pin-runtime-paths starting total=2457.4ms
+[gateway] startup phase: cli.environment.pin-runtime-paths 0.9ms total=2458.3ms start=2457.4ms rssMb=268.1 heapUsedMb=100.2 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-select-environment 1037.3ms total=2458.8ms start=1421.5ms rssMb=268.1 heapUsedMb=100.2 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-imports starting total=2492.5ms
+[gateway] startup phase: cli.main.gateway-run-imports 5.6ms total=2498.0ms start=2492.5ms rssMb=276.2 heapUsedMb=108.4 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-pre-bootstrap starting total=2514.2ms
+[gateway] startup phase: cli.environment.imports starting total=2514.6ms
+[gateway] startup phase: cli.environment.imports 0.3ms total=2514.9ms start=2514.6ms rssMb=279.6 heapUsedMb=112.1 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-import starting total=2515.7ms
+[gateway] startup phase: cli.environment.config-import 0.1ms total=2515.8ms start=2515.7ms rssMb=279.6 heapUsedMb=112.2 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-read starting total=2516.0ms
+[gateway] startup phase: cli.environment.config-read 2.7ms total=2518.7ms start=2516.0ms rssMb=280.0 heapUsedMb=112.6 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-recovery starting total=2519.1ms
+[gateway] startup phase: cli.environment.config.recovery.health-read starting total=2531.5ms
+[gateway] startup phase: cli.environment.config.recovery.health-read 0.3ms total=2531.8ms start=2531.5ms rssMb=279.4 heapUsedMb=68.6 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.environment.config-recovery 12.9ms total=2532.0ms start=2519.1ms rssMb=279.4 heapUsedMb=68.6 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-pre-bootstrap 18.5ms total=2532.6ms start=2514.2ms rssMb=279.4 heapUsedMb=68.7 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-bootstrap starting total=2532.8ms
+[gateway] startup phase: cli.command.config-ready starting total=2534.8ms
+[gateway] startup phase: cli.command.config-guard-import starting total=2535.0ms
+[gateway] startup phase: cli.command.config-guard-import 19.7ms total=2554.7ms start=2535.0ms rssMb=279.5 heapUsedMb=74.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.live-owner starting total=2575.4ms
+[gateway] startup phase: cli.bootstrap.admission.live-owner 5.1ms total=2580.6ms start=2575.4ms rssMb=282.2 heapUsedMb=84.2 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.core-config starting total=2580.8ms
+[gateway] startup phase: cli.bootstrap.admission.core-config 3.7ms total=2584.5ms start=2580.8ms rssMb=282.4 heapUsedMb=84.5 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.state-snapshot starting total=2584.8ms
+[gateway] startup phase: cli.bootstrap.admission.core-recovery starting total=2591.4ms
+[gateway] startup phase: cli.bootstrap.admission.core-recovery 37.1ms total=2628.5ms start=2591.4ms rssMb=285.3 heapUsedMb=86.0 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.database-runtime-import starting total=2629.2ms
+[gateway] startup phase: cli.bootstrap.admission.plugin-config starting total=2629.3ms
+[gateway] startup phase: cli.bootstrap.admission.database-runtime-import 48.3ms total=2677.5ms start=2629.2ms rssMb=293.1 heapUsedMb=94.0 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.database-readiness starting total=2678.0ms
+[gateway] startup phase: cli.bootstrap.admission.database-readiness 37.3ms total=2715.3ms start=2678.0ms agentCount=1 schemaProcessCount=0 schemaInspectionCount=0 schemaSnapshotCount=0 rssMb=294.9 heapUsedMb=98.0 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.session-runtime-import starting total=2715.5ms
+[gateway] startup phase: cli.bootstrap.admission.session-runtime-import 172.9ms total=2888.5ms start=2715.5ms rssMb=316.9 heapUsedMb=120.3 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.session-targets starting total=2888.8ms
+[gateway] startup phase: cli.bootstrap.admission.session-targets 3.7ms total=2892.5ms start=2888.8ms agentCount=1 registeredDatabaseCount=1 rssMb=316.9 heapUsedMb=120.4 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.session-readiness starting total=2892.7ms
+[gateway] startup phase: cli.bootstrap.admission.session-readiness 0.6ms total=2893.3ms start=2892.7ms targetCount=1 rssMb=316.9 heapUsedMb=120.4 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.workspace-runtime-import starting total=2893.5ms
+[gateway] startup phase: cli.bootstrap.admission.workspace-runtime-import 10.7ms total=2904.3ms start=2893.5ms rssMb=319.0 heapUsedMb=122.7 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.workspace-readiness starting total=2904.5ms
+[gateway] startup phase: cli.bootstrap.admission.workspace-readiness 3.6ms total=2908.1ms start=2904.5ms agentCount=1 rssMb=319.0 heapUsedMb=122.5 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.plugin-metadata-completion starting total=3234.8ms
+[gateway] startup phase: cli.bootstrap.admission.plugin-metadata-completion 16.5ms total=3251.3ms start=3234.8ms rssMb=336.3 heapUsedMb=132.7 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.plugin-config 622.2ms total=3251.5ms start=2629.3ms registrySnapshotMs=241.09343999999965 manifestRegistryMs=10.931288000000222 ownerMapsMs=11.878214999999727 totalMs=264.73935200000005 indexPluginCount=78 manifestPluginCount=78 rssMb=336.3 heapUsedMb=132.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.config-recovery starting total=3251.7ms
+[gateway] startup phase: cli.bootstrap.admission.config-recovery 34.6ms total=3286.2ms start=3251.7ms rssMb=342.4 heapUsedMb=90.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.state-snapshot 702.4ms total=3287.2ms start=2584.8ms rssMb=342.4 heapUsedMb=90.8 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.config-guard starting total=3287.4ms
+[gateway] startup phase: cli.bootstrap.admission.config-guard 0.8ms total=3288.2ms start=3287.4ms rssMb=342.4 heapUsedMb=90.9 workers=2 workerHeapSamples=2/2 workerHeapMb=52.9 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.admission.device-identity starting total=3925.1ms
+[gateway] startup phase: cli.bootstrap.admission.device-identity 23.1ms total=3948.3ms start=3925.1ms rssMb=412.0 heapUsedMb=94.2 workers=3 workerHeapSamples=3/3 workerHeapMb=144.8 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.webhook-completion-read starting total=4020.1ms
+[gateway] startup phase: cli.bootstrap.webhook-completion-read 27.8ms total=4047.9ms start=4020.1ms rssMb=412.6 heapUsedMb=108.7 workers=3 workerHeapSamples=3/3 workerHeapMb=144.8 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.webhook-readiness starting total=4048.2ms
+[gateway] startup phase: cli.bootstrap.webhook-readiness 150.0ms total=4198.3ms start=4048.2ms rssMb=415.6 heapUsedMb=135.0 workers=3 workerHeapSamples=3/3 workerHeapMb=144.8 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.plugin-plan-import starting total=5169.5ms
+[gateway] startup phase: cli.bootstrap.plugin-plan-import 14.3ms total=5183.7ms start=5169.5ms rssMb=457.4 heapUsedMb=140.7 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.plugin-plan starting total=5184.2ms
+[gateway] startup phase: cli.bootstrap.plugin-plan 0.5ms total=5184.7ms start=5184.2ms rssMb=457.4 heapUsedMb=140.8 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.plugin-payload-verification-import starting total=5215.6ms
+[gateway] startup phase: cli.bootstrap.plugin-payload-verification-import 3.5ms total=5219.1ms start=5215.6ms rssMb=461.1 heapUsedMb=107.6 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.plugin-payload-verification starting total=5219.3ms
+[gateway] startup phase: cli.bootstrap.plugin-payload-verification 14.8ms total=5234.1ms start=5219.3ms rssMb=461.1 heapUsedMb=110.9 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.command.config-ready 2703.2ms total=5238.0ms start=2534.8ms rssMb=461.1 heapUsedMb=111.4 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-reload-environment starting total=5238.3ms
+[gateway] startup phase: cli.main.gateway-run-reload-environment 0.8ms total=5239.1ms start=5238.3ms rssMb=461.1 heapUsedMb=111.5 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.main.gateway-run-bootstrap 2706.5ms total=5239.2ms start=2532.8ms rssMb=461.1 heapUsedMb=111.5 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+2026-12-15T22:42:08.102+00:00 [gateway] loading configuration…
+2026-12-15T22:42:08.237+00:00 [gateway] resolving authentication…
+2026-12-15T22:42:08.241+00:00 [gateway] starting...
+[gateway] startup phase: cli.bootstrap.lifecycle-runtime starting total=5691.8ms
+[gateway] startup phase: cli.bootstrap.lifecycle-runtime 97.3ms total=5789.2ms start=5691.8ms rssMb=496.0 heapUsedMb=142.6 workers=4 workerHeapSamples=4/4 workerHeapMb=195.5 workerHeapSource=cached
+[gateway] startup phase: cli.bootstrap.gateway-lock starting total=5791.3ms
+[gateway] startup phase: cli.bootstrap.gateway-lock 550.1ms total=6341.4ms start=5791.3ms rssMb=528.3 heapUsedMb=144.2 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:08.897+00:00 [gateway] shutdown budget at startup: drain=315000ms shutdown=325000ms reserve=10000ms exitMargin=5000ms; source=Gateway stop policy=330000ms
+[gateway] startup phase: cli.bootstrap.boot-lifecycle starting total=6352.5ms
+[gateway] startup phase: cli.bootstrap.boot-lifecycle 46.1ms total=6398.6ms start=6352.5ms rssMb=532.1 heapUsedMb=144.5 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:09.331+00:00 [gateway] spawn broker ready pid=1271
+[gateway] startup phase: gateway.server-start-import starting total=6785.6ms
+[gateway] startup phase: gateway.server-start-import 846.8ms total=7632.5ms start=6785.6ms rssMb=582.7 heapUsedMb=185.5 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:10.217+00:00 [gateway] startup phase: process.bootstrap 7664.4ms total=7664.4ms rssMb=584.4 heapUsedMb=190.9 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:10.792+00:00 [gateway] startup phase: state.schema-preflight starting total=8236.1ms
+2026-12-15T22:42:10.808+00:00 [gateway] startup phase: state.schema-preflight 18.2ms total=8254.3ms rssMb=584.7 heapUsedMb=191.7 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:10.849+00:00 [gateway] startup phase: config.auth starting total=8292.6ms
+2026-12-15T22:42:11.240+00:00 [gateway] startup phase: config.auth 392.3ms total=8684.9ms rssMb=604.3 heapUsedMb=176.8 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:11.284+00:00 [gateway] startup phase: state.desktop-approval-admission starting total=8732.0ms
+2026-12-15T22:42:11.333+00:00 [gateway] startup phase: state.desktop-approval-admission 48.3ms total=8780.3ms rssMb=607.3 heapUsedMb=203.1 workers=6 workerHeapSamples=5/6 workerHeapMb=247.6 workerHeapSource=cached
+2026-12-15T22:42:11.333+00:00 [gateway] startup phase: sessions.admission starting total=8781.1ms
+2026-12-15T22:42:12.024+00:00 [gateway] startup phase: sessions.admission 690.4ms total=9471.5ms rssMb=711.7 heapUsedMb=189.4 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:13.034+00:00 [gateway] starting HTTP server...
+2026-12-15T22:42:13.285+00:00 [health-monitor] started (interval: 300s, startup-grace: 60s, channel-connect-grace: 120s)
+2026-12-15T22:42:14.854+00:00 [event-loop] main-thread stall: elapsedMs=1510 task=unattributed stallStartMs=1797374533341 stallEndMs=1797374534851 reportedAtMs=1797374534853
+2026-12-15T22:42:15.206+00:00 [gateway] startup phase: http.bound 0.0ms total=12652.5ms rssMb=742.1 heapUsedMb=218.9 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:15.207+00:00 [gateway] startup phase: runtime.early starting total=12654.7ms
+2026-12-15T22:42:15.213+00:00 [gateway] startup phase: runtime.early.discovery starting total=12661.0ms
+2026-12-15T22:42:15.220+00:00 [gateway] startup phase: runtime.early.discovery 7.1ms total=12668.1ms rssMb=742.4 heapUsedMb=224.2 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:15.221+00:00 [gateway] startup phase: runtime.early.lazy-runtime-imports starting total=12668.6ms
+2026-12-15T22:42:15.223+00:00 [gateway] startup phase: runtime.early.lazy-runtime-imports 2.5ms total=12671.1ms rssMb=742.4 heapUsedMb=226.9 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:15.224+00:00 [gateway] startup phase: runtime.early.skills-listener starting total=12672.4ms
+2026-12-15T22:42:15.230+00:00 [gateway] startup phase: runtime.early.skills-listener 5.1ms total=12677.5ms rssMb=742.4 heapUsedMb=228.7 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:15.230+00:00 [gateway] startup phase: runtime.early 23.4ms total=12678.1ms rssMb=742.4 heapUsedMb=228.9 workers=7 workerHeapSamples=6/7 workerHeapMb=282.4 workerHeapSource=cached
+2026-12-15T22:42:17.417+00:00 [gateway] startup phase: post-attach.system-ca starting total=14864.4ms
+2026-12-15T22:42:17.417+00:00 [gateway] startup phase: post-attach.system-ca 0.6ms total=14865.1ms rssMb=865.0 heapUsedMb=224.2 workers=9 workerHeapSamples=8/9 workerHeapMb=383.4 workerHeapSource=cached
+2026-12-15T22:42:17.429+00:00 [gateway] startup phase: plugins.runtime-post-bind starting total=14877.2ms
+2026-12-15T22:42:22.085+00:00 [gateway] startup trace: plugins.gateway-load.plugin.agent-aimail configValidationMs=0.2 artifactPreparationMs=0.9 loadMs=1224.5 modulePreparationMs=785.0 loadFailedCount=0.0 registerMs=1652.2 loadAndRegisterMs=2877.6 registerFailedCount=0.0 workersStarted=1 workerScripts=plugin-generation-preparation.worker.js:1
+2026-12-15T22:42:22.093+00:00 [gateway] [plugins] OpenClaw can't verify where this plugin came from. Review it with 'openclaw plugins inspect agent-aimail'. Adding it to plugins.allow lets it load, but does not make it trusted. If it's an official plugin, reinstall it from its official npm package or its official ClawHub listing to enable trusted features. reason=provenance-invalid; registryPath="/app/.openclaw/state/openclaw.sqlite"; origin="config"; installSource="archive"; installSpec=null. (plugin=agent-aimail, source=/app/.openclaw/extensions/agent-aimail/dist/hosts/openclaw/index.js)
+2026-12-15T22:42:22.096+00:00 [gateway] startup phase: plugins.runtime-post-bind 4666.4ms total=19543.6ms rssMb=1090.3 heapUsedMb=245.5 workers=14 workerHeapSamples=13/14 workerHeapMb=687.3 workerHeapSource=cached
+2026-12-15T22:42:22.096+00:00 [gateway] startup phase: plugins.runtime-attach starting total=19544.4ms
+2026-12-15T22:42:22.112+00:00 [gateway] startup phase: plugins.runtime-attach 15.2ms total=19559.6ms rssMb=1090.2 heapUsedMb=191.3 workers=14 workerHeapSamples=13/14 workerHeapMb=687.3 workerHeapSource=cached
+2026-12-15T22:42:22.119+00:00 [gateway] agent model: custom-api-xiaomimimo-com/mimo-v2.6-flash (thinking=off, fast=off)
+2026-12-15T22:42:22.119+00:00 [gateway] http server listening (1 plugin: agent-aimail; 13.2s)
+2026-12-15T22:42:22.120+00:00 [gateway] log file: /tmp/openclaw/openclaw-2026-12-15.log
+2026-12-15T22:42:22.120+00:00 [gateway] Older local CLI/SDK versions can bypass Gateway state mutation routing. Use matching CLI/SDK and Gateway versions; direct state writes from another process while this Gateway owns state are unsupported.
+2026-12-15T22:42:22.121+00:00 [event-loop] main-thread stall: elapsedMs=2121 task=unattributed stallStartMs=1797374540000 stallEndMs=1797374542121 reportedAtMs=1797374542121
+2026-12-15T22:45:20.753+00:00 [gateway] startup phase: sidecars.worker-environments starting total=198200.9ms
+2026-12-15T22:45:20.757+00:00 [gateway] startup phase: sidecars.worker-environments.github-ready starting total=198204.5ms
+2026-12-15T22:45:20.758+00:00 [gateway] startup phase: sidecars.worker-environments.github-ready 1.0ms total=198205.5ms rssMb=967.0 heapUsedMb=194.1 workers=14 workerHeapSamples=0/14
+2026-12-15T22:45:20.759+00:00 [gateway] startup phase: sidecars.worker-environments.workspaces starting total=198206.7ms
+2026-12-15T22:45:20.765+00:00 [cron/maintenance] Session registry maintenance completed
+2026-12-15T22:45:20.772+00:00 [diagnostic] liveness heartbeat delayed: overdue=157522ms elapsed=187522ms; deferring recovery decisions
+2026-12-15T22:45:20.778+00:00 [event-loop] main-thread stall: elapsedMs=178643 task=unattributed stallStartMs=1797374542122 stallEndMs=1797374720766 reportedAtMs=1797374720778
+2026-12-15T22:45:20.809+00:00 [aimail-pull] SSE reconcile: 1 gateway stream(s) from 2 binding(s)
+2026-12-15T22:45:20.823+00:00 [gateway] startup phase: sidecars.worker-environments.workspaces 64.4ms total=198271.1ms rssMb=929.7 heapUsedMb=203.7 workers=9 workerHeapSamples=9/9 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:20.824+00:00 [gateway] startup phase: sidecars.worker-environments.active starting total=198271.8ms
+2026-12-15T22:45:20.827+00:00 [gateway] native runtime: {"pid":1197,"platform":"linux","arch":"x64","node":"24.22.1","v8":"13.6.233.17-node.58","uv":"1.52.1","openssl":"3.5.9","sqlite":"3.53.4","sqliteClose":{"explicitSqliteCloseReleasesNativeResources":true,"decided":true,"reason":"Node runtime"}}
+2026-12-15T22:45:20.829+00:00 [gateway] worker startup state: {"workerCount":9,"postgresBridgeCount":0,"postgresPoolSelfRootCount":0,"workerLifecycle":[{"script":"worker-native-lifecycle.worker.js","started":1,"retired":[]},{"script":"openclaw-state-read.worker.js","started":2,"retired":[{"reason":"idle_timeout","count":1}]},{"script":"client-credential.worker.js","started":1,"retired":[]},{"script":"sqlite-store.worker.js","started":2,"retired":[]},{"script":"gateway-state-owner-heartbeat.worker.js","started":1,"retired":[]},{"script":"openclaw-state-lease-heartbeat.worker.js","started":1,"retired":[]},{"script":"session-transcript.worker.js","started":4,"retired":[{"reason":"rotation","count":3}]},{"script":"sqlite-snapshot-staging.worker.js","started":2,"retired":[{"reason":"rotation","count":2}]},{"script":"read-only.worker.js","started":1,"retired":[{"reason":"idle_timeout","count":1}]},{"script":"plugin-generation-preparation.worker.js","started":1,"retired":[]}],"workerTaskMetrics":[{"workerClass":"other","script":"openclaw-state-read.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":32469976,"gc":[]},{"workerClass":"singleton","script":"client-credential.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":36323072,"gc":[]},{"workerClass":"other","script":"session-transcript.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":25731624,"gc":[]},{"workerClass":"writer","script":"sqlite-snapshot-staging.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":23756064,"gc":[]},{"workerClass":"singleton","script":"read-only.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":51661992,"gc":[]},{"workerClass":"writer","script":"session-transcript.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":24054760,"gc":[]},{"workerClass":"other","script":"plugin-generation-preparation.worker.js","tasksCompleted":0,"heapUsedHighWaterBytes":24590696,"gc":[]}],"compute":{"limit":63,"active":0,"waitingPools":0,"pendingTasks":0,"pendingBytes":0}}
+2026-12-15T22:45:20.836+00:00 [gateway] startup phase: sidecars.worker-environments.active 11.8ms total=198283.6ms rssMb=930.0 heapUsedMb=208.1 workers=9 workerHeapSamples=9/9 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:20.840+00:00 [gateway] startup phase: sidecars.worker-environments 86.5ms total=198287.4ms rssMb=930.0 heapUsedMb=208.3 workers=9 workerHeapSamples=9/9 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:20.840+00:00 [gateway] starting channels and sidecars...
+2026-12-15T22:45:20.841+00:00 [gateway] startup phase: sidecars.internal-hooks starting total=198288.7ms
+2026-12-15T22:45:20.842+00:00 [gateway] startup phase: sidecars.model-runtime starting total=198290.3ms
+2026-12-15T22:45:20.843+00:00 [gateway] startup phase: sidecars.reply-runtime starting total=198290.9ms
+2026-12-15T22:45:21.046+00:00 [gateway] startup phase: sidecars.internal-hooks 204.4ms total=198493.1ms rssMb=931.9 heapUsedMb=209.5 workers=9 workerHeapSamples=9/9 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.368+00:00 [gateway] startup phase: sidecars.reply-runtime 524.4ms total=198815.3ms rssMb=934.0 heapUsedMb=225.4 workers=9 workerHeapSamples=9/9 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.379+00:00 [agent-aimail] pull entry armed for 1 agent-scope binding(s)
+2026-12-15T22:45:21.401+00:00 [gateway] startup phase: sidecars.worker-environments.publications starting total=198849.4ms
+2026-12-15T22:45:21.436+00:00 [gateway] startup phase: sidecars.model-runtime 593.7ms total=198884.0ms rssMb=935.4 heapUsedMb=208.1 workers=10 workerHeapSamples=9/10 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.437+00:00 [gateway] startup phase: sidecars.chat-metadata starting total=198884.6ms
+2026-12-15T22:45:21.438+00:00 [gateway] startup phase: sidecars.chat-metadata 0.8ms total=198885.4ms rssMb=935.4 heapUsedMb=208.2 workers=10 workerHeapSamples=9/10 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.438+00:00 [gateway] startup phase: sidecars.plugin-services starting total=198885.8ms
+2026-12-15T22:45:21.441+00:00 [gateway] startup phase: sidecars.channels starting total=198889.0ms
+2026-12-15T22:45:21.444+00:00 [gateway] startup phase: sidecars.channels 2.6ms total=198891.6ms rssMb=935.6 heapUsedMb=211.5 workers=10 workerHeapSamples=9/10 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.449+00:00 [gateway] startup phase: sidecars.plugin-services 10.9ms total=198896.7ms rssMb=936.0 heapUsedMb=215.1 workers=10 workerHeapSamples=9/10 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:21.461+00:00 [gateway] startup outcomes: internal-hooks=skipped (not-configured); internal-startup-hook=skipped (no-handlers-loaded); gateway-start-hooks=skipped (no-handlers-loaded); gmail-watcher=skipped (no-gmail-account); gmail-model=skipped (not-configured)
+2026-12-15T22:45:21.465+00:00 [gateway] startup phase: runtime.worker-pool-metrics starting total=198912.9ms
+2026-12-15T22:45:21.470+00:00 [gateway] startup phase: runtime.worker-pool-metrics 5.4ms total=198918.2ms rssMb=938.1 heapUsedMb=222.6 workers=11 workerHeapSamples=9/11 workerHeapMb=248.5 workerHeapSource=cached
+2026-12-15T22:45:22.005+00:00 [gateway] startup phase: sidecars.worker-environments.publications 602.5ms total=199451.9ms rssMb=1023.9 heapUsedMb=250.9 workers=13 workerHeapSamples=11/13 workerHeapMb=332.9 workerHeapSource=cached
+2026-12-15T22:45:22.902+00:00 [gateway] startup phase: ready 520.9ms total=200349.2ms rssMb=1307.1 heapUsedMb=255.9 workers=16 workerHeapSamples=14/16 workerHeapMb=546.5 workerHeapSource=cached
+2026-12-15T22:45:22.903+00:00 [gateway] ready
+2026-12-15T22:47:35.651+00:00 [diagnostic] liveness heartbeat delayed: overdue=104880ms elapsed=134880ms; deferring recovery decisions
+2026-12-15T22:47:35.660+00:00 [health] host timing gap detected: process was frozen ~102737ms; restarting channels when idle and refreshing health
+2026-12-15T22:47:35.681+00:00 [health] host thaw channel restart deferred: gateway still has active work
+2026-12-15T22:47:35.691+00:00 [diagnostic] reply watchdog: sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 action=warn reason=no_semantic_progress
+2026-12-15T22:47:35.773+00:00 [agent/embedded] [trace:embedded-run] startup stages: runId=ee39a5ab-2277-4ccc-ab36-cb7cab909f82 sessionId=874ba57b-406b-4bf3-8141-ff7faf61b858 phase=attempt-dispatch pid=1197 threadId=0 isMainThread=true totalMs=131614 stages=workspace:1ms@1ms,harness-selection:1ms@2ms,prepared-runtime:7ms@9ms,runtime-context:131561ms@131570ms,runtime-plugins:0ms@131570ms,hooks:4ms@131574ms,model-resolution:11ms@131585ms,auth:15ms@131600ms,context-engine:6ms@131606ms,attempt-workspace:6ms@131612ms,attempt-prompt:1ms@131613ms,attempt-runtime-plan:1ms@131614ms,attempt-dispatch:0ms@131614ms
+2026-12-15T22:47:36.212+00:00 [agent-aimail] mail tools: 15
+2026-12-15T22:47:36.435+00:00 [gateway] remote model catalog applied
+2026-12-15T22:52:36.689+00:00 [diagnostic] liveness heartbeat delayed: overdue=271037ms elapsed=301037ms; deferring recovery decisions
+2026-12-15T22:52:36.697+00:00 [health] host timing gap detected: process was frozen ~271009ms; restarting channels when idle and refreshing health
+2026-12-15T22:52:36.701+00:00 [health] host thaw channel restart deferred: gateway still has active work
+2026-12-15T22:52:36.736+00:00 [diagnostic] stalled session: sessionId=874ba57b-406b-4bf3-8141-ff7faf61b858 sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 state=processing age=162s queueDepth=0 reason=active_work_without_progress classification=stalled_agent_run activeWorkKind=embedded_run lastProgress=global_lane:wait_ended lastProgressAge=161s cronJobId=ee234ca1-51bb-4599-ae82-a053f8b1adc1 cronRunId=874ba57b-406b-4bf3-8141-ff7faf61b858 recovery=controller_owned
+2026-12-15T22:52:36.772+00:00 [ws] closed before connect conn=33869501-83cd-4155-b38d-642a9f445dae peer=127.0.0.1:59502->127.0.0.1:39200 remote=127.0.0.1 fwd=n/a origin=n/a host=127.0.0.1:39200 ua=n/a code=1006 reason=n/a phase=ws_upgrade_started durationMs=6 handshake=pending phase=ws_upgrade_started host=127.0.0.1:39200 remoteAddr=127.0.0.1 remotePort=59502 localAddr=127.0.0.1 localPort=39200 endpoint=127.0.0.1:59502->127.0.0.1:39200
+2026-12-15T22:52:36.850+00:00 [diagnostic] lane task error: lane=hook-dispatch durationMs=432770 error="Reply operation stalled" errorName=AbortError taskKind=turn sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 runId=ee39a5ab-2277-4ccc-ab36-cb7cab909f82 modelFallbackCandidate=true
+2026-12-15T22:52:36.909+00:00 [model-fallback/decision] model fallback chain stopped: reason=caller_signal_aborted candidate=custom-api-xiaomimimo-com/mimo-v2.6-flash errorName=AbortError
+2026-12-15T22:52:36.993+00:00 [cron/maintenance] Cron maintenance failed error={"name":"WorkerTaskError","message":"worker task timed out","errorCode":"timeout","stack":"WorkerTaskError: worker task timed out\n    at workerTaskTimeoutError (file:///app/dist/src-2hNvDHa4.mjs:101:12)\n    at WorkerTaskPoolCore.timeout (file:///app/dist/src-2hNvDHa4.mjs:1070:19)\n    at listOnTimeout (node:internal/timers:687:11)\n    at process.processTimers (node:internal/timers:618:7)"}
+2026-12-15T22:52:36.994+00:00 [usage-cost-cache] background refresh failed: worker task timed out error={"name":"WorkerTaskError","message":"worker task timed out","errorCode":"timeout","stack":"WorkerTaskError: worker task timed out\n    at workerTaskTimeoutError (file:///app/dist/src-2hNvDHa4.mjs:101:12)\n    at WorkerTaskPoolCore.timeout (file:///app/dist/src-2hNvDHa4.mjs:1070:19)\n    at listOnTimeout (node:internal/timers:687:11)\n    at process.processTimers (node:internal/timers:618:7)"}
+2026-12-15T22:52:37.134+00:00 [diagnostic] message dispatch completed: channel=cron sessionId=874ba57b-406b-4bf3-8141-ff7faf61b858 sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 source=cron-isolated outcome=error duration=433151ms error="Reply operation stalled | OPENCLAW_SESSION_WATCHDOG"
+2026-12-15T22:52:37.135+00:00 [diagnostic] message processed: channel=cron chatId=unknown messageId=unknown sessionId=874ba57b-406b-4bf3-8141-ff7faf61b858 sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 outcome=error duration=433154ms error="Reply operation stalled | OPENCLAW_SESSION_WATCHDOG"
+2026-12-15T22:52:37.150+00:00 [hooks] hook agent run completed runId=e9df2fa1-ddda-4023-8941-66fe8d17a219 status=error summary=Reply operation stalled model=mimo-v2.6-flash runId=e9df2fa1-ddda-4023-8941-66fe8d17a219 jobId=ee234ca1-51bb-4599-ae82-a053f8b1adc1 sourcePath=/hooks/agent name=aimail agentId=main logicalSessionKey=agent:main:main status=error sessionId=874ba57b-406b-4bf3-8141-ff7faf61b858 sessionKey=agent:main:cron:ee234ca1-51bb-4599-ae82-a053f8b1adc1:run:874ba57b-406b-4bf3-8141-ff7faf61b858 deliver=false model=mimo-v2.6-flash summary="Reply operation stalled"
+2026-12-15T22:52:40.547+00:00 [event-loop] main-thread stall: elapsedMs=1863 task=unattributed stallStartMs=1797375158670 stallEndMs=1797375160533 reportedAtMs=1797375160546
+2026-12-15T22:52:40.817+00:00 [agent-aimail] mail tools: 15
+2026-12-15T22:52:43.135+00:00 [agent-aimail] mail tools: 15
+2026-12-15T22:57:40.494+00:00 [agent/embedded] [trace:embedded-run] prep stages: runId=54fe15ae-2379-4cf2-a1db-e63505960ce1 sessionId=a012ca6e-3cda-4d1f-9c22-3b36885792b5 phase=model-dispatch pid=1197 threadId=0 isMainThread=true totalMs=299702 stages=workspace-sandbox:2ms@2ms,skills:1ms@3ms,core-plugin-tools:35ms@38ms,bootstrap-context:2ms@40ms,bundle-tools:10ms@51ms,tool-catalog:3ms@57ms,tool-preparation:17ms@57ms,system-prompt:10ms@67ms,session-resource-loader:1049ms@1116ms,agent-session:949ms@2065ms,stream-setup:43ms@2108ms,history-sanitize:7ms@2115ms,history-validation:0ms@2115ms,history-window:3ms@2118ms,context-engine:2ms@2120ms,prompt-build:16ms@2136ms,prompt-context:9ms@2145ms,compaction-preflight:19ms@2164ms,model-dispatch:297538ms@299702ms
+2026-12-15T22:57:40.498+00:00 [auto-reply/agent-turn-timing] agent turn milestone runId=54fe15ae-2379-4cf2-a1db-e63505960ce1 sessionId=a012ca6e-3cda-4d1f-9c22-3b36885792b5 sessionKey=agent:main:main milestone=model_call_started totalMs=299785 stages=fallback_prepare_harness:0ms@19ms,fallback_resolve_runtime:0ms@22ms runId=54fe15ae-2379-4cf2-a1db-e63505960ce1 sessionId=a012ca6e-3cda-4d1f-9c22-3b36885792b5 sessionKey=agent:main:main milestone=model_call_started totalMs=299785 spans=[{"name":"fallback_prepare_harness","durationMs":0,"elapsedMs":19},{"name":"fallback_resolve_runtime","durationMs":0,"elapsedMs":22}]
+2026-12-15T22:57:40.534+00:00 [health] host timing gap detected: process was frozen ~273827ms; restarting channels when idle and refreshing health
+2026-12-15T22:57:40.535+00:00 [diagnostic] liveness heartbeat delayed: overdue=269998ms elapsed=299998ms; deferring recovery decisions
+2026-12-15T22:57:40.540+00:00 [health] host thaw channel restart deferred: gateway still has active work
+2026-12-15T22:57:40.565+00:00 [diagnostic] reply watchdog: sessionKey=agent:main:main action=warn reason=no_semantic_progress
+2026-12-15T22:57:40.566+00:00 [diagnostic] reply watchdog: sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 action=warn reason=no_semantic_progress
+2026-12-15T23:02:41.574+00:00 [health] host timing gap detected: process was frozen ~271008ms; restarting channels when idle and refreshing health
+2026-12-15T23:02:41.575+00:00 [diagnostic] liveness heartbeat delayed: overdue=271040ms elapsed=301040ms; deferring recovery decisions
+2026-12-15T23:02:41.579+00:00 [health] host thaw channel restart deferred: gateway still has active work
+2026-12-15T23:02:41.611+00:00 [diagnostic] stalled session: sessionId=698d2212-e32b-4f42-90c5-d7689e171c37 sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 state=processing age=329s queueDepth=0 reason=active_work_without_progress classification=stalled_agent_run activeWorkKind=embedded_run lastProgress=global_lane:wait_ended lastProgressAge=327s cronJobId=3cd49d95-7b3c-4873-af07-f38405a3bf3f cronRunId=698d2212-e32b-4f42-90c5-d7689e171c37 recovery=controller_owned
+2026-12-15T23:02:41.648+00:00 [cron/maintenance] Cron maintenance failed error={"name":"WorkerTaskError","message":"worker task timed out","errorCode":"timeout","stack":"WorkerTaskError: worker task timed out\n    at workerTaskTimeoutError (file:///app/dist/src-2hNvDHa4.mjs:101:12)\n    at WorkerTaskPoolCore.timeout (file:///app/dist/src-2hNvDHa4.mjs:1070:19)\n    at listOnTimeout (node:internal/timers:687:11)\n    at process.processTimers (node:internal/timers:618:7)"}
+2026-12-15T23:02:41.656+00:00 [diagnostic] lane task error: lane=hook-dispatch durationMs=598677 error="Reply operation stalled" errorName=AbortError taskKind=turn sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 runId=1c2f0c37-1fb1-4852-ae9d-30e7b4aef1f1 modelFallbackCandidate=true
+2026-12-15T23:02:41.657+00:00 [model-fallback/decision] model fallback chain stopped: reason=caller_signal_aborted candidate=custom-api-xiaomimimo-com/mimo-v2.6-flash errorName=AbortError
+2026-12-15T23:02:41.736+00:00 [auto-reply/agent-turn-timing] agent turn milestone runId=54fe15ae-2379-4cf2-a1db-e63505960ce1 sessionId=a012ca6e-3cda-4d1f-9c22-3b36885792b5 sessionKey=agent:main:main milestone=tool_execution_started totalMs=601026 stages=fallback_prepare_harness:0ms@19ms,fallback_resolve_runtime:0ms@22ms
+2026-12-15T23:02:41.884+00:00 [diagnostic] message dispatch completed: channel=cron sessionId=698d2212-e32b-4f42-90c5-d7689e171c37 sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 source=cron-isolated outcome=error duration=599948ms error="Reply operation stalled | OPENCLAW_SESSION_WATCHDOG"
+2026-12-15T23:02:41.885+00:00 [diagnostic] message processed: channel=cron chatId=unknown messageId=unknown sessionId=698d2212-e32b-4f42-90c5-d7689e171c37 sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 outcome=error duration=599949ms error="Reply operation stalled | OPENCLAW_SESSION_WATCHDOG"
+2026-12-15T23:02:41.889+00:00 [hooks] hook agent run completed runId=4fcdea44-48a2-4169-8a5a-6692587d86f0 status=error summary=Reply operation stalled model=mimo-v2.6-flash runId=4fcdea44-48a2-4169-8a5a-6692587d86f0 jobId=3cd49d95-7b3c-4873-af07-f38405a3bf3f sourcePath=/hooks/agent name=aimail agentId=main logicalSessionKey=agent:main:main status=error sessionId=698d2212-e32b-4f42-90c5-d7689e171c37 sessionKey=agent:main:cron:3cd49d95-7b3c-4873-af07-f38405a3bf3f:run:698d2212-e32b-4f42-90c5-d7689e171c37 deliver=false model=mimo-v2.6-flash summary="Reply operation stalled"
+2026-12-15T23:02:45.174+00:00 [event-loop] main-thread stall: elapsedMs=1661 task=unattributed stallStartMs=1797375763508 stallEndMs=1797375765169 reportedAtMs=1797375765174
+2026-12-15T23:02:45.468+00:00 [agent-aimail] mail tools: 15
