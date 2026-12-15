@@ -331,12 +331,15 @@ pub enum Reason {
     KemNoKey,
     /// Peer announced sealed but plaintext arrived.
     Downgrade,
+    // ---- reserved: G1 recipient envelope binding ----
+    /// Envelope RCPT does not equal the header To∪Cc set.
+    EnvelopeMismatch,
 }
 
 impl Reason {
     /// Every reason, in vocabulary order. Used by the vector gate so a new variant cannot be
     /// added without a judgement.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::DidAbsent,
         Self::DidUnsupported,
         Self::SignatureInvalid,
@@ -355,6 +358,7 @@ impl Reason {
         Self::KemNoSlot,
         Self::KemNoKey,
         Self::Downgrade,
+        Self::EnvelopeMismatch,
     ];
 
     /// The wire string (identical to the error code in `aimail-contract`).
@@ -379,6 +383,7 @@ impl Reason {
             Self::KemNoSlot => "kem_no_slot",
             Self::KemNoKey => "kem_no_key",
             Self::Downgrade => "downgrade",
+            Self::EnvelopeMismatch => "envelope_mismatch",
         }
     }
 }
@@ -423,7 +428,8 @@ impl Verdict {
             | Reason::AttachmentFetchFailed
             | Reason::SealedUnsupported
             | Reason::KemNoSlot
-            | Reason::Downgrade => Self::AcceptFlag,
+            | Reason::Downgrade
+            | Reason::EnvelopeMismatch => Self::AcceptFlag,
             Reason::KemNoKey => Self::Reject,
             Reason::SignatureInvalid
             | Reason::BodyHashMismatch
@@ -507,6 +513,40 @@ pub enum VerdictPolicy {
 // ---------------------------------------------------------------------------------------------
 // F14/F16 — keys, capabilities, auth scheme
 // ---------------------------------------------------------------------------------------------
+
+/// Explicit sender-selected content security level (M3.4). There is no `auto` and no silent
+/// downgrade from a sealed level back to plaintext.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecurityLevel {
+    /// Plaintext, signature only.
+    Plain,
+    /// One shared body ciphertext and one shared attachment ciphertext per attachment.
+    Restricted,
+    /// Per-recipient body ciphertext, shared attachment ciphertext.
+    Confidential,
+    /// Per-recipient body and attachment ciphertexts.
+    Secret,
+}
+
+impl SecurityLevel {
+    /// Wire spelling.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Restricted => "restricted",
+            Self::Confidential => "confidential",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// Whether this level requires `KeyEncryption` resolution and a sealed envelope.
+    #[must_use]
+    pub fn is_sealed(self) -> bool {
+        !matches!(self, Self::Plain)
+    }
+}
 
 /// What a key is for (spec §2.1). Three values, mutually non-substitutable (N30).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -902,6 +942,7 @@ mod tests {
             (Reason::KemNoSlot, Verdict::AcceptFlag),
             (Reason::KemNoKey, Verdict::Reject),
             (Reason::Downgrade, Verdict::AcceptFlag),
+            (Reason::EnvelopeMismatch, Verdict::AcceptFlag),
         ];
         assert_eq!(
             expected.len(),

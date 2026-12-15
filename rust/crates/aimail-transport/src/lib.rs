@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod recipient_keys;
 pub mod aggregate;
 pub mod blocking;
 pub mod http;
@@ -210,11 +211,17 @@ pub fn parse_entry_results(value: &str) -> Result<EntryResults, ParseError> {
 ///
 /// M1 reads this and does nothing with it: `did_auth` is `false` unless the gateway says
 /// otherwise, because "the field was missing" must not be read as support.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct GatewayCapabilities {
     /// Does the gateway accept DID-signed requests?
     #[serde(default, rename = "did_auth")]
     pub did_auth: bool,
+    /// Does the gateway accept sealed-v1 sends and deliver sealed payloads?
+    #[serde(default, rename = "sealed")]
+    pub sealed: bool,
+    /// Inbound DID mode reported by the gateway (`transparent`/`verified`/`trusted`).
+    #[serde(default)]
+    pub did_mode: Option<String>,
 }
 
 impl GatewayCapabilities {
@@ -225,7 +232,19 @@ impl GatewayCapabilities {
             .get("did_auth")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        Self { did_auth }
+        let sealed = payload
+            .get("sealed")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let did_mode = payload
+            .get("did_mode")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        Self {
+            did_auth,
+            sealed,
+            did_mode,
+        }
     }
 }
 
@@ -318,6 +337,12 @@ mod tests {
             !GatewayCapabilities::from_payload(&serde_json::json!({"did_auth": "yes"})).did_auth
         );
         assert!(GatewayCapabilities::from_payload(&serde_json::json!({"did_auth": true})).did_auth);
+        let caps = GatewayCapabilities::from_payload(
+            &serde_json::json!({"did_auth": true, "sealed": true, "did_mode": "trusted"}),
+        );
+        assert!(caps.sealed);
+        assert_eq!(caps.did_mode.as_deref(), Some("trusted"));
         assert!(!GatewayCapabilities::default().did_auth);
+        assert!(!GatewayCapabilities::default().sealed);
     }
 }

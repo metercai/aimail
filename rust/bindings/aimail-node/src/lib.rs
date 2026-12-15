@@ -31,13 +31,88 @@ pub fn abi_version() -> Vec<u16> {
     vec![major, minor]
 }
 
-/// The feature bits this build reports (F24). All `false` for the whole of M1.
+/// The feature bits this build reports (F24). M3 implements all four.
 #[napi]
 pub fn capabilities() -> Vec<String> {
     aimail_contract::CAPABILITY_BITS
         .iter()
-        .map(|bit| format!("{bit}=false"))
+        .map(|bit| format!("{bit}=true"))
         .collect()
+}
+
+/// M3.7 read-only DID status as JSON (no secrets; chain fields through the gateway).
+#[napi]
+pub fn did_status(email: String, home: Option<String>) -> String {
+    let home = home
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("AIMAIL_HOME")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        })
+        .unwrap_or_default();
+    serde_json::to_string(&aimail_client::status::did_status(&home, &email))
+        .unwrap_or_else(|_| r#"{"error":"status_encode_failed"}"#.to_string())
+}
+
+fn default_aimail_home(home: Option<String>) -> std::path::PathBuf {
+    home.map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("AIMAIL_HOME")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        })
+        .unwrap_or_default()
+}
+
+/// M3.3b rotate the mail-signing DID for an address.
+#[napi]
+pub fn rotate_mail_signing(email: String, home: Option<String>) -> String {
+    serde_json::to_string(&aimail_client::mail_rotation::rotate_mail_signing(
+        &default_aimail_home(home),
+        &email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3b rotate the api-access DID for an address.
+#[napi]
+pub fn rotate_api_access(email: String, home: Option<String>) -> String {
+    serde_json::to_string(&aimail_client::mail_rotation::rotate_api_access(
+        &default_aimail_home(home),
+        &email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3 rotate the KeyEncryption key/anchor for an address.
+#[napi]
+pub fn rotate_key_encryption(email: String, home: Option<String>) -> String {
+    serde_json::to_string(&aimail_client::key_encryption::rotate_key_encryption(
+        &default_aimail_home(home),
+        &email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3 revoke the currently published KeyEncryption anchor for an address.
+#[napi]
+pub fn revoke_key_encryption(email: String, home: Option<String>) -> String {
+    serde_json::to_string(&aimail_client::key_encryption::revoke_key_encryption(
+        &default_aimail_home(home),
+        &email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
 /// `sha256(lower(email) + NUL + anchor)` — the token the gateway stores and re-checks.
@@ -719,6 +794,7 @@ pub fn tool_send_mail(
     now: String,
     now_unix: i64,
     timeout_ms: u32,
+    security_level: Option<String>,
 ) -> AsyncTask<SendMail> {
     AsyncTask::new(SendMail {
         base_url,
@@ -745,6 +821,7 @@ pub fn tool_send_mail(
         now,
         now_unix,
         timeout_ms: u64::from(timeout_ms),
+        security_level: security_level.unwrap_or_else(|| "plain".to_string()),
     })
 }
 
@@ -774,6 +851,7 @@ pub struct SendMail {
     now: String,
     now_unix: i64,
     timeout_ms: u64,
+    security_level: String,
 }
 
 impl Task for SendMail {
@@ -855,6 +933,7 @@ impl Task for SendMail {
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
                 signing: Some(&signing),
                 now_unix: self.now_unix,
+                security_level: &self.security_level,
             },
         );
         Ok(result.to_string())

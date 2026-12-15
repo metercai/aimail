@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 20;
+pub const ABI_MINOR: u16 = 23;
 
 /// Mail-layer protocol version (M2). The third version line the M1 freeze record registers as a
 /// GAP: bumps only when `Content-v1` / the signing object / the header grammar changes
@@ -119,6 +119,8 @@ pub mod codes {
     pub const KEM_NO_KEY: &str = "kem_no_key";
     /// Peer announced sealed but plaintext arrived.
     pub const DOWNGRADE: &str = "downgrade";
+    /// Envelope RCPT does not equal the header To∪Cc set.
+    pub const ENVELOPE_MISMATCH: &str = "envelope_mismatch";
     /// HTTP auth: the DID is not bound to this address.
     pub const DID_UNBOUND: &str = "did_unbound";
     /// HTTP auth: nonce already seen (N27).
@@ -229,7 +231,7 @@ mod tests {
     fn abi_version_is_one_twenty() {
         assert_eq!(
             abi_version(),
-            (1, 20),
+            (1, 23),
             "S7: additive exports ⇒ minor, never major"
         );
     }

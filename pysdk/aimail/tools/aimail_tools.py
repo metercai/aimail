@@ -823,6 +823,7 @@ def send_mail(
     cc: Optional[Union[str, List[str]]] = None,
     attachments: Optional[List[str]] = None,
     message_id: Optional[str] = None,
+    security_level: str = "plain",
 ) -> dict:
     """Send an email via your aimail address.
 
@@ -862,6 +863,7 @@ def send_mail(
         datetime.now().isoformat(),
         int(float(getattr(config, "timeout", 30) or 30) * 1000),
         int(datetime.now(tz=timezone.utc).timestamp()),
+        security_level or "plain",
     ))
     line = out.pop("log_line", "")
     if line:

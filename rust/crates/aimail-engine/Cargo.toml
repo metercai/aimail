@@ -18,4 +18,5 @@ aimail-protocol.workspace = true
 did-sdk.workspace = true
 aimail-types.workspace = true
 aimail-store.workspace = true
+aimail-host.workspace = true
 serde_json.workspace = true

@@ -680,6 +680,12 @@ pub struct VerifyReport {
 
 /// Inbound trust verdict hook (the pure verdict lives in `aimail-engine`).
 pub trait DeliveryVerifier: Send + Sync {
+    /// Open a sealed payload in place when the SDK holds the recipient key. Returns an error
+    /// string when the payload is sealed but cannot be opened (the service drops it).
+    fn open_sealed(&self, _envelope: &mut Envelope) -> Option<String> {
+        None
+    }
+
     /// Judge one preprocessed envelope.
     fn verify(&self, envelope: &Envelope) -> VerifyReport;
 }
@@ -833,7 +839,7 @@ impl<L: Link> PullService<L> {
                 // is answered here, with no round-trip. The session id for a *new* thread is the host's
                 // to create, so `fresh_session` hands back an empty one and `record_session` stores the
                 // real id once the host has it.
-                let envelope = match self.preprocess(&delivery) {
+                let mut envelope = match self.preprocess(&delivery) {
                     Ok(envelope) => envelope,
                     Err(intercepted) => {
                         // Control mail: consumed (acked) but never handed to an agent. A ping is
@@ -869,6 +875,15 @@ impl<L: Link> PullService<L> {
                     return Step::Idle(1);
                 }
                 if let Some(verifier) = &self.verifier {
+                    if let Some(reason) = verifier.open_sealed(&mut envelope) {
+                        self.landed.push(delivery.handle());
+                        self.stats.dropped = self.stats.dropped.saturating_add(1);
+                        self.lines.push(format!(
+                            "sealed dropped {} reason={}",
+                            envelope.message_id, reason
+                        ));
+                        continue;
+                    }
                     let report = verifier.verify(&envelope);
                     self.lines.extend(report.audit);
                     if let Some(drop) = report.drop {
@@ -1538,19 +1553,56 @@ impl<L: Link> PullService<L> {
             aimail_store::snapshot::Direction::Inbound,
             message_id,
         );
+        let sealed_store = std::env::var("AIMAIL_STORE")
+            .map(|value| value.eq_ignore_ascii_case("sealed"))
+            .unwrap_or(false)
+            && payload.get("sealed_storage").is_some();
+        let stored_payload = if sealed_store {
+            let mut stored = payload.clone();
+            if let Some(object) = stored.as_object_mut() {
+                if let Some(envelope) = object
+                    .get("sealed_storage")
+                    .and_then(|sealed| sealed.get("envelope"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                {
+                    object.insert("body".to_string(), Value::String(envelope));
+                }
+                if let Some(did) = object
+                    .get_mut("did")
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    did.remove("body_signed");
+                }
+                object.remove("signature");
+                object.insert(
+                    "store_mode".to_string(),
+                    Value::String("sealed".to_string()),
+                );
+            }
+            Some(stored)
+        } else {
+            None
+        };
         let written = path
             .parent()
             .ok_or_else(|| "the snapshot has no directory".to_string())
             .and_then(|parent| {
                 aimail_store::create_private_dirs(parent).map_err(|error| error.to_string())
             })
-            .and_then(|()| serde_json::to_vec_pretty(payload).map_err(|error| error.to_string()))
+            .and_then(|()| {
+                serde_json::to_vec_pretty(stored_payload.as_ref().unwrap_or(payload))
+                    .map_err(|error| error.to_string())
+            })
             .and_then(|bytes| {
                 aimail_store::write_private(&path, &bytes).map_err(|error| error.to_string())
             });
         if let Err(error) = written {
             self.lines
                 .push(format!("inbound snapshot not written: {error}"));
+            return;
+        }
+        if sealed_store {
             return;
         }
         let text = |key: &str| -> String {
@@ -1614,6 +1666,34 @@ impl<L: Link> PullService<L> {
         )
     }
 
+    /// Record a successful pull/ack for `did status` (`api_access.last_success`).
+    fn record_api_success(&self, kind: &str) {
+        let Some(home) = self.config.home.as_deref() else {
+            return;
+        };
+        let leaf = home
+            .join("systems")
+            .join(&self.config.system_id)
+            .join(aimail_store::binding::BindingFile::dir_name(&self.config.identity));
+        let path = leaf.join("did").join("api_access.json");
+        let mut document: Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        if !document.is_object() {
+            document = serde_json::json!({});
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or_default();
+        document[kind] = serde_json::json!(now);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, serde_json::to_vec(&document).unwrap_or_default());
+    }
+
     /// The address's mail directory inside the aimail home.
     fn mail_dir(&self, home: &std::path::Path) -> std::path::PathBuf {
         home.join("systems")
@@ -1649,8 +1729,10 @@ impl<L: Link> PullService<L> {
                     PollAnswer::Mail { deliveries } => {
                         self.queue.extend(deliveries.iter().cloned());
                         self.owed = Some(Owed::Poll(deliveries.len()));
+                        self.record_api_success("did_pull");
                     }
                     PollAnswer::Empty => {
+                        self.record_api_success("did_pull");
                         let now = self.now_ms();
                         self.pending.extend(self.machine.on(Event::PollEmpty, now));
                     }
@@ -1715,6 +1797,7 @@ impl<L: Link> PullService<L> {
                     Ok(count) => {
                         self.stats.acked = self.stats.acked.saturating_add(count);
                         self.lines.push(format!("ack {count} id(s)"));
+                        self.record_api_success("ack");
                         // The gateway may acknowledge fewer rows than asked (§8.3: out-of-scope ids
                         // are silently 0). The un-acked tail must be re-offered, not forgotten.
                         for id in chunk
@@ -1833,13 +1916,39 @@ pub fn signed_headers_for(
     method: &str,
     path: &str,
     body: &[u8],
+ ) -> Vec<(String, String)> {
+    let home = std::env::var_os("AIMAIL_HOME")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        });
+    signed_headers_for_home(
+        base_url, api_key, identity, anchor, home.as_deref(), method, path, body,
+    )
+}
+
+/// Same as [`signed_headers_for`], with an explicit home for the M3.5 DID signer.
+pub fn signed_headers_for_home(
+    base_url: &str,
+    api_key: &str,
+    identity: &str,
+    anchor: &str,
+    home: Option<&std::path::Path>,
+    method: &str,
+    path: &str,
+    body: &[u8],
 ) -> Vec<(String, String)> {
     let config = ServiceConfig::new(base_url.to_string(), api_key.to_string());
-    let config = ServiceConfig {
+    let mut config = ServiceConfig {
         identity: identity.to_string(),
         anchor: anchor.to_string(),
         ..config
     };
+    config.home = home.map(std::path::Path::to_path_buf);
+    install_binding_request_signer(&mut config);
     signed_headers(&config, method, path, body)
 }
 
@@ -1851,6 +1960,8 @@ fn signed_headers(
     body: &[u8],
 ) -> Vec<(String, String)> {
     let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
+    // M3.5: agent traffic is DID-signed only. There is no API-key/HMAC fallback; a binding without
+    // did_api simply sends no authentication and the gateway refuses it.
     if let Some(signer) = &config.request_signer {
         let timestamp = wall_clock_ms();
         let nonce = aimail_protocol::httpsig::fresh_nonce().unwrap_or_default();
@@ -1874,15 +1985,6 @@ fn signed_headers(
                 "X-Aimail-Signature".to_string(),
                 aimail_protocol::mail::base64url_encode(&signature),
             ));
-        }
-    } else if !config.api_key.is_empty() {
-        if !config.identity.is_empty() {
-            headers.push(("X-Api-Identity".to_string(), config.identity.clone()));
-        }
-        let stamp = i64::try_from(wall_clock_ms()).unwrap_or(i64::MAX);
-        if let Some(signed) = aimail_auth::sign_v1(&config.api_key, method, path, body, stamp) {
-            headers.push(("X-Api-Timestamp".to_string(), signed.timestamp));
-            headers.push(("X-Api-Signature".to_string(), signed.signature));
         }
     }
     // The claim is resolved HERE, per request, from the bindings on disk — not frozen at arm time.
@@ -3167,6 +3269,52 @@ mod scenarios {
     }
 
     #[test]
+    fn sealed_store_writes_only_ciphertext_and_no_fts_row() {
+        let home = temp_home("record-sealed");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        let mut raw = record_mail(72);
+        raw.body["body"] = serde_json::json!("plaintext must not be stored");
+        raw.body["sealed_storage"] = serde_json::json!({
+            "envelope": "{\"v\":1,\"level\":\"restricted\"}",
+            "bundles_b64": [],
+            "level": "restricted"
+        });
+        raw.body["did"] = serde_json::json!({"body_signed": "plaintext must not be stored"});
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home.clone());
+        std::env::set_var("AIMAIL_STORE", "sealed");
+        let mut service = PullService::new(config, script);
+        let _ = service.advance();
+        std::env::remove_var("AIMAIL_STORE");
+        let address_dir = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
+        let snapshot = address_dir
+            .join("mail")
+            .join("202612")
+            .join("in-m-72@test.local.json");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&snapshot).expect("snapshot written"))
+                .expect("snapshot json");
+        assert_eq!(saved["store_mode"], "sealed");
+        assert_eq!(saved["body"], "{\"v\":1,\"level\":\"restricted\"}");
+        assert_eq!(saved["sealed_storage"]["level"], "restricted");
+        assert!(saved["did"].get("body_signed").is_none());
+        assert_eq!(
+            aimail_store::search::index_count(&address_dir.join("mail")).expect("index"),
+            0
+        );
+    }
+
+    #[test]
     fn snapshots_off_still_writes_meta_and_writes_no_snapshot() {
         let home = temp_home("record-off");
         write_binding(
@@ -3927,6 +4075,17 @@ mod scenarios {
     }
 
     #[test]
+    fn no_request_signer_means_no_hardcoded_hmac_fallback() {
+        let mut config = ServiceConfig::new("http://gw.test", "legacy-key");
+        config.identity = "alice@test.local".into();
+        let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
+        assert!(!headers.iter().any(|(key, _)| key == "X-Api-Signature"));
+        assert!(!headers.iter().any(|(key, _)| key == "X-Api-Timestamp"));
+        assert!(!headers.iter().any(|(key, _)| key == "X-Api-Identity"));
+        assert!(!headers.iter().any(|(key, _)| key == "X-Aimail-Did"));
+    }
+
+    #[test]
     fn did_signer_emits_httpsig_headers_instead_of_hmac() {
         struct TestSigner {
             did: String,
@@ -4013,6 +4172,52 @@ mod scenarios {
         let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
         assert!(headers.iter().any(|(name, _)| name == "X-Aimail-Did"));
         assert!(!headers.iter().any(|(name, _)| name == "X-Api-Signature"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn signed_headers_for_home_uses_the_binding_did_signer() {
+        use aimail_host::Keystore as _;
+
+        let home = std::env::temp_dir().join(format!(
+            "aimail-direct-did-signer-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let email = "alice@test.local";
+        let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
+        std::fs::create_dir_all(&leaf).unwrap();
+        let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
+        let key = keystore.generate(aimail_types::KeyPurpose::ApiAccess).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let doc = aimail_store::binding::BindingDoc::parse(
+            serde_json::json!({"email": email, "did_api": did}).to_string().as_bytes(),
+        )
+        .unwrap();
+        aimail_store::binding::BindingFile::at(&home)
+            .write("sys1", email, &doc)
+            .unwrap();
+        let headers = signed_headers_for_home(
+            "http://gw.test",
+            "legacy-key",
+            email,
+            "",
+            Some(&home),
+            "GET",
+            "/api/v1/whoami",
+            b"",
+        );
+        assert!(
+            headers.iter().any(|(name, _)| name == "X-Aimail-Did"),
+            "headers: {headers:?}"
+        );
+        assert!(
+            !headers.iter().any(|(name, _)| name == "X-Api-Signature"),
+            "legacy HMAC must not be emitted when DID signing is available"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

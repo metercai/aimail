@@ -259,6 +259,66 @@ pub fn key_encryption_preimage(
     Ok(preimage("KeyEncryption-v1", &lines))
 }
 
+/// DNS TXT record name for DomainControl verification.
+#[must_use]
+pub fn domain_control_txt_name(domain: &str) -> String {
+    format!("_email-verification.{}", domain.trim().trim_end_matches('.'))
+}
+
+/// Expected DNS TXT record value for a DomainControl anchor id.
+#[must_use]
+pub fn domain_control_txt_value(anchor_id: &str) -> String {
+    let anchor_id = anchor_id.strip_prefix("chain:").unwrap_or(anchor_id);
+    format!("ev-anchor=chain:{anchor_id}")
+}
+
+/// `KeyEncryptionPublish-v1\n{address}\n{enc_pub_b64}\n{ts}\n{signing_did}\n`.
+///
+/// This is the address owner's proof that a new encryption public key may be published, signed by
+/// the address's primary `mail-signing` DID. The gateway verifies it before forwarding the anchor
+/// write to chain-owner.
+pub fn key_encryption_publish_preimage(
+    address: &str,
+    enc_pub_b64: &str,
+    ts: i64,
+    signing_did: &str,
+) -> Result<Vec<u8>, AnchorError> {
+    let address = address.trim().to_ascii_lowercase();
+    let fields = check_fields([
+        ("address", address.as_str()),
+        ("enc_pub_b64", enc_pub_b64.trim()),
+        ("signing_did", signing_did.trim()),
+    ])?;
+    let ts = ts.to_string();
+    Ok(preimage(
+        "KeyEncryptionPublish-v1",
+        &[fields[0], fields[1], &ts, fields[2]],
+    ))
+}
+
+/// `AIMailDidBinding-v1\n{address}\n{purpose}\n{did}\n{ts}\n`.
+///
+/// The new DID proves possession when an address owner enrolls it as a `mail-signing` or
+/// `api-access` binding; the existing address-scoped request auth proves ownership.
+pub fn did_binding_preimage(
+    address: &str,
+    purpose: &str,
+    did: &str,
+    ts: i64,
+) -> Result<Vec<u8>, AnchorError> {
+    let address = address.trim().to_ascii_lowercase();
+    let fields = check_fields([
+        ("address", address.as_str()),
+        ("purpose", purpose.trim()),
+        ("did", did.trim()),
+    ])?;
+    let ts = ts.to_string();
+    Ok(preimage(
+        "AIMailDidBinding-v1",
+        &[fields[0], fields[1], fields[2], &ts],
+    ))
+}
+
 /// `"blake2b:" + BLAKE2b-256(preimage)` (spec §4.7).
 #[must_use]
 pub fn payload_hash(preimage: &[u8]) -> String {
@@ -404,6 +464,50 @@ mod tests {
             String::from_utf8(bytes).unwrap(),
             "EmailBinding-v1\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n"
         );
+    }
+
+    #[test]
+    fn key_encryption_publish_preimage_is_canonical() {
+        let input = key_encryption_publish_preimage(
+            "Alice@Example.com",
+            "AAAA",
+            1_700_000_000,
+            "did:key:z6MkOwner",
+        )
+        .unwrap();
+        let text = String::from_utf8(input).unwrap();
+        assert_eq!(
+            text,
+            "KeyEncryptionPublish-v1\nalice@example.com\nAAAA\n1700000000\ndid:key:z6MkOwner\n"
+        );
+    }
+
+    #[test]
+    fn did_binding_preimage_is_canonical() {
+        let input = did_binding_preimage(
+            "Alice@Example.com",
+            "api-access",
+            "did:key:z6MkNew",
+            1_700_000_000,
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(input).unwrap(),
+            "AIMailDidBinding-v1\nalice@example.com\napi-access\ndid:key:z6MkNew\n1700000000\n"
+        );
+    }
+
+    #[test]
+    fn domain_control_txt_helpers_use_the_expected_name_and_value() {
+        assert_eq!(
+            domain_control_txt_name("Example.COM."),
+            "_email-verification.Example.COM"
+        );
+        assert_eq!(
+            domain_control_txt_value("chain:abc"),
+            "ev-anchor=chain:abc"
+        );
+        assert_eq!(domain_control_txt_value("abc"), "ev-anchor=chain:abc");
     }
 
     #[test]

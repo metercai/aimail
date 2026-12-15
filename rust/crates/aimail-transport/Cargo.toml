@@ -11,7 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-aimail-auth.workspace = true
 aimail-contract.workspace = true
 aimail-ident.workspace = true
 aimail-host.workspace = true

@@ -47,10 +47,10 @@ def test_the_ffi_imports_from_a_checkout(ffi) -> None:
     )
 
 
-def test_the_capability_bits_are_still_all_off(ffi) -> None:
+def test_the_capability_bits_are_on_in_m3(ffi) -> None:
     caps = ffi.capabilities()
     assert set(caps) == set(ffi.CAPABILITY_BITS), caps
-    assert not any(caps.values()), "M1 ships the bits switched off; M2/M3 switch them on"
+    assert all(caps.values()), "M3 implements the four capability bits"
 
 
 def test_the_staged_extension_is_not_committed() -> None:

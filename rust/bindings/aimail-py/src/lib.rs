@@ -34,15 +34,95 @@ fn abi_version() -> (u16, u16) {
 
 /// The feature bits this build reports (F24).
 ///
-/// M1: every bit `false`. The names come from `aimail_contract::CAPABILITY_BITS`, so a frontend
-/// cannot invent a fifth bit or spell one differently.
+/// M3: DID signing/verification, sealed-v1 and DID HTTP auth are all implemented. The names come
+/// from `aimail_contract::CAPABILITY_BITS`, so a frontend cannot invent a fifth bit.
 #[pyfunction]
 fn capabilities(py: Python<'_>) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     for bit in aimail_contract::CAPABILITY_BITS {
-        dict.set_item(bit, false)?;
+        dict.set_item(bit, true)?;
     }
     Ok(dict.into())
+}
+
+/// M3.7 read-only DID status as JSON (no secrets; chain fields through the gateway).
+#[pyfunction]
+#[pyo3(signature = (email, home=None))]
+fn did_status(email: &str, home: Option<&str>) -> String {
+    let home = home
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("AIMAIL_HOME")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        })
+        .unwrap_or_default();
+    serde_json::to_string(&aimail_client::status::did_status(&home, email))
+        .unwrap_or_else(|_| r#"{"error":"status_encode_failed"}"#.to_string())
+}
+
+fn default_aimail_home(home: Option<&str>) -> std::path::PathBuf {
+    home.map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("AIMAIL_HOME")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        })
+        .unwrap_or_default()
+}
+
+/// M3.3b rotate the mail-signing DID for an address.
+#[pyfunction]
+#[pyo3(signature = (email, home=None))]
+fn rotate_mail_signing(email: &str, home: Option<&str>) -> String {
+    serde_json::to_string(&aimail_client::mail_rotation::rotate_mail_signing(
+        &default_aimail_home(home),
+        email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3b rotate the api-access DID for an address.
+#[pyfunction]
+#[pyo3(signature = (email, home=None))]
+fn rotate_api_access(email: &str, home: Option<&str>) -> String {
+    serde_json::to_string(&aimail_client::mail_rotation::rotate_api_access(
+        &default_aimail_home(home),
+        email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3 rotate the KeyEncryption key/anchor for an address.
+#[pyfunction]
+#[pyo3(signature = (email, home=None))]
+fn rotate_key_encryption(email: &str, home: Option<&str>) -> String {
+    serde_json::to_string(&aimail_client::key_encryption::rotate_key_encryption(
+        &default_aimail_home(home),
+        email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
+}
+
+/// M3.3 revoke the currently published KeyEncryption anchor for an address.
+#[pyfunction]
+#[pyo3(signature = (email, home=None))]
+fn revoke_key_encryption(email: &str, home: Option<&str>) -> String {
+    serde_json::to_string(&aimail_client::key_encryption::revoke_key_encryption(
+        &default_aimail_home(home),
+        email,
+    ))
+    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
 /// The anchor identifier the gateway stores and re-checks (`sha256(lower(email) + NUL + anchor)`).
@@ -543,6 +623,11 @@ fn bind_address(
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(abi_version, m)?)?;
+    m.add_function(wrap_pyfunction!(did_status, m)?)?;
+    m.add_function(wrap_pyfunction!(rotate_mail_signing, m)?)?;
+    m.add_function(wrap_pyfunction!(rotate_api_access, m)?)?;
+    m.add_function(wrap_pyfunction!(rotate_key_encryption, m)?)?;
+    m.add_function(wrap_pyfunction!(revoke_key_encryption, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
     m.add_function(wrap_pyfunction!(anchor_id, m)?)?;
     m.add_function(wrap_pyfunction!(anchor_header, m)?)?;
@@ -719,7 +804,7 @@ fn signed_headers_json(
 /// and its clock, and appends the log line the kernel renders.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000, now_unix=0))]
+#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000, now_unix=0, security_level="plain"))]
 fn tool_send_mail(
     py: Python<'_>,
     base_url: &str,
@@ -746,6 +831,7 @@ fn tool_send_mail(
     now: &str,
     timeout_ms: u64,
     now_unix: i64,
+    security_level: &str,
 ) -> String {
     let to: serde_json::Value = serde_json::from_str(to_json).unwrap_or(serde_json::Value::Null);
     let cc: serde_json::Value = serde_json::from_str(cc_json).unwrap_or(serde_json::Value::Null);
@@ -819,6 +905,7 @@ fn tool_send_mail(
                 sleep: &|seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds)),
                 signing: Some(&signing),
                 now_unix,
+                security_level,
             },
         )
     });

@@ -49,6 +49,9 @@ impl FileKeystore {
 
     /// The `did:key` for one key.
     pub fn key_did(&self, key: &KeyRef) -> Result<String, HostError> {
+        if self.key_algorithm(key)? != "ed25519" {
+            return Err(HostError::refused("key is not an ed25519 signing key"));
+        }
         let public = self.public_bytes(key)?;
         Ok(encode_did_key(&public))
     }
@@ -98,6 +101,20 @@ impl FileKeystore {
         self.store.write_binding(binding).map_err(host_error)
     }
 
+    /// Derive the 32-byte X25519 secret for a KeyEncryption key (M3.4 receiver).
+    pub fn x25519_secret(&self, key: &KeyRef) -> Result<[u8; 32], HostError> {
+        let meta = self
+            .store
+            .read_meta(key)
+            .map_err(host_error)?
+            .ok_or_else(|| HostError::refused(format!("unknown key: {}", key.0)))?;
+        if meta.purpose != KeyPurpose::KeyEncryption || meta.algorithm != "x25519" {
+            return Err(HostError::refused("key is not a KeyEncryption key"));
+        }
+        let seed = self.read_seed(key)?;
+        Ok(aimail_protocol::sealed::x25519_secret_from_seed(&seed))
+    }
+
     /// Sign with a key of an explicit purpose (N30: the caller states the use, the store checks it).
     pub fn sign_for(
         &self,
@@ -116,6 +133,9 @@ impl FileKeystore {
                 key.0, meta.purpose, purpose
             )));
         }
+        if meta.algorithm != "ed25519" {
+            return Err(HostError::refused("only ed25519 keys can sign"));
+        }
         let seed = self.read_seed(key)?;
         Ok(sign_with_seed(&seed, input))
     }
@@ -133,14 +153,57 @@ impl FileKeystore {
 
     fn public_bytes(&self, key: &KeyRef) -> Result<[u8; 32], HostError> {
         let seed = self.read_seed(key)?;
-        Ok(did_sdk::crypto::ed25519::public_key_from_seed(&seed))
+        if self.key_algorithm(key)? == "x25519" {
+            Ok(aimail_protocol::sealed::x25519_public_from_seed(&seed))
+        } else {
+            Ok(did_sdk::crypto::ed25519::public_key_from_seed(&seed))
+        }
+    }
+
+    fn key_algorithm(&self, key: &KeyRef) -> Result<String, HostError> {
+        self.store
+            .read_meta(key)
+            .map_err(host_error)?
+            .map(|meta| meta.algorithm)
+            .ok_or_else(|| HostError::refused(format!("unknown key: {}", key.0)))
     }
 }
 
 impl FileKeystore {
     fn generate_at(&self, purpose: KeyPurpose, now: i64) -> Result<KeyRef, HostError> {
+        self.generate_key_at(purpose, now, true)
+    }
+
+    /// Generate an additional key without changing the current primary (rotation preparation).
+    pub fn generate_additional(&self, purpose: KeyPurpose) -> Result<KeyRef, HostError> {
+        self.generate_key_at(purpose, unix_now(), false)
+    }
+
+    /// Promote an existing key to primary for its purpose.
+    pub fn make_primary(&self, purpose: KeyPurpose, key: &KeyRef) -> Result<(), HostError> {
+        self.store
+            .set_primary(purpose, key, unix_now())
+            .map_err(host_error)
+    }
+
+    fn generate_key_at(
+        &self,
+        purpose: KeyPurpose,
+        now: i64,
+        make_primary: bool,
+    ) -> Result<KeyRef, HostError> {
         let seed = random_seed()?;
-        let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
+        let (public, algorithm) = if purpose == KeyPurpose::KeyEncryption {
+            (
+                aimail_protocol::sealed::x25519_public_from_seed(&seed),
+                "x25519",
+            )
+        } else {
+            (
+                did_sdk::crypto::ed25519::public_key_from_seed(&seed),
+                "ed25519",
+            )
+        };
         let key = KeyRef::new(format!(
             "{}-{}",
             purpose_tag(purpose),
@@ -148,14 +211,16 @@ impl FileKeystore {
         ));
         let meta = KeyMeta {
             purpose,
-            algorithm: "ed25519".to_string(),
+            algorithm: algorithm.to_string(),
             created_at: now,
             superseded_at: None,
         };
         self.store.put_key(&key, &seed, &meta).map_err(host_error)?;
-        self.store
-            .set_primary(purpose, &key, now)
-            .map_err(host_error)?;
+        if make_primary {
+            self.store
+                .set_primary(purpose, &key, now)
+                .map_err(host_error)?;
+        }
         Ok(key)
     }
 }
@@ -174,7 +239,7 @@ impl Keystore for FileKeystore {
     fn public(&self, key: &KeyRef) -> Result<PublicKey, HostError> {
         let bytes = self.public_bytes(key)?;
         Ok(PublicKey {
-            algorithm: "ed25519".to_string(),
+            algorithm: self.key_algorithm(key)?,
             bytes: bytes.to_vec(),
         })
     }
@@ -243,7 +308,7 @@ pub fn pending_identity_for(
     let keystore = FileKeystore::new(&root);
     let key = match purpose {
         KeyPurpose::MailSigning => keystore.ensure_mail_identity(now)?.0,
-        KeyPurpose::ApiAccess | KeyPurpose::KeyEncryption => {
+        KeyPurpose::ApiAccess => {
             if let Some(key) = keystore
                 .store()
                 .primary(KeyPurpose::ApiAccess)
@@ -258,9 +323,39 @@ pub fn pending_identity_for(
                 keystore.generate_at(KeyPurpose::ApiAccess, now)?
             }
         }
+        KeyPurpose::KeyEncryption => {
+            return Err(HostError::refused(
+                "use pending_encryption_identity for encryption keys",
+            ));
+        }
     };
     let did = keystore.key_did(&key)?;
     Ok((did, key.0))
+}
+
+/// Create (or reuse) the pending KeyEncryption key; returns `(key_ref, x25519_public)`.
+pub fn pending_encryption_identity(
+    home: &Path,
+    email: &str,
+    now: i64,
+) -> Result<(String, [u8; 32]), HostError> {
+    let root = pending_root(home, email);
+    create_private_dir(&root)?;
+    let keystore = FileKeystore::new(&root);
+    let key = match keystore
+        .store()
+        .primary(KeyPurpose::KeyEncryption)
+        .map_err(host_error)?
+    {
+        Some(key)
+            if keystore.store().read_seed(&key).map_err(host_error)?.is_some() =>
+        {
+            key
+        }
+        _ => keystore.generate_at(KeyPurpose::KeyEncryption, now)?,
+    };
+    let public = keystore.public_bytes(&key)?;
+    Ok((key.0, public))
 }
 
 /// Create (or reuse) the pending mail identity and return its `did:key`.
@@ -647,4 +742,20 @@ mod tests {
         std::fs::remove_dir_all(home).ok();
         std::fs::remove_dir_all(binding).ok();
     }
+
+    #[test]
+    fn key_encryption_keys_are_x25519_and_not_reusable_as_signing_keys() {
+        let root = temp_root("key-encryption");
+        let ks = FileKeystore::new(&root);
+        let key = ks.generate(KeyPurpose::KeyEncryption).unwrap();
+        let public = ks.public(&key).unwrap();
+        assert_eq!(public.algorithm, "x25519");
+        assert_eq!(public.bytes.len(), 32);
+        assert!(ks.sign_for(KeyPurpose::KeyEncryption, &key, b"x").is_err());
+        assert!(ks.key_did(&key).is_err());
+        let primary = ks.store().primary(KeyPurpose::KeyEncryption).unwrap();
+        assert_eq!(primary, Some(key));
+        std::fs::remove_dir_all(root).ok();
+    }
+
 }

@@ -7,11 +7,24 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use aimail_protocol::mail::{anchor_id_from_vc, issuer_from_vc, parse_header, DidSignature};
+use aimail_protocol::mail::{
+    ContentProjection, DidSignature, SigningObject, anchor_id_from_vc, base64url_encode,
+    content_v1_hash, issuer_from_vc, parse_header, render_header, signing_preimage,
+};
+use aimail_protocol::sealed::{
+    OpenSealedRequest, SealedEnvelope, open_sealed_message,
+};
 use aimail_store::binding::BindingFile;
+use aimail_store::keystore::FileKeystore;
+use aimail_store::Store;
+use aimail_protocol::recipient_hash;
+use aimail_store::AimailDid;
+use aimail_transport::blocking;
 use aimail_transport::http::HttpConfig;
-use aimail_transport::service::{DeliveryVerifier, Envelope, VerifyDrop, VerifyReport};
-use aimail_types::{AnchorRecord, Reason, Verdict, VerdictPolicy};
+use aimail_transport::service::{
+    DeliveryVerifier, Envelope, VerifyDrop, VerifyReport, signed_headers_for_home,
+};
+use aimail_types::{AnchorRecord, KeyPurpose, KeyRef, Reason, Verdict, VerdictPolicy};
 
 use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 
@@ -217,7 +230,477 @@ impl HttpDidVerifier {
     }
 }
 
+impl HttpDidVerifier {
+    fn record_gateway_status(&self, envelope: &Envelope, result: &str, integrity: Option<&str>) {
+        let email = envelope.delivery_email.to_ascii_lowercase();
+        let Some(leaf) = BindingFile::at(&self.home)
+            .scan("")
+            .into_iter()
+            .find(|(_, doc)| doc.email() == email)
+            .and_then(|(path, _)| path.parent().map(std::path::Path::to_path_buf))
+        else {
+            return;
+        };
+        let path = leaf.join("did").join("gateway.json");
+        let mut status: serde_json::Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| serde_json::json!({"mode": "unknown", "recipient_binding": "unknown"}));
+        status["last_result"] = serde_json::Value::String(result.to_string());
+        status["last_integrity"] = integrity
+            .map(|value| serde_json::Value::String(value.to_string()))
+            .unwrap_or(serde_json::Value::Null);
+        let _ = std::fs::write(&path, serde_json::to_vec(&status).unwrap_or_default());
+    }
+
+    fn record_sealed_status(&self, envelope: &Envelope, level: Option<&str>, failure: Option<&str>) {
+        let email = envelope.delivery_email.to_ascii_lowercase();
+        let Some(leaf) = BindingFile::at(&self.home)
+            .scan("")
+            .into_iter()
+            .find(|(_, doc)| doc.email() == email)
+            .and_then(|(path, _)| path.parent().map(std::path::Path::to_path_buf))
+        else {
+            return;
+        };
+        let path = leaf.join("did").join("slots.json");
+        let mut status: serde_json::Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| serde_json::json!({
+                "last_seen_level": null,
+                "last_decrypt_at": null,
+                "failures_by_reason": {}
+            }));
+        if let Some(level) = level {
+            status["last_seen_level"] = serde_json::Value::String(level.to_string());
+        }
+        if let Some(reason) = failure {
+            let failures = status
+                .get_mut("failures_by_reason")
+                .and_then(serde_json::Value::as_object_mut);
+            if let Some(failures) = failures {
+                let count = failures
+                    .get(reason)
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0)
+                    + 1;
+                failures.insert(reason.to_string(), serde_json::json!(count));
+            }
+        } else {
+            status["last_decrypt_at"] = serde_json::json!(unix_now());
+        }
+        let _ = std::fs::write(&path, serde_json::to_vec(&status).unwrap_or_default());
+    }
+
+    fn receipt_marker(payload: &serde_json::Value) -> bool {
+        payload
+            .get("headers")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|headers| {
+                headers
+                    .iter()
+                    .any(|(key, value)| {
+                        key.eq_ignore_ascii_case("X-Aimail-Receipt")
+                            && value.as_str().is_some_and(|value| !value.trim().is_empty())
+                    })
+            })
+    }
+
+    fn receipt_allowed(&self, local: &str, from: &str, message_id: &str) -> bool {
+        let path = self.home.join("receipts.json");
+        let now = unix_now();
+        let mut state: serde_json::Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| serde_json::json!({"seen": {}, "hourly": {}}));
+        let Some(object) = state.as_object_mut() else {
+            return false;
+        };
+        let mut seen = object
+            .remove("seen")
+            .unwrap_or_else(|| serde_json::json!({}));
+        let mut hourly = object
+            .remove("hourly")
+            .unwrap_or_else(|| serde_json::json!({}));
+        let (Some(seen), Some(hourly)) = (seen.as_object_mut(), hourly.as_object_mut()) else {
+            return false;
+        };
+        let key = format!("{local}|{from}|{message_id}");
+        if seen.contains_key(&key) {
+            return false;
+        }
+        let from_key = format!("{local}|{from}");
+        let mut stamps: Vec<i64> = hourly
+            .get(&from_key)
+            .and_then(serde_json::Value::as_array)
+            .map(|items| items.iter().filter_map(serde_json::Value::as_i64).collect())
+            .unwrap_or_default();
+        stamps.retain(|stamp| now - *stamp < 3600);
+        if stamps.len() >= 10 {
+            return false;
+        }
+        stamps.push(now);
+        hourly.insert(from_key, serde_json::json!(stamps));
+        seen.insert(key, serde_json::json!(now));
+        object.insert(
+            "seen".to_string(),
+            serde_json::Value::Object(seen.clone()),
+        );
+        object.insert(
+            "hourly".to_string(),
+            serde_json::Value::Object(hourly.clone()),
+        );
+        let _ = std::fs::write(&path, serde_json::to_vec(&state).unwrap_or_default());
+        true
+    }
+
+    fn sender_is_sendable(&self, from: &str) -> bool {
+        if !from.contains('@') || self.base_url.is_empty() {
+            return false;
+        }
+        let path = format!(
+            "/api/v1/did/keys/{}?purpose=key-encryption",
+            from.replace('@', "%40")
+        );
+        let reply = aimail_transport::blocking::request(
+            HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
+            "GET",
+            &path,
+            None,
+            &[],
+        );
+        reply.status == 200
+            && reply
+                .fields
+                .get("keys")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|keys| !keys.is_empty())
+    }
+
+    fn send_sealed_failure_receipt(&self, envelope: &Envelope, reason: &str) {
+        if self.home.as_os_str().is_empty() || Self::receipt_marker(&envelope.payload) {
+            return;
+        }
+        let from = envelope
+            .payload
+            .get("from")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let local = envelope.delivery_email.to_ascii_lowercase();
+        if from.is_empty() || !from.contains('@') || from == local {
+            return;
+        }
+        if !self.sender_is_sendable(&from) {
+            return;
+        }
+        let leaf = BindingFile::at(&self.home)
+            .scan("")
+            .into_iter()
+            .find(|(_, doc)| doc.email() == local)
+            .and_then(|(path, _)| path.parent().map(std::path::Path::to_path_buf));
+        let Some(leaf) = leaf else { return };
+        let Ok(Some(binding)) = Store::at(&leaf).read_binding() else {
+            return;
+        };
+        let Some(did) = binding.did_mail.clone() else {
+            return;
+        };
+        let Some(anchor_id) = binding
+            .extra
+            .get("did_anchor_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+        else {
+            return;
+        };
+        let keystore = FileKeystore::new(&leaf);
+        let Some(key) = keystore
+            .store()
+            .primary(KeyPurpose::MailSigning)
+            .ok()
+            .flatten()
+        else {
+            return;
+        };
+        let Ok(signer) = AimailDid::for_address(&leaf, &did, &key, Some("mail-signing".into())) else {
+            return;
+        };
+        let message_id = envelope.message_id.trim().to_string();
+        if !self.receipt_allowed(&local, &from, &message_id) {
+            return;
+        }
+        let subject = "AIMail sealed message could not be opened";
+        let body = format!(
+            "A sealed message sent to {local} could not be opened by this client.\n\nOriginal message: {message_id}\nReason: {reason}\n\nThe sender can upgrade this client, resend as plain text, or use another recipient address. No original content is included in this receipt.\n"
+        );
+        let rh = recipient_hash([from.as_str()], std::iter::empty());
+        let projection = ContentProjection {
+            subject,
+            body: &body,
+            attachments: &[],
+        };
+        let Ok(bh) = content_v1_hash(&projection) else {
+            return;
+        };
+        let t = unix_now();
+        let object = SigningObject {
+            did: &did,
+            from: &local,
+            t,
+            vc: &format!("chain:{anchor_id}"),
+            bh: &bh,
+            rh: &rh,
+        };
+        let Ok(preimage) = signing_preimage(&object) else {
+            return;
+        };
+        let Ok(signature) = signer.sign(&preimage, "mail", "sealed failure receipt", None) else {
+            return;
+        };
+        let header = match render_header(&DidSignature {
+            v: 1,
+            did,
+            t,
+            s: aimail_protocol::mail::base64url_encode(&signature),
+            vc: format!("chain:{anchor_id}"),
+            bh,
+            rh,
+            extra: std::collections::BTreeMap::new(),
+        }) {
+            Ok(header) => header,
+            Err(_) => return,
+        };
+        let receipt = serde_json::json!({
+            "to": from,
+            "subject": subject,
+            "markdown": body,
+            "body_signed": body,
+            "headers": {
+                "DID-Signature": header,
+                "X-Aimail-Receipt": "sealed-failure",
+            }
+        });
+        let Ok(bytes) = serde_json::to_vec(&receipt) else {
+            return;
+        };
+        let headers = signed_headers_for_home(
+            &self.base_url,
+            "",
+            &local,
+            "",
+            Some(&self.home),
+            "POST",
+            "/api/v1/send",
+            &bytes,
+        );
+        let _ = blocking::request(
+            HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
+            "POST",
+            "/api/v1/send",
+            Some(&bytes),
+            &headers,
+        );
+    }
+}
+
 impl DeliveryVerifier for HttpDidVerifier {
+    fn open_sealed(&self, envelope: &mut Envelope) -> Option<String> {
+        let level = envelope
+            .payload
+            .get("did")
+            .and_then(|did| did.get("enc"))
+            .and_then(|enc| enc.get("level"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        let sealed_store = std::env::var("AIMAIL_STORE")
+            .map(|value| value.eq_ignore_ascii_case("sealed"))
+            .unwrap_or(false);
+        if sealed_store {
+            let body = envelope
+                .payload
+                .get("body")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let bundles: Vec<String> = envelope
+                .attachments
+                .iter()
+                .filter_map(|path| std::fs::read(path).ok())
+                .map(|bytes| base64url_encode(&bytes))
+                .collect();
+            if let Some(payload) = envelope.payload.as_object_mut() {
+                payload.insert(
+                    "sealed_storage".to_string(),
+                    serde_json::json!({
+                        "envelope": body,
+                        "bundles_b64": bundles,
+                        "level": level,
+                    }),
+                );
+            }
+        }
+        let result = (|| -> Option<String> {
+        let did = envelope.payload.get("did")?;
+        if did.get("enc").is_none() {
+            return None;
+        }
+        let recipient = envelope.delivery_email.to_ascii_lowercase();
+        let from = envelope
+            .payload
+            .get("from")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let subject = envelope
+            .payload
+            .get("subject")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let outer_signature = did
+            .get("signature")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)?;
+        let body = envelope
+            .payload
+            .get("body")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let to_raw = strings(did.get("rcpt_to_raw"));
+        let cc_raw = strings(did.get("rcpt_cc_raw"));
+        let rh = aimail_protocol::recipient_hash(
+            to_raw.iter().map(String::as_str),
+            cc_raw.iter().map(String::as_str),
+        );
+        let parsed = match SealedEnvelope::parse(body.as_bytes()) {
+            Ok(value) => value,
+            Err(_) => {
+                return Some(if body.trim_start().starts_with('{') {
+                    "sealed_unsupported".to_string()
+                } else {
+                    "downgrade".to_string()
+                });
+            }
+        };
+        let slot = match parsed
+            .slots
+            .iter()
+            .find(|slot| slot.to == recipient)
+        {
+            Some(slot) => slot,
+            None => return Some("kem_no_slot".to_string()),
+        };
+        let binding = match BindingFile::at(&self.home)
+            .scan("")
+            .into_iter()
+            .find(|(_, doc)| doc.email() == recipient)
+        {
+            Some((path, _)) => path.parent().map(std::path::Path::to_path_buf),
+            None => None,
+        };
+        let Some(leaf) = binding else {
+            return Some("kem_no_key".to_string());
+        };
+        let binding = match Store::at(&leaf).read_binding() {
+            Ok(Some(binding)) => binding,
+            _ => return Some("kem_no_key".to_string()),
+        };
+        let key_ref = binding
+            .extra
+            .get("key_encryption_keys")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|map| map.get(&slot.kid))
+            .and_then(serde_json::Value::as_str)
+            .map(KeyRef::new)
+            .or_else(|| {
+                if binding.key_encryption_ref.as_deref() == Some(slot.kid.as_str()) {
+                    FileKeystore::new(&leaf)
+                        .store()
+                        .primary(KeyPurpose::KeyEncryption)
+                        .ok()
+                        .flatten()
+                } else {
+                    None
+                }
+            });
+        let Some(key_ref) = key_ref else {
+            return Some("kem_no_key".to_string());
+        };
+        let secret = match FileKeystore::new(&leaf).x25519_secret(&key_ref) {
+            Ok(secret) => secret,
+            Err(_) => return Some("kem_no_key".to_string()),
+        };
+        let mut bundles = Vec::with_capacity(envelope.attachments.len());
+        for path in &envelope.attachments {
+            match std::fs::read(path) {
+                Ok(bytes) => bundles.push(bytes),
+                Err(_) => return Some("attachment_fetch_failed".to_string()),
+            }
+        }
+        let opened = match open_sealed_message(&OpenSealedRequest {
+            subject: &subject,
+            envelope_bytes: body.as_bytes(),
+            bundles: &bundles,
+            recipient: &recipient,
+            recipient_secret: &secret,
+            recipient_kid: &slot.kid,
+            outer_signature: &outer_signature,
+            from: &from,
+            rh: &rh,
+        }) {
+            Ok(value) => value,
+            Err(_) => return Some("sealed_unsupported".to_string()),
+        };
+        if opened.attachments.len() != envelope.attachments.len() {
+            return Some("sealed_unsupported".to_string());
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let mut plaintext_paths = Vec::with_capacity(opened.attachments.len());
+        for (index, (name, bytes)) in opened.attachments.iter().enumerate() {
+            let path = std::env::temp_dir().join(format!(
+                "aimail-sealed-{}-{stamp}-{index}-{name}",
+                std::process::id()
+            ));
+            if std::fs::write(&path, bytes).is_err() {
+                return Some("sealed_unsupported".to_string());
+            }
+            plaintext_paths.push(path);
+        }
+        if let Some(payload) = envelope.payload.as_object_mut() {
+            if let Some(body) = payload.get_mut("body") {
+                *body = serde_json::Value::String(opened.body.clone());
+            }
+            if let Some(did) = payload.get_mut("did").and_then(serde_json::Value::as_object_mut) {
+                did.insert(
+                    "signature".to_string(),
+                    serde_json::Value::String(opened.inner_sig.clone()),
+                );
+                did.insert(
+                    "body_signed".to_string(),
+                    serde_json::Value::String(opened.body.clone()),
+                );
+                did.remove("enc");
+            }
+        }
+        envelope.attachments = plaintext_paths;
+        None
+        })();
+        if level.is_some() {
+            self.record_sealed_status(envelope, level.as_deref(), result.as_deref());
+        }
+        if let Some(reason) = result.as_deref() {
+            self.send_sealed_failure_receipt(envelope, reason);
+        }
+        result
+    }
+
     fn verify(&self, envelope: &Envelope) -> VerifyReport {
         let policy = self.effective_policy(envelope);
         if policy == VerdictPolicy::Off {
@@ -314,6 +797,12 @@ impl DeliveryVerifier for HttpDidVerifier {
             .and_then(|parsed: DidSignature| anchor_id_from_vc(&parsed.vc).map(str::to_string))
             .unwrap_or_default();
         let verdict = verdict_token(outcome.verdict);
+        let integrity_text = outcome.facts.gateway_integrity.map(|claim| match claim {
+            aimail_transport::IntegrityClaim::Pass => "pass",
+            aimail_transport::IntegrityClaim::Fail => "fail",
+            aimail_transport::IntegrityClaim::Delegated => "delegated",
+        });
+        self.record_gateway_status(envelope, verdict, integrity_text);
         let reason_text = outcome.reason.map(Reason::as_str).unwrap_or("accept");
         let mut audit = vec![format!(
             "did verify {} {} reason={} anchor={}",
@@ -441,6 +930,302 @@ mod tests {
                 &aimail_store::binding::BindingDoc::from_fields(fields),
             )
             .unwrap();
+    }
+
+    #[test]
+    fn open_sealed_decrypts_the_recipient_body_and_swaps_inner_signature() {
+        use aimail_host::Keystore as _;
+        use aimail_types::{Binding, Secret};
+
+        let home = std::env::temp_dir().join(format!(
+            "aimail-open-sealed-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let leaf = BindingFile::at(&home).address_dir("sys1", "alice@test.local");
+        std::fs::create_dir_all(&leaf).unwrap();
+        let keystore = FileKeystore::new(&leaf);
+        let enc_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
+        let enc_public = keystore.public(&enc_key).unwrap();
+        let recipient_public: [u8; 32] = enc_public.bytes.clone().try_into().unwrap();
+        let mut extra = aimail_types::JsonMap::new();
+        extra.insert(
+            "key_encryption_keys".to_string(),
+            serde_json::json!({"anchor-self": enc_key.0}),
+        );
+        let binding = Binding {
+            email: "alice@test.local".into(),
+            gateway_url: "http://gw.test".into(),
+            domain: "test.local".into(),
+            system_id: "sys1".into(),
+            agent_system_id: String::new(),
+            api_key: Secret::new("k"),
+            agent_id: String::new(),
+            expires_at: None,
+            manager_address: None,
+            paused: None,
+            workspace_id: None,
+            workspace_path: None,
+            binding_source: None,
+            activated_at: None,
+            system_name: None,
+            did_mail: Some("did:key:sender".into()),
+            did_api: None,
+            did_mail_primary: None,
+            key_encryption_ref: Some("anchor-self".into()),
+            did_binding_id: None,
+            extra,
+        };
+        Store::at(&leaf).write_binding(&binding).unwrap();
+
+        let sender_seed = [9u8; 32];
+        let sender_public = did_sdk::crypto::ed25519::public_key_from_seed(&sender_seed);
+        let sender_did = did_sdk::crypto::encode_did_key(&sender_public);
+        let sender_seed_enc = [3u8; 32];
+        let sender_public_enc = aimail_protocol::sealed::x25519_public_from_seed(&sender_seed_enc);
+        let sender_recipient = aimail_protocol::sealed::SealRecipient {
+            address: "carol@test.local".into(),
+            public_key: sender_public_enc,
+            kid: "anchor-sender".into(),
+        };
+        let alice_recipient = aimail_protocol::sealed::SealRecipient {
+            address: "alice@test.local".into(),
+            public_key: recipient_public,
+            kid: "anchor-self".into(),
+        };
+        let sign = |preimage: &[u8]| Ok(did_sdk::crypto::ed25519::sign_with_seed(&sender_seed, preimage));
+        let message = aimail_protocol::sealed::seal_message(
+            &aimail_protocol::sealed::SealRequest {
+                level: aimail_types::SecurityLevel::Restricted,
+                from: "carol@test.local",
+                did: &sender_did,
+                vc: "chain:sender",
+                t: 1_700_000_000,
+                to: &[alice_recipient],
+                cc: &[],
+                sender: &sender_recipient,
+                subject: "budget",
+                body: "hello",
+                attachments: &[aimail_protocol::sealed::SealAttachmentInput {
+                    name: "q3.pdf".into(),
+                    plaintext: b"secret attachment".to_vec(),
+                }],
+                sign: &sign,
+            },
+        )
+        .unwrap();
+        let mut envelope = envelope("placeholder");
+        envelope.delivery_email = "alice@test.local".into();
+        envelope.payload["subject"] = serde_json::json!("budget");
+        envelope.payload["from"] = serde_json::json!("carol@test.local");
+        envelope.payload["body"] = serde_json::json!(String::from_utf8(message.envelope_bytes.clone()).unwrap());
+        envelope.payload["did"] = serde_json::json!({
+            "signature": message.outer_signature_header,
+            "rcpt_to_raw": ["alice@test.local"],
+            "rcpt_cc_raw": [],
+            "attachments": [{"filename": "q3.pdf"}],
+            "gateway_time": 1,
+            "enc": {"v": 1, "alg": "x25519-xchacha20poly1305", "level": "restricted"}
+        });
+        let bundle_path = std::env::temp_dir().join(format!(
+            "aimail-sealed-bundle-{}-{}.bin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&bundle_path, &message.bundles[0]).unwrap();
+        envelope.attachments = vec![bundle_path.clone()];
+        let secret = keystore.x25519_secret(&enc_key).unwrap();
+        let direct = aimail_protocol::sealed::open_sealed_message(
+            &aimail_protocol::sealed::OpenSealedRequest {
+                subject: "budget",
+                envelope_bytes: message.envelope_bytes.as_slice(),
+                bundles: &message.bundles,
+                recipient: "alice@test.local",
+                recipient_secret: &secret,
+                recipient_kid: "anchor-self",
+                outer_signature: &message.outer_signature_header,
+                from: "carol@test.local",
+                rh: &message.rh,
+            },
+        );
+        assert!(direct.is_ok(), "direct open failed: {direct:?}");
+        let verifier = HttpDidVerifier::new("http://127.0.0.1:1", 200, &home, "sys1");
+        let opened = verifier.open_sealed(&mut envelope);
+        assert!(opened.is_none(), "open failed: {opened:?}");
+        assert_eq!(envelope.payload["body"], "hello");
+        assert_eq!(std::fs::read(&envelope.attachments[0]).unwrap(), b"secret attachment");
+        assert_ne!(envelope.attachments[0], bundle_path);
+        assert!(envelope.payload["did"].get("enc").is_none());
+        assert!(envelope.payload["did"]["signature"]
+            .as_str()
+            .unwrap()
+            .starts_with("v=1"));
+        let slots: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(leaf.join("did").join("slots.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(slots["last_seen_level"], "restricted");
+        assert!(slots["last_decrypt_at"].as_i64().is_some());
+        std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn sealed_failure_sends_a_signed_plain_receipt_to_the_sender() {
+        use aimail_host::Keystore as _;
+        use aimail_types::{Binding, Secret};
+        use std::io::{Read, Write};
+
+        let home = std::env::temp_dir().join(format!(
+            "aimail-receipt-send-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let email = "alice@test.local";
+        let leaf = BindingFile::at(&home).address_dir("sys1", email);
+        std::fs::create_dir_all(&leaf).unwrap();
+        let ks = FileKeystore::new(&leaf);
+        let mail = ks.generate(KeyPurpose::MailSigning).unwrap();
+        let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
+        let mut extra = aimail_types::JsonMap::new();
+        extra.insert("did_anchor_id".to_string(), serde_json::json!("anchor-mail"));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let binding = Binding {
+            email: email.to_string(),
+            gateway_url: format!("http://{address}"),
+            domain: "test.local".into(),
+            system_id: "sys1".into(),
+            agent_system_id: String::new(),
+            api_key: Secret::new("k"),
+            agent_id: String::new(),
+            expires_at: None,
+            manager_address: None,
+            paused: None,
+            workspace_id: None,
+            workspace_path: None,
+            binding_source: None,
+            activated_at: None,
+            system_name: None,
+            did_mail: Some(ks.key_did(&mail).unwrap()),
+            did_api: Some(ks.key_did(&api).unwrap()),
+            did_mail_primary: None,
+            key_encryption_ref: None,
+            did_binding_id: None,
+            extra,
+        };
+        Store::at(&leaf).write_binding(&binding).unwrap();
+        let mut envelope = envelope("placeholder");
+        envelope.delivery_email = email.into();
+        envelope.payload["from"] = serde_json::json!("bob@test.local");
+        envelope.payload["body"] =
+            serde_json::json!("{\"secret\":\"original-ciphertext-marker\"}");
+        envelope.payload["did"] = serde_json::json!({
+            "signature": "DID-Signature: v=1",
+            "rcpt_to_raw": [email],
+            "rcpt_cc_raw": [],
+            "enc": {"v": 1, "alg": "x25519-xchacha20poly1305", "level": "restricted"}
+        });
+        let server = std::thread::spawn(move || {
+            let mut second = Vec::new();
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut expected = None;
+                loop {
+                    let read = stream.read(&mut buf).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..read]);
+                    if expected.is_none() {
+                        if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let headers = String::from_utf8_lossy(&request[..end]).to_string();
+                            let length = headers.lines().find_map(|line| {
+                                line.strip_prefix("content-length:")
+                                    .or_else(|| line.strip_prefix("Content-Length:"))
+                            }).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                            expected = Some(end + 4 + length);
+                        }
+                    }
+                    if expected.is_some_and(|end| request.len() >= end) {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&request).to_string();
+                let body = if attempt == 0 {
+                    r#"{"keys":[{"anchor_id":"anchor-sender"}]}"#
+                } else {
+                    r#"{}"#
+                };
+                if attempt == 1 {
+                    second = request;
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                if attempt == 0 {
+                    assert!(head.starts_with("GET /api/v1/did/keys/"), "{head}");
+                }
+            }
+            second
+        });
+        let verifier = HttpDidVerifier::new(format!("http://{address}"), 1000, &home, "sys1");
+        let result = verifier.open_sealed(&mut envelope);
+        assert_eq!(result.as_deref(), Some("sealed_unsupported"));
+        let request = server.join().unwrap();
+        let text = String::from_utf8_lossy(&request).to_string();
+        assert!(text.starts_with("POST /api/v1/send "), "{text}");
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        assert!(head.to_ascii_lowercase().contains("x-aimail-did"), "{head}");
+        let receipt: serde_json::Value = serde_json::from_slice(body.as_bytes()).unwrap();
+        assert_eq!(receipt["to"], "bob@test.local");
+        assert_eq!(receipt["headers"]["X-Aimail-Receipt"], "sealed-failure");
+        assert!(receipt["headers"]["DID-Signature"].is_string());
+        assert!(!receipt["markdown"].as_str().unwrap().contains("original-ciphertext-marker"));
+        assert!(receipt["markdown"].as_str().unwrap().contains("sealed_unsupported"));
+        std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn sealed_failure_receipts_are_marked_and_rate_limited() {
+        let home = std::env::temp_dir().join(format!(
+            "aimail-receipts-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+        let verifier = HttpDidVerifier::new("http://127.0.0.1:1", 200, &home, "sys1");
+        assert!(HttpDidVerifier::receipt_marker(&serde_json::json!({
+            "headers": {"X-Aimail-Receipt": "sealed-failure"}
+        })));
+        assert!(!HttpDidVerifier::receipt_marker(&serde_json::json!({"headers": {}})));
+        assert!(verifier.receipt_allowed("alice@example.com", "bob@example.com", "m1"));
+        assert!(!verifier.receipt_allowed("alice@example.com", "bob@example.com", "m1"));
+        for index in 0..9 {
+            assert!(verifier.receipt_allowed(
+                "alice@example.com",
+                "bob@example.com",
+                &format!("m-{index}")
+            ));
+        }
+        assert!(!verifier.receipt_allowed("alice@example.com", "bob@example.com", "m-10"));
+        std::fs::remove_dir_all(home).ok();
     }
 
     #[test]

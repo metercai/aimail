@@ -10,8 +10,11 @@
 
 use serde_json::Value;
 
+use aimail_host::Keystore as _;
+use aimail_protocol::recipient_keys::choose_key_with_kid;
+use aimail_protocol::sealed::{SealAttachmentInput, SealRecipient, SealRequest, seal_message};
 use aimail_store::{AimailDid, FileKeystore, Store};
-use aimail_types::KeyPurpose;
+use aimail_types::{KeyPurpose, SecurityLevel};
 
 /// Recipients as a list: split on commas, strip, drop empties.
 ///
@@ -738,6 +741,67 @@ fn fetch_agent_signature(sender: &dyn Sender, email: &str) -> Option<String> {
     }
 }
 
+fn sealed_recipient(sender: &dyn Sender, address: &str) -> Result<SealRecipient, String> {
+    let address = address.trim().to_ascii_lowercase();
+    let path = format!(
+        "/api/v1/did/keys/{}?purpose=key-encryption",
+        address.replace('@', "%40")
+    );
+    let reply = sender.get(&path);
+    if reply.status != 200 {
+        return Err(format!(
+            "kem_no_key: KeyEncryption lookup failed for {address} (status {})",
+            reply.status
+        ));
+    }
+    let (kid, bytes) = choose_key_with_kid(&address, &reply.body)
+        .ok_or_else(|| format!("kem_no_key: no verified KeyEncryption key for {address}"))?;
+    let public_key: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| format!("kem_no_key: invalid X25519 public key for {address}"))?;
+    Ok(SealRecipient {
+        address,
+        public_key,
+        kid,
+    })
+}
+
+fn local_sealed_recipient(binding_dir: &std::path::Path, from: &str) -> Result<SealRecipient, String> {
+    let binding = Store::at(binding_dir)
+        .read_binding()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "kem_no_key: local binding is missing".to_string())?;
+    let address = binding.email.to_ascii_lowercase();
+    if address != from.trim().to_ascii_lowercase() {
+        return Err(format!(
+            "kem_no_key: sender {from} has no local KeyEncryption key (binding is {address})"
+        ));
+    }
+    let kid = binding
+        .key_encryption_ref
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "kem_no_key: binding has no KeyEncryption anchor".to_string())?;
+    let keystore = FileKeystore::new(binding_dir);
+    let key = keystore
+        .store()
+        .primary(KeyPurpose::KeyEncryption)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "kem_no_key: sender has no local KeyEncryption key".to_string())?;
+    let public = keystore
+        .public(&key)
+        .map_err(|error| error.detail)?;
+    let public_key: [u8; 32] = public
+        .bytes
+        .try_into()
+        .map_err(|_| "kem_no_key: local KeyEncryption key is not X25519".to_string())?;
+    Ok(SealRecipient {
+        address,
+        public_key,
+        kid,
+    })
+}
+
 fn signing_failure(detail: &str) -> Value {
     serde_json::json!({
         "success": false,
@@ -794,6 +858,8 @@ pub struct Send<'a> {
     pub signing: Option<&'a SigningIdentity>,
     /// Unix seconds for the signature timestamp; the caller's clock, not a second one.
     pub now_unix: i64,
+    /// Explicit content security level (`plain` default; no auto/downgrade).
+    pub security_level: &'a str,
 }
 
 /// Send one mail: resolve and upload the attachments, then compose, attempt, and record.
@@ -824,6 +890,19 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             "error": "aimail email not configured for this profile — cannot send",
         });
     }
+    let security_level = match req.security_level.trim() {
+        "plain" => SecurityLevel::Plain,
+        "restricted" => SecurityLevel::Restricted,
+        "confidential" => SecurityLevel::Confidential,
+        "secret" => SecurityLevel::Secret,
+        other => {
+            return serde_json::json!({
+                "success": false,
+                "error": format!("unsupported security_level: {other}"),
+            });
+        }
+    };
+    let sealed = security_level.is_sealed();
 
     let (resolved, resolve_errors) = resolve_attachments(
         req.attachments,
@@ -840,6 +919,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
     }
 
     let mut uploaded: Vec<UploadedAttachment> = Vec::new();
+    let mut attachment_data: Vec<(String, Vec<u8>)> = Vec::new();
     let mut attachment_digests: Vec<aimail_protocol::mail::AttachmentDigest> = Vec::new();
     let mut attachment_errors: Vec<String> = Vec::new();
     for path in &resolved {
@@ -856,6 +936,13 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             attachment_errors.push(format!("Upload failed for {name}: unreadable file"));
             continue;
         };
+        attachment_digests.push(aimail_protocol::mail::AttachmentDigest::from_bytes(
+            &name, &content,
+        ));
+        if sealed {
+            attachment_data.push((name, content));
+            continue;
+        }
         let content_type = format!("multipart/form-data; boundary={UPLOAD_BOUNDARY}");
         let reply = sender.post(UPLOAD_PATH, &content_type, &upload_body(&name, &content));
         if reply.status == 201 {
@@ -866,9 +953,6 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
                         filename: name.clone(),
                         content_type: "application/octet-stream".to_string(),
                     });
-                    attachment_digests.push(aimail_protocol::mail::AttachmentDigest::from_bytes(
-                        &name, &content,
-                    ));
                 }
                 None => {
                     attachment_errors.push(format!("Upload failed for {name}: no attachment id"))
@@ -881,10 +965,10 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             ));
         }
     }
-    if !attachment_errors.is_empty() && uploaded.is_empty() {
+    if !attachment_errors.is_empty() && (uploaded.is_empty() || sealed) {
         return serde_json::json!({
             "success": false,
-            "error": "All attachments failed",
+            "error": if sealed { "Sealed send requires every attachment to resolve" } else { "All attachments failed" },
             "details": attachment_errors,
         });
     }
@@ -928,54 +1012,205 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             Err(error) => return signing_failure(&error.to_string()),
         }
     }
-    let projection = aimail_protocol::mail::ContentProjection {
-        subject: req.subject,
-        body: &signed_body,
-        attachments: &attachment_digests,
-    };
-    let bh = match aimail_protocol::mail::content_v1_hash(&projection) {
-        Ok(value) => value,
-        Err(error) => return signing_failure(&error.to_string()),
-    };
-    let rh = aimail_protocol::recipient_hash(
-        signing_recipients.iter().map(String::as_str),
-        std::iter::empty(),
-    );
-    let object = aimail_protocol::mail::SigningObject {
-        did: &identity.did,
-        from: &signing_from,
-        t: req.now_unix,
-        vc: &identity.vc,
-        bh: &bh,
-        rh: &rh,
-    };
-    let preimage = match aimail_protocol::mail::signing_preimage(&object) {
-        Ok(value) => value,
-        Err(error) => return signing_failure(&error.to_string()),
-    };
-    let signature = match identity.signer.sign(
-        &preimage,
-        "mail",
-        "outbound mail signing",
-        None,
-    ) {
-        Ok(value) => value,
-        Err(error) => return signing_failure(&error.detail),
-    };
-    let did_header =
-        match aimail_protocol::mail::render_header(&aimail_protocol::mail::DidSignature {
-            v: 1,
-            did: identity.did.clone(),
+    let mut sealed_bundles: Vec<(String, Vec<u8>)> = Vec::new();
+    let (did_header, wire_body, wire_attachments, wire_body_signed) = if sealed {
+        let to_addresses = address_list(req.to);
+        let cc_addresses = cc_list(req.cc).unwrap_or_default();
+        let local = match local_sealed_recipient(req.binding_dir, &from) {
+            Ok(recipient) => recipient,
+            Err(error) => {
+                return serde_json::json!({
+                    "success": false,
+                    "error": error,
+                    "code": aimail_contract::codes::KEM_NO_KEY,
+                    "instruction": GUARDRAIL,
+                });
+            }
+        };
+        let mut to_recipients = Vec::with_capacity(to_addresses.len());
+        for address in &to_addresses {
+            if address.eq_ignore_ascii_case(&local.address) {
+                to_recipients.push(local.clone());
+            } else {
+                match sealed_recipient(sender, address) {
+                    Ok(recipient) => to_recipients.push(recipient),
+                    Err(error) => {
+                        return serde_json::json!({
+                            "success": false,
+                            "error": error,
+                            "code": aimail_contract::codes::KEM_NO_KEY,
+                            "instruction": GUARDRAIL,
+                        });
+                    }
+                }
+            }
+        }
+        let mut cc_recipients = Vec::with_capacity(cc_addresses.len());
+        for address in &cc_addresses {
+            if address.eq_ignore_ascii_case(&local.address) {
+                cc_recipients.push(local.clone());
+            } else {
+                match sealed_recipient(sender, address) {
+                    Ok(recipient) => cc_recipients.push(recipient),
+                    Err(error) => {
+                        return serde_json::json!({
+                            "success": false,
+                            "error": error,
+                            "code": aimail_contract::codes::KEM_NO_KEY,
+                            "instruction": GUARDRAIL,
+                        });
+                    }
+                }
+            }
+        }
+        let seal_attachments: Vec<SealAttachmentInput> = attachment_data
+            .iter()
+            .map(|(name, bytes)| SealAttachmentInput {
+                name: name.clone(),
+                plaintext: bytes.clone(),
+            })
+            .collect();
+        let built = match seal_message(&SealRequest {
+            level: security_level,
+            from: &from,
+            did: &identity.did,
+            vc: &identity.vc,
             t: req.now_unix,
-            s: aimail_protocol::mail::base64url_encode(&signature),
-            vc: identity.vc.clone(),
-            bh: bh.clone(),
-            rh: rh.clone(),
-            extra: std::collections::BTreeMap::new(),
+            to: &to_recipients,
+            cc: &cc_recipients,
+            sender: &local,
+            subject: req.subject,
+            body: &signed_body,
+            attachments: &seal_attachments,
+            sign: &|preimage| {
+                identity
+                    .signer
+                    .sign(preimage, "mail", "sealed mail signing", None)
+                    .map_err(|error| error.detail)
+            },
         }) {
+            Ok(value) => value,
+            Err(error) => {
+                return serde_json::json!({
+                    "success": false,
+                    "error": format!("Sealed send failed: {error}"),
+                    "instruction": GUARDRAIL,
+                });
+            }
+        };
+        sealed_bundles = built
+            .envelope
+            .attachments
+            .iter()
+            .zip(built.bundles.iter())
+            .map(|(attachment, bundle)| (attachment.name.clone(), bundle.clone()))
+            .collect();
+        let mut sealed_uploaded = Vec::with_capacity(built.bundles.len());
+        for (index, bundle) in built.bundles.iter().enumerate() {
+            let name = built
+                .envelope
+                .attachments
+                .get(index)
+                .map(|attachment| attachment.name.clone())
+                .unwrap_or_else(|| "attachment".to_string());
+            let content_type = format!("multipart/form-data; boundary={UPLOAD_BOUNDARY}");
+            let reply = sender.post(UPLOAD_PATH, &content_type, &upload_body(&name, bundle));
+            match (reply.status, uploaded_id(&reply.body)) {
+                (201, Some(id)) => sealed_uploaded.push(UploadedAttachment {
+                    id,
+                    filename: name,
+                    content_type: "application/vnd.aimail.sealed-v1".to_string(),
+                }),
+                (_, Some(_)) => {
+                    return serde_json::json!({
+                        "success": false,
+                        "error": "Sealed attachment upload failed",
+                        "instruction": GUARDRAIL,
+                    });
+                }
+                _ => {
+                    return serde_json::json!({
+                        "success": false,
+                        "error": "Sealed attachment upload failed",
+                        "instruction": GUARDRAIL,
+                    });
+                }
+            }
+        }
+        let wire_body = match String::from_utf8(built.envelope_bytes.clone()) {
+            Ok(value) => value,
+            Err(_) => {
+                return serde_json::json!({
+                    "success": false,
+                    "error": "Sealed envelope is not UTF-8",
+                    "instruction": GUARDRAIL,
+                });
+            }
+        };
+        (
+            built.outer_signature_header,
+            wire_body,
+            sealed_uploaded,
+            None,
+        )
+    } else {
+        let projection = aimail_protocol::mail::ContentProjection {
+            subject: req.subject,
+            body: &signed_body,
+            attachments: &attachment_digests,
+        };
+        let bh = match aimail_protocol::mail::content_v1_hash(&projection) {
             Ok(value) => value,
             Err(error) => return signing_failure(&error.to_string()),
         };
+        let rh = aimail_protocol::recipient_hash(
+            signing_recipients.iter().map(String::as_str),
+            std::iter::empty(),
+        );
+        let object = aimail_protocol::mail::SigningObject {
+            did: &identity.did,
+            from: &signing_from,
+            t: req.now_unix,
+            vc: &identity.vc,
+            bh: &bh,
+            rh: &rh,
+        };
+        let preimage = match aimail_protocol::mail::signing_preimage(&object) {
+            Ok(value) => value,
+            Err(error) => return signing_failure(&error.to_string()),
+        };
+        let signature = match identity.signer.sign(
+            &preimage,
+            "mail",
+            "outbound mail signing",
+            None,
+        ) {
+            Ok(value) => value,
+            Err(error) => return signing_failure(&error.detail),
+        };
+        let did_header = match aimail_protocol::mail::render_header(
+            &aimail_protocol::mail::DidSignature {
+                v: 1,
+                did: identity.did.clone(),
+                t: req.now_unix,
+                s: aimail_protocol::mail::base64url_encode(&signature),
+                vc: identity.vc.clone(),
+                bh: bh.clone(),
+                rh: rh.clone(),
+                extra: std::collections::BTreeMap::new(),
+            },
+        ) {
+            Ok(value) => value,
+            Err(error) => return signing_failure(&error.to_string()),
+        };
+        (
+            did_header,
+            signed_body.clone(),
+            uploaded.clone(),
+            Some(signed_body.clone()),
+        )
+    };
+    let uploaded = wire_attachments.clone();
 
     let (in_reply_to, references) = threading(req.reply_to, req.subject, &stored_references);
     let message_id = new_message_id(req.domain);
@@ -983,7 +1218,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         to: req.to,
         cc: req.cc,
         subject: req.subject,
-        body: &signed_body,
+        body: &wire_body,
         sender: &from,
         message_id: &message_id,
         in_reply_to: in_reply_to.as_deref(),
@@ -996,11 +1231,10 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
     if let Some(headers) = payload.get_mut("headers").and_then(Value::as_object_mut) {
         headers.insert("DID-Signature".to_string(), Value::String(did_header));
     }
-    if let Some(object) = payload.as_object_mut() {
-        object.insert(
-            "body_signed".to_string(),
-            Value::String(signed_body.clone()),
-        );
+    if let Some(body_signed) = wire_body_signed {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("body_signed".to_string(), Value::String(body_signed));
+        }
     }
     let Ok(bytes) = serde_json::to_vec(&payload) else {
         return serde_json::json!({
@@ -1026,6 +1260,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             Verdict::Done => {
                 let root = thread_root(req, &message_id, &in_reply_to);
                 recorded(req, &message_id, &root);
+                record_api_success(req.binding_dir, "send");
                 let out = accepted(
                     req,
                     &reply.body,
@@ -1042,6 +1277,9 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
                             from: &from,
                             resolved: &resolved,
                             uploaded: &uploaded,
+                            sealed,
+                            sealed_body: &wire_body,
+                            sealed_bundles: &sealed_bundles,
                             in_reply_to: in_reply_to.as_deref().unwrap_or(""),
                             references: references.as_deref().unwrap_or(""),
                         },
@@ -1088,6 +1326,9 @@ struct Snapshot<'a> {
     from: &'a str,
     resolved: &'a [String],
     uploaded: &'a [UploadedAttachment],
+    sealed: bool,
+    sealed_body: &'a str,
+    sealed_bundles: &'a [(String, Vec<u8>)],
     in_reply_to: &'a str,
     references: &'a str,
 }
@@ -1100,19 +1341,45 @@ fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
     let mail_dir = req.mail_dir;
     let month = month_of(req.now);
     let safe = aimail_store::snapshot::safe_mid(snapshot.message_id);
+    let sealed_store = snapshot.sealed
+        && std::env::var("AIMAIL_STORE")
+            .map(|value| value.eq_ignore_ascii_case("sealed"))
+            .unwrap_or(false);
     let mut local: Vec<String> = Vec::new();
-    for source in snapshot.resolved {
-        let path = std::path::Path::new(source);
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if let Ok(copied) =
-            aimail_store::attachments::copy_from(mail_dir, &month, snapshot.message_id, name, path)
-        {
-            local.push(copied.to_string_lossy().to_string());
+    if sealed_store {
+        for (name, bytes) in snapshot.sealed_bundles {
+            if let Ok(copied) = aimail_store::attachments::save(
+                mail_dir,
+                &month,
+                snapshot.message_id,
+                name,
+                bytes,
+            ) {
+                local.push(copied.to_string_lossy().to_string());
+            }
+        }
+    } else {
+        for source in snapshot.resolved {
+            let path = std::path::Path::new(source);
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if let Ok(copied) = aimail_store::attachments::copy_from(
+                mail_dir,
+                &month,
+                snapshot.message_id,
+                name,
+                path,
+            ) {
+                local.push(copied.to_string_lossy().to_string());
+            }
         }
     }
-    let inline = attachments_md(&local);
+    let inline = if sealed_store {
+        Vec::new()
+    } else {
+        attachments_md(&local)
+    };
     let attachment_ids: Vec<Value> = snapshot
         .uploaded
         .iter()
@@ -1139,7 +1406,22 @@ fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
         "subject".to_string(),
         Value::String(req.subject.to_string()),
     );
-    document.insert("body".to_string(), Value::String(req.body.to_string()));
+    document.insert(
+        "body".to_string(),
+        Value::String(if sealed_store {
+            snapshot.sealed_body.to_string()
+        } else {
+            req.body.to_string()
+        }),
+    );
+    document.insert(
+        "store_mode".to_string(),
+        Value::String(if sealed_store {
+            "sealed".to_string()
+        } else {
+            "plain".to_string()
+        }),
+    );
     document.insert("attachments".to_string(), serde_json::json!(local));
     document.insert("attachment_ids".to_string(), Value::Array(attachment_ids));
     document.insert(
@@ -1164,22 +1446,45 @@ fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
         .filter_map(|item| item.get("text").and_then(Value::as_str))
         .collect::<Vec<&str>>()
         .join("\n\n");
-    let row = aimail_store::search::IndexRow {
-        mid: aimail_store::alias::normalize(snapshot.message_id),
-        direction: "outbound".to_string(),
-        ts: req.now.to_string(),
-        subject: req.subject.to_string(),
-        from_addr: snapshot.from.to_string(),
-        to_json: serde_json::json!(to_list
-            .into_iter()
-            .chain(cc.iter().cloned())
-            .collect::<Vec<String>>())
-        .to_string(),
-        body: req.body.to_string(),
-        att_text: text,
-        thread_id: String::new(),
-    };
-    let _ = aimail_store::search::index_row(mail_dir, &row);
+    if !sealed_store {
+        let row = aimail_store::search::IndexRow {
+            mid: aimail_store::alias::normalize(snapshot.message_id),
+            direction: "outbound".to_string(),
+            ts: req.now.to_string(),
+            subject: req.subject.to_string(),
+            from_addr: snapshot.from.to_string(),
+            to_json: serde_json::json!(to_list
+                .into_iter()
+                .chain(cc.iter().cloned())
+                .collect::<Vec<String>>())
+            .to_string(),
+            body: req.body.to_string(),
+            att_text: text,
+            thread_id: String::new(),
+        };
+        let _ = aimail_store::search::index_row(mail_dir, &row);
+    }
+}
+
+/// Record a successful API operation for `did status` (`api_access.last_success`).
+fn record_api_success(binding_dir: &std::path::Path, kind: &str) {
+    let path = binding_dir.join("did").join("api_access.json");
+    let mut document: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !document.is_object() {
+        document = serde_json::json!({});
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    document[kind] = serde_json::json!(now);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, serde_json::to_vec(&document).unwrap_or_default());
 }
 
 /// The host still writes its own log line, so the kernel renders one: `agentmail.log`'s JSON entry.
@@ -1382,6 +1687,7 @@ mod tests {
     struct Script {
         uploads: RefCell<Vec<Reply>>,
         sends: RefCell<Vec<Reply>>,
+        gets: RefCell<Vec<(String, Reply)>>,
         posts: RefCell<Vec<(String, String, Value)>>,
     }
 
@@ -1390,8 +1696,13 @@ mod tests {
             Self {
                 uploads: RefCell::new(uploads),
                 sends: RefCell::new(sends),
+                gets: RefCell::new(Vec::new()),
                 posts: RefCell::new(Vec::new()),
             }
+        }
+
+        fn with_get(&self, path: &str, reply: Reply) {
+            self.gets.borrow_mut().push((path.to_string(), reply));
         }
 
         fn next(queue: &RefCell<Vec<Reply>>) -> Reply {
@@ -1405,7 +1716,11 @@ mod tests {
     }
 
     impl Sender for Script {
-        fn get(&self, _path: &str) -> Reply {
+        fn get(&self, path: &str) -> Reply {
+            let mut gets = self.gets.borrow_mut();
+            if let Some(position) = gets.iter().position(|(candidate, _)| candidate == path) {
+                return gets.remove(position).1;
+            }
             Reply {
                 status: 0,
                 body: Value::Null,
@@ -1501,6 +1816,7 @@ mod tests {
             sleep,
             signing: Some(&space.signing),
             now_unix: 1_765_144_656,
+            security_level: "plain",
         }
     }
 
@@ -2235,6 +2551,248 @@ mod tests {
             "rh covers To ∪ Cc"
         );
         signature_cache::invalidate("signer@test.local");
+        cleanup(&space);
+    }
+
+    #[test]
+    fn sealed_store_mode_keeps_only_the_envelope() {
+        let space = workspace("sealed-store");
+        let to = json!("bob@test.local");
+        let cc = json!(null);
+        let req = request(&space, &to, &cc, &[], &quiet);
+        std::env::set_var("AIMAIL_STORE", "sealed");
+        outbound_snapshot(
+            &req,
+            Snapshot {
+                message_id: "<store@test.local>",
+                from: "agent@test.local",
+                resolved: &[],
+                uploaded: &[],
+                sealed: true,
+                sealed_body: "{\"v\":1,\"level\":\"restricted\"}",
+                sealed_bundles: &[],
+                in_reply_to: "",
+                references: "",
+            },
+        );
+        std::env::remove_var("AIMAIL_STORE");
+        let path = space.mail.join("202612").join(format!(
+            "out-{}.json",
+            aimail_store::snapshot::safe_mid("<store@test.local>")
+        ));
+        let document: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(document["store_mode"], "sealed");
+        assert_eq!(document["body"], "{\"v\":1,\"level\":\"restricted\"}");
+        assert!(document.get("attachments_md").is_none());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_sealed_send_without_a_local_key_fails_without_sending() {
+        let space = workspace("sealed-no-key");
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("agent@test.local");
+        let cc = json!(null);
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.security_level = "restricted";
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(false));
+        assert_eq!(out["code"], json!(aimail_contract::codes::KEM_NO_KEY));
+        assert!(script.posts.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_unknown_security_level_is_refused() {
+        let space = workspace("sealed-bad-level");
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("a@x");
+        let cc = json!(null);
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.security_level = "restricted-ish";
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(false));
+        assert!(out["error"].as_str().unwrap().contains("security_level"));
+        assert!(script.posts.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_restricted_send_puts_a_signed_sealed_envelope_on_the_wire() {
+        use aimail_types::{Binding, Secret};
+
+        let space = workspace("sealed-send");
+        let keystore = FileKeystore::new(&space.binding);
+        let encryption_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
+        let public = keystore.public(&encryption_key).unwrap();
+        let binding = Binding {
+            email: "agent@test.local".into(),
+            gateway_url: "http://gw.test".into(),
+            domain: "test.local".into(),
+            system_id: "sys1".into(),
+            agent_system_id: String::new(),
+            api_key: Secret::new("k"),
+            agent_id: String::new(),
+            expires_at: None,
+            manager_address: None,
+            paused: None,
+            workspace_id: None,
+            workspace_path: None,
+            binding_source: None,
+            activated_at: None,
+            system_name: None,
+            did_mail: Some(space.signing.did.clone()),
+            did_api: None,
+            did_mail_primary: None,
+            key_encryption_ref: Some("anchor-self".into()),
+            did_binding_id: None,
+            extra: aimail_types::JsonMap::new(),
+        };
+        Store::at(&space.binding).write_binding(&binding).unwrap();
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        let to = json!("agent@test.local");
+        let cc = json!(null);
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.security_level = "restricted";
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(true), "{out}");
+        assert_eq!(public.algorithm, "x25519");
+        let posts = script.posts.borrow();
+        assert_eq!(posts.len(), 1, "no plaintext upload may happen");
+        assert_eq!(posts[0].0, SEND_PATH);
+        let payload = &posts[0].2;
+        assert!(payload.get("body_signed").is_none());
+        let header = payload["headers"]["DID-Signature"].as_str().unwrap();
+        assert!(header.contains("enc=\"sealed-v1\""), "{header}");
+        let envelope = aimail_protocol::sealed::SealedEnvelope::parse(
+            payload["markdown"].as_str().unwrap().as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(envelope.level, aimail_types::SecurityLevel::Restricted);
+        assert!(envelope.slots.iter().any(|slot| slot.to == "agent@test.local"));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_sealed_send_uses_remote_recipient_key_and_opens_for_that_recipient() {
+        use aimail_host::Keystore as _;
+        use aimail_types::{Binding, Secret};
+
+        let space = workspace("sealed-remote");
+        let keystore = FileKeystore::new(&space.binding);
+        let encryption_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
+        let _local_public = keystore.public(&encryption_key).unwrap();
+        let binding = Binding {
+            email: "agent@test.local".into(),
+            gateway_url: "http://gw.test".into(),
+            domain: "test.local".into(),
+            system_id: "sys1".into(),
+            agent_system_id: String::new(),
+            api_key: Secret::new("k"),
+            agent_id: String::new(),
+            expires_at: None,
+            manager_address: None,
+            paused: None,
+            workspace_id: None,
+            workspace_path: None,
+            binding_source: None,
+            activated_at: None,
+            system_name: None,
+            did_mail: Some(space.signing.did.clone()),
+            did_api: None,
+            did_mail_primary: None,
+            key_encryption_ref: Some("anchor-self".into()),
+            did_binding_id: None,
+            extra: aimail_types::JsonMap::new(),
+        };
+        Store::at(&space.binding).write_binding(&binding).unwrap();
+
+        let bob_seed = [0x2bu8; 32];
+        let bob_public = aimail_protocol::sealed::x25519_public_from_seed(&bob_seed);
+        let bob_secret = aimail_protocol::sealed::x25519_secret_from_seed(&bob_seed);
+        let enc = aimail_protocol::mail::base64url_encode(&bob_public);
+        let preimage = aimail_protocol::anchor::key_encryption_preimage(
+            "did:key:z6MkBob",
+            "bob@test.local",
+            "did:web:gw.test",
+            &enc,
+        )
+        .unwrap();
+        let hash = aimail_protocol::anchor::payload_hash(&preimage);
+        let key_list = json!({
+            "keys": [{
+                "anchor_id": "anchor-bob",
+                "anchor_type": {"kind": "KeyEncryption"},
+                "issuer_did": "did:web:gw.test",
+                "payload_hash": hash,
+                "revoked": false,
+                "valid_until": 0,
+                "created_at": 1,
+                "subject": {"kind": "Email", "value": "bob@test.local"},
+                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc}
+            }]
+        });
+        let script = Script::new(
+            vec![],
+            vec![Reply {
+                status: 200,
+                body: json!({}),
+            }],
+        );
+        script.with_get(
+            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption",
+            Reply {
+                status: 200,
+                body: key_list,
+            },
+        );
+        let to = json!("bob@test.local");
+        let cc = json!(null);
+        let mut req = request(&space, &to, &cc, &[], &quiet);
+        req.security_level = "restricted";
+        let out = send(&script, &req);
+        assert_eq!(out["success"], json!(true), "{out}");
+        let posts = script.posts.borrow();
+        assert_eq!(posts.len(), 1);
+        let payload = &posts[0].2;
+        let envelope_text = payload["markdown"].as_str().unwrap();
+        let header = payload["headers"]["DID-Signature"].as_str().unwrap();
+        let opened = aimail_protocol::sealed::open_sealed_message(
+            &aimail_protocol::sealed::OpenSealedRequest {
+                subject: "budget",
+                envelope_bytes: envelope_text.as_bytes(),
+                bundles: &[],
+                recipient: "bob@test.local",
+                recipient_secret: &bob_secret,
+                recipient_kid: "anchor-bob",
+                outer_signature: header,
+                from: "agent@test.local",
+                rh: &aimail_protocol::recipient_hash(
+                    ["bob@test.local"],
+                    std::iter::empty(),
+                ),
+            },
+        )
+        .unwrap();
+        assert_eq!(opened.body, "hello");
         cleanup(&space);
     }
 

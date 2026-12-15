@@ -1,6 +1,13 @@
+> **历史版本 / 已废弃为 M3 验收依据**
+>
+> 本文是 2026-11-30 的 M3 功能闭环设计 v1，已被
+> [`aimail-m3-execution-plan.md`](aimail-m3-execution-plan.md)（v8）取代。
+> 后续 M3.3–M3.7 的范围、验收与门禁**以 execution plan v8 为准**；本文中把
+> DomainControl、HMAC 退役、trusted 完整性等划入 M4 的旧表述不再适用。本文仅保留作历史追溯。
+
 # M3：功能闭环（集中式锚定）—— 信任入口 / 端到端私密 / SDK 身份
 
-状态：里程碑设计 v1（2026-11-30）。上位文档：[`aimail-core-master-plan.md`](aimail-core-master-plan.md)（总纲）。
+状态：历史版本（原里程碑设计 v1，2026-11-30；已被 execution plan v8 取代）。上位文档：[`aimail-core-master-plan.md`](aimail-core-master-plan.md)（总纲）。
 前置：[`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) 已验收（SDK 自验闭环通）。
 
 > M3 把三条闭环补成"功能上无缺口"：①入口地址维度（verified）；②正文与附件加密；③DID 请求签名。

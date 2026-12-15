@@ -7,4 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bind;
+pub mod key_encryption;
+pub mod mail_rotation;
+pub mod status;
 pub mod send;
