@@ -123,7 +123,8 @@ if [ $? -eq 0 ]; then
   sed -n '2,3p' /tmp/gate-piplug-pack.log | sed 's/^/    /'
   # the stamp is what makes "which SDK is inside this artifact" answerable without git archaeology
   STAMP_LINE="$(grep '^  stamp:' /tmp/gate-piplug-pack.log | sed 's/^  stamp: //')"
-  SDK_VER="$(python3 -c "import json;print(json.load(open('$TSSDK/packages/agent-aimail/package.json'))['version'])")"
+  # Use node from the package dir: Git Bash's /d/... path breaks when interpolated into Python source.
+  SDK_VER="$(cd "$TSSDK/packages/agent-aimail" && node -p "require('./package.json').version")"
   if [ -n "$STAMP_LINE" ] \
      && printf '%s' "$STAMP_LINE" | grep -q "\"sdkVersion\": \"$SDK_VER\"" \
      && printf '%s' "$STAMP_LINE" | grep -q "\"platform\": \"$PLATFORM\""; then
