@@ -36,6 +36,22 @@ mkdir -p "$OUT"
 
 GW_HTTP_PORT="${GW_HTTP_PORT:-18580}"; GW_SMTP_PORT="${GW_SMTP_PORT:-12580}"
 
+# M3 lease probes sign with the host's DID, not an API key. The standalone lease entrypoint can
+# be invoked without run-matrix's site, so build/install the dev wheel into our own site.
+if [ "${L2_M3:-0}" = "1" ] && [ -z "${M3_PYTHONPATH:-}" ]; then
+  . "$V2/lib/pysdk.sh"
+  if ! pysdk_build "$OUT/pysdk-build" >"$OUT/pysdk-build.log" 2>&1; then
+    echo "GAP C15 lease C1.1 — M3 Python SDK build failed (see $OUT/pysdk-build.log)"
+    exit 0
+  fi
+  M3_SITE="$OUT/m3-site"; mkdir -p "$M3_SITE"
+  if ! python3 -m pip install --quiet --no-deps --target "$M3_SITE" "$SDK_FILE" >"$OUT/m3-site-install.log" 2>&1; then
+    echo "GAP C15 lease C1.1 — cannot install M3 probe signer (see $OUT/m3-site-install.log)"
+    exit 0
+  fi
+  export M3_PYTHONPATH="$M3_SITE"
+fi
+
 _cleanup() {
   if [ "$KEEP" = 1 ]; then echo "── keeping gateway workdir under $OUT" >&2; return; fi
   gw_down 2>/dev/null || true
@@ -80,9 +96,13 @@ fi
 # request. Without that, a 403 would be read as a slot verdict.
 echo "── activating $ADDR"
 BINDING="$OUT/binding.json"
-if ! python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
+if ! AIMAIL_HOME="$OUT/home" python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
 import json, os, sys
-sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
+site = os.environ.get("M3_PYTHONPATH") if os.environ.get("L2_M3") == "1" else ""
+if site:
+    sys.path.insert(0, site)
+else:
+    sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
 from aimail.tools.aimail_tools import _GatewayClient
 
 gw, code, addr, home, dst = sys.argv[1:6]
@@ -108,7 +128,7 @@ python3 "$V2/lib/gw.py" wl --gateway "$GW_URL" --key "${GW_ADMIN:-}" --identity 
   >"$OUT/whitelist.log" 2>&1 || echo "── WARNING: whitelist entry failed (see $OUT/whitelist.log)" >&2
 
 echo "── lease conformance: poll TTL ${SLOT_LEASE_TTL_POLL_S:-120}s, stream TTL ${TTL}s"
-if ! python3 "$V2/lib/lease_conformance.py" --binding "$BINDING" --smtp "$((GW_SMTP_PORT + 1))" \
+if ! AIMAIL_HOME="$OUT/home" python3 "$V2/lib/lease_conformance.py" --binding "$BINDING" --smtp "$((GW_SMTP_PORT + 1))" \
       --ttl-poll "${SLOT_LEASE_TTL_POLL_S:-120}" --ttl-stream "$TTL" --epsilon 30 \
       --out "$OUT/lease.json" $EXTRA >"$OUT/lease.log" 2>&1; then
   echo "GAP C15 lease C1.1 — the checker crashed (see $OUT/lease.log)"

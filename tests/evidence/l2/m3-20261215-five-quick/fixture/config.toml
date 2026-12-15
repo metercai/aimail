@@ -1,0 +1,46 @@
+[http]
+bind = "127.0.0.1:18090"
+hostname = "test.local"
+
+[smtp]
+bind = "127.0.0.1:12531"
+hostname = "test.local"
+
+[storage]
+path = "/tmp/aimail-l2-RBpjmi/gw/storage"
+
+[relay]
+smtp_server = "127.0.0.1:12530"
+dns_server = "127.0.0.1:18092"
+
+[admin]
+email = "admin@test.local"
+manager_default = "admin@test.local"
+
+[webhook]
+allow_private_targets = true
+
+[retry]
+poll_interval_secs = 1
+initial_backoff_secs = 1
+
+[m3]
+fresh_install = true
+
+[did]
+mode = "verified"
+
+[chain_anchor]
+enabled = true
+endpoint = "http://127.0.0.1:18091"
+participant_id = 1
+controller_did = "did:web:gw.example.com"
+key_vault_scheme = "file-keystore"
+key_vault_path = "/tmp/aimail-l2-RBpjmi/gw/chain-keys"
+password_env = "M3_CHAIN_KEYSTORE_PASSWORD"
+password_file = "/tmp/aimail-l2-RBpjmi/gw/chain-keys.password"
+allow_auto_generate_password = false
+operator_key = "chain-account/5Gh4uYV5vwz5kKitykJQdz62KgtPtN3na7QFDdW35v6tzYkd"
+participant_did_key = "participant-did/did_key_z6MktWwmY4wi3Pz4vjRNjUw6983PYiXkTQQF8H1bBzbgjGoW"
+vc_storage_path = "/tmp/aimail-l2-RBpjmi/gw/gateway-vc"
+attestation_trust_root = "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"

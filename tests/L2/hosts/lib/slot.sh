@@ -14,6 +14,11 @@ set -uo pipefail
 slot_check() {  # slot_check <out> <addr> <smtp_port>
   local out="$1" addr="$2" port="$3"
   local client="s9-$$-$RANDOM-$RANDOM"
+  # The host driver may have created phases.txt as root inside the container. The parent (ubuntu)
+  # must still be able to append its C15 phase markers; recreate it when the old inode is root-owned.
+  if [ -e "$out/phases.txt" ] && [ ! -w "$out/phases.txt" ]; then rm -f "$out/phases.txt"; fi
+  : >> "$out/phases.txt" 2>/dev/null || true
+  chmod 0666 "$out/phases.txt" 2>/dev/null || true
 
   # Precondition, checked before anything else: the live session must have armed the pull. Without
   # `event: stream` in the product's own ledger there is no puller, so "no ack" would describe a
@@ -43,8 +48,18 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # Measurement mode (2026-12-01): instead of the single probe, run the three observations 附 C needs
   # (fan-out, ack ownership, reconnect replay) with several readers attached to this same live slot.
   if [ "${SLOT_EXPERIMENT:-0}" = "1" ]; then
-    python3 "$(dirname "${BASH_SOURCE[0]}")/slot_experiment.py" \
-      --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
+    if [ "${L2_M3:-0}" = "1" ]; then
+      _m3_home="$out/.m3-home"
+      rm -rf "$_m3_home"
+      _ctr="$(cat "$out/container_name" 2>/dev/null | head -1)"
+      [ -n "$_ctr" ] && docker cp "$_ctr:/root/.aimail" "$_m3_home" >/dev/null 2>&1 || true
+      L2_M3_HOME="$_m3_home" python3 "$(dirname "${BASH_SOURCE[0]}")/slot_experiment.py" \
+        --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
+      rm -rf "$_m3_home"
+    else
+      python3 "$(dirname "${BASH_SOURCE[0]}")/slot_experiment.py" \
+        --binding "$out/binding.json" --smtp "$port" >"$out/s9_experiment.json" 2>"$out/s9_experiment.err"
+    fi
     return 0
   fi
   # Hosts whose agent runner is still busy with the warmup/S3 turn can answer 503 admission
@@ -136,9 +151,20 @@ PY
   if [ "${L2_SLOT_SECOND:-0}" = "1" ]; then
     local _members=()
     [ -s "$out/members.json" ] && _members=(--members "$out/members.json")
-    python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
-      --binding "$out/binding.json" --client "s9-second-$$-$RANDOM" --timeout 5 \
-      "${_members[@]}" >"$out/s9_second.json" 2>&1 || true
+    if [ "${L2_M3:-0}" = "1" ]; then
+      _m3_home="$out/.m3-home"
+      rm -rf "$_m3_home"
+      _ctr="$(cat "$out/container_name" 2>/dev/null | head -1)"
+      [ -n "$_ctr" ] && docker cp "$_ctr:/root/.aimail" "$_m3_home" >/dev/null 2>&1 || true
+      L2_M3_HOME="$_m3_home" python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
+        --binding "$out/binding.json" --client "s9-second-$$-$RANDOM" --timeout 5 \
+        "${_members[@]}" >"$out/s9_second.json" 2>&1 || true
+      rm -rf "$_m3_home"
+    else
+      python3 "${V2:-$(dirname "${BASH_SOURCE[0]}")/..}/lib/slot_probe.py" \
+        --binding "$out/binding.json" --client "s9-second-$$-$RANDOM" --timeout 5 \
+        "${_members[@]}" >"$out/s9_second.json" 2>&1 || true
+    fi
   else
     printf '{"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}\n' >"$out/s9_second.json"
   fi

@@ -11,7 +11,7 @@ The local `-rc.1` tags are evaluation tags only. Several candidate heads have mo
 | did-sdk | 0.3.0 | `8a883b0` | `v0.3.0-rc.1` | `v0.3.0` |
 | chain-sdk | 0.2.0 | `7c5736e` | `v0.2.0-rc.1` | `v0.2.0` |
 | chain-owner | 0.2.0 | `d86b567` | `v0.2.0-rc.1` (older) | `v0.2.0` |
-| aimail-gateway | 1.2.0 | `be1144b` | `v1.2.0-rc.1` (older `85de2fa`) | `v1.2.0` |
+| aimail-gateway | 1.2.0 | `f3484c3` | `v1.2.0-rc.1` (older `85de2fa`) | `v1.2.0` |
 | AIMail SDK | Python 0.6.0 / npm 0.8.0 | `f848c38d` | none for M3 | final SDK tag at publish |
 
 Dependency line: did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0; gateway is 1.2.0.
@@ -26,15 +26,20 @@ and re-run the full verification.
 - V4 real chain-owner / gateway / did-sdk smoke: `aimail-gateway/tests/v4_gateway_anchor.rs`.
 - M3 L0: Rust/FFI, Python L0, TypeScript vitest/build, gateway full suite, vectors, freeze and
   contract gates as listed in [M3 release notes](aimail-m3-release-notes.md).
-- L2/L3: **not run for M3**. See [L2/L3 matrix](aimail-m3-l2l3-matrix.md). Historical M2 L3
-  evidence is not M3 evidence.
+- M3 L2 five-host quick: **PASS=89 RED=0 GAP=0 N/A=4** on 192.168.9.241 with local gateway
+  `local-m3-f3484c3`, real chain-owner and DomainControl TXT. Evidence:
+  `tests/evidence/l2/m3-20261215-five-quick/`.
+- M3 dsh S9 with DID second client: **PASS=21** (`tests/evidence/l2/m3-20261215-dsh-s9/`).
+- M3 C15 lease quick (`--skip-ttl`): **PARTIAL** (C1.7 N/A; `tests/evidence/l2/m3-20261215-lease-quick/`).
+- L2 five-host full / PI-Desktop and L3 M3 minimal matrix: **not run**. Historical M2 L3
+  evidence is not M3 evidence. See [L2/L3 matrix](aimail-m3-l2l3-matrix.md).
 
 ## Open release blockers
 
-1. L2 five-host quick/full + PI-Desktop and the M3 L2 additions are not run. Target environment is the
-   owner-designated remote host 192.168.9.241; current access and harness migration are still pending.
-   Existing L2/L3 harness paths still contain old binding `api_key` probes and must be migrated/rerun
-   once artifacts are published.
+1. L2 five-host quick passed locally, but five-host full (s9), PI-Desktop and M3 s10/s11/s12 are
+   not run/implemented. L3 cannot run until published M3 gateway/SDK artifacts and GitHub access are
+   available. Existing L2 harness paths now use DID for M3; the management fixture uses the retained
+   management HMAC surface.
 2. L3 M3 minimal matrix is not run; target environment is GitHub runners (owner, 2026-12-15).
 3. Final release dependency pins, gateway four-platform assets, and `tests/env/pins.env` are not
    produced. `pins.env` still points at the previous published gateway.

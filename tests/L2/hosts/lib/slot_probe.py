@@ -51,12 +51,21 @@ def main() -> int:
     api_key = str(cfg.get("api_key") or "")
     email = str(cfg.get("email") or "")
     asid = str(cfg.get("agent_system_id") or "")
-    if not gateway or not api_key:
+    m3 = os.environ.get("L2_M3") == "1"
+    if m3:
+        site = os.environ.get("M3_PYTHONPATH") or ""
+        home = os.environ.get("L2_M3_HOME") or os.environ.get("AIMAIL_HOME") or ""
+        if not site or not home:
+            print(json.dumps({"status": 0, "body": "", "error": "M3 probe requires M3_PYTHONPATH and a binding home"}))
+            return 0
+        sys.path.insert(0, site)
+        os.environ["AIMAIL_HOME"] = home
+    if not gateway or (not m3 and not api_key):
         print(json.dumps({"status": 0, "body": "", "error": "binding lacks gateway_url/api_key"}))
         return 0
 
     headers = {"Accept": "text/event-stream", "X-Aimail-Client": a.client}
-    if email:
+    if email and not m3:
         headers["X-Api-Identity"] = email
     if asid:
         # Both headers ride every leg of the agent-system transport; the gateway authorizes the
@@ -92,10 +101,17 @@ def main() -> int:
                 for e, w in pairs
             )
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "pysdk"))
-        from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
+        if m3:
+            from aimail.com import _ffi
 
-        headers.update(compute_api_signature(api_key, "GET", STREAM_PATH, b"") or {})
+            extra = {k: v for k, v in headers.items() if not k.lower().startswith("x-api-")}
+            headers.update(json.loads(_ffi.signed_headers_json(
+                email, "", "GET", STREAM_PATH, b"", json.dumps(extra))))
+        else:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "pysdk"))
+            from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
+
+            headers.update(compute_api_signature(api_key, "GET", STREAM_PATH, b"") or {})
     except Exception as e:  # noqa: BLE001
         print(json.dumps({"status": 0, "body": "", "error": "cannot sign: %s" % e}))
         return 0

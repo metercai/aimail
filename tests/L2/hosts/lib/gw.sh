@@ -58,6 +58,13 @@ gw_fetch() {
 
 gw_up() {
   local work="${1:?workdir}" http="${2:-18080}" smtp="${3:-12525}"
+  M3_RELAY_DNS=""
+  if [ "${L2_M3:-0}" = "1" ]; then
+    export M3_CHAIN_PORT="${M3_CHAIN_PORT:-$((http + 1))}"
+    export M3_DNS_PORT="${M3_DNS_PORT:-$((http + 2))}"
+    # shellcheck source=/dev/null
+    . "$V2_LIB/m3.sh"
+  fi
   # Fail closed on an occupied port: a stale gateway/sink from a previous run keeps
   # answering /health while the new process dies, so the rest of the fixture then reads
   # DB files from the NEW workdir that the OLD process never wrote
@@ -69,7 +76,16 @@ gw_up() {
       echo "GAP: port $p already in use — a stale gateway/sink is holding it; free it or set GW_HTTP_PORT/GW_SMTP_PORT"; return 2
     fi
   done
+  if [ "${L2_M3:-0}" = "1" ]; then
+    for p in "$M3_CHAIN_PORT" "$M3_DNS_PORT"; do
+      if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(("127.0.0.1", int(sys.argv[1])))==0 else 1)' "$p"; then
+        echo "GAP: M3 port $p already in use — a stale chain-owner/dnsmasq is holding it; free it or set M3_CHAIN_PORT/M3_DNS_PORT"; return 2
+      fi
+    done
+    m3_prepare_gateway "$work" || return 2
+  fi
   local bin; bin="$(gw_fetch)" || return $?
+  GW_BIN_PATH="$bin"; export GW_BIN_PATH
   mkdir -p "$work/storage" "$work/workspace" "$work/home"
   cat >"$work/config.toml" <<TOML
 [http]
@@ -85,6 +101,7 @@ path = "$work/storage"
 
 [relay]
 smtp_server = "127.0.0.1:$smtp"
+${M3_RELAY_DNS}
 
 [admin]
 email = "admin@test.local"
@@ -97,6 +114,9 @@ allow_private_targets = true
 poll_interval_secs = 1
 initial_backoff_secs = 1
 TOML
+  if [ "${L2_M3:-0}" = "1" ]; then
+    m3_gateway_extra_config "$work"
+  fi
   python3 "$AIMAIL_ROOT/tests/env/lib/smtp_sink.py" --port "$smtp" --spool "$work/mail.spool" >"$work/smtp.log" 2>&1 &
   GW_SINK_PID=$!
   local pidf="$work/gateway.pid"
@@ -129,7 +149,10 @@ TOML
   export GW_URL GW_ADMIN GW_SID GW_WORK GW_SMTP
   # offer the test domain through the public admin surface used by the fixture
   python3 "$V2_LIB/gw_admin.py" --gateway "$GW_URL" --key "$GW_ADMIN" --identity "$GW_SID" \
-    --system "$GW_SID" --domain test.local >/dev/null 2>&1 || true
+    --system "$GW_SID" --domain test.local >"$work/gw-admin.log" 2>&1 || true
+  if [ "${L2_M3:-0}" = "1" ]; then
+    m3_dns_start "$work" "$GW_URL" || return 2
+  fi
   return 0
 }
 
@@ -144,15 +167,29 @@ gw_down() {
     kill "$(cat "$GW_WORK/gateway.pid" 2>/dev/null)" 2>/dev/null || true
   fi
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" 2>/dev/null || true
+  [ -n "${M3_DNS_PID:-}" ] && kill "$M3_DNS_PID" 2>/dev/null || true
+  [ -n "${M3_CHAIN_PID:-}" ] && kill "$M3_CHAIN_PID" 2>/dev/null || true
   [ -n "${GW_SINK_PID:-}" ] && kill "$GW_SINK_PID" 2>/dev/null || true
   sleep 1
+  local gateway_pat="${GW_BIN_PATH:-aimail-gateway-linux-amd64}"
+  pkill -f "${gateway_pat} -c ${GW_WORK:-/nonexistent}" 2>/dev/null || true
   pkill -f "aimail-gateway-linux-amd64 -c ${GW_WORK:-/nonexistent}" 2>/dev/null || true
   pkill -f "smtp_sink.py --port ${GW_SMTP:-0} " 2>/dev/null || true
+  # M3 children: kill by pid above, and match their config paths for the crash/race case.
+  if [ -n "${M3_WORK:-}" ]; then
+    pkill -f "centralized-state-service --config ${M3_WORK}/chain-owner.toml" 2>/dev/null || true
+    pkill -f "dnsmasq --no-daemon --conf-file=${M3_WORK}/dnsmasq.conf" 2>/dev/null || true
+  fi
   for _ in 1 2 3 4 5; do
-    pgrep -f "aimail-gateway-linux-amd64 -c ${GW_WORK:-/nonexistent}" >/dev/null 2>&1 || break
+    pgrep -f "${gateway_pat} -c ${GW_WORK:-/nonexistent}" >/dev/null 2>&1 || break
     sleep 1
   done
-  wait 2>/dev/null || true
+  # Never wait on an unrelated/long-lived child. Force-kill our direct M3/sink children as a
+  # last resort; a process that still refuses to die is best-effort cleanup, not a gate result.
+  for _pid in "${M3_DNS_PID:-}" "${M3_CHAIN_PID:-}" "${GW_SINK_PID:-}"; do
+    [ -n "$_pid" ] && kill -9 "$_pid" 2>/dev/null || true
+  done
+  sleep 0.2
 }
 
 gw_sql() { sqlite3 "${GW_WORK:-}/storage/aimail.db" "$1" 2>/dev/null; }

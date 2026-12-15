@@ -31,6 +31,8 @@ python3 - "$out/binding.json" <<'PY' >"$out/binding.assert" 2>&1
 import json, sys
 d = json.load(open(sys.argv[1]))
 sid = str(d.get("system_id", ""))
+import os
+m3 = os.environ.get("L2_M3") == "1"
 checks = {
     "system_id_is_gateway": sid.startswith("system-") or sid.startswith("system_"),
     # Strict since 2026-11-23: the binding MUST carry the AgentSystemId the host derived
@@ -39,12 +41,20 @@ checks = {
     "agent_system_id": str(d.get("agent_system_id", "")).startswith("asid_"),
     "workspace_path": bool(d.get("workspace_path") or d.get("workspace_id")),
     "no_webhook": not d.get("webhook_url"),
-    "has_key": bool(d.get("api_key")),
     # Contract §7.1: `email`/`domain` are MUST, so they are judged; `expires_at` is SHOULD, so it is
     # reported as NOTE (visible when the gateway/activation drops it) but never turns the stage red.
     "email": bool(d.get("email")),
     "domain": bool(d.get("domain")) and "@" in str(d.get("email", "")),
 }
+if m3:
+    checks.update({
+        "did_mail": str(d.get("did_mail", "")).startswith("did:key:"),
+        "did_api": str(d.get("did_api", "")).startswith("did:key:"),
+        "did_anchor_id": bool(d.get("did_anchor_id")),
+        "no_agent_api_key": not d.get("api_key"),
+    })
+else:
+    checks["has_key"] = bool(d.get("api_key"))
 print(("NOTE expires_at " + ("present" if d.get("expires_at") else "absent (SHOULD, §7.1)")))
 for k, v in checks.items():
     print(("OK " if v else "FAIL ") + k)

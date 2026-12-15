@@ -57,6 +57,8 @@ for h in $HOSTS; do
   case " $TS_HOSTS " in *" $h "*) need_ts=1 ;; esac
   case " $PY_HOSTS " in *" $h "*) need_py=1 ;; esac
 done
+# M3 needs the Python kernel for the DID-signed slot/lease probes (even in a TS-only host run).
+[ "${L2_M3:-0}" = "1" ] && need_py=1
 : "${LLM_API_KEY:?LLM_API_KEY (XIAOMI_API_KEY) must be exported for real-host L2}"
 WORK="$(mktemp -d -t aimail-l2-XXXXXX)"
 export GW_HTTP_PORT="${GW_HTTP_PORT:-18080}" GW_SMTP_PORT="${GW_SMTP_PORT:-12525}"
@@ -85,6 +87,13 @@ if [ "$need_ts" = 1 ]; then
   echo "── L2 dev SDK $TS_SDK_VER  ($(ls "$TS_SDK_DIR" | head -1))  [tssdk]"
 fi
 PY_SDK_DIR="${SDK_TARBALL_DIR:-}"; PY_SDK_FILE="${SDK_FILE:-}"; PY_SDK_VER="${SDK_VER:-}"
+if [ "${L2_M3:-0}" = "1" ]; then
+  [ -n "$PY_SDK_FILE" ] || { echo "GAP: M3 L2 needs the Python SDK wheel for DID probe signing"; exit 2; }
+  M3_SITE="$WORK/m3-site"; mkdir -p "$M3_SITE"
+  python3 -m pip install --quiet --no-deps --target "$M3_SITE" "$PY_SDK_FILE" >"$WORK/m3-site-install.log" 2>&1     || { echo "GAP: cannot install the M3 Python SDK for DID probes"; tail -8 "$WORK/m3-site-install.log" | sed 's/^/    /'; exit 2; }
+  export M3_PYTHONPATH="$M3_SITE"
+  echo "── M3 DID probe signer: $M3_PYTHONPATH"
+fi
 
 # ── the kernel addon: inside the package, or the ts hosts measure air ───────────────────────────
 # `scripts/build-native.mjs` copies the cdylib into `dist/native/aimail_node.<triple>.node` at build
@@ -108,8 +117,12 @@ if [ "$need_ts" = 1 ]; then
 fi
 
 # ── gateway: ONCE for the run (every host talks to 127.0.0.1:$GW_HTTP_PORT) ─────────────────────
-GATEWAY_VERSION="$(_gw_pin GATEWAY_VERSION)"
-echo "── published gateway $GATEWAY_VERSION ($(gw_platform))"
+if [ -n "${GW_BIN:-}" ]; then
+  GATEWAY_VERSION="${M3_GATEWAY_LABEL:-local-m3-${M3_GATEWAY_SHA:-uncommitted}}"
+else
+  GATEWAY_VERSION="$(_gw_pin GATEWAY_VERSION)"
+fi
+echo "── gateway $GATEWAY_VERSION ($(gw_platform))${GW_BIN:+ (local/pre-release build)}"
 gw_up "$WORK/gw" "$GW_HTTP_PORT" "$GW_SMTP_PORT" || exit 2
 trap 'gw_down' EXIT
 echo "   gateway=$GW_URL system=$GW_SID"
@@ -181,6 +194,8 @@ run_host() {  # run_host <host>
   case " $PY_HOSTS " in *" $h "*) sdk_kind=py; sdk_ver="${PY_SDK_VER:-}"; export SDK_TARBALL_DIR="$PY_SDK_DIR" SDK_FILE="$PY_SDK_FILE" ;; *) sdk_kind=ts; sdk_ver="${TS_SDK_VER:-}"; export SDK_TARBALL_DIR="$TS_SDK_DIR" ;; esac
   ev_init; ev_meta host "$h"; ev_meta sdk_version "$sdk_ver"; ev_meta sdk_kind "$sdk_kind"
   ev_meta gateway_version "$GATEWAY_VERSION"; ev_meta address "$addr"
+  ev_meta gateway_commit "${M3_GATEWAY_SHA:-}"; ev_meta chain_owner_commit "${M3_CHAIN_OWNER_SHA:-}"
+  ev_meta aimail_commit "${M3_AIMAIL_SHA:-}"; ev_meta gateway_source "$([ -n "${GW_BIN:-}" ] && echo local-pre-release || echo published)"
   echo "── $h → $addr"
   # A container left over from an earlier run keeps pulling and lands mail in ITS OWN session, which
   # shows up as a phantom new session in s6 (seen 2026-11-25). Clean this host's image only: other

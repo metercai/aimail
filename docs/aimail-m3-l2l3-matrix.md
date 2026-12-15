@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 尚未运行 L2/L3；本文件记录已执行/未执行边界，不得把未执行项记为通过。**
+状态：**M3 五宿主 L2 quick 已在 owner 指定的 192.168.9.241 上通过；PI-Desktop、五宿主 full、L3 与 M3 s10/s11/s12 仍未运行。** 不得把未执行项记为通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -19,6 +19,18 @@
 | vectors / freeze / gen | 307 cases PASS / freeze PASS / gen check PASS |
 | L0 contract gates | boundary/carrier/legacy/zero-bridge/file-ownership/contract-source PASS |
 
+M3 L2 quick evidence: `tests/evidence/l2/m3-20261215-five-quick/`. It is local/pre-release
+gateway evidence (`local-m3-f3484c3`), not published-gateway verification.
+
+| M3 L2 check | 结果 | 证据 |
+|---|---|---|
+| 五宿主 quick（s1 s2 s3 s4 neg） | **PASS=89 RED=0 GAP=0 N/A=4** | `m3-20261215-five-quick/` |
+| dsh S9 with DID second client (`L2_SLOT_SECOND=1`) | **PASS=21**；真第二进程用 host DID，409+宿主持续 ack | `m3-20261215-dsh-s9/` |
+| C15 lease conformance（`--skip-ttl`） | **PARTIAL**：C1.1/C1.3/C1.4/C1.5 PASS，C1.7 N/A | `m3-20261215-lease-quick/` |
+| PI-Desktop | **NOT RUN** | — |
+| 五宿主 full（含 s9） | **NOT RUN** | 只跑了 dsh S9 单独验证 |
+| M3 s10/s11/s12 | **NOT IMPLEMENTED / NOT RUN** | — |
+
 L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run.sh` 全量 PASS。
 
 ## 2. L2（宿主矩阵）
@@ -35,14 +47,16 @@ L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run
 
 | 层/宿主 | 阶段 | 当前状态 | 阻塞/前置 |
 |---|---|---|---|
-| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 目标：owner 指定远程主机 192.168.9.241；SSH 已可用；需 M3 gateway/chain-owner 与 DID harness |
-| L2 hermes / deerflow | quick s1–s4 + neg | **NOT RUN (M3)** | 同上 |
-| L2 four hosts | full（含 s9/C15） | **NOT RUN (M3)** | 同上 |
-| L2 openclaw | full 单跑/串行 | **NOT RUN (M3)** | 同上 |
-| L2 PI-Desktop | plugin gate | **NOT RUN (M3)** | 需 PI-Desktop 宿主与 M3 SDK；`.piplug` 未生成 |
+| L2 dsh / pi / openclaw | quick s1–s4 + neg | **PASS**（本地 M3 build） | `m3-20261215-five-quick/` |
+| L2 hermes / deerflow | quick s1–s4 + neg | **PASS**（本地 M3 build） | 同上 |
+| L2 four hosts | full（含 s9/C15） | **NOT RUN** | 仅 dsh S9 单独 PASS |
+| L2 openclaw | full 单跑/串行 | **NOT RUN** | — |
+| L2 PI-Desktop | plugin gate | **NOT RUN** | 需 PI-Desktop 宿主与 M3 SDK；`.piplug` 未生成 |
 | L2 M3 s10/s11/s12 | M3 additions | **NOT IMPLEMENTED / NOT RUN** | 需先实现 case 并由 owner 确认资源预算 |
 
-L2 的 M3 证据目录尚未生成；不得引用 M2 的 `tests/evidence/l2/m2-20261214/` 作为 M3 证据。
+M3 五宿主 quick 证据已生成于 `tests/evidence/l2/m3-20261215-five-quick/`。该运行使用本地 M3
+`GW_BIN`（`local-m3-f3484c3`）和真实 chain-owner/DomainControl TXT，不应当作发布资产验证；不得把
+M2 的 `tests/evidence/l2/m2-20261214/` 当作 M3 证据。
 
 ## 3. L3（最小矩阵）
 
@@ -88,4 +102,5 @@ GAP/PASS 的替代，不进入发布通过计数。
 - L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
 - L3 M3 最小矩阵必须执行并有可复跑证据；
 - 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
-- 在 L2/L3 完成前：**最终 tag、release assets、pins.env、owner sign-off 均保持未完成**。
+- 五宿主 L2 quick 已 PASS，但 PI-Desktop/full/L3/M3 新增 case 尚未完成；在它们完成前：
+  **最终 tag、release assets、pins.env、owner sign-off 均保持未完成**。

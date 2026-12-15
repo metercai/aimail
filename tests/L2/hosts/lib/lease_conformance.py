@@ -58,14 +58,27 @@ def _anchor(cfg: dict) -> str:
 
 
 def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, body: bytes) -> dict:
-    from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
-
+    m3 = os.environ.get("L2_M3") == "1"
     h = {"Accept": accept, "X-Aimail-Client": client_id,
-         "X-Api-Identity": str(cfg.get("email") or "").lower(),
-         "X-Agent-System-Id": str(cfg.get("agent_system_id") or "")}
+         "X-Agent-System-Id": str(cfg.get("agent_system_id") or ""),
+         "X-Aimail-Client": client_id}
     claim = _anchor(cfg)
     if claim:
         h["X-Aimail-Anchor"] = claim
+    email = str(cfg.get("email") or "").lower()
+    if m3:
+        site = os.environ.get("M3_PYTHONPATH") or ""
+        home = os.environ.get("AIMAIL_HOME") or ""
+        if not site or not home:
+            raise RuntimeError("M3 lease probe requires M3_PYTHONPATH and AIMAIL_HOME")
+        if site not in sys.path:
+            sys.path.insert(0, site)
+        from aimail.com import _ffi
+        extra = {k: v for k, v in h.items() if not k.lower().startswith("x-api-")}
+        h.update(json.loads(_ffi.signed_headers_json(email, "", method, path, body, json.dumps(extra))))
+        return h
+    from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
+    h["X-Api-Identity"] = email
     h.update(compute_api_signature(str(cfg.get("api_key") or ""), method, path, body) or {})
     return h
 

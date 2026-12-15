@@ -14,9 +14,11 @@ AIMAIL_ROOT="$(cd "$V2_LIB/../../../.." && pwd)"
 pysdk_build() {
   local work="${1:?workdir}"
   local dest="$work/sdkpack"
+  local isolation=()
+  if command -v maturin >/dev/null 2>&1; then isolation+=(--no-build-isolation); fi
   mkdir -p "$dest"
   echo "── building dev pysdk wheel (pip wheel from the working tree)" >&2
-  if ! ( cd "$AIMAIL_ROOT" && python3 -m pip wheel . -w "$dest" --no-deps \
+  if ! ( cd "$AIMAIL_ROOT" && python3 -m pip wheel . -w "$dest" --no-deps "${isolation[@]}" \
            >"$work/pysdk-build.log" 2>&1 ); then
     echo "GAP: pysdk wheel build failed — tail of $work/pysdk-build.log:" >&2
     tail -12 "$work/pysdk-build.log" >&2

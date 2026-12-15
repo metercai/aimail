@@ -1,0 +1,54 @@
+[service]
+listen = "127.0.0.1:18091"
+root_controller = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+admin_token_env = "M3_CHAIN_ADMIN_TOKEN"
+max_body_bytes = 65536
+
+[storage]
+backend = "sqlite"
+url = "sqlite:///tmp/aimail-l2-RBpjmi/gw/chain-owner/data/chain.db?mode=rwc"
+busy_timeout_ms = 5000
+
+[audit]
+enabled = true
+hash_chain = true
+log_failures = true
+max_query_limit = 1000
+
+[snapshot]
+include_audit = true
+path = "/tmp/aimail-l2-RBpjmi/gw/chain-owner/snapshots"
+
+[genesis]
+root_controller = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+mode = "if-empty"
+
+[[genesis.participants]]
+participant_id = 0
+controller_did = "did:web:root.example.com:chain-owner"
+operator = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+chain_role = "ChainOwner"
+business_types = ["ChainOwner"]
+authorized_domains = []
+
+[[genesis.participants]]
+participant_id = 1
+controller_did = "did:web:gw.example.com"
+operator = "5Gh4uYV5vwz5kKitykJQdz62KgtPtN3na7QFDdW35v6tzYkd"
+chain_role = "Issuer"
+business_types = ["EmailGateway"]
+authorized_domains = ["test.local"]
+
+[[genesis.anchor_types]]
+kind = "EmailBinding"
+[[genesis.anchor_types]]
+kind = "DomainControl"
+[[genesis.anchor_types]]
+kind = "KeyEncryption"
+
+[policy]
+allow_all_issuers = true
+allowed_vc_types = []
+
+[attestation]
+seed_env = "M3_ATTESTATION_SEED"
