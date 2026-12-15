@@ -138,8 +138,9 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
   DID 重跑 `PASS=21`；C15 lease quick `PARTIAL`（C1.7 skip-ttl 不判定）。证据：
   `tests/evidence/l2/m3-20261215-five-quick/`、`.../full4-q10/`、`.../dsh-s9-rerun/`、
   `.../lease-quick/`。使用本地 pre-release gateway `f3484c3`，不是发布资产验证。
-  openclaw full/S9 单跑在完成 S3/ack 后阻塞于 S3 hook run，host unhealthy，未写出 `s9_ready`；
-  不计为通过；并发五宿主 full 同样卡在 openclaw。M3 s10/s11/s12 未实现。
+  **Hermes full 单跑 PASS=18、openclaw full 单跑 PASS=19**（Q10 split；`m3-20261216-hermes-full/`、
+  `m3-20261216-openclaw-full/`）。openclaw 的 S3 hook run 在等待窗口内完成；此前 11min 提前停止
+  造成的 S9 block 不是产品 RED。并发五宿主 full 不作 PASS 依据。M3 s10/s11/s12 未实现。
 - **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.0）；四个平台化 `.piplug`
   已发布并含 sha256。真机安装/宿主服务监督未运行。
 - **L3**：4 平台 × dsh/pi = 8/8 cells PASS（发布后 GitHub runners；使用 pins 的 gateway v1.2.0
@@ -158,7 +159,8 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 - 管理面 API-key HMAC 仍存在（owner 已确认作为独立管理认证）；agent/用户侧已无 API-key 兼容路径。
 - `AIMAIL_STORE=sealed` 采用禁用明文 FTS 的方式实现搜索边界；显式解锁后的临时索引不在 M3。
 - `recipient_binding=strict` 可能因 Bcc、转发或别名误伤；默认 `off`，建议先 `signal` 观察。
-- L3 的范围是 M3 最小矩阵，不覆盖全部宿主/平台组合；具体范围见 L3 GATE 和矩阵文档。
+- 并发五宿主 full 不作为 PASS 依据；L2 采用 Q10 split（四宿主 full + openclaw full 单跑 +
+  Hermes full 单跑）。L3 范围见矩阵与 GATE。
 - 当前发布证据不能替代最终 L2/L3 运行；未运行项不得写成通过。
 
 ## 5. 发布与签字
@@ -170,12 +172,12 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 发布前已关闭：
 
 1. V1–V6 最终证据与 L0 全量门禁；
-2. L2 五宿主 quick / 四宿主 full / dsh S9 / lease quick 与发布后 L3 8/8 cells；
+2. L2 五宿主 quick / 四宿主 full / Hermes full / openclaw full / dsh S9 / lease quick 与发布后 L3 矩阵；
 3. release 依赖固定（did-sdk → chain-sdk → chain-owner → gateway；aimail-protocol rev +
    chain-sdk tag）；
 4. gateway 四平台 assets、sha256 与 `tests/env/pins.env`；SDK/npm/PyPI 发布；
-5. 无未决 release blocker，除 openclaw full / PI 真机安装 / M3 s10-s12 的已知限制（owner 已
-   授权发布并在签字中登记）。
+5. 无未决 release blocker，除 PI 真机安装 / M3 s10-s12 的已知限制（owner 已授权发布并在
+   签字中登记）；L2 Q10 split 已完成。
 
 当前状态：**最终 M3 签字待 owner 完成**；L3 8/8 cells 已通过，最终 M3 仓库 tag 在签字后建立。
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。

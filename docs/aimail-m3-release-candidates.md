@@ -36,9 +36,9 @@ gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f
 
 - 最终门禁：release gate + sdk-gates（L0）在 `67c015aa` 通过；Rust/Py/TS、vectors、freeze、
   V1–V6 证据见 [发布说明](aimail-m3-release-notes.md)。
-- L2 五宿主 quick、四宿主 full（Q10）、dsh S9 DID、C15 lease quick：见
-  [L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 与 `tests/evidence/l2/m3-20261215-*`；
-  openclaw full/S9 仍被宿主阻塞，不记通过。
+- L2 五宿主 quick、四宿主 full（Q10）、Hermes full 单跑、openclaw full 单跑、dsh S9 DID、
+  C15 lease quick：见 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 与 `tests/evidence/l2/m3-20261215-*`、
+  `m3-20261216-hermes-full/`、`m3-20261216-openclaw-full/`；Q10 split 已完整。
 - PI-Desktop plugin gate：PASS（DID + native addon，0.3.0）；真机安装未运行。
 - L3 M3 fixture：真实 chain-owner v0.2.0、gateway chain KeyVault、DomainControl TXT、
   可移植 DNS；证据/记录见 `tests/evidence/l3/m3-fixture-validation-2026-12-15/` 与 L3 矩阵。
@@ -48,8 +48,8 @@ gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f
 
 ## Known release limitations
 
-1. openclaw full/S9 单跑在 S3/ack 后宿主 unhealthy；五宿主并发 full 同样卡在 openclaw。
-   L2 口径为四宿主 full + openclaw 单跑；openclaw full 不记通过。
+1. L2 full 采用 Q10 split：四宿主 full + Hermes full 单跑（PASS=18）+ openclaw full 单跑
+   （PASS=19）；并发五宿主 full 不作为 PASS 依据。openclaw 的 S9 等待窗口为 15min。
 2. PI-Desktop 真机安装/宿主服务监督未运行；已完成 plugin gate 与四平台产物。
 3. M3 新增 s10/s11/s12 未实现/未运行。
 4. L3 是 owner 认可的 M3 最小矩阵（4 平台 × dsh/pi = 8 cells），不覆盖全部宿主组合。

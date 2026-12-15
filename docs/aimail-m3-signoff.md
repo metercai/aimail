@@ -24,7 +24,7 @@
 | V5 全新安装 | **agent 路径已清理**；管理面 API-key HMAC 仍保留 | fresh-install/DID/HMAC retired 测试、SDK DID-only 迁移 |
 | V6 D3/S3 | **已跑** | did-sdk 单基础 SDK、chain-sdk 服务侧超集、host KeyVault |
 | L0 | 主要套件通过（Python 303，含 wheel-layout） | 发布说明 §3 |
-| L2 | **五宿主 quick PASS、四宿主 full PASS**（本地 pre-release）；PI-Desktop plugin gate PASS；openclaw full blocked | `tests/evidence/l2/m3-20261215-five-quick/`、`m3-20261215-full4-q10/` |
+| L2 | **五宿主 quick PASS、四宿主 full PASS、Hermes/openclaw full 单跑 PASS**（本地 pre-release）；PI-Desktop plugin gate PASS | `tests/evidence/l2/m3-20261215-five-quick/`、`m3-20261215-full4-q10/`、`m3-20261216-hermes-full/`、`m3-20261216-openclaw-full/` |
 | L3 | **8/8 cells PASS**（真实 M3 chain-owner/DomainControl fixture；发布后 GitHub runners） | `tests/evidence/l3/m3-20261216/`；L2/L3 矩阵 §3 |
 | Release assets / pins | **已生成**；gateway v1.2.0 四平台 assets + sha256，`pins.env` 已更新 | gateway release、`tests/env/pins.env` |
 | 最终 tag | did-sdk/chain-sdk/chain-owner/gateway/SDK/plugin **已创建**；M3 tag 待最终签字 | 发布说明 §5、发布记录 |
@@ -34,7 +34,7 @@
 
 - [x] V1–V6 最终证据在最终候选提交上重跑（`67c015aa` release commit）；
 - [x] `tests/L0/run.sh` 全量 PASS（Python 303、TS 394、Rust/FFI、vectors、freeze、gen、boundary），在 release gate 上复跑；
-- [x] L2 五宿主 quick PASS（`PASS=89`）；四宿主 full PASS（`PASS=75`，Q10）；openclaw full/S9 blocked；PI-Desktop plugin gate PASS；目标环境：owner 指定的 192.168.9.241 远程主机；
+- [x] L2 五宿主 quick PASS（`PASS=89`）；四宿主 full PASS（`PASS=75`，Q10）；Hermes full PASS=18 / openclaw full PASS=19（Q10 split）；PI-Desktop plugin gate PASS；目标环境：owner 指定的 192.168.9.241；
 - [x] L3 M3 最小矩阵（Q8）；目标环境：GitHub runners；8/8 cells PASS（见 L3 证据）；
 - [x] gateway 四平台 release assets、sha256 与 `tests/env/pins.env` 更新；
 - [x] release 依赖改为固定 tag/rev（不得使用未固定的 sibling path）；

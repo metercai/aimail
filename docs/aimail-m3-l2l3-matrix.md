@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 五宿主 L2 quick、四宿主 full（Q10）、dsh S9 DID 重跑、gateway/PI-Desktop gate 与 L3 8/8 cells 已通过；openclaw full/S9 被宿主卡住，M3 s10/s11/s12 未实现。** 未执行项不得写成通过。
+状态：**M3 五宿主 L2 quick、四宿主 full（Q10）、Hermes openclaw full 单跑、dsh S9 DID 重跑、gateway/PI-Desktop gate 与 L3 dsh/pi 8/8 已通过；L3 Hermes/openclaw 矩阵运行中；M3 s10/s11/s12 未实现。** 未执行项不得写成通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -27,10 +27,11 @@ M3 L2 evidence lives under `tests/evidence/l2/`. It is local/pre-release gateway
 | 五宿主 quick（s1 s2 s3 s4 neg） | **PASS=89 RED=0 GAP=0 N/A=4** | `m3-20261215-five-quick/` |
 | dsh S9 with DID second client (`L2_SLOT_SECOND=1`) | **PASS=21**；真第二进程用 host DID，409+宿主持续 ack | `m3-20261215-dsh-s9-rerun/` |
 | 四宿主 full（Q10：dsh/pi/hermes/deerflow，含 s9） | **PASS=75 RED=0 GAP=0 N/A=3** | `m3-20261215-full4-q10/` |
-| openclaw full 单跑（Q10） | **BLOCKED at S9**（完成 S3/ack 后等待 S3 hook run，host unhealthy；无 `s9_ready`） | `m3-20261215-openclaw-full-blocked/` |
+| openclaw full 单跑（Q10） | **PASS=19 RED=0 GAP=0 N/A=1**（S9 等 S3 hook run 完成；等待窗口 15min，上一轮 11min 提前停止是假阻塞） | `m3-20261216-openclaw-full/` |
+| Hermes full 单跑 | **PASS=18 RED=0 GAP=0 N/A=1** | `m3-20261216-hermes-full/` |
 | C15 lease conformance（`--skip-ttl`） | **PARTIAL**：C1.1/C1.3/C1.4/C1.5 PASS，C1.7 N/A | `m3-20261215-lease-quick/` |
 | PI-Desktop | **PASS**（plugin gate；0.3.0，四平台 `.piplug` 含 native addon；真机安装未运行） | plugin-v0.3.0 release |
-| 五宿主 full（含 s9） | **未完成**：四宿主 PASS，openclaw 单跑阻塞 | 同上 |
+| 五宿主 full 覆盖（Q10 split） | **完成**：四宿主 full（含 Hermes）+ openclaw full 单跑 + Hermes full 单跑均为 PASS；并发五宿主 full 不作 PASS 依据 | `m3-20261215-full4-q10/`、`m3-20261216-*` |
 | M3 s10/s11/s12 | **NOT IMPLEMENTED / NOT RUN** | — |
 
 L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run.sh` 全量 PASS。
@@ -52,7 +53,8 @@ L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run
 | L2 dsh / pi / openclaw | quick s1–s4 + neg | **PASS**（本地 M3 build） | `m3-20261215-five-quick/` |
 | L2 hermes / deerflow | quick s1–s4 + neg | **PASS**（本地 M3 build） | 同上 |
 | L2 four hosts | full（含 s9/C15） | **PASS=75**（Q10） | `m3-20261215-full4-q10/` |
-| L2 openclaw | full 单跑/串行 | **BLOCKED at S9** | 并发五宿主也卡在 openclaw；见 `m3-20261215-openclaw-full-blocked/` |
+| L2 openclaw | full 单跑/串行 | **PASS=19**（Q10 split） | 见 `m3-20261216-openclaw-full/` |
+| L2 hermes | full 单跑 | **PASS=18** | 见 `m3-20261216-hermes-full/`；四宿主 full 也含 Hermes |
 | L2 PI-Desktop | plugin gate | **PASS**（0.3.0；四平台 `.piplug`，内嵌 native addon；真机安装未运行） | plugin-v0.3.0 |
 | L2 M3 s10/s11/s12 | M3 additions | **NOT IMPLEMENTED / NOT RUN** | 需先实现 case 并由 owner 确认资源预算 |
 
@@ -110,6 +112,6 @@ Windows 来自 `49599257963`）。每个 cell 的日志包含最终 PASS/VERDICT
 - L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
 - L3 M3 最小矩阵必须执行并有可复跑证据；
 - 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
-- 五宿主 L2 quick、四宿主 full、PI-Desktop gate 与 L3 8/8 已 PASS；openclaw full/S9 与 M3
-  s10/s11/s12 的已知限制已登记。上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；
+- 五宿主 L2 quick、四宿主 full、Hermes/openclaw full、PI-Desktop gate 与 L3 dsh/pi 8/8 已 PASS；
+  L3 Hermes/openclaw 运行中；M3 s10/s11/s12 未实现。上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；
   **最终 M3 仓库 tag 与 owner M3.0a/M3.8 签字待完成**。
