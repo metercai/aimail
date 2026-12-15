@@ -9,6 +9,6 @@ The second client was a real second process signing with the host's DID via a sa
 `/root/.aimail` (not the management key); the gateway returned 409 while the host kept receiving
 and acking mail. The `phases.txt` append emitted permission warnings because the host driver had
 created the file as root; it did not affect the verdict, and the parent-side write was made
-tolerant in `slot.sh` after this run. A rerun to remove the warning is pending.
+tolerant in `slot.sh` after this run. A rerun to confirm the fix passed: see `m3-20261215-dsh-s9-rerun/`.
 
 This is one-host S9 evidence, not a five-host full matrix.
