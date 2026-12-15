@@ -329,6 +329,12 @@ jobs:
       - name: Install (tssdk workspace)
         run: pnpm install --frozen-lockfile
 
+      - name: Build release native addon
+        # The main-package test step exercises the kernel's async bind/send; the debug addon's
+        # timing exposed a Linux-only "no local DID identity" flake (release addon green).
+        working-directory: ${{ github.workspace }}/rust
+        run: cargo build --locked --release -p aimail-node
+
       - name: Build all packages
         # Single entry: the root package.json build script (audit: three hand-copied lists tend to miss a package)
         shell: bash
