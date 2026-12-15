@@ -224,9 +224,9 @@ ok "gateway [relay]→sink up; LLM endpoint answering"
 # CI's xiaomi host takes the OpenAI route (xiaomi serves no /v1/messages), local
 # endpoints keep the shipped Messages route. No proxy in front: a proxy's own host
 # (127.0.0.1) would flip the route and kill the turn.
-python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform pi --home "$OPENCLAW_HOME" \
+python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform openclaw --home "$OPENCLAW_HOME" \
   --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --api-key "$LLM_API_KEY" >/dev/null \
-  || die "llm-config write (pi → $LLM_BASE_URL) failed"
+  || die "llm-config write (openclaw → $LLM_BASE_URL) failed"
 # DomainControl is created once by the gateway session (the helper is idempotent and
 # accepts an existing domain). The system key is management-only, never an agent credential.
 python3 "$AIMAIL_REPO/tests/L3/lib/domain_control.py" \
