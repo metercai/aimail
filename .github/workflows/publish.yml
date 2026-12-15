@@ -578,16 +578,60 @@ jobs:
           echo "::error::agent-aimail@${ver} tarball still not served after 900s (last HTTP $code) — L3 would install a 404"
           exit 1
 
-  plugin:
-    # The .piplug desktop plugin: the artifact a user installs, so the gate judges the ARTIFACT
-    # (build → smoke → pack → re-read) before anything is attached to a Release. Moved here from
-    # plugin-gate.yml (2026-11-28): one release entry point, not two. The PR-time judgement of the
-    # same artifact lives in gate.yml, where a commit is judged.
+  plugin-release:
+    # Prepare the plugin tag/Release once, so the platform matrix can upload in parallel without
+    # racing to create the same tag/release. The version job already created the tag when it bumped.
     needs: [gate, version]
     if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
     runs-on: ubuntu-latest
     permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
+        run: bash "$GITHUB_WORKSPACE/check-version-consistency.sh"
+
+      - name: Create plugin tag and Release
+        if: ${{ inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ needs.version.outputs.plugin_version }}
+        run: |
+          git config user.name  "aimail-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          if git ls-remote --tags origin "refs/tags/plugin-v$VER" | grep -q .; then
+            echo "tag plugin-v$VER already on origin (created by the version job)"
+          else
+            git tag -a "plugin-v$VER" -m "plugin-v$VER"
+            git push origin "refs/tags/plugin-v$VER" || {
+              echo "::error::cannot push tag plugin-v$VER"; exit 1; }
+          fi
+          tag="plugin-v$VER"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "PI-Desktop plugin $tag (see dist-piplug/*.sha256)"
+
+  plugin:
+    # The .piplug desktop plugin: the artifact a user installs, so the gate judges the ARTIFACT
+    # (build → smoke → pack → re-read) before anything is attached to a Release. Each platform
+    # carries the native addon it needs for M3 DID signing.
+    needs: [gate, version, plugin-release]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
+    runs-on: ${{ matrix.os }}
+    permissions:
       contents: write   # attach the artifact to the Release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64,    os: ubuntu-latest }
+          - { platform: linux-arm64,  os: ubuntu-24.04-arm }
+          - { platform: darwin-arm64, os: macos-latest }
+          - { platform: win32-x64,    os: windows-latest }
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -603,8 +647,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
 
-      # The gate builds the native addon its surface tests and smoke bundle call, so cargo is
-      # required here as well (measured: without it the gate fails and no .piplug is produced).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.1
@@ -612,12 +658,13 @@ jobs:
         with:
           workspaces: rust
 
-      - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
-        # The plugin's own manifest ↔ package.json pair is the one that drifted once (0.2.1 manifest
-        # under a plugin-v0.2.2 tag), so it is checked on the plugin path as well.
-        run: bash "$GITHUB_WORKSPACE/check-version-consistency.sh"
+      - name: Build release native addon
+        working-directory: rust
+        run: cargo build --locked --release -p aimail-node
 
       - name: gate (install, types, surface tests, build, smoke, pack)
+        env:
+          PIPLUG_PLATFORM: ${{ matrix.platform }}
         run: bash tests/L2/plugin/gate-pi-desktop-plugin.sh
 
       - name: diagnose a red gate (toolchain + type resolution)
@@ -627,9 +674,7 @@ jobs:
           echo "tsc: $(node tssdk/node_modules/typescript/bin/tsc --version)"
           cd tssdk
           pnpm list typescript @sinclair/typebox --depth 1 || true
-          echo "--- declaration of the offending expression ---"
           node node_modules/typescript/bin/tsc --noEmit --pretty false --strict packages/agent-aimail/src/core/tool-registry.ts 2>&1 | head -20 || true
-          echo "--- does the package build alone? ---"
           node node_modules/typescript/bin/tsc -b packages/agent-aimail --force --verbose 2>&1 | tail -20 || true
 
       - name: show artifact
@@ -637,9 +682,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          # A dry run never commits the bump, so the artifact it builds is the PREVIOUS version:
-          # say so in the name instead of shipping a file whose label lies.
-          name: piplug-${{ needs.version.outputs.plugin_version }}${{ inputs.dry_run == 'true' && '-dryrun' || '' }}
+          name: piplug-${{ needs.version.outputs.plugin_version }}-${{ matrix.platform }}${{ inputs.dry_run == 'true' && '-dryrun' || '' }}
           path: dist-piplug/*
           if-no-files-found: error
 
@@ -649,19 +692,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ needs.version.outputs.plugin_version }}
         run: |
-          # A tag needs a committer identity; the runner has none (measured: "empty ident name").
-          git config user.name  "aimail-release-bot"
-          git config user.email "release-bot@users.noreply.github.com"
-          # Created if absent; a tag is the record, the Release carries the artifact.
-          # The version job already tags and pushes this release; creating it again was
-          # "! [rejected] ... (already exists)". Ask the remote first and only create when absent.
-          if git ls-remote --tags origin "refs/tags/plugin-v$VER" | grep -q .; then
-            echo "tag plugin-v$VER already on origin (created by the version job)"
-          else
-            git tag -a "plugin-v$VER" -m "plugin-v$VER"
-            git push origin "refs/tags/plugin-v$VER" || {
-              echo "::error::cannot push tag plugin-v$VER"; exit 1; }
-          fi
           tag="plugin-v$VER"
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "PI-Desktop plugin $tag (see dist-piplug/*.sha256)"
           gh release upload "$tag" dist-piplug/* --clobber
