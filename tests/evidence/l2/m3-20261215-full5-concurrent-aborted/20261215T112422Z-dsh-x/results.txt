@@ -1,0 +1,21 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                did_mail                 
+PASS   S1 activation                did_api                  
+PASS   S1 activation                did_anchor_id            
+PASS   S1 activation                no_agent_api_key         
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   S2 arming                    pull armed (SDK ledger: 5 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-12-15T11:26:01","event":"inbound","from":"ext-sender@example.com","to":"","subject":"S9 slot probe B"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-12-15T11:25:54","event":"ack","delivery_id":4,"acked":1}) 
+PASS   S4 multi-address             two bindings coexist (max=2) 
+PASS   S4 multi-address             aggregate stream reconciled from 2+ bindings 
+PASS   NEG invalid code             no binding written for an invalid code 
+PASS   S9 single slot               the first client kept receiving and acking a mail after the refused attempt (C15: 第一个不受影响) 
