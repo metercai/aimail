@@ -175,7 +175,11 @@ done
 
 # Stop the shared gateway through its own pid file (the binary's graceful path).
 if [ -n "${GW_PID:-}" ]; then kill "$GW_PID" 2>/dev/null || true; fi
-for f in "$GW_HOME"/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; done
+for f in "$GW_HOME"/*.pid; do
+  [ -f "$f" ] || continue
+  _pid="$(cat "$f" 2>/dev/null || true)"
+  [ -n "$_pid" ] && kill "$_pid" 2>/dev/null || true
+done
 [ -f "$SESSION/sink.pid" ] && kill "$(cat "$SESSION/sink.pid")" 2>/dev/null || true
 
 echo
