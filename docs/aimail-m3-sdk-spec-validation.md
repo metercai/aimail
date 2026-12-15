@@ -582,5 +582,8 @@ tests/evidence/l3/m3-sdk-spec-<date>/
   `/api/v1/did/keys/<from>?purpose=key-encryption`，只有 From 有 KeyEncryption key 的
   aimail 地址才发送；无 key 或查询失败则跳过。回执集成测试的 mock gateway 增加该 GET 并验证
   URI；随后 POST /send 仍带 DID auth 和 receipt marker。
+- **2026-12-15（Goal B 轮 68：status 写入验证）**：send 成功测试增加对
+  `<binding>/did/api_access.json` 的检查，断言 send 时间戳写入；与 status 读取测试形成
+  写读闭环。工具测试 106 项仍通过。
 - **仍未通过本门**：V5 旧 API-key/HMAC 代码（管理面）与 legacy 激活/绑定兼容代码尚未全部移除、
   M3.1b trusted 完整 SMTP 矩阵、release tag/owner 签字尚未完成；不得宣称规范冻结。

@@ -2550,6 +2550,11 @@ mod tests {
             aimail_protocol::recipient_hash(["a@x", "b@y"], std::iter::empty()),
             "rh covers To ∪ Cc"
         );
+        let api_status: Value = serde_json::from_slice(
+            &std::fs::read(space.binding.join("did").join("api_access.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(api_status["send"].as_u64().is_some());
         signature_cache::invalidate("signer@test.local");
         cleanup(&space);
     }
