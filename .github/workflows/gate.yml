@@ -133,6 +133,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      - name: Build release native addon
+        working-directory: rust
+        run: cargo build --locked --release -p aimail-node
       - name: gate (install, types, surface tests, build, smoke, pack)
         run: bash tests/L2/plugin/gate-pi-desktop-plugin.sh
       - name: diagnose a red gate (toolchain + type resolution)
