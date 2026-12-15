@@ -15,6 +15,7 @@
 # 注意：**不使用关联数组**（macOS runner 自带 bash 3.2，`declare -A` 会直接崩）。
 # 记录格式：每行 "<id>|<state>|<detail>"，state ∈ PASS/FAIL/SKIP。
 
+L3CP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 L3CP_IDS="C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13"
 L3CP_REC_FILE="${L3CP_REC_FILE:-$(mktemp "${TMPDIR:-/tmp}/l3cp.XXXXXX")}"
 L3CP_HOST=""
@@ -186,12 +187,9 @@ l3cp_registered() {  # <registry-hits> [evidence-file] [pattern]
 l3cp_bound() {  # <binding-file>
   local f="$1"
   if [ -z "$f" ] || [ ! -f "$f" ]; then l3cp_fail C8 "no binding file"; return 1; fi
-  if ! python3 - "$f" <<'PY'
-import json, sys
-b = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if b.get("email") and b.get("api_key") else 1)
-PY
-  then l3cp_fail C8 "binding file incomplete: $f"; return 1; fi
+  if ! python3 "$L3CP_LIB_DIR/check_binding.py" "$f" --quiet; then
+    l3cp_fail C8 "binding file incomplete (email/DID fields/anchors): $f"; return 1
+  fi
   l3cp_pass C8 "$f"
 }
 

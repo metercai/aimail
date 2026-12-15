@@ -15,7 +15,8 @@
 #
 # Activation flow: the dsh cell runs the full V2 activation-code journey (external
 # applicant verifies email → applies an address code → the host agent binds over
-# its web API) — dsh-v2.sh. There is no second flow: the L3 matrix is dsh-only.
+# its web API) — dsh-v2.sh; pi uses the same activation-code journey through journey-pi.sh.
+# The live L3 matrix is the 4 platforms × dsh/pi; hermes/openclaw are explicit-only journeys.
 # Test targets: all from published channels (GitHub Release / npm), never from the working tree.
 #
 # Environment (injected by workflow):
@@ -585,7 +586,7 @@ fi
 # ── end of the dsh cell ──────────────────────────────────────────────────────────────
 # Everything below this point used to be the CLI-cell tail (aimail install → host
 # webhook up → CLI `aimail welcome` → CLI signature probe). It was unreachable once the
-# matrix became dsh-only and it depended on the retired CLI install path, so it was
+# matrix moved off the CLI install path and it depended on that retired path, so it was
 # deleted (commit history keeps it). Reaching this line means the dsh journey fell
 # through without exiting — that is a gate bug, not a pass.
 die "internal: agent '$AGENT' reached the end of run-l3.sh without completing the dsh V2 journey"

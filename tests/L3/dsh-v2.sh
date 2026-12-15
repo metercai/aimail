@@ -83,6 +83,7 @@ die() { bad "$*"; exit 1; }
 
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
 l3cp_begin dsh
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 # `warn` was CALLED but never DEFINED here (measured 2026-11-28, windows-amd64: "dsh-v2.sh: line
@@ -236,8 +237,8 @@ ok "gateway [relay]→sink up; LLM endpoint answering"
 python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform dsh --home "$DSH_HOME" \
   --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --api-key "$LLM_API_KEY" >/dev/null \
   || die "llm-config write (dsh → $LLM_BASE_URL) failed"
-# domain offer (system-scope key; the public apply flow requires l3.local offered).
-# Signed curl (no tssdk dist dependency — L3 dsh cells carry no tssdk build).
+# domain offer (management-scope system key HMAC; intentionally retained for management
+# endpoints, not agent authentication). Signed curl — no tssdk dist dependency.
 python3 - "$GW_URL" "$ADMIN_KEY" "$SYSTEM_ID" <<'PY' || die "domain offer (l3.local) failed"
 import sys, json, os, time, uuid, urllib.request, urllib.error, hashlib, hmac
 gw, key, sid = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -794,13 +795,9 @@ BINDING=""
 while [ $SECONDS -lt $BIND_WAIT ]; do
   BINDING="$(find "$AIMAIL_HOME" -name "$BINDING_FILE" 2>/dev/null | head -1)"
   if [ -n "$BINDING" ]; then
-    # the binding file must be COMPLETE (email + api_key) before we judge the
+    # the binding file must be COMPLETE (email + DID fields/anchors) before we judge the
     # turn — a half-written file during the tool call would be a false pass.
-    python3 - "$BINDING" <<'PY' && break
-import json, sys
-b = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if b.get("email") and b.get("api_key") else 1)
-PY
+    python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" --quiet && break
   fi
   kill -0 "$HOST_PID" 2>/dev/null || { bad "dsh host died during the bind turn: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' ')"; exit 1; }
   sleep 2
@@ -1122,46 +1119,10 @@ l3cp_pass C12 "persona-approved notice delivered to the agent ($APPLIED_VIA)"
 
 # ═══ [7] query-mail signature assertion (whoami readback) ═════════════════════
 say "[7/7] query-mail signature assertion (whoami readback)"
-# PYTHONIOENCODING: the final line prints a check mark; windows runners default stdout to
-# cp1252 and the UnicodeEncodeError turned a PASSING assertion into "signature assertion
-# failed" (run 45164123142: persona + signature were both read back before the crash).
-PYTHONIOENCODING=utf-8 python3 - "$GW_URL" "$BINDING" "$APPLICANT" <<'PY' || die "signature assertion failed"
-import sys, json, time, urllib.request, urllib.error, hashlib, hmac
-gw_url, binding_file, manager_addr = sys.argv[1], sys.argv[2], sys.argv[3]
-b = json.load(open(binding_file, encoding="utf-8"))
-email, key = b.get("email", ""), b.get("api_key", "")
-assert email and key, f"binding missing email/api_key: {list(b.keys())}"
-print(f"  agent address : {email}")
-def signed(method, path, body_obj=None, api_key=key, identity=email):
-    body = json.dumps(body_obj).encode() if body_obj is not None else b""
-    ts = str(int(time.time() * 1000))
-    base_str = f"{method.upper()}\n{path}\n{ts}\n{hashlib.sha256(body).hexdigest()}"
-    sig = hmac.new(hashlib.sha256(api_key.encode()).hexdigest().encode(), base_str.encode(), hashlib.sha256).hexdigest()
-    req = urllib.request.Request(gw_url.rstrip("/") + path, data=body or None, method=method)
-    req.add_header("Content-Type", "application/json")
-    req.add_header("X-Api-Identity", identity)
-    req.add_header("X-Api-Timestamp", ts)
-    req.add_header("X-Api-Signature", sig)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, json.load(r)
-    except urllib.error.HTTPError as e:
-        return e.code, (e.read() or b"").decode(errors="replace")
-marker = f"L3D2-{int(time.time())}"
-st, resp = signed("POST", "/api/v1/send",
-                  {"to": manager_addr, "subject": f"query {marker}",
-                   "markdown": f"query {marker}: identity + signature check"})
-assert st in (200, 201, 202), f"query mail send failed: HTTP {st} {str(resp)[:200]}"
-print(f"  query mail sent (HTTP {st})")
-st, who = signed("GET", "/api/v1/whoami")
-assert st == 200, f"whoami failed: HTTP {st} {str(who)[:200]}"
-persona = (who.get("agent_persona") or "").strip()
-sig = (who.get("agent_signature") or "").strip()
-print(f"  agent_persona    : {persona[:60] or '(empty)'}")
-print(f"  agent_signature  : {sig[:60] or '(empty)'}")
-assert persona and sig, "identity card / signature not in effect after welcome approve"
-print("  ✓ identity card (persona) + email signature in effect")
-PY
+# The query mail and whoami are signed by the installed M3 SDK with the address's
+# api-access DID (AIMail-HttpSig-v1); the old binding HMAC secret no longer exists.
+[ -n "${SDK_PKG:-}" ] || gap "installed SDK package missing for DID verification"
+l3_did_verify_identity "$GW_URL" "$BINDING" "$APPLICANT" node "$(dirname "$SDK_PKG")" 0
 ok "query-mail signature assertion passed"
 
 # ═══ verdict ═══════════════════════════════════════════════════════════════════

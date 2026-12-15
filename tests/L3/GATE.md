@@ -1,4 +1,4 @@
-# L3 gate contract — post-release, dsh only (tssdk path)
+# L3 gate contract — post-release, dsh and pi (tssdk path)
 
 **Verdict scope: this file is the single statement of what L3 covers.** If a document,
 dashboard or release note claims a different cell set, this file wins.
@@ -16,22 +16,22 @@ welcome → identity card + signature.
 Not in scope: unit behaviour, contracts, install ergonomics on a dev machine, any artifact
 built from the working tree.
 
-## 2. Matrix — 4 platforms × 1 agent = 4 cells
+## 2. Matrix — 4 platforms × 2 agents = 8 cells
 
-| platform | runner | agent |
+| platform | runner | agents |
 |---|---|---|
-| linux-amd64 | `ubuntu-latest` | dsh |
-| linux-arm64 | `ubuntu-24.04-arm` | dsh |
-| macos-arm64 | `macos-latest` | dsh |
-| windows-amd64 | `windows-latest` | dsh |
+| linux-amd64 | `ubuntu-latest` | dsh, pi |
+| linux-arm64 | `ubuntu-24.04-arm` | dsh, pi |
+| macos-arm64 | `macos-latest` | dsh, pi |
+| windows-amd64 | `windows-latest` | dsh, pi |
 
 Workflow: `.github/workflows/l3-matrix.yml` (matrix `include` above; `workflow_dispatch` input
 `cell=<platform>/<agent>` filters inside the job — a job-level `if` breaks dispatch, 422).
 
-Executable: `tests/L3/run-l3.sh` per cell, which hands the journey to `tests/L3/dsh-v2.sh`.
+Executable: `tests/L3/run-l3.sh` per cell, which hands the journey to `tests/L3/dsh-v2.sh` or `tests/L3/journey-pi.sh`.
 Local wrapper: `tests/L3/run-v2.sh [--cell platform/agent]`.
 
-## 3. Why dsh only
+## 3. Why dsh and pi
 
 Owner ruling 2026-11-23. The retired cells and the reason each was retired:
 
@@ -43,14 +43,14 @@ Owner ruling 2026-11-23. The retired cells and the reason each was retired:
 | `openclaw` | L2 scope — covered on this machine's OS+CPU, not an L3 cross-platform cell |
 
 The live L3 matrix is every platform × `dsh` and `pi` — the two hosts that bootstrap the
-published SDK on their own. Anything else is refused, never skipped: `run-l3.sh` refuses an
-unknown `L3_AGENT` at the top (`rc=1`) and `run-v2.sh` refuses a non-L3 cell with `rc=2`.
-Editing the matrix alone can therefore never re-enable a retired cell.
+published SDK on their own. Other known journeys are explicit-only and are not part of the
+default matrix; unknown `L3_AGENT` values are refused (`rc=1`), and `run-v2.sh` refuses a
+non-L3 cell with `rc=2`. Editing the workflow matrix alone cannot re-enable a retired cell.
 
 ## 4. Commands
 
 ```bash
-# whole L3 (4 cells; the wrapper runs them locally one after another)
+# whole L3 (8 cells; the wrapper runs them locally one after another)
 export LLM_API_KEY=…                 # runtime only, never committed
 bash tests/L3/run-v2.sh
 
@@ -90,12 +90,27 @@ one-cell dispatch as "4/4 green".
 - dsh version must equal the `DSH_VERSION` pin — checked right after ① installs it; a
   mismatch is a `GAP` (refuse to judge), not a red.
 
+### 6.1 M3 DID signing of the verification query
+
+The post-welcome query-mail + whoami assertion no longer uses a binding `api_key`/HMAC secret.
+The binding must carry `did_mail`, `did_api`, `did_anchor_id`, `did_api_anchor_id` (plus
+`email`/`gateway_url`/`agent_system_id`); the check is `tests/L3/lib/check_binding.py`.
+
+- **dsh / pi / openclaw (Node hosts)**: the installed `agent-aimail` package's Node addon is
+  called through `signedHeadersJson`; sdk root is the package root (`dist/com/native.js`).
+- **hermes (Python host)**: the installed `agent-aimail` wheel is imported from its
+  site-packages and calls the Python FFI `signed_headers_json`.
+- The resulting `X-Aimail-*` headers sign the real query mail and `GET /api/v1/whoami`;
+  the persona/signature assertion itself is unchanged.
+- If the installed SDK/keystore cannot be reached, the check exits `2` and the journey
+  reports `ENV GAP`; it never falls back to HMAC or fabricates a pass.
+
 ## 7. Paid-for incidents (do not reintroduce)
 
 | symptom | root cause | guard now |
 |---|---|---|
 | every cell died at ① with `AGENT: unbound variable`, rc=127 | the host-version pin check sat **before** `AGENT=` was assigned, under `set -u`; it also read `dsh --version` before ① installed dsh | pin check moved after ①; assigning `AGENT` precedes any use |
-| 9 cells advertised, 5 of them re-running a retired CLI path | matrix was never reduced when the install path was retired | matrix is 4 dsh cells; `run-l3.sh` refuses other agents |
+| 9 cells advertised, 5 of them re-running a retired CLI path | matrix was never reduced when the install path was retired | default matrix is 4 platforms × dsh/pi (8 cells); unknown agents are refused; explicit-only journeys are not default |
 | two "install semantics" (CLI vs plugin) in one gate | the CLI tail (④ install → ④b webhook host → ⑤ `aimail welcome` → ⑥ CLI signature probe) outlived the CLI | CLI tail deleted; `run-l3.sh` fails loudly if the journey ever falls through |
 | every cell died at ② with `LOGDIR: unbound variable` | the per-cell gateway-pin evidence redirected to `$LOGDIR`, never assigned; `set -u` makes that fatal right after the gateway sha256 check | writes to `$LOG_ARCHIVE`; observed in run 45109593307 / job 137478660334 |
 | `pins.env: line 27: GATEWAY_SHA256_linux-amd64=…: command not found` (×4) in every run | the file is *sourced*; `-` in a key is not a valid assignment, so bash executed the line — rc=127 aborts `host-images.yml` under `set -e`, and only polluted L3 | keys renamed to `GATEWAY_SHA256_linux_amd64` / `_linux_arm64` / `_macos_arm64` / `_windows_amd64`; the two grep consumers translate with `${plat//-/_}` |
@@ -103,7 +118,7 @@ one-cell dispatch as "4/4 green".
 Known accepted flake: a single Windows cell red with `No reply within …s` plus gateway
 `partial MX delivery failure` — record it, rerun once, escalate on a repeat.
 
-## 8. Matrix expansion: pi / openclaw — and the bootstrap doctrine
+## 8. Host bootstrap history (pi / openclaw) and the bootstrap doctrine
 
 ### 8.1 What L3 must simulate (owner ruling 2026-11-23)
 

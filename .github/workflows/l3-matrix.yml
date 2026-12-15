@@ -20,15 +20,14 @@ name: l3-matrix
 #
 # Matrix = 4 platforms x 1 JOB (regression content identical, see run-l3.sh):
 #   platforms: linux-amd64 / linux-arm64 (native ARM) / macos-arm64 / windows-amd64
-#   agent cell: dsh (SSE V2, activation-code journey) — the ONLY cell on the tssdk path.
+#   agent cells: dsh and pi — the live self-bootstrap set (4 platforms x 2 hosts).
 #     Owner ruling 2026-11-23: L3 = the published SDK, installed by the agent itself,
-#     closed-loop, dsh only. Retired cells:
+#     closed-loop. Retired cells:
 #       dsh-aimail   the CLI entry (`aimail install`) is no longer shipped
-#       hermes       pysdk not migrated to SSE-V2 ⇒ SKIP_LEGACY in tests/L3/run-v2.sh,
-#                    never counted green
-#       pi / openclaw  L2 scope (this machine's OS+CPU), not an L3 cell
-#     run-l3.sh refuses any other L3_AGENT, so a matrix edit cannot silently re-enable a
-#     retired path.
+#       hermes       explicit-only journey; not the default L3 matrix
+#       openclaw     explicit-only journey; L2 scope on this machine's OS+CPU
+#     run-l3.sh still accepts the explicit-only journeys, so a matrix edit cannot silently
+#     re-enable a retired path.
 #   Inside a job every agent runs in PARALLEL against ONE gateway (run-l3-matrix.sh): per-agent
 #   HOME, its own log archive and exit code, all verdicts read from that agent's own logs.
 #   dsh's V2 journey (run-l3.sh ④-⑤): applicant verifies email → applies an address
@@ -59,7 +58,7 @@ on:
         required: false
         default: ""
       agents:
-        description: "该平台要跑的宿主（空格分隔；留空 = 全部：openclaw hermes）"
+        description: "该平台要跑的宿主（空格分隔；留空 = 默认：dsh pi；可显式指定 openclaw hermes）"
         required: false
         default: ""
 
@@ -92,10 +91,10 @@ jobs:
           # (run-l3-matrix.sh). Booting a gateway (and re-downloading its pinned binary) per host was
           # a minute of identical work per cell.
           # agents 可被 workflow_dispatch 的 inputs.agents 覆盖（默认两个宿主并发）
-          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'openclaw hermes' }}" }
-          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'openclaw hermes' }}" }
-          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'openclaw hermes' }}" }
-          - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'openclaw hermes' }}" }
+          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'dsh pi' }}" }
+          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'dsh pi' }}" }
+          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'dsh pi' }}" }
+          - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'dsh pi' }}" }
 
     timeout-minutes: 150
     env:
