@@ -1,6 +1,6 @@
 # M3 dsh S9 single-slot check with DID second client — 2026-12-15
 
-Run: `run-matrix.sh --host dsh --sdk ts --stages "s1 s2 s3 s4 neg s9"` with `L2_M3=1`,
+Run: `run-matrix.sh --host dsh --sdk ts --stages "s1 s2 s3 s4 neg s9"` on aimail baseline `91916c7b` + M3 L2 overlay (now `0681417d`), with `L2_M3=1`,
 `L2_SLOT_SECOND=1`, local M3 gateway `f3484c3`, chain-owner `d86b567`.
 
 Result: `PASS=21 RED=0 GAP=0 N/A=0 VERDICT: PASS`.

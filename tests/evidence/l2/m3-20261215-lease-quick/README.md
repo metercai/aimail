@@ -1,6 +1,6 @@
 # M3 C15 lease conformance (quick) — 2026-12-15
 
-Command: `tests/L2/hosts/lease-conformance.sh --skip-ttl --out ...` with `L2_M3=1`, the local M3
+Command: `tests/L2/hosts/lease-conformance.sh --skip-ttl --out ...` on aimail baseline `91916c7b` + M3 L2 overlay (now `0681417d`), with `L2_M3=1`, the local M3
 gateway build (`f3484c3`), real chain-owner (`d86b567`), and the M3 Python SDK DID signer.
 
 Result:

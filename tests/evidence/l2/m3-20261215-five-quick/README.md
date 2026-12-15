@@ -20,7 +20,7 @@ Remote checkout root `/home/ubuntu/m3` was populated from the local source of tr
 
 | repo | commit/source |
 |---|---|
-| aimail | `91916c7b` + the M3 L2 harness overlay (M3 fixture, DID S1 assertions, gateway label) |
+| aimail | run baseline `91916c7b` + M3 L2 harness overlay; overlay committed as `0681417d` |
 | aimail-gateway | `f3484c3` (local release build, includes the two L2-discovered fixes) |
 | chain-owner | `d86b567` |
 | chain-sdk | `7c5736e` |
