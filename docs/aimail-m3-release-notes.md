@@ -11,7 +11,7 @@
 | did-sdk | 0.3.0 | `v0.3.0` | `8a883b0`（`v0.3.0-rc.1`） |
 | chain-sdk | 0.2.0 | `v0.2.0` | `7c5736e`（`v0.2.0-rc.1`） |
 | chain-owner | 0.2.0 | `v0.2.0` | `d86b567` |
-| aimail-gateway | 1.2.0 | `v1.2.0` | `38b52f4`（`v1.2.0-rc.1`） |
+| aimail-gateway | 1.2.0 | `v1.2.0` | `be1144b`（`v1.2.0-rc.1` 为旧点） |
 | AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | `f848c38d` |
 | AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | `f848c38d` |
 
@@ -135,17 +135,15 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 **尚未完成、因此不能签字：**
 
 - L2 五宿主 quick/full 与 PI-Desktop 的 M3 运行；
-- L3 最小矩阵（至少加密跨语言、DID 鉴权、verified/trusted、无槽/降级、chain-owner 跨进程
-  锚读写）；
+- L3 4 平台 × dsh/pi 矩阵（owner 2026-12-15 确认）；L3 harness 已迁移到 DID 鉴权，但尚未运行；
 - 最终依赖固定（当前 gateway/chain-sdk/chain-owner 的开发依赖仍使用 sibling path；
   release 提交应改为固定的 tag/rev，并重新全量验证）；
 - gateway 四平台 release assets 与 `tests/env/pins.env` 更新；
 - 最终 tag 与 owner sign-off。
 
-L2 目标为 owner 指定的局域网远程主机 `192.168.9.241`；L3 目标为 GitHub runners。两者当前
-均未执行：L2 的 SSH 访问凭据尚未在本机可用（公钥登录被拒），L3 需要先形成已发布的 M3
-gateway/SDK artifacts。现有 L2/L3 脚本中仍有使用旧 `api_key` 的绑定/签名探针，需一并迁移并
-按 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 重跑。
+L2 目标为 owner 指定的局域网远程主机 `192.168.9.241`（SSH 已可用）；L3 目标为 GitHub
+runners。两者当前均未完成：L2 需要 M3 gateway/chain-owner/DID harness 在远程环境跑通；L3
+harness 已迁移到 DID 鉴权，但需要先形成已发布的 M3 gateway/SDK artifacts。
 
 ## 4. 已知限制
 

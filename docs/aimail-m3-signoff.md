@@ -41,7 +41,8 @@
 - [x] AIMail SDK 最终版本确定（owner：Python 0.6.0 / npm 0.8.0）；
 - [ ] owner/架构/信任声明确认；
 - [ ] G8/G9=A、D3/D4=S3、Q1–Q33 表无未决 blocker；
-- [x] 管理面 API-key HMAC 保留为独立管理认证（owner 已确认）。
+- [x] 管理面 API-key HMAC 保留为独立管理认证（owner 已确认）；
+- [x] L3 M3 矩阵范围：4 平台 × dsh/pi = 8 cells（owner 已确认，2026-12-15）。
 
 ## 4. 签字栏
 

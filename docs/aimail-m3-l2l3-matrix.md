@@ -35,7 +35,7 @@ L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run
 
 | 层/宿主 | 阶段 | 当前状态 | 阻塞/前置 |
 |---|---|---|---|
-| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 目标：owner 指定远程主机 192.168.9.241；需访问凭据、M3 发布 gateway/SDK；L2 harness 绑定探针仍用旧 api_key |
+| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 目标：owner 指定远程主机 192.168.9.241；SSH 已可用；需 M3 gateway/chain-owner 与 DID harness |
 | L2 hermes / deerflow | quick s1–s4 + neg | **NOT RUN (M3)** | 同上 |
 | L2 four hosts | full（含 s9/C15） | **NOT RUN (M3)** | 同上 |
 | L2 openclaw | full 单跑/串行 | **NOT RUN (M3)** | 同上 |
@@ -65,9 +65,12 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 
 ### 3.2 当前状态
 
+owner 于 2026-12-15 确认 M3 L3 采用 **4 平台 × dsh/pi = 8 cells**（与 M2 8-cell 证据对齐）；
+L3 harness 已迁移到 DID 鉴权（`tests/L3`，commit `51513058`），但 M3 结果尚未生成。
+
 | 平台 × agent | M3 状态 | 阻塞 |
 |---|---|---|
-| linux-amd64 / dsh | **NOT RUN** | 需已发布 gateway + 已发布 SDK；无 GitHub 凭据/运行器 |
+| linux-amd64 / dsh | **NOT RUN** | 需已发布 M3 gateway + 已发布 M3 SDK |
 | linux-arm64 / dsh | **NOT RUN** | 同上 |
 | macos-arm64 / dsh | **NOT RUN** | 同上 |
 | windows-amd64 / dsh | **NOT RUN** | 同上 |
@@ -77,8 +80,8 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 | windows-amd64 / pi | **NOT RUN** | 同上 |
 
 L3 的 M3 证据目录尚未生成。目标环境为 GitHub runners（owner 指定，2026-12-15）；当前仓库
-尚无已发布的 M3 gateway/SDK（发布工作流会创建 tag 并运行 post-release L3），且本机未安装
-`gh`；因此目前无法执行 L3。L3 的“未运行”不是 GAP/PASS 的替代，不进入发布通过计数。
+尚无已发布的 M3 gateway/SDK，发布工作流成功后才会触发 post-release L3。L3 的“未运行”不是
+GAP/PASS 的替代，不进入发布通过计数。
 
 ## 4. 发布判定
 
