@@ -124,6 +124,9 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
         env=env,
         check=False,
     )
+    # Maturin stages through target/maturin; cargo clean above may remove that directory and
+    # rename(2) then fails with ENOENT (seen on a cold GitHub runner). Create it after clean/build.
+    (REPO / "rust" / "target" / "maturin").mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
         [sys.executable, "-m", "maturin", "build", "--compatibility", "off", "--out", str(out)],
         cwd=REPO,
