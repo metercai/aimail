@@ -50,8 +50,12 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
     let store = Store::at(&leaf);
     let mut binding = match store.read_binding() {
         Ok(Some(binding)) => binding,
-        Ok(None) => return json!({"success": false, "error": "binding missing", "code": "binding_missing"}),
-        Err(error) => return json!({"success": false, "error": error.to_string(), "code": "binding_unreadable"}),
+        Ok(None) => {
+            return json!({"success": false, "error": "binding missing", "code": "binding_missing"})
+        }
+        Err(error) => {
+            return json!({"success": false, "error": error.to_string(), "code": "binding_unreadable"})
+        }
     };
     if binding.did_api.as_deref().unwrap_or("").is_empty() {
         return json!({"success": false, "error": "binding has no api-access DID", "code": "did_unavailable"});
@@ -66,16 +70,23 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
     let new_key = match keystore.generate_additional(KeyPurpose::MailSigning) {
         Ok(key) => key,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+        }
     };
     let new_did = match keystore.key_did(&new_key) {
         Ok(did) => did,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+        }
     };
-    let signer = match AimailDid::for_address(&leaf, &new_did, &new_key, Some("mail-signing".into())) {
-        Ok(signer) => signer,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
-    };
+    let signer =
+        match AimailDid::for_address(&leaf, &new_did, &new_key, Some("mail-signing".into())) {
+            Ok(signer) => signer,
+            Err(error) => {
+                return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+            }
+        };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
@@ -87,11 +98,15 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
         ts,
     ) {
         Ok(value) => value,
-        Err(error) => return json!({"success": false, "error": error.to_string(), "code": "did_binding_failed"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.to_string(), "code": "did_binding_failed"})
+        }
     };
     let proof = match signer.sign(&preimage, "did-binding", "AIMail DID binding", None) {
         Ok(signature) => base64url_encode(&signature),
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_binding_failed"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_binding_failed"})
+        }
     };
     let enroll = json!({
         "did": new_did,
@@ -142,9 +157,14 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
     if !old_did.is_empty() {
         history.push(json!({"did": old_did, "anchor_id": old_anchor}));
     }
-    binding.extra.insert("did_mail_history".to_string(), Value::Array(history));
+    binding
+        .extra
+        .insert("did_mail_history".to_string(), Value::Array(history));
     binding.did_mail = Some(new_did.clone());
-    binding.extra.insert("did_anchor_id".to_string(), Value::String(anchor_id.to_string()));
+    binding.extra.insert(
+        "did_anchor_id".to_string(),
+        Value::String(anchor_id.to_string()),
+    );
     if let Err(error) = store.write_binding(&binding) {
         return json!({"success": false, "error": error.to_string(), "code": "binding_write_failed", "anchor_id": anchor_id});
     }
@@ -158,7 +178,7 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
     use aimail_host::Keystore as _;
@@ -226,7 +246,9 @@ mod tests {
                     }
                     request.extend_from_slice(&buf[..read]);
                     if expected.is_none() {
-                        if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                        if let Some(end) =
+                            request.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
                             let headers = String::from_utf8_lossy(&request[..end]).to_string();
                             let length = headers
                                 .lines()
@@ -268,10 +290,18 @@ mod tests {
             binding.extra.get("did_anchor_id").and_then(Value::as_str),
             Some("anchor-new")
         );
-        let history = binding.extra.get("did_mail_history").unwrap().as_array().unwrap();
+        let history = binding
+            .extra
+            .get("did_mail_history")
+            .unwrap()
+            .as_array()
+            .unwrap();
         assert_eq!(history[0]["did"], old_did);
         assert_eq!(history[0]["anchor_id"], "anchor-old");
-        assert!(ks.public(&old_mail).is_ok(), "old key must remain for verification");
+        assert!(
+            ks.public(&old_mail).is_ok(),
+            "old key must remain for verification"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -294,8 +324,12 @@ pub fn rotate_api_access(home: &std::path::Path, email: &str) -> Value {
     let store = Store::at(&leaf);
     let mut binding = match store.read_binding() {
         Ok(Some(binding)) => binding,
-        Ok(None) => return json!({"success": false, "error": "binding missing", "code": "binding_missing"}),
-        Err(error) => return json!({"success": false, "error": error.to_string(), "code": "binding_unreadable"}),
+        Ok(None) => {
+            return json!({"success": false, "error": "binding missing", "code": "binding_missing"})
+        }
+        Err(error) => {
+            return json!({"success": false, "error": error.to_string(), "code": "binding_unreadable"})
+        }
     };
     if binding.did_api.as_deref().unwrap_or("").is_empty() {
         return json!({"success": false, "error": "binding has no api-access DID", "code": "did_unavailable"});
@@ -310,15 +344,22 @@ pub fn rotate_api_access(home: &std::path::Path, email: &str) -> Value {
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
     let new_key = match keystore.generate_additional(KeyPurpose::ApiAccess) {
         Ok(key) => key,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+        }
     };
     let new_did = match keystore.key_did(&new_key) {
         Ok(did) => did,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+        }
     };
-    let signer = match AimailDid::for_address(&leaf, &new_did, &new_key, Some("api-access".into())) {
+    let signer = match AimailDid::for_address(&leaf, &new_did, &new_key, Some("api-access".into()))
+    {
         Ok(signer) => signer,
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_unavailable"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_unavailable"})
+        }
     };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -331,11 +372,15 @@ pub fn rotate_api_access(home: &std::path::Path, email: &str) -> Value {
         ts,
     ) {
         Ok(value) => value,
-        Err(error) => return json!({"success": false, "error": error.to_string(), "code": "did_binding_failed"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.to_string(), "code": "did_binding_failed"})
+        }
     };
     let proof = match signer.sign(&preimage, "did-binding", "AIMail DID binding", None) {
         Ok(signature) => base64url_encode(&signature),
-        Err(error) => return json!({"success": false, "error": error.detail, "code": "did_binding_failed"}),
+        Err(error) => {
+            return json!({"success": false, "error": error.detail, "code": "did_binding_failed"})
+        }
     };
     let enroll = json!({
         "did": new_did,
@@ -386,9 +431,14 @@ pub fn rotate_api_access(home: &std::path::Path, email: &str) -> Value {
     if !old_did.is_empty() {
         history.push(json!({"did": old_did, "anchor_id": old_anchor}));
     }
-    binding.extra.insert("did_api_history".to_string(), Value::Array(history));
+    binding
+        .extra
+        .insert("did_api_history".to_string(), Value::Array(history));
     binding.did_api = Some(new_did.clone());
-    binding.extra.insert("did_api_anchor_id".to_string(), Value::String(anchor_id.to_string()));
+    binding.extra.insert(
+        "did_api_anchor_id".to_string(),
+        Value::String(anchor_id.to_string()),
+    );
     if let Err(error) = store.write_binding(&binding) {
         return json!({"success": false, "error": error.to_string(), "code": "binding_write_failed", "anchor_id": anchor_id});
     }
@@ -402,6 +452,7 @@ pub fn rotate_api_access(home: &std::path::Path, email: &str) -> Value {
 
 #[cfg(test)]
 mod api_rotation_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use aimail_host::Keystore as _;
     use aimail_store::keystore::FileKeystore;
@@ -426,7 +477,10 @@ mod api_rotation_tests {
         let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
         let old_did = ks.key_did(&api).unwrap();
         let mut extra = aimail_types::JsonMap::new();
-        extra.insert("did_api_anchor_id".to_string(), serde_json::json!("api-anchor-old"));
+        extra.insert(
+            "did_api_anchor_id".to_string(),
+            serde_json::json!("api-anchor-old"),
+        );
         let binding = aimail_types::Binding {
             email: email.to_string(),
             gateway_url: String::new(),
@@ -465,7 +519,9 @@ mod api_rotation_tests {
                     }
                     request.extend_from_slice(&buf[..read]);
                     if expected.is_none() {
-                        if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                        if let Some(end) =
+                            request.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
                             let headers = String::from_utf8_lossy(&request[..end]).to_string();
                             let length = headers
                                 .lines()
@@ -504,8 +560,19 @@ mod api_rotation_tests {
         assert_eq!(result["success"], true, "{result}");
         let binding = Store::at(&leaf).read_binding().unwrap().unwrap();
         assert_ne!(binding.did_api.as_deref(), Some(old_did.as_str()));
-        assert_eq!(binding.extra.get("did_api_anchor_id").and_then(Value::as_str), Some("api-anchor-new"));
-        let history = binding.extra.get("did_api_history").unwrap().as_array().unwrap();
+        assert_eq!(
+            binding
+                .extra
+                .get("did_api_anchor_id")
+                .and_then(Value::as_str),
+            Some("api-anchor-new")
+        );
+        let history = binding
+            .extra
+            .get("did_api_history")
+            .unwrap()
+            .as_array()
+            .unwrap();
         assert_eq!(history[0]["did"], old_did);
         assert_eq!(history[0]["anchor_id"], "api-anchor-old");
     }

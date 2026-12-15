@@ -17,7 +17,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url))
-const CDYLIB = join(REPO, 'rust', 'target', 'debug', 'libaimail_node.so')
+const CANDIDATES = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll', 'libaimail_node.dll'].map((name) => join(REPO, 'rust', 'target', 'debug', name))
+const CDYLIB = CANDIDATES.find((path) => existsSync(path)) ?? CANDIDATES[0]
 const EXPECTED_ANCHOR = 'dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337'
 
 function fail(message) {

@@ -1,6 +1,7 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 use aimail_protocol::sealed::{
-    SealAttachmentInput, SealEntropy, SealRecipient, SealRequest, build_envelope_with_entropy,
-    seal_message_with_entropy, x25519_public_from_secret, x25519_secret_from_seed,
+    build_envelope_with_entropy, seal_message_with_entropy, x25519_public_from_secret,
+    x25519_secret_from_seed, SealAttachmentInput, SealEntropy, SealRecipient, SealRequest,
 };
 use aimail_types::SecurityLevel;
 use serde_json::json;
@@ -58,7 +59,11 @@ fn main() {
     let sign_seed = [9u8; 32];
     let sign_public = did_sdk::crypto::ed25519::public_key_from_seed(&sign_seed);
     let sign_did = did_sdk::crypto::encode_did_key(&sign_public);
-    let sign = |preimage: &[u8]| Ok(did_sdk::crypto::ed25519::sign_with_seed(&sign_seed, preimage));
+    let sign = |preimage: &[u8]| {
+        Ok(did_sdk::crypto::ed25519::sign_with_seed(
+            &sign_seed, preimage,
+        ))
+    };
     let signed = seal_message_with_entropy(
         &SealRequest {
             level: SecurityLevel::Restricted,

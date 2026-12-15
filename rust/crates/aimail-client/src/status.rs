@@ -124,7 +124,11 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
     let key_state = key_anchor
         .as_ref()
         .map(|record| {
-            if record.get("revoked").and_then(Value::as_bool).unwrap_or(false) {
+            if record
+                .get("revoked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 "revoked"
             } else {
                 "active"
@@ -145,7 +149,11 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
     let domain_control_state = domain_control_anchor
         .as_ref()
         .map(|record| {
-            if record.get("revoked").and_then(Value::as_bool).unwrap_or(false) {
+            if record
+                .get("revoked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 "revoked"
             } else {
                 "verified"
@@ -309,6 +317,7 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]
@@ -338,7 +347,10 @@ mod tests {
             "did_api_history".to_string(),
             json!([{"did": "did:key:old", "anchor_id": "anchor-api-old"}]),
         );
-        extra.insert("domain_control_anchor_id".to_string(), json!("anchor-domain"));
+        extra.insert(
+            "domain_control_anchor_id".to_string(),
+            json!("anchor-domain"),
+        );
         extra.insert(
             "domain_control_txt_value".to_string(),
             json!("ev-anchor=chain:anchor-domain"),
@@ -415,7 +427,10 @@ mod tests {
         assert_eq!(status["gateway"]["last_result"], "accept");
         assert_eq!(status["gateway"]["last_integrity"], "pass");
         assert_eq!(status["api_access"]["last_success"]["send"], 333);
-        assert_eq!(status["domain_control"]["txt_value"], "ev-anchor=chain:anchor-domain");
+        assert_eq!(
+            status["domain_control"]["txt_value"],
+            "ev-anchor=chain:anchor-domain"
+        );
         let types: Vec<&str> = status["anchors"]
             .as_array()
             .unwrap()

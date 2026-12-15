@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 //! Write one binding file through `aimail-store`, for the byte-equivalence script.
 //!
 //! `crates/aimail-store/scripts/compare-binding-bytes.py` drives this: it produces the same

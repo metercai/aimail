@@ -96,18 +96,17 @@ Implemented on the current working trees:
 - aimail-gateway `cargo test --locked --all-features`: 479 passed, including
   `tests/v4_gateway_anchor.rs` (real chain-owner, DID bind, public anchor read,
   attestation verification).
-- Python L0: 299 passed; four wheel-layout tests could not build because `maturin` is not
-  installed in this environment.
-- TypeScript SDK: `tsc --noEmit` PASS; vitest 60 files / 390 passed / 2 skipped; `pnpm run build`
-  PASS.
+- Python L0: 303 passed, including the wheel-layout tests after installing `maturin`.
+- TypeScript SDK: `tsc --noEmit` PASS; root `pnpm test` 61 files / 393 passed / 2 skipped;
+  `pnpm run build` PASS.
 - V1: no duplicate top-level did-sdk/keyvault-core; chain-owner service and SDK consume both only
   through chain-sdk; gateway/chain-sdk/chain-owner version matrix is 0.3.0 / 0.2.0 / 0.2.0.
 - V2/V3: M3 wire fixtures, G8 nonce/tamper/signer checks, G9 domain/scope/permission checks pass
   in the full dependency-repo runs above.
 - V5: agent activation/binding no longer issues or consumes agent API keys; fresh-install mode
   rejects HMAC and reads anchor authority only through chain-owner. Management-plane
-  system/platform/agent_admin API-key HMAC is still present and is not used by agent SDK paths;
-  owner must confirm this scope interpretation.
+  system/platform/agent_admin API-key HMAC is still present as an independent management
+  authentication surface; owner confirmed this scope on 2026-12-15; it is not used by agent SDK paths.
 - V6: single non-generic DidSdk, host KeyVault, multi-DID, VC/VP, chain-sdk did:web superset and
   no direct keyvault-core dependency in AIMail user crates are covered by the dependency runs.
 

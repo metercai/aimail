@@ -314,7 +314,12 @@ pub fn pending_identity_for(
                 .primary(KeyPurpose::ApiAccess)
                 .map_err(host_error)?
             {
-                if keystore.store().read_seed(&key).map_err(host_error)?.is_some() {
+                if keystore
+                    .store()
+                    .read_seed(&key)
+                    .map_err(host_error)?
+                    .is_some()
+                {
                     key
                 } else {
                     keystore.generate_at(KeyPurpose::ApiAccess, now)?
@@ -348,7 +353,11 @@ pub fn pending_encryption_identity(
         .map_err(host_error)?
     {
         Some(key)
-            if keystore.store().read_seed(&key).map_err(host_error)?.is_some() =>
+            if keystore
+                .store()
+                .read_seed(&key)
+                .map_err(host_error)?
+                .is_some() =>
         {
             key
         }
@@ -757,5 +766,4 @@ mod tests {
         assert_eq!(primary, Some(key));
         std::fs::remove_dir_all(root).ok();
     }
-
 }

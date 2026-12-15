@@ -67,8 +67,8 @@ impl AimailKeyVault {
 
     fn mail_keys(&self) -> Result<Vec<KeyRef>, KeyVaultError> {
         let keys_dir = self.keystore.store().root().join("did").join("keys");
-        let entries = fs::read_dir(&keys_dir)
-            .map_err(|error| KeyVaultError::IoError(error.to_string()))?;
+        let entries =
+            fs::read_dir(&keys_dir).map_err(|error| KeyVaultError::IoError(error.to_string()))?;
         let mut keys = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|error| KeyVaultError::IoError(error.to_string()))?;
@@ -219,8 +219,10 @@ impl AimailDid {
     ) -> Result<Self, HostError> {
         let keystore = FileKeystore::new(root);
         let vault = AimailKeyVault::new(keystore.clone());
-        let mut config = did_sdk::DidSdkConfig::default();
-        config.vc_storage_path = root.join("did").join("vc");
+        let config = did_sdk::DidSdkConfig {
+            vc_storage_path: root.join("did").join("vc"),
+            ..Default::default()
+        };
         let sdk = did_sdk::build_did_sdk_with_vault(&config, std::sync::Arc::new(vault))
             .map_err(|error| HostError::failed(format!("did-sdk: {error}")))?;
         let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
@@ -253,16 +255,18 @@ impl AimailDid {
             payload_summary: payload_summary.to_string(),
             requestor,
         };
-        let signature = futures_executor::block_on(self.sdk.sign_with_did(&self.did, message, context))
-            .map_err(|error| HostError::failed(format!("did-sdk sign: {error}")))?;
+        let signature =
+            futures_executor::block_on(self.sdk.sign_with_did(&self.did, message, context))
+                .map_err(|error| HostError::failed(format!("did-sdk sign: {error}")))?;
         Ok(signature.0)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
-    use did_sdk::{DidSdkConfig, build_did_sdk_with_vault};
+    use did_sdk::{build_did_sdk_with_vault, DidSdkConfig};
 
     fn temp_root(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
@@ -280,12 +284,12 @@ mod tests {
         let root = temp_root("did-sdk");
         let keystore = FileKeystore::new(&root);
         let vault = AimailKeyVault::new(keystore.clone());
-        let first = keystore
-            .generate(KeyPurpose::MailSigning)
-            .unwrap();
+        let first = keystore.generate(KeyPurpose::MailSigning).unwrap();
         let first_did = keystore.key_did(&first).unwrap();
-        let mut config = DidSdkConfig::default();
-        config.vc_storage_path = root.join("vc");
+        let config = DidSdkConfig {
+            vc_storage_path: root.join("vc"),
+            ..Default::default()
+        };
         let sdk = build_did_sdk_with_vault(&config, std::sync::Arc::new(vault.clone())).unwrap();
         let first_key_id = KeyId::new(KeyNamespace::ClientDid, &first.0);
         let local = sdk
@@ -311,9 +315,11 @@ mod tests {
             },
         ))
         .unwrap();
-        assert!(futures_executor::block_on(
-            sdk.verify_with_did(&rotated_did, b"mail-bytes", &signature.0)
-        )
+        assert!(futures_executor::block_on(sdk.verify_with_did(
+            &rotated_did,
+            b"mail-bytes",
+            &signature.0
+        ))
         .unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -627,8 +627,8 @@ tests/evidence/l3/m3-sdk-spec-<date>/
   AIMail Rust 489 / gateway 479 / Python L0 299 / TS 390 passed；详见
   [M3 release notes](aimail-m3-release-notes.md) 与证据目录 README）。
 - V5 的 agent 路径已清理为 DID-only、fresh install 无本地 did_anchors、无 agent API key；
-  管理面 system/platform/agent_admin API-key HMAC 仍存在，需 owner 确认其是否在 Q22 的
-  “无 HMAC/API key”范围之外。
+  管理面 system/platform/agent_admin API-key HMAC 保留为独立管理认证，owner 已于
+  2026-12-15 确认其不在 agent 路径范围。
 - L2/L3 M3 矩阵尚未运行；当前环境缺少宿主镜像、LLM API key、已发布的 M3 gateway/SDK。
   L2/L3 脚本中的旧 binding api_key 探针仍需迁移。
 - 最终 tag、release assets、pins.env、owner sign-off 均未创建/完成；M3.0a 与 M3.8 签字仍

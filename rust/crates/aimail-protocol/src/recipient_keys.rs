@@ -12,15 +12,25 @@ pub fn choose_key_with_kid(address: &str, body: &Value) -> Option<(String, Vec<u
         .unwrap_or_default();
     let mut best: Option<(u64, String, Vec<u8>)> = None;
     for anchor in body.get("keys")?.as_array()? {
-        if anchor.get("anchor_type").and_then(|value| value.get("kind")).and_then(Value::as_str)
+        if anchor
+            .get("anchor_type")
+            .and_then(|value| value.get("kind"))
+            .and_then(Value::as_str)
             != Some("KeyEncryption")
         {
             continue;
         }
-        if anchor.get("revoked").and_then(Value::as_bool).unwrap_or(true) {
+        if anchor
+            .get("revoked")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
             continue;
         }
-        let valid_until = anchor.get("valid_until").and_then(Value::as_u64).unwrap_or(0);
+        let valid_until = anchor
+            .get("valid_until")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         if valid_until != 0 && now > valid_until {
             continue;
         }
@@ -67,10 +77,13 @@ pub fn choose_key_with_kid(address: &str, body: &Value) -> Option<(String, Vec<u
         let Some(anchor_id) = anchor.get("anchor_id").and_then(Value::as_str) else {
             continue;
         };
-        let created_at = anchor.get("created_at").and_then(Value::as_u64).unwrap_or(0);
+        let created_at = anchor
+            .get("created_at")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         if best
             .as_ref()
-            .map_or(true, |(best_at, _, _)| created_at >= *best_at)
+            .is_none_or(|(best_at, _, _)| created_at >= *best_at)
         {
             best = Some((created_at, anchor_id.to_string(), bytes));
         }
@@ -84,9 +97,9 @@ pub fn choose_key(address: &str, body: &Value) -> Option<Vec<u8>> {
     choose_key_with_kid(address, body).map(|(_, bytes)| bytes)
 }
 
-
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use crate::mail::base64url_encode;
     use serde_json::json;

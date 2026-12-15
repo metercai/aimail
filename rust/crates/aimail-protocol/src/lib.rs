@@ -17,9 +17,9 @@
 
 pub mod anchor;
 pub mod httpsig;
-pub mod sealed;
 pub mod mail;
 pub mod recipient_keys;
+pub mod sealed;
 
 use sha2::{Digest, Sha256};
 

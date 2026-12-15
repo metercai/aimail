@@ -4,16 +4,16 @@
 #![forbid(unsafe_code)]
 
 use chacha20poly1305::{
-    XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
+    XChaCha20Poly1305, XNonce,
 };
 use sha2::{Digest, Sha256};
 
 use aimail_types::SecurityLevel;
 
 use crate::mail::{
-    AttachmentDigest, ContentProjection, DidSignature, SigningObject, base64url_decode,
-    base64url_encode, canonical_from, content_v1_hash, render_header, signing_preimage,
+    base64url_decode, base64url_encode, canonical_from, content_v1_hash, render_header,
+    signing_preimage, AttachmentDigest, ContentProjection, DidSignature, SigningObject,
 };
 
 const ALG: &str = "x25519-xchacha20poly1305";
@@ -75,7 +75,9 @@ pub fn pack_attachment_bundle(
     variants: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>, SealedError> {
     if i == 0 || name.is_empty() || variants.is_empty() {
-        return Err(SealedError::InvalidEnvelope("attachment bundle input".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment bundle input".into(),
+        ));
     }
     let mut rows = Vec::with_capacity(variants.len());
     for (to, ciphertext) in variants {
@@ -113,7 +115,9 @@ pub fn pack_attachment_bundle(
 pub fn parse_attachment_bundle(bytes: &[u8]) -> Result<SealedAttachmentBundle, SealedError> {
     let magic_len = SEALED_ATTACHMENT_MAGIC.len();
     if bytes.len() < magic_len + 4 || &bytes[..magic_len] != SEALED_ATTACHMENT_MAGIC {
-        return Err(SealedError::InvalidEnvelope("attachment bundle magic".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment bundle magic".into(),
+        ));
     }
     let header_len = u32::from_be_bytes(
         bytes[magic_len..magic_len + 4]
@@ -125,30 +129,41 @@ pub fn parse_attachment_bundle(bytes: &[u8]) -> Result<SealedAttachmentBundle, S
         .checked_add(header_len)
         .ok_or_else(|| SealedError::InvalidEnvelope("attachment header length".into()))?;
     if header_end > bytes.len() {
-        return Err(SealedError::InvalidEnvelope("attachment header truncated".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment header truncated".into(),
+        ));
     }
-    let header: SealedAttachmentBundleHeader = serde_json::from_slice(&bytes[header_start..header_end])
-        .map_err(|error| SealedError::InvalidEnvelope(error.to_string()))?;
+    let header: SealedAttachmentBundleHeader =
+        serde_json::from_slice(&bytes[header_start..header_end])
+            .map_err(|error| SealedError::InvalidEnvelope(error.to_string()))?;
     if header.v != 1 || header.i == 0 || header.name.is_empty() || header.variants.is_empty() {
-        return Err(SealedError::InvalidEnvelope("attachment bundle header".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment bundle header".into(),
+        ));
     }
     let mut variants = Vec::with_capacity(header.variants.len());
     let mut cursor = header_end;
     for row in &header.variants {
         if row.to != "*" && row.to != lower(&row.to) {
-            return Err(SealedError::InvalidEnvelope("attachment variant recipient".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "attachment variant recipient".into(),
+            ));
         }
         let end = cursor
             .checked_add(row.len as usize)
             .ok_or_else(|| SealedError::InvalidEnvelope("attachment variant length".into()))?;
         if end > bytes.len() {
-            return Err(SealedError::InvalidEnvelope("attachment payload truncated".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "attachment payload truncated".into(),
+            ));
         }
         variants.push(bytes[cursor..end].to_vec());
         cursor = end;
     }
     if cursor != bytes.len() {
-        return Err(SealedError::InvalidEnvelope("attachment payload trailing bytes".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment payload trailing bytes".into(),
+        ));
     }
     Ok(SealedAttachmentBundle { header, variants })
 }
@@ -160,10 +175,16 @@ pub fn sealed_outer_content_v1(
     envelope_bytes: &[u8],
 ) -> Result<Vec<u8>, SealedError> {
     if subject.contains(['\n', '\r']) {
-        return Err(SealedError::InvalidEnvelope("subject contains CR/LF".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "subject contains CR/LF".into(),
+        ));
     }
     let first = crate::render_content_v1_first_line(crate::ContentEncoding::SealedV1);
-    Ok(format!("{first}\n{subject}\nsha256:{}\n0\n", sha256_hex(envelope_bytes)).into_bytes())
+    Ok(format!(
+        "{first}\n{subject}\nsha256:{}\n0\n",
+        sha256_hex(envelope_bytes)
+    )
+    .into_bytes())
 }
 
 /// `sealed-v1` byte/crypto failure. The caller maps these to the protocol's `Reason` words.
@@ -199,6 +220,7 @@ impl std::error::Error for SealedError {}
 ///
 /// Spec §4.2: `x25519_sk = HKDF-SHA256(ikm=seed, salt=0^32, info="aimail-enc-v1")`.
 #[must_use]
+#[allow(clippy::expect_used)] // HKDF output length is a compile-time constant.
 pub fn x25519_secret_from_seed(seed: &[u8; 32]) -> [u8; 32] {
     let salt = [0u8; 32];
     let hkdf = hkdf::Hkdf::<Sha256>::new(Some(&salt), seed);
@@ -221,9 +243,8 @@ pub fn x25519_public_from_secret(secret: &[u8; 32]) -> [u8; 32] {
 }
 
 fn x25519_shared(secret: &[u8; 32], public: &[u8; 32]) -> Result<[u8; 32], SealedError> {
-    let shared = x25519_dalek::StaticSecret::from(*secret).diffie_hellman(
-        &x25519_dalek::PublicKey::from(*public),
-    );
+    let shared = x25519_dalek::StaticSecret::from(*secret)
+        .diffie_hellman(&x25519_dalek::PublicKey::from(*public));
     let bytes = shared.to_bytes();
     if bytes.iter().all(|byte| *byte == 0) {
         return Err(SealedError::LowOrder);
@@ -231,6 +252,7 @@ fn x25519_shared(secret: &[u8; 32], public: &[u8; 32]) -> Result<[u8; 32], Seale
     Ok(bytes)
 }
 
+#[allow(clippy::expect_used)] // HKDF output length is a compile-time constant.
 fn hkdf32(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
     let hkdf = hkdf::Hkdf::<Sha256>::new(Some(salt), ikm);
     let mut out = [0u8; 32];
@@ -332,10 +354,14 @@ impl SealedEnvelope {
             return Err(SealedError::InvalidEnvelope("version or algorithm".into()));
         }
         if self.level == SecurityLevel::Plain {
-            return Err(SealedError::InvalidEnvelope("sealed envelope cannot be plain".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "sealed envelope cannot be plain".into(),
+            ));
         }
         if self.slots.is_empty() || self.bodies.is_empty() {
-            return Err(SealedError::InvalidEnvelope("slots/bodies are empty".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "slots/bodies are empty".into(),
+            ));
         }
         for slot in &self.slots {
             if slot.to != lower(&slot.to) || slot.kid.trim().is_empty() {
@@ -356,7 +382,9 @@ impl SealedEnvelope {
                 return Err(SealedError::InvalidEnvelope("attachment".into()));
             }
             if !attachment.bundle_hash.starts_with("sha256:") {
-                return Err(SealedError::InvalidEnvelope("attachment bundle hash".into()));
+                return Err(SealedError::InvalidEnvelope(
+                    "attachment bundle hash".into(),
+                ));
             }
             for variant in &attachment.variants {
                 if variant.to != "*" && variant.to != lower(&variant.to) {
@@ -374,7 +402,8 @@ impl SealedEnvelope {
     /// Canonical UTF-8 JSON: object keys sorted bytewise, compact separators, no floats.
     pub fn canonical_json(&self) -> Result<String, SealedError> {
         self.validate()?;
-        let value = serde_json::to_value(self).map_err(|_| SealedError::InvalidEnvelope("json".into()))?;
+        let value =
+            serde_json::to_value(self).map_err(|_| SealedError::InvalidEnvelope("json".into()))?;
         serde_json::to_string(&canonical_value(value))
             .map_err(|_| SealedError::InvalidEnvelope("json".into()))
     }
@@ -448,7 +477,8 @@ pub fn wrap_slot_with(
     let epk_b64 = base64url_encode(&epk);
     let nonce_b64 = base64url_encode(nonce);
     let aad = format!("aimail-slot-v1\n{to}\n{kid}\n{epk_b64}\n{nonce_b64}");
-    let cipher = XChaCha20Poly1305::new_from_slice(&wrap_key).map_err(|_| SealedError::InvalidKey)?;
+    let cipher =
+        XChaCha20Poly1305::new_from_slice(&wrap_key).map_err(|_| SealedError::InvalidKey)?;
     let wk = cipher
         .encrypt(
             XNonce::from_slice(nonce),
@@ -493,10 +523,16 @@ pub fn unwrap_slot(
 ) -> Result<[u8; BUNDLE_LEN], SealedError> {
     let expected_to = lower(expected_to);
     if slot.to != expected_to || slot.kid != expected_kid {
-        return Err(SealedError::InvalidEnvelope("slot recipient/kid mismatch".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "slot recipient/kid mismatch".into(),
+        ));
     }
-    let epk: [u8; 32] = decode_exact(&slot.epk, 32)?.try_into().map_err(|_| SealedError::InvalidKey)?;
-    let nonce: [u8; 24] = decode_exact(&slot.n, 24)?.try_into().map_err(|_| SealedError::InvalidKey)?;
+    let epk: [u8; 32] = decode_exact(&slot.epk, 32)?
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
+    let nonce: [u8; 24] = decode_exact(&slot.n, 24)?
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
     let wk = decode_exact(&slot.wk, 80)?;
     let shared = x25519_shared(recipient_secret, &epk)?;
     let recipient_public = x25519_public_from_secret(recipient_secret);
@@ -508,7 +544,8 @@ pub fn unwrap_slot(
         "aimail-slot-v1\n{}\n{}\n{}\n{}",
         slot.to, slot.kid, slot.epk, slot.n
     );
-    let cipher = XChaCha20Poly1305::new_from_slice(&wrap_key).map_err(|_| SealedError::InvalidKey)?;
+    let cipher =
+        XChaCha20Poly1305::new_from_slice(&wrap_key).map_err(|_| SealedError::InvalidKey)?;
     let plain = cipher
         .decrypt(
             XNonce::from_slice(&nonce),
@@ -518,7 +555,9 @@ pub fn unwrap_slot(
             },
         )
         .map_err(|_| SealedError::Crypto)?;
-    plain.try_into().map_err(|_| SealedError::InvalidEnvelope("bundle length".into()))
+    plain
+        .try_into()
+        .map_err(|_| SealedError::InvalidEnvelope("bundle length".into()))
 }
 
 /// Encrypt one body inner wrapper.
@@ -531,7 +570,8 @@ pub fn encrypt_body_with(
 ) -> Result<SealedBody, SealedError> {
     let to = lower(to);
     let aad = format!("aimail-body-v1\n{}\n{to}", level.as_str());
-    let cipher = XChaCha20Poly1305::new_from_slice(body_key).map_err(|_| SealedError::InvalidKey)?;
+    let cipher =
+        XChaCha20Poly1305::new_from_slice(body_key).map_err(|_| SealedError::InvalidKey)?;
     let ct = cipher
         .encrypt(
             XNonce::from_slice(nonce),
@@ -554,10 +594,13 @@ pub fn decrypt_body(
     level: SecurityLevel,
     body: &SealedBody,
 ) -> Result<Vec<u8>, SealedError> {
-    let nonce: [u8; 24] = decode_exact(&body.n, 24)?.try_into().map_err(|_| SealedError::InvalidKey)?;
+    let nonce: [u8; 24] = decode_exact(&body.n, 24)?
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
     let ct = base64url_decode(&body.ct).ok_or(SealedError::BadEncoding)?;
     let aad = format!("aimail-body-v1\n{}\n{}", level.as_str(), body.to);
-    let cipher = XChaCha20Poly1305::new_from_slice(body_key).map_err(|_| SealedError::InvalidKey)?;
+    let cipher =
+        XChaCha20Poly1305::new_from_slice(body_key).map_err(|_| SealedError::InvalidKey)?;
     cipher
         .decrypt(
             XNonce::from_slice(&nonce),
@@ -604,7 +647,9 @@ pub fn decrypt_attachment(
     ciphertext_b64: &str,
 ) -> Result<Vec<u8>, SealedError> {
     let to = lower(to);
-    let nonce: [u8; 24] = decode_exact(nonce_b64, 24)?.try_into().map_err(|_| SealedError::InvalidKey)?;
+    let nonce: [u8; 24] = decode_exact(nonce_b64, 24)?
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
     let ct = base64url_decode(ciphertext_b64).ok_or(SealedError::BadEncoding)?;
     let key = attachment_key(att_seed, i);
     let aad = format!("aimail-att-v1\n{i}\n{name}\n{to}");
@@ -719,7 +764,9 @@ pub fn build_envelope_with_entropy(
     entropy: Option<&SealEntropy>,
 ) -> Result<BuiltSealedEnvelope, SealedError> {
     if !level.is_sealed() {
-        return Err(SealedError::InvalidEnvelope("plain is not a sealed envelope".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "plain is not a sealed envelope".into(),
+        ));
     }
     if recipients.is_empty() || recipients.len() > 1024 {
         return Err(SealedError::InvalidEnvelope("recipient count".into()));
@@ -730,7 +777,10 @@ pub fn build_envelope_with_entropy(
         if address.is_empty() || recipient.kid.is_empty() {
             return Err(SealedError::InvalidEnvelope("recipient address/kid".into()));
         }
-        if normalized.iter().any(|existing| existing.address == address) {
+        if normalized
+            .iter()
+            .any(|existing| existing.address == address)
+        {
             return Err(SealedError::InvalidEnvelope("duplicate recipient".into()));
         }
         normalized.push(SealRecipient {
@@ -742,7 +792,11 @@ pub fn build_envelope_with_entropy(
 
     if let Some(entropy) = entropy {
         let n = normalized.len();
-        let bodies_expected = if level == SecurityLevel::Restricted { 1 } else { n };
+        let bodies_expected = if level == SecurityLevel::Restricted {
+            1
+        } else {
+            n
+        };
         let seeds_expected = if level == SecurityLevel::Secret { n } else { 1 };
         if entropy.body_keys.len() != bodies_expected
             || entropy.att_seeds.len() != seeds_expected
@@ -759,7 +813,9 @@ pub fn build_envelope_with_entropy(
             .iter()
             .any(|nonces| nonces.len() != variants)
         {
-            return Err(SealedError::InvalidEnvelope("entropy attachment nonces".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "entropy attachment nonces".into(),
+            ));
         }
     }
 
@@ -798,7 +854,11 @@ pub fn build_envelope_with_entropy(
                 &pick24(
                     entropy,
                     |entropy| &entropy.body_nonces,
-                    if level == SecurityLevel::Restricted { 0 } else { index },
+                    if level == SecurityLevel::Restricted {
+                        0
+                    } else {
+                        index
+                    },
                 )?,
                 inner_wrapper,
             )?;
@@ -816,7 +876,9 @@ pub fn build_envelope_with_entropy(
         let att_seed = if level == SecurityLevel::Secret {
             att_seeds[index].clone()?
         } else {
-            shared_att_seed.expect("shared seed set")
+            shared_att_seed.ok_or_else(|| {
+                SealedError::InvalidEnvelope("shared attachment seed missing".into())
+            })?
         };
         let bundle: [u8; BUNDLE_LEN] = [body_key.as_slice(), att_seed.as_slice()]
             .concat()
@@ -848,7 +910,9 @@ pub fn build_envelope_with_entropy(
                         .get(index)
                         .and_then(|nonces| nonces.get(recipient_index))
                         .copied()
-                        .ok_or_else(|| SealedError::InvalidEnvelope("entropy attachment nonces".into()))?,
+                        .ok_or_else(|| {
+                            SealedError::InvalidEnvelope("entropy attachment nonces".into())
+                        })?,
                     None => random_bytes::<24>()?,
                 };
                 let (ct_b64, ct_hash) = encrypt_attachment_with(
@@ -868,14 +932,18 @@ pub fn build_envelope_with_entropy(
                 });
             }
         } else {
-            let att_seed = shared_att_seed.expect("shared att seed set");
+            let att_seed = shared_att_seed.ok_or_else(|| {
+                SealedError::InvalidEnvelope("shared attachment seed missing".into())
+            })?;
             let nonce = match entropy {
                 Some(entropy) => entropy
                     .attachment_nonces
                     .get(index)
                     .and_then(|nonces| nonces.first())
                     .copied()
-                    .ok_or_else(|| SealedError::InvalidEnvelope("entropy attachment nonces".into()))?,
+                    .ok_or_else(|| {
+                        SealedError::InvalidEnvelope("entropy attachment nonces".into())
+                    })?,
                 None => random_bytes::<24>()?,
             };
             let (ct_b64, ct_hash) = encrypt_attachment_with(
@@ -945,7 +1013,7 @@ pub struct SealRequest<'a> {
     /// Attachments.
     pub attachments: &'a [SealAttachmentInput],
     /// Ed25519 signer for the seven-line object (inner and outer); errors abort the seal.
-    pub sign: &'a dyn Fn(&[u8]) -> Result<Vec<u8>, String>,
+    pub sign: SealSigner<'a>,
 }
 
 /// A fully signed sealed message (outer signature header + envelope bytes).
@@ -984,6 +1052,9 @@ struct DecodedInnerWrapper {
     inner_sig: String,
 }
 
+type SealSigner<'a> = &'a dyn Fn(&[u8]) -> Result<Vec<u8>, String>;
+
+#[allow(clippy::too_many_arguments)] // The signature fields are the seven-line object's fields.
 fn sign_header(
     did: &str,
     from: &str,
@@ -991,7 +1062,7 @@ fn sign_header(
     vc: &str,
     bh: &str,
     rh: &str,
-    sign: &dyn Fn(&[u8]) -> Result<Vec<u8>, String>,
+    sign: SealSigner<'_>,
     extra: std::collections::BTreeMap<String, String>,
 ) -> Result<String, SealedError> {
     let object = SigningObject {
@@ -1002,7 +1073,8 @@ fn sign_header(
         bh,
         rh,
     };
-    let preimage = signing_preimage(&object).map_err(|_| SealedError::InvalidEnvelope("signing preimage".into()))?;
+    let preimage = signing_preimage(&object)
+        .map_err(|_| SealedError::InvalidEnvelope("signing preimage".into()))?;
     let signature = sign(&preimage).map_err(|_| SealedError::Crypto)?;
     let s = base64url_encode(&signature);
     let header = DidSignature {
@@ -1034,14 +1106,24 @@ pub fn seal_message_with_entropy(
     let from = canonical_from(request.from)
         .map_err(|_| SealedError::InvalidEnvelope("bad From".into()))?;
     let mut recipients: Vec<SealRecipient> = Vec::new();
-    for recipient in request.to.iter().chain(request.cc.iter()).chain(std::iter::once(request.sender)) {
+    for recipient in request
+        .to
+        .iter()
+        .chain(request.cc.iter())
+        .chain(std::iter::once(request.sender))
+    {
         let address = lower(&recipient.address);
         if address.is_empty() || recipient.kid.is_empty() {
             return Err(SealedError::InvalidEnvelope("recipient address/kid".into()));
         }
-        if let Some(existing) = recipients.iter().find(|existing| existing.address == address) {
+        if let Some(existing) = recipients
+            .iter()
+            .find(|existing| existing.address == address)
+        {
             if existing.kid != recipient.kid || existing.public_key != recipient.public_key {
-                return Err(SealedError::InvalidEnvelope("conflicting recipient key".into()));
+                return Err(SealedError::InvalidEnvelope(
+                    "conflicting recipient key".into(),
+                ));
             }
         } else {
             recipients.push(SealRecipient {
@@ -1052,8 +1134,14 @@ pub fn seal_message_with_entropy(
         }
     }
     let rh = crate::recipient_hash(
-        request.to.iter().map(|recipient| recipient.address.as_str()),
-        request.cc.iter().map(|recipient| recipient.address.as_str()),
+        request
+            .to
+            .iter()
+            .map(|recipient| recipient.address.as_str()),
+        request
+            .cc
+            .iter()
+            .map(|recipient| recipient.address.as_str()),
     );
     let digests: Vec<AttachmentDigest> = request
         .attachments
@@ -1180,22 +1268,28 @@ fn verify_sealed_signature(
     };
     let preimage = signing_preimage(&object)
         .map_err(|_| SealedError::InvalidEnvelope("signing preimage".into()))?;
-    let public = did_sdk::crypto::decode_did_key_pubkey(&header.did)
-        .map_err(|_| SealedError::InvalidKey)?;
+    let public =
+        did_sdk::crypto::decode_did_key_pubkey(&header.did).map_err(|_| SealedError::InvalidKey)?;
     let signature = header
         .signature_bytes()
         .map_err(|_| SealedError::BadEncoding)?;
-    Ok(did_sdk::crypto::ed25519::verify(&public, &preimage, &signature))
+    Ok(did_sdk::crypto::ed25519::verify(
+        &public, &preimage, &signature,
+    ))
 }
 
 /// Verify the outer signature and decrypt/open the recipient's body and attachments.
-pub fn open_sealed_message(request: &OpenSealedRequest<'_>) -> Result<OpenedSealedMessage, SealedError> {
+pub fn open_sealed_message(
+    request: &OpenSealedRequest<'_>,
+) -> Result<OpenedSealedMessage, SealedError> {
     let envelope = SealedEnvelope::parse(request.envelope_bytes)?;
     if !envelope.level.is_sealed() {
         return Err(SealedError::InvalidEnvelope("not a sealed level".into()));
     }
     if request.bundles.len() != envelope.attachments.len() {
-        return Err(SealedError::InvalidEnvelope("attachment bundle count".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "attachment bundle count".into(),
+        ));
     }
     let recipient = lower(request.recipient);
     let from = canonical_from(request.from)
@@ -1221,9 +1315,18 @@ pub fn open_sealed_message(request: &OpenSealedRequest<'_>) -> Result<OpenedSeal
         .iter()
         .find(|slot| slot.to == recipient && slot.kid == request.recipient_kid)
         .ok_or_else(|| SealedError::InvalidEnvelope("no matching slot".into()))?;
-    let bundle = unwrap_slot(slot, request.recipient_secret, &recipient, request.recipient_kid)?;
-    let body_key: [u8; 32] = bundle[..32].try_into().map_err(|_| SealedError::InvalidKey)?;
-    let att_seed: [u8; 32] = bundle[32..].try_into().map_err(|_| SealedError::InvalidKey)?;
+    let bundle = unwrap_slot(
+        slot,
+        request.recipient_secret,
+        &recipient,
+        request.recipient_kid,
+    )?;
+    let body_key: [u8; 32] = bundle[..32]
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
+    let att_seed: [u8; 32] = bundle[32..]
+        .try_into()
+        .map_err(|_| SealedError::InvalidKey)?;
     let body_target = if envelope.level == SecurityLevel::Restricted {
         "*"
     } else {
@@ -1243,18 +1346,24 @@ pub fn open_sealed_message(request: &OpenSealedRequest<'_>) -> Result<OpenedSeal
     let inner_header = crate::mail::parse_header(&inner.inner_sig)
         .map_err(|_| SealedError::InvalidEnvelope("inner signature header".into()))?;
     if inner_header.extra.contains_key("enc") {
-        return Err(SealedError::InvalidEnvelope("inner header must not carry enc".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "inner header must not carry enc".into(),
+        ));
     }
     let mut attachments = Vec::with_capacity(envelope.attachments.len());
     let mut digests = Vec::with_capacity(envelope.attachments.len());
     for (index, attachment) in envelope.attachments.iter().enumerate() {
         let bundle_bytes = &request.bundles[index];
         if attachment.bundle_hash != format!("sha256:{}", sha256_hex(bundle_bytes)) {
-            return Err(SealedError::InvalidEnvelope("attachment bundle hash".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "attachment bundle hash".into(),
+            ));
         }
         let parsed = parse_attachment_bundle(bundle_bytes)?;
         if parsed.header.i != attachment.i || parsed.header.name != attachment.name {
-            return Err(SealedError::InvalidEnvelope("attachment bundle header".into()));
+            return Err(SealedError::InvalidEnvelope(
+                "attachment bundle header".into(),
+            ));
         }
         let target = if envelope.level == SecurityLevel::Secret {
             recipient.as_str()
@@ -1298,7 +1407,9 @@ pub fn open_sealed_message(request: &OpenSealedRequest<'_>) -> Result<OpenedSeal
         || inner_header.vc != outer.vc
         || inner_header.rh != outer.rh
     {
-        return Err(SealedError::InvalidEnvelope("inner/outer header mismatch".into()));
+        return Err(SealedError::InvalidEnvelope(
+            "inner/outer header mismatch".into(),
+        ));
     }
     if !verify_sealed_signature(&inner_header, &from, &inner_header.bh, &inner_header.rh)? {
         return Err(SealedError::Crypto);
@@ -1318,6 +1429,7 @@ pub fn open_sealed_message(request: &OpenSealedRequest<'_>) -> Result<OpenedSeal
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]
@@ -1326,7 +1438,10 @@ mod tests {
         let secret = x25519_secret_from_seed(&seed);
         assert_eq!(secret, x25519_secret_from_seed(&seed));
         assert_ne!(secret, seed, "the stored seed is not the X25519 scalar");
-        assert_eq!(x25519_secret_from_seed(&seed), x25519_secret_from_seed(&seed));
+        assert_eq!(
+            x25519_secret_from_seed(&seed),
+            x25519_secret_from_seed(&seed)
+        );
     }
 
     #[test]
@@ -1380,8 +1495,15 @@ mod tests {
         .unwrap();
         assert!(hash.starts_with("sha256:"));
         assert_eq!(
-            decrypt_attachment(&[4u8; 32], 1, "q3.pdf", "alice@example.com", &body_nonce(), &ct)
-                .unwrap(),
+            decrypt_attachment(
+                &[4u8; 32],
+                1,
+                "q3.pdf",
+                "alice@example.com",
+                &body_nonce(),
+                &ct
+            )
+            .unwrap(),
             b"attachment bytes"
         );
     }
@@ -1412,7 +1534,12 @@ mod tests {
         };
         let text = envelope.canonical_json().unwrap();
         let keys = [
-            "\"alg\"", "\"attachments\"", "\"bodies\"", "\"level\"", "\"slots\"", "\"v\"",
+            "\"alg\"",
+            "\"attachments\"",
+            "\"bodies\"",
+            "\"level\"",
+            "\"slots\"",
+            "\"v\"",
         ];
         let mut previous = 0usize;
         for key in keys {
@@ -1434,7 +1561,10 @@ mod tests {
         let bundle = pack_attachment_bundle(
             1,
             "q3.pdf",
-            &[("*".to_string(), a.clone()), ("alice@example.com".to_string(), b.clone())],
+            &[
+                ("*".to_string(), a.clone()),
+                ("alice@example.com".to_string(), b.clone()),
+            ],
         )
         .unwrap();
         assert!(bundle.starts_with(SEALED_ATTACHMENT_MAGIC));
@@ -1457,11 +1587,11 @@ mod tests {
         assert!(text.ends_with("\n0\n"));
         assert!(text.contains(&format!("sha256:{}", sha256_hex(envelope))));
     }
-
 }
 
 #[cfg(test)]
 mod level_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     fn recipient(seed_byte: u8, address: &str) -> (SealRecipient, [u8; 32]) {
@@ -1516,10 +1646,7 @@ mod level_tests {
                     .envelope
                     .bodies
                     .iter()
-                    .find(|body| {
-                        body.to == "*"
-                            || body.to == recipient.address
-                    })
+                    .find(|body| body.to == "*" || body.to == recipient.address)
                     .filter(|body| body.to == "*" || level != SecurityLevel::Restricted)
                     .unwrap();
                 assert_eq!(decrypt_body(&body_key, level, body).unwrap(), inner);
@@ -1562,6 +1689,7 @@ mod level_tests {
 
 #[cfg(test)]
 mod signed_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use crate::mail::parse_header;
     use did_sdk::crypto::ed25519::{public_key_from_seed, sign_with_seed, verify};
@@ -1603,8 +1731,8 @@ mod signed_tests {
                 did: &did,
                 vc: "chain:anchor-3",
                 t: 1_700_000_000,
-                to: &[alice.clone()],
-                cc: &[bob.clone()],
+                to: std::slice::from_ref(&alice),
+                cc: std::slice::from_ref(&bob),
                 sender: &carol,
                 subject: "sealed test",
                 body: "hello",
@@ -1641,7 +1769,11 @@ mod signed_tests {
                 .unwrap();
             let bundle = unwrap_slot(slot, &alice_secret, "alice@example.com", &slot.kid).unwrap();
             let body_key: [u8; 32] = bundle[..32].try_into().unwrap();
-            let target = if level == SecurityLevel::Restricted { "*" } else { "alice@example.com" };
+            let target = if level == SecurityLevel::Restricted {
+                "*"
+            } else {
+                "alice@example.com"
+            };
             let body = message
                 .envelope
                 .bodies

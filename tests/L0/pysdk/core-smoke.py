@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -44,6 +46,15 @@ def find_extension() -> Path:
 
 def main() -> int:
     path = find_extension()
+    # CPython's source-file importer only recognizes the platform extension suffix. macOS cargo
+    # names the cdylib `lib_core.dylib`, so copy it to a `.so` temporary name before loading. The
+    # real package/wheel path (and Linux CI) uses the extension suffix directly.
+    temp_dir = None
+    if path.suffix == ".dylib":
+        temp_dir = tempfile.mkdtemp(prefix="aimail-core-smoke-")
+        copied = Path(temp_dir) / "lib_core.so"
+        shutil.copyfile(path, copied)
+        path = copied
     spec = importlib.util.spec_from_file_location("_core", path)
     if spec is None or spec.loader is None:
         fail(f"cannot build an import spec for {path}")
@@ -131,6 +142,8 @@ def main() -> int:
     print("  ✓ PullService: scripted poll → deliver → feed → ack, five calls, no transport in Python")
 
     print("[L0] core smoke: ok")
+    if temp_dir is not None:
+        shutil.rmtree(temp_dir, ignore_errors=True)
     return 0
 
 

@@ -83,7 +83,9 @@ pub struct SharedRequestSigner(pub std::sync::Arc<dyn RequestSigner>);
 
 impl std::fmt::Debug for SharedRequestSigner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("SharedRequestSigner").field(&self.0.did()).finish()
+        f.debug_tuple("SharedRequestSigner")
+            .field(&self.0.did())
+            .finish()
     }
 }
 
@@ -1668,10 +1670,9 @@ impl<L: Link> PullService<L> {
         let Some(home) = self.config.home.as_deref() else {
             return;
         };
-        let leaf = home
-            .join("systems")
-            .join(&self.config.system_id)
-            .join(aimail_store::binding::BindingFile::dir_name(&self.config.identity));
+        let leaf = home.join("systems").join(&self.config.system_id).join(
+            aimail_store::binding::BindingFile::dir_name(&self.config.identity),
+        );
         let path = leaf.join("did").join("api_access.json");
         let mut document: Value = std::fs::read_to_string(&path)
             .ok()
@@ -1921,7 +1922,13 @@ pub fn signed_headers_for(
                 .map(|value| std::path::PathBuf::from(value).join(".aimail"))
         });
     signed_headers_for_home(
-        base_url, identity, anchor, home.as_deref(), method, path, body,
+        base_url,
+        identity,
+        anchor,
+        home.as_deref(),
+        method,
+        path,
+        body,
     )
 }
 
@@ -2433,7 +2440,10 @@ fn install_binding_request_signer(config: &mut ServiceConfig) {
         return;
     }
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
-    let Ok(Some(key)) = keystore.store().primary(aimail_types::KeyPurpose::ApiAccess) else {
+    let Ok(Some(key)) = keystore
+        .store()
+        .primary(aimail_types::KeyPurpose::ApiAccess)
+    else {
         return;
     };
     let Ok(did) = keystore.key_did(&key) else {
@@ -2442,12 +2452,9 @@ fn install_binding_request_signer(config: &mut ServiceConfig) {
     if did != did_api {
         return;
     }
-    if let Ok(signer) = aimail_store::AimailDid::for_address(
-        &leaf,
-        &did,
-        &key,
-        Some("api-access".to_string()),
-    ) {
+    if let Ok(signer) =
+        aimail_store::AimailDid::for_address(&leaf, &did, &key, Some("api-access".to_string()))
+    {
         config.request_signer = Some(SharedRequestSigner(std::sync::Arc::new(signer)));
     }
 }
@@ -4055,10 +4062,9 @@ mod scenarios {
         // Per-address / system-scope pull was retired on the gateway (410) and is now absent here as
         // well: there is no fallback path, so a binding without an AgentSystemId cannot be aimed at a
         // surface that no longer exists — the SDKs refuse such a binding and say "re-activate".
-        let config = config_from_json(
-            &serde_json::json!({ "base_url": "http://gw.test" }).to_string(),
-        )
-        .expect("config");
+        let config =
+            config_from_json(&serde_json::json!({ "base_url": "http://gw.test" }).to_string())
+                .expect("config");
         assert_eq!(config.pending_path(), AGENT_SYSTEM_PENDING_PATH);
         assert_eq!(config.ack_path(), AGENT_SYSTEM_ACK_PATH);
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
@@ -4108,7 +4114,10 @@ mod scenarios {
                 .map(|(_, value)| value.clone())
         };
         assert_eq!(get("X-Aimail-Did").as_deref(), Some(did.as_str()));
-        assert_eq!(get("X-Aimail-Address").as_deref(), Some("alice@example.com"));
+        assert_eq!(
+            get("X-Aimail-Address").as_deref(),
+            Some("alice@example.com")
+        );
         assert!(!headers.iter().any(|(key, _)| key == "X-Api-Signature"));
         let nonce = get("X-Aimail-Nonce").unwrap();
         let signature = get("X-Aimail-Signature").unwrap();
@@ -4142,10 +4151,14 @@ mod scenarios {
         let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
-        let key = keystore.generate(aimail_types::KeyPurpose::ApiAccess).unwrap();
+        let key = keystore
+            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .unwrap();
         let did = keystore.key_did(&key).unwrap();
         let doc = aimail_store::binding::BindingDoc::parse(
-            serde_json::json!({"email": email, "did_api": did}).to_string().as_bytes(),
+            serde_json::json!({"email": email, "did_api": did})
+                .to_string()
+                .as_bytes(),
         )
         .unwrap();
         aimail_store::binding::BindingFile::at(&home)
@@ -4160,7 +4173,10 @@ mod scenarios {
             .to_string(),
         )
         .unwrap();
-        assert!(config.request_signer.is_some(), "api-access signer was not installed");
+        assert!(
+            config.request_signer.is_some(),
+            "api-access signer was not installed"
+        );
         let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
         assert!(headers.iter().any(|(name, _)| name == "X-Aimail-Did"));
         assert!(!headers.iter().any(|(name, _)| name == "X-Api-Signature"));
@@ -4183,10 +4199,14 @@ mod scenarios {
         let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
-        let key = keystore.generate(aimail_types::KeyPurpose::ApiAccess).unwrap();
+        let key = keystore
+            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .unwrap();
         let did = keystore.key_did(&key).unwrap();
         let doc = aimail_store::binding::BindingDoc::parse(
-            serde_json::json!({"email": email, "did_api": did}).to_string().as_bytes(),
+            serde_json::json!({"email": email, "did_api": did})
+                .to_string()
+                .as_bytes(),
         )
         .unwrap();
         aimail_store::binding::BindingFile::at(&home)

@@ -93,6 +93,7 @@ pub fn verify_signature(parts: &HttpSigParts<'_>, signature_b64url: &str) -> boo
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     fn parts<'a>(method: &'a str, path: &'a str, nonce: &'a str, did: &'a str) -> HttpSigParts<'a> {

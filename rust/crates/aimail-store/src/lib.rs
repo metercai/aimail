@@ -20,8 +20,8 @@ pub mod keystore;
 mod keyvault;
 
 pub use keystore::FileKeystore;
-pub use keyvault::AimailKeyVault;
 pub use keyvault::AimailDid;
+pub use keyvault::AimailKeyVault;
 pub mod attachments;
 pub mod binding;
 pub mod board;

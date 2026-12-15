@@ -920,7 +920,10 @@ mod tests {
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                let _ = std::fs::write(path, serde_json::to_vec_pretty(document).unwrap_or_default());
+                let _ = std::fs::write(
+                    path,
+                    serde_json::to_vec_pretty(document).unwrap_or_default(),
+                );
             }
             self.reply.clone()
         }
@@ -1076,8 +1079,8 @@ mod tests {
             aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
         )
         .expect("archive");
-        let binding_path = aimail_store::binding::BindingFile::at(&space.home)
-            .path_for("system-2", ADDR);
+        let binding_path =
+            aimail_store::binding::BindingFile::at(&space.home).path_for("system-2", ADDR);
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
@@ -1135,8 +1138,8 @@ mod tests {
     #[test]
     fn an_activation_persists_the_binding_the_connection_file_and_the_pointer() {
         let space = env("activate");
-        let binding_path = aimail_store::binding::BindingFile::at(&space.home)
-            .path_for("system-9", ADDR);
+        let binding_path =
+            aimail_store::binding::BindingFile::at(&space.home).path_for("system-9", ADDR);
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",

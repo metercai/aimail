@@ -17,7 +17,7 @@ use aimail_protocol::mail::{
     body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
     ContentProjection, DidSignature, SigningObject, MAX_BODY_SIGNED,
 };
-use aimail_transport::{EntryClaim, IntegrityClaim, parse_entry_results};
+use aimail_transport::{parse_entry_results, EntryClaim, IntegrityClaim};
 use aimail_types::{AnchorRecord, Reason, Verdict};
 
 /// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
@@ -135,8 +135,7 @@ pub fn verify(
             let gateway_address_verified = results.address == EntryClaim::Verified;
             outcome.facts.gateway_address = Some(results.address);
             outcome.facts.gateway_integrity = Some(results.integrity);
-            outcome.facts.address_conflict =
-                local_address_verified != gateway_address_verified;
+            outcome.facts.address_conflict = local_address_verified != gateway_address_verified;
         }
     }
     outcome

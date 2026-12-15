@@ -208,6 +208,7 @@ pub fn decide(state: SlotState, event: SlotEvent) -> (Decision, SlotState) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     fn st(transport: Transport, holding: bool) -> SlotState {

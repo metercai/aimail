@@ -14,12 +14,12 @@
 | AIMail Rust（native exclusions） | 489 passed |
 | PyO3 unit tests | 2 passed |
 | aimail-gateway `cargo test --locked --all-features` | 479 passed（含 V4、SMTP receiver trusted） |
-| Python L0 | 299 passed；4 个 `test_wheel_layout` 因缺 `maturin` 无法构建 wheel |
-| TypeScript | 60 files / 390 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS |
+| Python L0 | 303 passed（安装 `maturin` 后 wheel-layout 通过） |
+| TypeScript | 根 `pnpm test` 61 files / 393 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS |
 | vectors / freeze / gen | 307 cases PASS / freeze PASS / gen check PASS |
 | L0 contract gates | boundary/carrier/legacy/zero-bridge/file-ownership/contract-source PASS |
 
-L0 的 wheel-layout 结果需在安装 `maturin` 后重跑；当前为环境错误，不是断言通过。
+L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run.sh` 全量 PASS。
 
 ## 2. L2（宿主矩阵）
 
@@ -35,7 +35,7 @@ L0 的 wheel-layout 结果需在安装 `maturin` 后重跑；当前为环境错�
 
 | 层/宿主 | 阶段 | 当前状态 | 阻塞/前置 |
 |---|---|---|---|
-| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 需 Docker 宿主镜像、LLM API key、M3 发布 gateway/SDK；L2 harness 绑定探针仍用旧 api_key |
+| L2 dsh / pi / openclaw | quick s1–s4 + neg | **NOT RUN (M3)** | 目标：owner 指定远程主机 192.168.9.241；需访问凭据、M3 发布 gateway/SDK；L2 harness 绑定探针仍用旧 api_key |
 | L2 hermes / deerflow | quick s1–s4 + neg | **NOT RUN (M3)** | 同上 |
 | L2 four hosts | full（含 s9/C15） | **NOT RUN (M3)** | 同上 |
 | L2 openclaw | full 单跑/串行 | **NOT RUN (M3)** | 同上 |
@@ -76,8 +76,9 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 | macos-arm64 / pi | **NOT RUN** | 同上 |
 | windows-amd64 / pi | **NOT RUN** | 同上 |
 
-L3 的 M3 证据目录尚未生成。当前环境没有 Docker、dsh/pi 宿主运行器、GitHub 凭据、LLM API key
-或已发布的 M3 gateway/SDK；无法执行 L3。L3 的“未运行”不是 GAP/PASS 的替代，不进入发布通过计数。
+L3 的 M3 证据目录尚未生成。目标环境为 GitHub runners（owner 指定，2026-12-15）；当前仓库
+尚无已发布的 M3 gateway/SDK（发布工作流会创建 tag 并运行 post-release L3），且本机未安装
+`gh`；因此目前无法执行 L3。L3 的“未运行”不是 GAP/PASS 的替代，不进入发布通过计数。
 
 ## 4. 发布判定
 

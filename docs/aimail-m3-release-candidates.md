@@ -12,7 +12,7 @@ The local `-rc.1` tags are evaluation tags only. Several candidate heads have mo
 | chain-sdk | 0.2.0 | `7c5736e` | `v0.2.0-rc.1` | `v0.2.0` |
 | chain-owner | 0.2.0 | `aed61cb` | `v0.2.0-rc.1` | `v0.2.0` |
 | aimail-gateway | 1.2.0 | `38b52f4` | `v1.2.0-rc.1` (older `85de2fa`) | `v1.2.0` |
-| AIMail SDK | Python 0.5.0 / npm 0.7.0 (M3 candidate 0.6.0 / 0.8.0) | `e5641543` plus release docs | none for M3 | final SDK tag pending version review |
+| AIMail SDK | Python 0.6.0 / npm 0.8.0 | version-bump commit after `e5641543` | none for M3 | final SDK tag at publish |
 
 Dependency line: did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0; gateway is 1.2.0.
 Development manifests currently use sibling `path` dependencies for did-sdk, chain-sdk and
@@ -31,18 +31,19 @@ and re-run the full verification.
 
 ## Open release blockers
 
-1. L2 five-host quick/full + PI-Desktop and the M3 L2 additions are not run. The current environment
-   has no Docker host images, LLM API key, or published M3 gateway/SDK; existing L2/L3 harness paths
-   still contain old binding `api_key` probes and must be migrated/rerun once artifacts are published.
-2. L3 M3 minimal matrix is not run; requires published M3 gateway/SDK and verifier runners.
+1. L2 five-host quick/full + PI-Desktop and the M3 L2 additions are not run. Target environment is the
+   owner-designated remote host 192.168.9.241; current access and harness migration are still pending.
+   Existing L2/L3 harness paths still contain old binding `api_key` probes and must be migrated/rerun
+   once artifacts are published.
+2. L3 M3 minimal matrix is not run; target environment is GitHub runners (owner, 2026-12-15).
 3. Final release dependency pins, gateway four-platform assets, and `tests/env/pins.env` are not
    produced. `pins.env` still points at the previous published gateway.
-4. AIMail SDK final version/tag decision is pending (candidate Python 0.6.0 / npm 0.8.0).
-5. Management-plane system/platform/agent_admin API-key HMAC remains, while agent activation,
-   binding, send and pull are DID-only. Owner must confirm this scope interpretation or require a
-   separate management-auth change.
+4. AIMail SDK final tag is created by the release publish workflow after the release gate; version is fixed as Python 0.6.0 / npm 0.8.0.
+5. Management-plane system/platform/agent_admin API-key HMAC remains as an independent management
+   authentication surface; owner confirmed this on 2026-12-15. Agent activation, binding, send and
+   pull are DID-only.
 6. M3.0a and M3.8 sign-off are not signed. See [sign-off record](aimail-m3-signoff.md).
-7. `test_wheel_layout` needs a `maturin`-capable environment for the full L0 result.
+
 
 ## Release steps (after blockers close)
 

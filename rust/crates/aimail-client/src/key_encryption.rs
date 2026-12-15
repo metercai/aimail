@@ -47,15 +47,21 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
         return json!({"success": false, "error": "binding has no mail-signing DID", "code": "did_unavailable"});
     };
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
-    let Some(mail_key) = keystore.store().primary(KeyPurpose::MailSigning).ok().flatten() else {
+    let Some(mail_key) = keystore
+        .store()
+        .primary(KeyPurpose::MailSigning)
+        .ok()
+        .flatten()
+    else {
         return json!({"success": false, "error": "mail-signing key missing", "code": "did_unavailable"});
     };
-    let mail_signer = match AimailDid::for_address(&leaf, &mail_did, &mail_key, Some("mail-signing".into())) {
-        Ok(signer) => signer,
-        Err(error) => {
-            return json!({"success": false, "error": error.detail, "code": "did_unavailable"});
-        }
-    };
+    let mail_signer =
+        match AimailDid::for_address(&leaf, &mail_did, &mail_key, Some("mail-signing".into())) {
+            Ok(signer) => signer,
+            Err(error) => {
+                return json!({"success": false, "error": error.detail, "code": "did_unavailable"});
+            }
+        };
     let new_key = match keystore.generate(KeyPurpose::KeyEncryption) {
         Ok(key) => key,
         Err(error) => {
@@ -74,7 +80,10 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or_default();
     let preimage = match aimail_protocol::anchor::key_encryption_publish_preimage(
-        &email, &enc_pub_b64, ts, &mail_did,
+        &email,
+        &enc_pub_b64,
+        ts,
+        &mail_did,
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -114,7 +123,8 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
         body.as_bytes(),
     );
     let reply = aimail_transport::blocking::request(
-        aimail_transport::http::HttpConfig::new(binding.gateway_url.clone()).with_timeout_ms(30_000),
+        aimail_transport::http::HttpConfig::new(binding.gateway_url.clone())
+            .with_timeout_ms(30_000),
         "POST",
         "/api/v1/did/key-encryption",
         Some(body.as_bytes()),
@@ -139,10 +149,9 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
         .and_then(serde_json::Value::as_object_mut);
     let mut keys = map.cloned().unwrap_or_default();
     keys.insert(anchor_id.to_string(), Value::String(new_key.0.clone()));
-    binding.extra.insert(
-        "key_encryption_keys".to_string(),
-        Value::Object(keys),
-    );
+    binding
+        .extra
+        .insert("key_encryption_keys".to_string(), Value::Object(keys));
     if let Err(error) = store.write_binding(&binding) {
         return json!({"success": false, "error": error.to_string(), "code": "binding_write_failed", "anchor_id": anchor_id});
     }
@@ -156,7 +165,7 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
     use aimail_store::keystore::FileKeystore;
@@ -230,7 +239,10 @@ mod tests {
                         let headers = String::from_utf8_lossy(&request[..end]).to_string();
                         let length = headers
                             .lines()
-                            .find_map(|line| line.strip_prefix("content-length:").or_else(|| line.strip_prefix("Content-Length:")))
+                            .find_map(|line| {
+                                line.strip_prefix("content-length:")
+                                    .or_else(|| line.strip_prefix("Content-Length:"))
+                            })
                             .and_then(|value| value.trim().parse::<usize>().ok())
                             .unwrap_or(0);
                         expected = Some(end + 4 + length);
@@ -240,7 +252,10 @@ mod tests {
                     break;
                 }
             }
-            let end = request.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+            let end = request
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .unwrap();
             let body = String::from_utf8_lossy(&request[end + 4..]).to_string();
             let response = r#"{"anchor_id":"anchor-new"}"#;
             write!(
@@ -260,11 +275,19 @@ mod tests {
         assert!(body.contains("\"old_anchor_id\":\"anchor-old\""), "{body}");
         let binding = Store::at(&leaf).read_binding().unwrap().unwrap();
         assert_eq!(binding.key_encryption_ref.as_deref(), Some("anchor-new"));
-        let mappings = binding.extra.get("key_encryption_keys").unwrap().as_object().unwrap();
+        let mappings = binding
+            .extra
+            .get("key_encryption_keys")
+            .unwrap()
+            .as_object()
+            .unwrap();
         assert!(mappings.contains_key("anchor-old"));
         assert!(mappings.contains_key("anchor-new"));
         assert_eq!(mappings["anchor-old"], old_key.0);
-        assert!(ks.public(&old_key).is_ok(), "old key must remain for old mail");
+        assert!(
+            ks.public(&old_key).is_ok(),
+            "old key must remain for old mail"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 }
@@ -288,7 +311,11 @@ pub fn revoke_key_encryption(home: &std::path::Path, email: &str) -> Value {
             return json!({"success": false, "error": error.to_string(), "code": "binding_unreadable"});
         }
     };
-    let Some(anchor_id) = binding.key_encryption_ref.clone().filter(|value| !value.is_empty()) else {
+    let Some(anchor_id) = binding
+        .key_encryption_ref
+        .clone()
+        .filter(|value| !value.is_empty())
+    else {
         return json!({"success": false, "error": "binding has no KeyEncryption anchor", "code": "key_encryption_unavailable"});
     };
     let body = json!({"anchor_id": anchor_id}).to_string();
@@ -302,7 +329,8 @@ pub fn revoke_key_encryption(home: &std::path::Path, email: &str) -> Value {
         body.as_bytes(),
     );
     let reply = aimail_transport::blocking::request(
-        aimail_transport::http::HttpConfig::new(binding.gateway_url.clone()).with_timeout_ms(30_000),
+        aimail_transport::http::HttpConfig::new(binding.gateway_url.clone())
+            .with_timeout_ms(30_000),
         "POST",
         "/api/v1/did/key-encryption/revoke",
         Some(body.as_bytes()),
@@ -325,6 +353,7 @@ pub fn revoke_key_encryption(home: &std::path::Path, email: &str) -> Value {
 
 #[cfg(test)]
 mod revoke_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use aimail_store::keystore::FileKeystore;
     use std::io::{Read, Write};

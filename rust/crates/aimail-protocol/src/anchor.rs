@@ -134,8 +134,8 @@ pub fn verify_attested_anchor(
     }
     let public = did_sdk::crypto::decode_did_key_pubkey(&proof.signer)
         .map_err(|_| AttestationError::BadSignature)?;
-    let signature = hex::decode(proof.signature.trim())
-        .map_err(|_| AttestationError::BadSignature)?;
+    let signature =
+        hex::decode(proof.signature.trim()).map_err(|_| AttestationError::BadSignature)?;
     if signature.len() != 64 {
         return Err(AttestationError::BadSignature);
     }
@@ -156,9 +156,7 @@ fn map_chain_anchor(
     use serde_json::Value;
     let value: Value =
         serde_json::from_str(anchor_json).map_err(|_| AttestationError::MalformedAnchor)?;
-    let object = value
-        .as_object()
-        .ok_or(AttestationError::MalformedAnchor)?;
+    let object = value.as_object().ok_or(AttestationError::MalformedAnchor)?;
     let anchor_id = object
         .get("anchor_id")
         .and_then(Value::as_str)
@@ -167,25 +165,23 @@ fn map_chain_anchor(
     if anchor_id != expected_anchor_id {
         return Err(AttestationError::AnchorMismatch);
     }
-    let anchor_type = match object
+    let anchor_type_object = object
         .get("anchor_type")
         .and_then(Value::as_object)
-        .ok_or(AttestationError::MalformedAnchor)?
-    {
-        value => {
-            let kind = value
-                .get("kind")
+        .ok_or(AttestationError::MalformedAnchor)?;
+    let anchor_type = {
+        let kind = anchor_type_object
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or(AttestationError::MalformedAnchor)?;
+        if kind == "Custom" {
+            anchor_type_object
+                .get("name")
                 .and_then(Value::as_str)
-                .ok_or(AttestationError::MalformedAnchor)?;
-            if kind == "Custom" {
-                value
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or(AttestationError::MalformedAnchor)?
-                    .to_string()
-            } else {
-                kind.to_string()
-            }
+                .ok_or(AttestationError::MalformedAnchor)?
+                .to_string()
+        } else {
+            kind.to_string()
         }
     };
     let revoked = object
@@ -262,7 +258,10 @@ pub fn key_encryption_preimage(
 /// DNS TXT record name for DomainControl verification.
 #[must_use]
 pub fn domain_control_txt_name(domain: &str) -> String {
-    format!("_email-verification.{}", domain.trim().trim_end_matches('.'))
+    format!(
+        "_email-verification.{}",
+        domain.trim().trim_end_matches('.')
+    )
 }
 
 /// Expected DNS TXT record value for a DomainControl anchor id.
@@ -503,10 +502,7 @@ mod tests {
             domain_control_txt_name("Example.COM."),
             "_email-verification.Example.COM"
         );
-        assert_eq!(
-            domain_control_txt_value("chain:abc"),
-            "ev-anchor=chain:abc"
-        );
+        assert_eq!(domain_control_txt_value("chain:abc"), "ev-anchor=chain:abc");
         assert_eq!(domain_control_txt_value("abc"), "ev-anchor=chain:abc");
     }
 
@@ -568,13 +564,9 @@ mod tests {
     #[test]
     fn attested_anchor_verifies_and_maps_chain_fields() {
         let attested = attested_fixture();
-        let record = verify_attested_anchor(
-            &attested,
-            "anchor:test",
-            "nonce-1",
-            &attested.proof.signer,
-        )
-        .unwrap();
+        let record =
+            verify_attested_anchor(&attested, "anchor:test", "nonce-1", &attested.proof.signer)
+                .unwrap();
         assert_eq!(record.anchor_id, "anchor:test");
         assert_eq!(record.anchor_type, "EmailBinding");
         assert_eq!(record.payload_hash.as_deref(), Some("blake2b:aa"));
@@ -595,12 +587,7 @@ mod tests {
         let mut tampered = attested.clone();
         tampered.anchor_json = tampered.anchor_json.replace("blake2b:aa", "blake2b:bb");
         assert_eq!(
-            verify_attested_anchor(
-                &tampered,
-                "anchor:test",
-                "nonce-1",
-                &attested.proof.signer
-            ),
+            verify_attested_anchor(&tampered, "anchor:test", "nonce-1", &attested.proof.signer),
             Err(AttestationError::BadSignature)
         );
         assert_eq!(

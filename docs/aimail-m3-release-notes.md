@@ -12,8 +12,8 @@
 | chain-sdk | 0.2.0 | `v0.2.0` | `7c5736e`（`v0.2.0-rc.1`） |
 | chain-owner | 0.2.0 | `v0.2.0` | `aed61cb`（`v0.2.0-rc.1`） |
 | aimail-gateway | 1.2.0 | `v1.2.0` | `38b52f4`（`v1.2.0-rc.1`） |
-| AIMail Python SDK | 0.5.0（M3 目标候选 0.6.0） | 待定 | aimail `e5641543` 之后 |
-| AIMail npm SDK | 0.7.0（M3 目标候选 0.8.0） | 待定 | aimail `e5641543` 之后 |
+| AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | aimail `e5641543` 之后 |
+| AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | aimail `e5641543` 之后 |
 
 依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`。
 M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端；M4 才做链升级。
@@ -64,8 +64,7 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 - `m3.fresh_install` 要求启用 `[chain_anchor]`；不读取本地 `did_anchors` 表，不保留 M1/M2
   旧锚、旧 vc、旧 key 或旧客户端的兼容路径。
 - agent 绑定不再包含 `api_key` / `raw_key`；激活响应不带 agent raw key。
-- 管理面的 system/platform/agent_admin API-key HMAC 仍是独立的运维管理认证，不是 agent
-  请求路径；这一点在 M3 发布评审中需保持显式（与 Q22 的范围解释相关）。
+- 管理面的 system/platform/agent_admin API-key HMAC 仍保留，作为独立运维管理认证；owner 已确认它不是 agent 请求路径（2026-12-15），不按 Q22 的 agent 路径删除。
 
 ### 2.4 DomainControl
 
@@ -128,8 +127,8 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
   `cargo xtask vectors` 307 cases；`cargo xtask freeze` PASS。
 - aimail-gateway `cargo test --locked --all-features`：479 passed（含 V4 真实 chain-owner
   探针）；SMTP receiver-level trusted 测试通过。
-- Python L0：299 passed；4 个 wheel-layout 用例因本机缺少 `maturin` 无法构建 wheel。
-- TypeScript：`tsc --noEmit` PASS；vitest 60 files / 390 passed / 2 skipped；`pnpm run build` PASS。
+- Python L0：303 passed（安装 `maturin` 后 wheel-layout 也通过）；`tests/L0/run.sh` 全量 PASS。
+- TypeScript：`tsc --noEmit` PASS；根 `pnpm test` 61 files / 393 passed / 2 skipped；`pnpm run build` PASS。
 - V1 版本/依赖树、V2 wire fixtures、V3 G8/G9 负例、V6 did-sdk 单基础 SDK 相关测试均包含在
   上述全量运行中。
 
@@ -143,15 +142,16 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 - gateway 四平台 release assets 与 `tests/env/pins.env` 更新；
 - 最终 tag 与 owner sign-off。
 
-L2/L3 所需的本机 Docker 宿主镜像、LLM API key 和发布后的 SDK/gateway 资产在当前环境不可用；
-现有 L2/L3 脚本中仍有使用旧 `api_key` 的绑定/签名探针，需在发出 M3 SDK 后一并迁移并按
-[L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 重跑。
+L2 目标为 owner 指定的局域网远程主机 `192.168.9.241`；L3 目标为 GitHub runners。两者当前
+均未执行：L2 的 SSH 访问凭据尚未在本机可用（公钥登录被拒），L3 需要先形成已发布的 M3
+gateway/SDK artifacts。现有 L2/L3 脚本中仍有使用旧 `api_key` 的绑定/签名探针，需一并迁移并
+按 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 重跑。
 
 ## 4. 已知限制
 
 - 无前向保密；sealed 只保护静态与传输中的内容，不承诺密钥泄露后的历史消息安全。
 - M3 的锚定服务是中央化的 chain-owner；去中心化锚定与自动撤销传播在 M4。
-- 管理面 API-key HMAC 仍存在；agent/用户侧已无 API-key 兼容路径。
+- 管理面 API-key HMAC 仍存在（owner 已确认作为独立管理认证）；agent/用户侧已无 API-key 兼容路径。
 - `AIMAIL_STORE=sealed` 采用禁用明文 FTS 的方式实现搜索边界；显式解锁后的临时索引不在 M3。
 - `recipient_binding=strict` 可能因 Bcc、转发或别名误伤；默认 `off`，建议先 `signal` 观察。
 - L3 的范围是 M3 最小矩阵，不覆盖全部宿主/平台组合；具体范围见 L3 GATE 和矩阵文档。
@@ -160,8 +160,7 @@ L2/L3 所需的本机 Docker 宿主镜像、LLM API key 和发布后的 SDK/gate
 ## 5. 发布与签字
 
 最终 tag 计划：did-sdk `v0.3.0`、chain-sdk `v0.2.0`、chain-owner `v0.2.0`、
-aimail-gateway `v1.2.0`；AIMail SDK 最终版本与 tag 在 release review 中确定（候选
-Python 0.6.0 / npm 0.8.0）。
+aimail-gateway `v1.2.0`；AIMail SDK 最终版本已由 owner 确定为 Python **0.6.0** / npm **0.8.0**。
 
 最终 tag 与签字必须在以下全部完成后进行：
 
@@ -171,4 +170,4 @@ Python 0.6.0 / npm 0.8.0）。
 4. owner/架构/G8/G9/D3/D4/Q 表签字；
 5. 无未决 release blocker。
 
-当前状态：**未签字、未创建最终 tag。**
+当前状态：**未签字、未创建最终 tag。** L2 目标为本机局域网远程主机（owner 指定），L3 目标为 GitHub runners；两者尚未执行。

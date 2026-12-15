@@ -198,7 +198,7 @@ def test_native_module_is_inside_and_importable(wheel: Path, tmp_path: Path) -> 
         "assert isinstance(v, tuple) and len(v) == 2, v;"
         "assert v[0] == ffi.EXPECTED_ABI_MAJOR, v;"
         "assert set(caps) == {'did-sign', 'did-verify', 'sealed-v1', 'did-http-auth'}, caps;"
-        "assert not any(caps.values()), caps;"
+        "assert all(caps.values()), caps;"
         "surf = ffi.contract_surface();"
         "assert surf['abi']['major'] == ffi.EXPECTED_ABI_MAJOR, surf;"
         "assert surf['capabilities'] == caps, surf;"

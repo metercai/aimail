@@ -8,11 +8,11 @@
 use std::path::Path;
 
 use aimail_store::binding::BindingFile;
-use aimail_store::AimailDid;
 use aimail_store::keystore::{
-    FileKeystore, adopt_pending, pending_encryption_identity, pending_identity,
-    pending_identity_for, pending_root, pending_sign, pending_sign_for,
+    adopt_pending, pending_encryption_identity, pending_identity, pending_identity_for,
+    pending_root, pending_sign, pending_sign_for, FileKeystore,
 };
+use aimail_store::AimailDid;
 use aimail_store::Store;
 use aimail_types::{Binding, KeyPurpose, KeyRef};
 use serde_json::{json, Value};
@@ -72,22 +72,18 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
-    let (did_api, _api_key) = match pending_identity_for(
-        request.home,
-        &email,
-        KeyPurpose::ApiAccess,
-        ts,
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            return json!({
-                "success": false,
-                "error": "API-access DID generation failed; the bind was not attempted",
-                "code": "did_unavailable",
-                "detail": error.detail,
-            });
-        }
-    };
+    let (did_api, _api_key) =
+        match pending_identity_for(request.home, &email, KeyPurpose::ApiAccess, ts) {
+            Ok(value) => value,
+            Err(error) => {
+                return json!({
+                    "success": false,
+                    "error": "API-access DID generation failed; the bind was not attempted",
+                    "code": "did_unavailable",
+                    "detail": error.detail,
+                });
+            }
+        };
     let api_proof = match pending_sign_for(
         request.home,
         &email,

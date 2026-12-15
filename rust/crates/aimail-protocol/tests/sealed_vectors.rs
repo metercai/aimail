@@ -1,8 +1,9 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 //! M3.4.0 sealed-v1 fixed vectors.
 
 use aimail_protocol::sealed::{
-    SealAttachmentInput, SealEntropy, SealRecipient, SealRequest, build_envelope_with_entropy,
-    seal_message_with_entropy, x25519_public_from_secret, x25519_secret_from_seed,
+    build_envelope_with_entropy, seal_message_with_entropy, x25519_public_from_secret,
+    x25519_secret_from_seed, SealAttachmentInput, SealEntropy, SealRecipient, SealRequest,
 };
 use aimail_types::SecurityLevel;
 
@@ -36,7 +37,10 @@ fn fixed_vectors_match_the_sealed_implementation() {
         .try_into()
         .unwrap();
     let secret = x25519_secret_from_seed(&seed);
-    assert_eq!(hex(&secret), fixture["x25519"]["secret_hex"].as_str().unwrap());
+    assert_eq!(
+        hex(&secret),
+        fixture["x25519"]["secret_hex"].as_str().unwrap()
+    );
     assert_eq!(
         hex(&x25519_public_from_secret(&secret)),
         fixture["x25519"]["public_hex"].as_str().unwrap()
@@ -120,7 +124,11 @@ fn fixed_vectors_match_the_sealed_implementation() {
         .unwrap();
     let public = did_sdk::crypto::ed25519::public_key_from_seed(&sign_seed);
     let did = did_sdk::crypto::encode_did_key(&public);
-    let sign = |preimage: &[u8]| Ok(did_sdk::crypto::ed25519::sign_with_seed(&sign_seed, preimage));
+    let sign = |preimage: &[u8]| {
+        Ok(did_sdk::crypto::ed25519::sign_with_seed(
+            &sign_seed, preimage,
+        ))
+    };
     let message = seal_message_with_entropy(
         &SealRequest {
             level: SecurityLevel::Restricted,

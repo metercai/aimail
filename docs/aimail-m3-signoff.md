@@ -18,30 +18,30 @@
 | 项目 | 状态 | 证据 |
 |---|---|---|
 | V1 依赖/版本 | **本机证据已跑**；最终 tag 固定未做 | 依赖树/版本测试；发布说明版本矩阵 |
-| V2 线协议 | **已跑** | chain-sdk/chat-owner M3 fixtures、API compile |
+| V2 线协议 | **已跑** | chain-sdk/chain-owner M3 fixtures、API compile |
 | V3 安全负例 | **已跑** | G8 nonce/tamper、G9 domain、权限/载荷 |
 | V4 跨仓链路 | **已跑** | gateway `v4_gateway_anchor`、SDK 无 direct chain-owner |
 | V5 全新安装 | **agent 路径已清理**；管理面 API-key HMAC 仍保留 | fresh-install/DID/HMAC retired 测试、SDK DID-only 迁移 |
 | V6 D3/S3 | **已跑** | did-sdk 单基础 SDK、chain-sdk 服务侧超集、host KeyVault |
-| L0 | 主要套件通过；wheel-layout 4 项缺 `maturin` | 发布说明 §3 |
+| L0 | 主要套件通过（Python 303，含 wheel-layout） | 发布说明 §3 |
 | L2 | **未运行**（五宿主 + PI-Desktop） | L2/L3 矩阵 §2 |
 | L3 | **未运行**（M3 最小矩阵） | L2/L3 矩阵 §3 |
 | Release assets / pins | **未生成**；`pins.env` 仍为上一发布 | 发布候选文档 |
 | 最终 tag | **未创建** | 发布候选文档 |
-| 管理面 HMAC 范围 | 待 owner 确认是否接受为独立管理认证 | 发布说明 §2.3/§4 |
+| 管理面 HMAC 范围 | **owner 已确认保留为独立管理认证**（2026-12-15） | 发布说明 §2.3/§4 |
 
 ## 3. 发布前必须关闭
 
 - [ ] V1–V6 最终证据在最终候选提交上重跑；
-- [ ] L0 全绿（含 `test_wheel_layout` 需在具备 `maturin` 的环境重跑）；
-- [ ] L2 五宿主 quick + full（按 Q10 口径）+ PI-Desktop；
-- [ ] L3 M3 最小矩阵（Q8）；
+- [x] `tests/L0/run.sh` 全量 PASS（Python 303、TS 393、Rust/FFI、vectors、freeze、gen、boundary），在最终候选提交上复跑；
+- [ ] L2 五宿主 quick + full（按 Q10 口径）+ PI-Desktop；目标环境：owner 指定的 192.168.9.241 远程主机；
+- [ ] L3 M3 最小矩阵（Q8）；目标环境：GitHub runners；
 - [ ] gateway 四平台 release assets、sha256 与 `tests/env/pins.env` 更新；
 - [ ] release 依赖改为固定 tag/rev（不得使用未固定的 sibling path）；
-- [ ] AIMail SDK 最终版本确定（候选：Python 0.6.0 / npm 0.8.0）；
+- [x] AIMail SDK 最终版本确定（owner：Python 0.6.0 / npm 0.8.0）；
 - [ ] owner/架构/信任声明确认；
 - [ ] G8/G9=A、D3/D4=S3、Q1–Q33 表无未决 blocker；
-- [ ] 管理面 API-key HMAC 的范围解释获得 owner 明确确认（若要求 Q22 字面全删，则此计划需重新排期）。
+- [x] 管理面 API-key HMAC 保留为独立管理认证（owner 已确认）。
 
 ## 4. 签字栏
 

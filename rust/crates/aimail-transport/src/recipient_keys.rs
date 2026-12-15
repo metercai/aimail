@@ -77,6 +77,7 @@ pub fn choose_key(address: &str, body: &Value) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use aimail_protocol::anchor::{key_encryption_preimage, payload_hash};
 

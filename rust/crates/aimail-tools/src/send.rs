@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use aimail_host::Keystore as _;
 use aimail_protocol::recipient_keys::choose_key_with_kid;
-use aimail_protocol::sealed::{SealAttachmentInput, SealRecipient, SealRequest, seal_message};
+use aimail_protocol::sealed::{seal_message, SealAttachmentInput, SealRecipient, SealRequest};
 use aimail_store::{AimailDid, FileKeystore, Store};
 use aimail_types::{KeyPurpose, SecurityLevel};
 
@@ -707,13 +707,8 @@ pub fn resolve_signing(root: &std::path::Path) -> Result<Option<SigningIdentity>
     } else {
         format!("chain:{anchor_id}@{issuer}")
     };
-    let signer = AimailDid::for_address(
-        root,
-        &did,
-        &key,
-        Some("mail-signing".to_string()),
-    )
-    .map_err(|error| error.detail)?;
+    let signer = AimailDid::for_address(root, &did, &key, Some("mail-signing".to_string()))
+        .map_err(|error| error.detail)?;
     Ok(Some(SigningIdentity { did, vc, signer }))
 }
 
@@ -766,7 +761,10 @@ fn sealed_recipient(sender: &dyn Sender, address: &str) -> Result<SealRecipient,
     })
 }
 
-fn local_sealed_recipient(binding_dir: &std::path::Path, from: &str) -> Result<SealRecipient, String> {
+fn local_sealed_recipient(
+    binding_dir: &std::path::Path,
+    from: &str,
+) -> Result<SealRecipient, String> {
     let binding = Store::at(binding_dir)
         .read_binding()
         .map_err(|error| error.to_string())?
@@ -788,9 +786,7 @@ fn local_sealed_recipient(binding_dir: &std::path::Path, from: &str) -> Result<S
         .primary(KeyPurpose::KeyEncryption)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "kem_no_key: sender has no local KeyEncryption key".to_string())?;
-    let public = keystore
-        .public(&key)
-        .map_err(|error| error.detail)?;
+    let public = keystore.public(&key).map_err(|error| error.detail)?;
     let public_key: [u8; 32] = public
         .bytes
         .try_into()
@@ -1171,17 +1167,15 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             Ok(value) => value,
             Err(error) => return signing_failure(&error.to_string()),
         };
-        let signature = match identity.signer.sign(
-            &preimage,
-            "mail",
-            "outbound mail signing",
-            None,
-        ) {
+        let signature = match identity
+            .signer
+            .sign(&preimage, "mail", "outbound mail signing", None)
+        {
             Ok(value) => value,
             Err(error) => return signing_failure(&error.detail),
         };
-        let did_header = match aimail_protocol::mail::render_header(
-            &aimail_protocol::mail::DidSignature {
+        let did_header =
+            match aimail_protocol::mail::render_header(&aimail_protocol::mail::DidSignature {
                 v: 1,
                 did: identity.did.clone(),
                 t: req.now_unix,
@@ -1190,11 +1184,10 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
                 bh: bh.clone(),
                 rh: rh.clone(),
                 extra: std::collections::BTreeMap::new(),
-            },
-        ) {
-            Ok(value) => value,
-            Err(error) => return signing_failure(&error.to_string()),
-        };
+            }) {
+                Ok(value) => value,
+                Err(error) => return signing_failure(&error.to_string()),
+            };
         (
             did_header,
             signed_body.clone(),
@@ -1340,13 +1333,9 @@ fn outbound_snapshot(req: &Send, snapshot: Snapshot<'_>) {
     let mut local: Vec<String> = Vec::new();
     if sealed_store {
         for (name, bytes) in snapshot.sealed_bundles {
-            if let Ok(copied) = aimail_store::attachments::save(
-                mail_dir,
-                &month,
-                snapshot.message_id,
-                name,
-                bytes,
-            ) {
+            if let Ok(copied) =
+                aimail_store::attachments::save(mail_dir, &month, snapshot.message_id, name, bytes)
+            {
                 local.push(copied.to_string_lossy().to_string());
             }
         }
@@ -1757,13 +1746,8 @@ mod tests {
         let keystore = FileKeystore::new(&binding);
         let key = keystore.generate(KeyPurpose::MailSigning).expect("key");
         let did = keystore.key_did(&key).expect("did");
-        let signer = AimailDid::for_address(
-            &binding,
-            &did,
-            &key,
-            Some("mail-signing".to_string()),
-        )
-        .expect("signer");
+        let signer = AimailDid::for_address(&binding, &did, &key, Some("mail-signing".to_string()))
+            .expect("signer");
         let signing = SigningIdentity {
             did,
             vc: "chain:test".to_string(),
@@ -2673,7 +2657,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(envelope.level, aimail_types::SecurityLevel::Restricted);
-        assert!(envelope.slots.iter().any(|slot| slot.to == "agent@test.local"));
+        assert!(envelope
+            .slots
+            .iter()
+            .any(|slot| slot.to == "agent@test.local"));
         cleanup(&space);
     }
 
@@ -2770,10 +2757,7 @@ mod tests {
                 recipient_kid: "anchor-bob",
                 outer_signature: header,
                 from: "agent@test.local",
-                rh: &aimail_protocol::recipient_hash(
-                    ["bob@test.local"],
-                    std::iter::empty(),
-                ),
+                rh: &aimail_protocol::recipient_hash(["bob@test.local"], std::iter::empty()),
             },
         )
         .unwrap();

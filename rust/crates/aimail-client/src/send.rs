@@ -20,11 +20,7 @@ pub struct HttpSender {
 impl HttpSender {
     /// Build the client for one address/profile.
     #[must_use]
-    pub fn new(
-        base_url: impl Into<String>,
-        identity: impl Into<String>,
-        timeout_ms: u64,
-    ) -> Self {
+    pub fn new(base_url: impl Into<String>, identity: impl Into<String>, timeout_ms: u64) -> Self {
         Self {
             base_url: base_url.into(),
             identity: identity.into(),
