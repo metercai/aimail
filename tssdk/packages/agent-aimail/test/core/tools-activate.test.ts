@@ -139,20 +139,32 @@ describe('activate_address_code tool — profile_home', () => {
     }
   })
 
-  it('expands a leading ~ and absolutises a relative home', async () => {
+  // Each scenario gets a fresh home/binding. Combining two activations in one AIMAIL_HOME made
+  // the second one depend on the kernel's repeat-bind state (a CI-only flake), while these
+  // assertions are about path expansion, not repeat activation.
+  it('expands a leading ~', async () => {
     const gw = await startGateway(ok)
     try {
       const r1 = await activateAddressCode({
         code: 'c', address: ADDR, gatewayUrl: gw.url, profile_home: '~/pf',
       })
+      expect(r1.success, JSON.stringify(r1)).toBe(true)
       expect(await fs.realpath(r1.pointer_path!)).toBe(await fs.realpath(path.join(home, 'pf', POINTER_FILE)))
       expect(JSON.parse(await fs.readFile(path.join(home, 'pf', POINTER_FILE), 'utf8')))
         .toEqual({ system_id: SID, email: ADDR })
+    } finally {
+      await gw.close()
+    }
+  })
 
+  it('absolutises a relative home against cwd', async () => {
+    const gw = await startGateway(ok)
+    try {
       process.chdir(home)
       const r2 = await activateAddressCode({
         code: 'c', address: ADDR, gatewayUrl: gw.url, platformHome: 'relhome',
       })
+      expect(r2.success, JSON.stringify(r2)).toBe(true)
       expect(await fs.realpath(r2.pointer_path!)).toBe(await fs.realpath(path.join(home, 'relhome', POINTER_FILE)))
       expect(JSON.parse(await fs.readFile(path.join(home, 'relhome', POINTER_FILE), 'utf8')))
         .toEqual({ system_id: SID, email: ADDR })
