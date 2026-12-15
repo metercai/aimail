@@ -240,7 +240,16 @@ APPLICANT="l3user-${TS}@example.com"
 # across hosts with a file lock — harness plumbing, nothing the agent can see or react to.
 _verify_lock="${L3_SESSION_DIR:-$WORK}/verify.lock"
 mkdir -p "$(dirname "$_verify_lock")" 2>/dev/null || true
-if command -v flock >/dev/null 2>&1; then exec 8>"$_verify_lock"; flock 8; fi
+_L3_APPLICANT_LOCK=""
+if command -v flock >/dev/null 2>&1; then
+  exec 8>"$_verify_lock"; flock 8; _L3_APPLICANT_LOCK=flock
+else
+  # macOS/Windows Git Bash do not ship flock. A directory lock gives the same cross-host
+  # critical section for verify/apply (the gateway rate-limits per IP; concurrent codes invalidate).
+  _verify_lock_dir="${_verify_lock}.d"
+  while ! mkdir "$_verify_lock_dir" 2>/dev/null; do sleep 1; done
+  _L3_APPLICANT_LOCK=dir
+fi
 python3 - "$GW_URL" "$SPOOL" "$APPLICANT" "$STATE" <<'PY' || die "email verify + apply-address failed (sink/relay broken? check sink.log + boot.log)"
 import sys, os, re, time, json, uuid, urllib.request, urllib.error
 gw, spool, applicant = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -389,7 +398,8 @@ PROMPT_FILE="$SPOOL.prompt.$APPLICANT.txt"
 # with no command applies its redirections to THIS shell permanently, so fd 2 would stay
 # /dev/null and every later ✗ (bad() writes to stderr) would vanish into a silent rc=1
 # (measured 2026-11-30: two cells "failed" with no message at all).
-if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
+if [ "$_L3_APPLICANT_LOCK" = flock ]; then exec 8>&-;
+elif [ "$_L3_APPLICANT_LOCK" = dir ]; then rmdir "$_verify_lock_dir" 2>/dev/null || true; fi
 ok "applicant: email verified + address applied ($ADDR) + prompt from mail body"
 l3cp_pass C1 "address $ADDR; activation prompt captured (code len ${#ADDR})"
 
