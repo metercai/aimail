@@ -599,3 +599,14 @@ tests/evidence/l3/m3-sdk-spec-<date>/
 - M3.1b：transparent/verified/trusted 结果组合、plain/sealed 完整性复算、篡改与 downgrade、拒收开关。
 - 管理面 system/platform API-key HMAC 仍保留在网关管理作用域，不属于 agent 请求路径；Goal C 的 release notes、V1–V6 证据、L2/L3 矩阵与 tag/sign-off 不在本收口内。
 - 最终验证：AIMail workspace（排除 native binding）通过；gateway lib 通过（一个并行临时目录测试单独复跑通过）；V4 通过；`cargo xtask freeze` 通过。
+
+
+## 后续清理（用户要求）
+
+- **legacy activation API-key 分支删除**：`activate_address_code` 在所有模式下都不再生成
+  agent API key，返回空 raw_key/key_id；相应测试改为断言无 key、claim 语义仍成立。
+- **SMTP receiver trusted 测试**：新增 receiver 级测试，真实 MIME + DID-Signature + trusted
+  模式：正确正文返回 250，篡改正文且 reject_on_integrity_fail=true 返回 550；覆盖 receiver
+  的 MIME 解析、DID header 提取、evidence 组装与 rejection 分支。
+- 管理面 system/platform/agent_admin API-key HMAC 仍保留为管理认证；agent-only HMAC 已全局
+  退役。非 fresh 模式不再签发 agent API key。
