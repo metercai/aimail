@@ -17,6 +17,17 @@ PLUGIN="$TSSDK/packages/aimail-desktop-plugin"
 OUT="${PIPLUG_OUT:-$REPO/dist-piplug}"
 SKIP_INSTALL=0
 [ "${1:-}" = "--skip-install" ] && SKIP_INSTALL=1
+# The artifact carries the native addon for the platform it is built on, so say which one it is.
+PLATFORM="${PIPLUG_PLATFORM:-$(node -e '
+const p = process.platform, a = process.arch
+const m = {
+  linux: { x64: "linux-x64", arm64: "linux-arm64" },
+  darwin: { x64: "darwin-x64", arm64: "darwin-arm64" },
+  win32: { x64: "win32-x64" },
+}
+process.stdout.write((m[p] && m[p][a]) || `${p}-${a}`)
+')}"
+echo "PI-Desktop artifact platform: $PLATFORM"
 
 step() { printf '\n── %s\n' "$1"; }
 ok()   { printf '  ✓ %s\n' "$1"; }
@@ -30,7 +41,7 @@ if [ "$SKIP_INSTALL" = "0" ]; then
   # container: clean). Install ONCE, from the lockfile, and judge strictly on its exit code.
   (
     cd "$TSSDK" || exit 1
-    if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
+    CI=1 pnpm install --frozen-lockfile
   ) >/tmp/gate-piplug-install.log 2>&1
   if [ $? -eq 0 ]; then ok "pnpm install --frozen-lockfile"; else bad "pnpm install failed (see /tmp/gate-piplug-install.log)"; fi
 else
@@ -75,7 +86,17 @@ fi
 
 step "4/6 build the bundle"
 ( cd "$PLUGIN" && node scripts/build.mjs >/tmp/gate-piplug-build.log 2>&1 )
-if [ $? -eq 0 ]; then ok "$(tail -1 /tmp/gate-piplug-build.log)"; else bad "build failed:"; tail -5 /tmp/gate-piplug-build.log; fi
+if [ $? -eq 0 ]; then
+  ok "$(tail -1 /tmp/gate-piplug-build.log)"
+  if [ -f "$PLUGIN/dist/native/aimail_node.node" ] && node -e "require(process.argv[1])" "$PLUGIN/dist/native/aimail_node.node" >/dev/null 2>&1; then
+    ok "bundled native addon present and loadable ($PLATFORM)"
+  else
+    bad "bundled native addon is missing or not loadable"
+  fi
+else
+  bad "build failed:"
+  tail -5 /tmp/gate-piplug-build.log
+fi
 
 step "5/6 smoke: real bundle, both scenarios (incl. refused delivery must NOT ack)"
 ( cd "$PLUGIN" && node scripts/smoke.mjs >/tmp/gate-piplug-smoke.log 2>&1 )
@@ -94,7 +115,8 @@ rm -rf "$OUT"
 python3 "$REPO/tests/L2/plugin/pack-piplug.py" --dist "$PLUGIN/dist" --out "$OUT" \
   --plug-package "$PLUGIN/package.json" \
   --sdk-package "$TSSDK/packages/agent-aimail/package.json" \
-  --dirty-paths "tssdk/packages/aimail-desktop-plugin/src,tssdk/packages/aimail-desktop-plugin/scripts,tssdk/packages/aimail-desktop-plugin/manifest.json,tssdk/packages/aimail-desktop-plugin/package.json,tssdk/packages/agent-aimail/src,tssdk/packages/agent-aimail/package.json" \
+  --platform "$PLATFORM" \
+  --dirty-paths "tssdk/packages/aimail-desktop-plugin/src,tssdk/packages/aimail-desktop-plugin/scripts,tssdk/packages/aimail-desktop-plugin/manifest.json,tssdk/packages/aimail-desktop-plugin/package.json,tssdk/packages/agent-aimail/src,tssdk/packages/agent-aimail/scripts,tssdk/packages/agent-aimail/package.json,rust" \
   >/tmp/gate-piplug-pack.log 2>&1
 if [ $? -eq 0 ]; then
   ok "$(head -1 /tmp/gate-piplug-pack.log | sed 's/^PACK OK //')"
@@ -102,10 +124,12 @@ if [ $? -eq 0 ]; then
   # the stamp is what makes "which SDK is inside this artifact" answerable without git archaeology
   STAMP_LINE="$(grep '^  stamp:' /tmp/gate-piplug-pack.log | sed 's/^  stamp: //')"
   SDK_VER="$(python3 -c "import json;print(json.load(open('$TSSDK/packages/agent-aimail/package.json'))['version'])")"
-  if [ -n "$STAMP_LINE" ] && printf '%s' "$STAMP_LINE" | grep -q "\"sdkVersion\": \"$SDK_VER\""; then
-    ok "stamped sdkVersion=$SDK_VER"
+  if [ -n "$STAMP_LINE" ] \
+     && printf '%s' "$STAMP_LINE" | grep -q "\"sdkVersion\": \"$SDK_VER\"" \
+     && printf '%s' "$STAMP_LINE" | grep -q "\"platform\": \"$PLATFORM\""; then
+    ok "stamped sdkVersion=$SDK_VER platform=$PLATFORM"
   else
-    bad "artifact stamp missing or does not match agent-aimail $SDK_VER (stamp: ${STAMP_LINE:-none})"
+    bad "artifact stamp missing or does not match agent-aimail $SDK_VER / platform $PLATFORM (stamp: ${STAMP_LINE:-none})"
   fi
 else
   bad "pack failed:"; cat /tmp/gate-piplug-pack.log

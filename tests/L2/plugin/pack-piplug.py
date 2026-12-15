@@ -12,7 +12,8 @@ Constraints enforced (from the handoff's §7.2 and the host's walk.ts / MAX_PACK
   * limits       : <= 2000 entries, <= 50 MiB uncompressed, no symlinks
   * never packed : .git/, node_modules/, .env*, .npmrc, *.pem, *.key
   * integrity    : sha256 over the archive BYTES, written next to it
-  * naming       : <id>-<version>.piplug   (id/version come from manifest.json)
+  * naming       : <id>-<version>[-<platform>].piplug (id/version from manifest.json)
+  * native       : dist/native/aimail_node.node must be present (M3 DID signing)
   * one version  : manifest.version == package.json version (the build step also refuses otherwise)
 
 Usage: pack-piplug.py --dist <dir> --out <dir> [--plug-package <package.json>]
@@ -114,6 +115,9 @@ def main() -> int:
     ap.add_argument("--allow-dirty", action="store_true")
     ap.add_argument("--stamp-name", default="build.json",
                     help="name of the build stamp written into the archive root")
+    ap.add_argument("--platform", default="",
+                    help="artifact platform label (linux-x64, linux-arm64, darwin-arm64, win32-x64); "
+                         "suffixes the artifact name")
     a = ap.parse_args()
 
     dist = os.path.abspath(a.dist)
@@ -137,6 +141,11 @@ def main() -> int:
         fail("dist/package.json must declare \"type\": \"commonjs\"")
     if not os.path.isfile(os.path.join(dist, "main.js")):
         fail("dist/main.js missing")
+    native_rel = "native/aimail_node.node"
+    if not os.path.isfile(os.path.join(dist, native_rel)):
+        fail("dist/native/aimail_node.node missing (M3 DID signing requires the platform addon)")
+    if a.platform and not re.match(r"^[a-z0-9]+-[a-z0-9]+$", a.platform):
+        fail("--platform must look like linux-x64 / darwin-arm64 / win32-x64")
 
     if a.plug_package:
         pv = json.load(open(a.plug_package)).get("version")
@@ -186,12 +195,16 @@ def main() -> int:
         sdk = json.load(open(a.sdk_package))
         stamp["sdk"] = sdk.get("name")
         stamp["sdkVersion"] = sdk.get("version")
+    if a.platform:
+        stamp["platform"] = a.platform
+    stamp["nativeAddon"] = native_rel
     stamp_bytes = (json.dumps(stamp, indent=2, sort_keys=True) + "\n").encode()
     if forbidden(a.stamp_name):
         fail("stamp name is a forbidden entry: " + a.stamp_name)
 
     os.makedirs(a.out, exist_ok=True)
-    name = "%s-%s.piplug" % (plug_id, version)
+    platform_suffix = "-" + a.platform if a.platform else ""
+    name = "%s-%s%s.piplug" % (plug_id, version, platform_suffix)
     out = os.path.join(a.out, name)
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as z:
         for src, rel in entries:
@@ -218,6 +231,8 @@ def main() -> int:
             fail("archive is not store-only (methods seen: %s)" % sorted(methods))
         if any(n.startswith("/") or ".." in n.split("/") for n in names):
             fail("unsafe path inside archive")
+        if native_rel not in names:
+            fail("native addon missing from the archive after write: " + native_rel)
         for n in names:
             if forbidden(n):
                 fail("forbidden entry survived: " + n)

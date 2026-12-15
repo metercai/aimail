@@ -16,8 +16,10 @@
  *    The loop runs in JS on the broker client: the kernel's own PullService does
  *    its HTTP itself, which the Electron sandbox cannot reach.
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { GatewayClient } from 'agent-aimail/com'
-import type { GatewayFetchImpl } from 'agent-aimail/com'
+import type { GatewayClientOptions, GatewayFetchImpl } from 'agent-aimail/com'
 import {
   createDesktopDelivery,
   createDesktopInbox,
@@ -29,6 +31,9 @@ import {
 
 /** Matches `contributes.services[].id` in manifest.json. */
 const SERVICE_ID = 'inbox'
+/** Native kernel bundled at the artifact root; it provides DID request signing. */
+const BUNDLED_ADDON = join(__dirname, 'native', 'aimail_node.node')
+if (existsSync(BUNDLED_ADDON)) process.env.AIMAIL_NATIVE_LIB = BUNDLED_ADDON
 /** Upper bound for one pull request; the gateway holds for at most 50s. */
 const PULL_TIMEOUT_MS = 75_000
 /** One page of the plugin's own sessions is enough to find a thread. */
@@ -107,17 +112,18 @@ async function listSessions(): Promise<readonly DesktopSessionItem[]> {
 }
 
 function pullClient(config: DesktopInboxSettings): GatewayClient {
-  const agentScope = Boolean(config.agentSystemId)
-  return new GatewayClient(config.gatewayUrl, config.apiKey, PULL_TIMEOUT_MS, config.systemId, {
+  const identity = config.address
+  const agentSystemId = config.agentSystemId
+  if (!identity || !agentSystemId) {
+    throw new Error('address and agentSystemId are required for M3 DID pull auth')
+  }
+  const opts: GatewayClientOptions = {
     fetchImpl: brokerFetch,
-    ...(agentScope
-      ? {
-          pendingPath: '/api/v1/agent-system/pending',
-          ackPath: '/api/v1/agent-system/pending/ack',
-          extraHeaders: { 'X-Agent-System-Id': config.agentSystemId as string },
-        }
-      : {}),
-  })
+    pendingPath: '/api/v1/agent-system/pending',
+    ackPath: '/api/v1/agent-system/pending/ack',
+    extraHeaders: { 'X-Agent-System-Id': agentSystemId },
+  }
+  return new GatewayClient(config.gatewayUrl, PULL_TIMEOUT_MS, identity, opts)
 }
 
 function makeInbox(config: DesktopInboxSettings, log: (line: string) => void): DesktopInbox {
@@ -139,6 +145,11 @@ async function startInbox(ctx: { log: (msg: string) => void }): Promise<void> {
     return
   }
   const config = resolved.config
+  if (!existsSync(BUNDLED_ADDON) && !process.env.AIMAIL_NATIVE_LIB) {
+    ctx.log('[aimail] not started: the bundled DID signer addon is missing')
+    await pi.ui.showToast('AIMail: DID signer addon is missing; reinstall the plugin', 'error')
+    return
+  }
   const inbox = makeInbox(config, (line) => ctx.log(line))
 
   const client = pullClient(config)

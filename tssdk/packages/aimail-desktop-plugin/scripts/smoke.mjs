@@ -23,9 +23,9 @@ const require = createRequire(import.meta.url)
 const AT = '2026-11-24T03:04:05.000Z'
 const settings = {
   gatewayUrl: 'https://gw.example',
-  apiKey: 'k-1',
   systemId: 'sys-1',
   address: 'me@gw.example',
+  agentSystemId: 'asid_smoke',
   intervalSeconds: 3600,
 }
 

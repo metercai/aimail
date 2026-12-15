@@ -51,7 +51,9 @@ export function resolveDesktopConfig(raw: Record<string, unknown>): DesktopConfi
   if (!systemId) return { ok: false, reason: 'systemId is not set' }
 
   const address = text(raw['address'])
+  if (!address) return { ok: false, reason: 'address is required for DID signing' }
   const agentSystemId = text(raw['agentSystemId'])
+  if (!agentSystemId) return { ok: false, reason: 'agentSystemId is required for the aggregate pull' }
   const projectId = text(raw['projectId'])
   if (projectId && !/^[1-9]\d*$/.test(projectId)) {
     return { ok: false, reason: 'projectId must be a host project id (a positive integer)' }

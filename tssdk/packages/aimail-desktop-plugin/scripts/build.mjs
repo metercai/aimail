@@ -9,12 +9,25 @@
  * what `scripts/plugin-pack.mjs` zips into a `.piplug`.
  */
 import { build } from 'esbuild'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'dist')
+
+/** The native file name agent-aimail's loader expects (`linux-x64-gnu`, `darwin-arm64`, ...). */
+function platformTriple() {
+  const { platform, arch } = process
+  if (platform === 'linux') {
+    const libc = process.report?.getReport()?.header?.glibcVersionRuntime ? 'gnu' : 'musl'
+    return `linux-${arch}-${libc}`
+  }
+  if (platform === 'darwin') return `darwin-${arch}`
+  if (platform === 'win32') return `win32-${arch}-msvc`
+  return `${platform}-${arch}`
+}
 
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
@@ -41,8 +54,20 @@ await build({
   logLevel: 'info',
 })
 
+// PI-Desktop has no node_modules. M3 DID signing uses the kernel addon, so the artifact must carry
+// the one matching this build platform. The loader in main.ts pins AIMAIL_NATIVE_LIB at this path.
+const sdkNative = join(root, '..', 'agent-aimail', 'dist', 'com', 'native', `aimail_node.${platformTriple()}.node`)
+if (!existsSync(sdkNative)) {
+  console.error(
+    `build: missing native addon ${sdkNative}; build agent-aimail (scripts/build-native.mjs) first`,
+  )
+  process.exit(1)
+}
+mkdirSync(join(out, 'native'), { recursive: true })
+copyFileSync(sdkNative, join(out, 'native', 'aimail_node.node'))
+
 await cp(join(root, 'manifest.json'), join(out, 'manifest.json'))
-console.log(`build: ${manifest.id}@${manifest.version} → ${manifest.main}`)
+console.log(`build: ${manifest.id}@${manifest.version} → ${manifest.main} (native ${platformTriple()})`)
 
 // The host `require`s main.js, but this package is `type: module`: without a
 // nested marker Node would parse the bundle as ESM and `module.exports` would

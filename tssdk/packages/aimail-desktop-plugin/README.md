@@ -27,8 +27,11 @@ pnpm --filter @aimail/desktop-plugin build    # → packages/aimail-desktop-plug
 node packages/aimail-desktop-plugin/scripts/smoke.mjs
 ```
 
-`build` produces the three files the host needs: `main.js` (bundled CommonJS),
-`manifest.json`, and a `package.json` marker so Node reads the bundle as CJS.
+`build` produces the files the host needs: `main.js` (bundled CommonJS), `manifest.json`,
+a `package.json` marker so Node reads the bundle as CJS, and `native/aimail_node.node` — the
+kernel addon for the build platform. M3 signs gateway requests with the address's api-access DID;
+the addon is what makes that signature without relying on an installed `node_modules`. The
+artifact is therefore platform-specific (`<id>-<version>-<platform>.piplug`).
 
 `smoke` loads the built bundle into plain Node with a fake `pi` and asserts the
 wire: pull one queue round → allocate the thread's session → deliver → ack; then
@@ -75,6 +78,10 @@ title carries the thread root because the host exposes no thread index.
 - Direct-reply routing (contract §9 step 3) needs the outbound index, which the
   agent-side face owns. Without it a mail whose parent was ours still lands in
   the thread's session, never in a stranger's.
-- `apiKey` lives in the plugin's settings file, which the host keeps in plain
-  text until secure storage exists (the manifest schema rejects `secret`
-  settings for that reason).
+- Agent auth is DID-only. The plugin requires `address` and `agentSystemId`; it signs with the
+  address binding under the local AIMail home (`~/.aimail` by default) through the bundled native
+  addon. There is no agent API-key fallback. Management API-key HMAC remains a separate gateway
+  surface and is never used by this plugin.
+- The `.piplug` carries the addon for the platform it was built for; installing a Linux artifact on
+  macOS/windows is not supported. Real PI-Desktop installation (permissions/sandbox/service
+  supervision) still needs the host gate.

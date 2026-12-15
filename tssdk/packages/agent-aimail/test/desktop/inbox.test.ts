@@ -79,16 +79,44 @@ describe('resolveDesktopConfig', () => {
       ok: false,
       reason: 'systemId is not set',
     })
+    expect(resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's' })).toEqual({
+      ok: false,
+      reason: 'address is required for DID signing',
+    })
     expect(
-      resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's', projectId: 'p1' }),
+      resolveDesktopConfig({
+        gatewayUrl: 'https://gw',
+        systemId: 's',
+        address: 'a@gw.example',
+      }),
+    ).toEqual({ ok: false, reason: 'agentSystemId is required for the aggregate pull' })
+    expect(
+      resolveDesktopConfig({
+        gatewayUrl: 'https://gw',
+        systemId: 's',
+        address: 'a@gw.example',
+        agentSystemId: 'as-1',
+        projectId: 'p1',
+      }),
     ).toEqual({ ok: false, reason: 'projectId must be a host project id (a positive integer)' })
   })
 
   it('defaults the interval and leaves optional fields out', () => {
-    const res = resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's' })
+    const res = resolveDesktopConfig({
+      gatewayUrl: 'https://gw',
+      systemId: 's',
+      address: 'a@gw.example',
+      agentSystemId: 'as-1',
+    })
     expect(res).toEqual({
       ok: true,
-      config: { gatewayUrl: 'https://gw', systemId: 's', intervalSeconds: 30 },
+      config: {
+        gatewayUrl: 'https://gw',
+        systemId: 's',
+        address: 'a@gw.example',
+        agentSystemId: 'as-1',
+        intervalSeconds: 30,
+      },
     })
   })
 })

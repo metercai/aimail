@@ -38,31 +38,24 @@
         "default": ""
       },
       {
-        "key": "apiKey",
-        "type": "string",
-        "title": "Gateway API key",
-        "description": "The address's admin key. Stored in this plugin's settings file, which the host keeps in plain text until secure storage exists.",
-        "default": ""
-      },
-      {
         "key": "systemId",
         "type": "string",
         "title": "GatewaySystemId",
-        "description": "Identifies the gateway installation. One pull stream runs per (AgentSystemId, Gateway).",
+        "description": "GatewaySystemId from the gateway; retained for compatibility.",
         "default": ""
       },
       {
         "key": "agentSystemId",
         "type": "string",
-        "title": "AgentSystemId (optional)",
-        "description": "Aggregate every address of this agent system into one stream. Leave empty to pull the address-scoped queue.",
+        "title": "AgentSystemId (required)",
+        "description": "Aggregates every address of this agent system into one pull stream; required for M3 DID pull auth.",
         "default": ""
       },
       {
         "key": "address",
         "type": "string",
-        "title": "Address (optional)",
-        "description": "Your aimail address, used in the log line for each delivery.",
+        "title": "Address (DID identity)",
+        "description": "Your AIMail address; required basis for DID request signing. The address binding must exist in the local AIMail home.",
         "default": ""
       },
       {
@@ -84,5 +77,7 @@
   "engines": {
     "piDesktop": ">=0.23.0"
   },
-  "activationEvents": ["onStartup"]
+  "activationEvents": [
+    "onStartup"
+  ]
 }
