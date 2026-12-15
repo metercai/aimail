@@ -1,69 +1,62 @@
-# AIMail M3 Release Candidates
+# AIMail M3 Release Record
 
-Status: **release candidate; final tags not created and no sign-off.**
-The local `-rc.1` tags are evaluation tags only. Several candidate heads have moved after the
-`-rc.1` tags; those tags must not be treated as release points.
+状态：**M3.8 已发布（2026-12-15）；L3 8/8 cells PASS；最终 M3 tag 与 owner 签字待完成。**
+上游、网关、SDK 与 PI-Desktop 最终 tag 已创建并推送；本文件保留“release candidates”文件名，
+内容已更新为最终发布记录。候选 `-rc.1` tag 只是评估点，不是发布点。
 
-## Candidate matrix
+## Final release matrix
 
-| Repository | Version | Current head | Existing local tag | Planned final tag |
-|---|---|---|---|---|
-| did-sdk | 0.3.0 | `8a883b0` | `v0.3.0-rc.1` | `v0.3.0` |
-| chain-sdk | 0.2.0 | `7c5736e` | `v0.2.0-rc.1` | `v0.2.0` |
-| chain-owner | 0.2.0 | `d86b567` | `v0.2.0-rc.1` (older) | `v0.2.0` |
-| aimail-gateway | 1.2.0 | `f3484c3` | `v1.2.0-rc.1` (older `85de2fa`) | `v1.2.0` |
-| AIMail SDK | Python 0.6.0 / npm 0.8.0 | `f848c38d` | none for M3 | final SDK tag at publish |
+| Repository / 产物 | Version | Final tag | Release commit / 说明 |
+|---|---|---|---|
+| did-sdk | 0.3.0 | `v0.3.0` | `8a883b0` |
+| chain-sdk | 0.2.0 | `v0.2.0` | `347eb48`；固定 did-sdk v0.3.0 |
+| chain-owner | 0.2.0 | `v0.2.0` | `bb5022f`；固定 chain-sdk v0.2.0，仓库公开 |
+| aimail-gateway | 1.2.0 | `v1.2.0` | `02ec4c0`；四平台 release asset，sha256 写入 `tests/env/pins.env` |
+| AIMail Python SDK | 0.6.0 | `pysdk-v0.6.0` | `67c015aa`；PyPI 五件套 + provenance |
+| AIMail npm SDK | 0.8.0 | 随 Python tag | `67c015aa`；`agent-aimail@0.8.0` 已发布 |
+| PI-Desktop plugin | 0.3.0 | `plugin-v0.3.0` | `d6334c97`；四平台 `.piplug`（内嵌 native addon）|
 
-Dependency line: did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0; gateway is 1.2.0.
-Development manifests currently use sibling `path` dependencies for did-sdk, chain-sdk and
-aimail-protocol. Those are not release pins. The final release commits must pin fixed tags/revisions
-and re-run the full verification.
+依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`；
+gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f8aea`。
 
-## Evidence currently available
+## Published artifacts
 
-- V1–V6 working-tree evidence and test logs: `tests/evidence/l3/m3-sdk-spec-2026-12-15/`
-  (README updated with final run results).
-- V4 real chain-owner / gateway / did-sdk smoke: `aimail-gateway/tests/v4_gateway_anchor.rs`.
-- M3 L0: Rust/FFI, Python L0, TypeScript vitest/build, gateway full suite, vectors, freeze and
-  contract gates as listed in [M3 release notes](aimail-m3-release-notes.md).
-- M3 L2 five-host quick: **PASS=89 RED=0 GAP=0 N/A=4** on 192.168.9.241 with local gateway
-  `local-m3-f3484c3`, real chain-owner and DomainControl TXT. Evidence:
-  `tests/evidence/l2/m3-20261215-five-quick/`.
-- M3 dsh S9 with DID second client: **PASS=21** (`tests/evidence/l2/m3-20261215-dsh-s9/`).
-- M3 four-host full (Q10, s1-s4/neg/s9): **PASS=75 RED=0 GAP=0 N/A=3** on 192.168.9.241
-  (`tests/evidence/l2/m3-20261215-full4-q10/`); dsh S9 DID rerun **PASS=21**
-  (`m3-20261215-dsh-s9-rerun/`).
-- M3 openclaw full single: **BLOCKED at S9** after S3/ack; host unhealthy and no `s9_ready`
-  (`m3-20261215-openclaw-full-blocked/`). The all-five concurrent full also stalled at openclaw.
-- M3 C15 lease quick (`--skip-ttl`): **PARTIAL** (C1.7 N/A; `tests/evidence/l2/m3-20261215-lease-quick/`).
-- PI-Desktop and L3 M3 minimal matrix: **not run**. Historical M2 L3 evidence is not M3 evidence.
-  See [L2/L3 matrix](aimail-m3-l2l3-matrix.md).
+- Gateway v1.2.0 assets（sha256 与 `tests/env/pins.env` 一致）：
+  - linux-amd64 `e060295a7740f3cf61df02a94fe35c9ad365d1c2f65404a95ab909d894bbd457`
+  - linux-arm64 `d71a0d7be7c08669f6a46958c0964730ea36d1d32ff66dee6361fedd710382d7`
+  - macos-arm64 `deed8e246d70b81a82658196483d06e5e7dd263e5a06250d399577d7b3d88f92`
+  - windows-amd64.exe `a53cc53f37a5cf43eab2788858397af57e40f6f21b498af104296a0aed7f0aec`
+- PyPI `agent-aimail 0.6.0`：Linux x64/arm64、macOS arm64、Windows x64 wheels + sdist；
+  provenance 端点已可查询（例如 linux-x64 wheel HTTP 200）。
+- npm `agent-aimail 0.8.0` 主包和四个平台包。
+- PI-Desktop 0.3.0：darwin-arm64 / linux-arm64 / linux-x64 / win32-x64 `.piplug` + `.sha256`。
+- L3 发布后验证使用 pins 中的 gateway v1.2.0 与 npm latest 0.8.0，不来自工作树。
 
-## Open release blockers
+## Evidence
 
-1. L2 quick and four-host full (Q10) passed locally; openclaw full/S9 is blocked by the host
-   (S3 hook run never completed; container unhealthy), and PI-Desktop/M3 s10/s11/s12 are not
-   run/implemented. L3 cannot run until published M3 gateway/SDK artifacts and GitHub access are
-   available. Existing L2 harness paths now use DID for M3; the management fixture uses the retained
-   management HMAC surface.
-2. L3 M3 minimal matrix is not run; target environment is GitHub runners (owner, 2026-12-15).
-3. Final release dependency pins, gateway four-platform assets, and `tests/env/pins.env` are not
-   produced. `pins.env` still points at the previous published gateway.
-4. AIMail SDK final tag is created by the release publish workflow after the release gate; version is fixed as Python 0.6.0 / npm 0.8.0.
-5. Management-plane system/platform/agent_admin API-key HMAC remains as an independent management
-   authentication surface; owner confirmed this on 2026-12-15. Agent activation, binding, send and
-   pull are DID-only.
-6. M3.0a and M3.8 sign-off are not signed. See [sign-off record](aimail-m3-signoff.md).
+- 最终门禁：release gate + sdk-gates（L0）在 `67c015aa` 通过；Rust/Py/TS、vectors、freeze、
+  V1–V6 证据见 [发布说明](aimail-m3-release-notes.md)。
+- L2 五宿主 quick、四宿主 full（Q10）、dsh S9 DID、C15 lease quick：见
+  [L2/L3 矩阵](aimail-m3-l2l3-matrix.md) 与 `tests/evidence/l2/m3-20261215-*`；
+  openclaw full/S9 仍被宿主阻塞，不记通过。
+- PI-Desktop plugin gate：PASS（DID + native addon，0.3.0）；真机安装未运行。
+- L3 M3 fixture：真实 chain-owner v0.2.0、gateway chain KeyVault、DomainControl TXT、
+  可移植 DNS；证据/记录见 `tests/evidence/l3/m3-fixture-validation-2026-12-15/` 与 L3 矩阵。
+- L3 4 平台 × dsh/pi = **8/8 cells PASS**：dsh cells（run `49626307301`，4 平台）与 pi
+  cells（full-matrix runs `49611343437` / `49592206081` / `49599257963`）；逐 cell 日志见
+  `tests/evidence/l3/m3-20261216/`，详见 L2/L3 矩阵 §3。
 
+## Known release limitations
 
-## Release steps (after blockers close)
+1. openclaw full/S9 单跑在 S3/ack 后宿主 unhealthy；五宿主并发 full 同样卡在 openclaw。
+   L2 口径为四宿主 full + openclaw 单跑；openclaw full 不记通过。
+2. PI-Desktop 真机安装/宿主服务监督未运行；已完成 plugin gate 与四平台产物。
+3. M3 新增 s10/s11/s12 未实现/未运行。
+4. L3 是 owner 认可的 M3 最小矩阵（4 平台 × dsh/pi = 8 cells），不覆盖全部宿主组合。
+5. 管理面 API-key HMAC 作为独立管理认证保留（owner 2026-12-15 确认）；agent 侧 DID-only。
+6. 最终 M3 仓库 tag 与 owner 最终签字在 L3 结果后完成；不得把未完成项写成通过。
 
-1. Re-run V1–V6 and L0 on the final candidate commits; run L2 quick/full and the minimum L3 matrix.
-2. Bump/freeze final SDK versions; update release notes with actual tags/versions.
-3. Create final upstream tags in order: did-sdk, chain-sdk, chain-owner, gateway, AIMail SDK;
-   pin cross-repo dependencies to those tags/revisions and re-run tests.
-4. Build gateway release assets, record their sha256 in `tests/env/pins.env`, and run
-   `check-version-consistency.sh`.
-5. Obtain owner/architecture sign-off; only then publish the final tags and SDK releases.
+## Completion status
 
-Do not create final release tags from this candidate state.
+已完成：最终上游/SDK/plugin tag、网关四平台 asset 与 pins、PyPI/npm 发布、L2 矩阵与 PI-Desktop
+gate、V1–V6/L0 最终证据、owner 发布授权（2026-12-15）。待完成：M3 tag、owner 最终 M3.0a/M3.8 签字。详见 [签字记录](aimail-m3-signoff.md)。

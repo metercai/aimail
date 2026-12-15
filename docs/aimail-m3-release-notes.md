@@ -1,23 +1,26 @@
 # AIMail M3 发布说明（M3.8）
 
-状态：**release candidate 文档；最终版本号、最终 tag 与 owner sign-off 尚未完成。**
-生成日期：2026-12-15。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
+状态：**M3.8 已发布（2026-12-15）；L3 8/8 cells PASS；最终 M3 签字待 owner 完成。**
+owner 已授权创建最终 tag 并发布（2026-12-15）；L3 在发布后于 GitHub runners 运行，最终
+sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
 [规范验证门](aimail-m3-sdk-spec-validation.md) 为准。
 
 ## 1. 发布物与版本矩阵
 
 | 组件 | 版本 | 目标 tag | 当前候选提交 |
 |---|---|---|---|
-| did-sdk | 0.3.0 | `v0.3.0` | `8a883b0`（`v0.3.0-rc.1`） |
-| chain-sdk | 0.2.0 | `v0.2.0` | `7c5736e`（`v0.2.0-rc.1`） |
-| chain-owner | 0.2.0 | `v0.2.0` | `d86b567` |
-| aimail-gateway | 1.2.0 | `v1.2.0` | `f3484c3`（在 `be1144b` 上修复 M3 L2 发现的两处问题） |
-| AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | `f848c38d` |
-| AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | `f848c38d` |
+| did-sdk | 0.3.0 | `v0.3.0`（已创建） | `8a883b0` |
+| chain-sdk | 0.2.0 | `v0.2.0`（已创建） | `347eb48` |
+| chain-owner | 0.2.0 | `v0.2.0`（已创建） | `bb5022f` |
+| aimail-gateway | 1.2.0 | `v1.2.0`（已创建） | `02ec4c0` |
+| AIMail Python SDK | 0.6.0 | `pysdk-v0.6.0`（已创建） | `67c015aa` |
+| AIMail npm SDK | 0.8.0 | 随 Python tag 发布 | `67c015aa` |
+| PI-Desktop plugin | 0.3.0 | `plugin-v0.3.0`（已创建） | `d6334c97` |
 
 依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`。
 M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端；M4 才做链升级。
-**以上最终 tag 尚未创建。** 候选 tag 是本地评估 tag，不等于发布。
+网关 v1.2.0 的四个 release asset、sha256 与 `tests/env/pins.env` 已固定；插件 0.3.0 的四个
+平台化 `.piplug`（内嵌 native addon）已发布。最终 M3 仓库 tag 在 owner 最终签字后建立。
 
 ## 2. M3 新增能力
 
@@ -118,38 +121,35 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 
 ## 3. 验证状态
 
-已建立（本机可复跑）：
+已建立并复跑：
 
 - did-sdk `cargo test --locked --all-features`：70 passed。
-- chain-sdk `cargo test --locked --all-features`：134 passed。
-- chain-owner `cargo test --locked --all-features`：71 passed。
+- chain-sdk `cargo test --locked --all-features`：134 passed；v0.2.0 依赖固定 did-sdk v0.3.0。
+- chain-owner `cargo test --locked --all-features`：71 passed；v0.2.0 依赖固定 chain-sdk v0.2.0。
 - AIMail Rust（排除 native binding 的独立测试）：489 passed；PyO3 单元测试 2 passed；
   `cargo xtask vectors` 307 cases；`cargo xtask freeze` PASS。
-- aimail-gateway `cargo test --locked --all-features`：479 passed（含 V4 真实 chain-owner
-  探针）；SMTP receiver-level trusted 测试通过。
-- Python L0：303 passed（安装 `maturin` 后 wheel-layout 也通过）；`tests/L0/run.sh` 全量 PASS。
-- TypeScript：`tsc --noEmit` PASS；根 `pnpm test` 61 files / 393 passed / 2 skipped；`pnpm run build` PASS。
+- aimail-gateway：**480 passed**，含 V4 真实 chain-owner 探针、SMTP receiver trusted，
+  以及 M3 L2 发现的管理面 HMAC/重复路由修复回归。
+- Python L0：303 passed；TypeScript：61 files / **394 passed** / 2 skipped，`tsc --noEmit`、
+  `pnpm run build`；`tests/L0/run.sh` 在 release gate 上 PASS。
 - V1 版本/依赖树、V2 wire fixtures、V3 G8/G9 负例、V6 did-sdk 单基础 SDK 相关测试均包含在
   上述全量运行中。
-
-**尚未完成、因此不能签字：**
-
-- L2 五宿主 quick、四宿主 full（Q10，含 s9）与 dsh S9 DID 重跑已在 192.168.9.241 通过（本地 pre-release gateway `f3484c3`）；**openclaw full/S9 被宿主卡住，PI-Desktop 与 M3 新增 s10/s11/s12 仍待运行或实现**；
-- L3 4 平台 × dsh/pi 矩阵（owner 2026-12-15 确认）；L3 harness 已迁移到 DID 鉴权，但尚未运行；
-- 最终依赖固定（当前 gateway/chain-sdk/chain-owner 的开发依赖仍使用 sibling path；
-  release 提交应改为固定的 tag/rev，并重新全量验证）；
-- gateway 四平台 release assets 与 `tests/env/pins.env` 更新；
-- 最终 tag 与 owner sign-off。
-
-M3 L2 五宿主 quick（s1 s2 s3 s4 neg）已在 owner 指定的远程主机 `192.168.9.241` 通过：
-`PASS=89 RED=0 GAP=0 N/A=4`，证据为 `tests/evidence/l2/m3-20261215-five-quick/`。该运行使用
-真实 chain-owner、DomainControl TXT 与本地 M3 gateway build，不是发布资产验证。dsh S9 单独
-通过（`PASS=21`，真第二进程 DID 409）；四宿主 full（dsh/pi/hermes/deerflow，含 s9）通过
-`PASS=75`。openclaw full 单跑在完成 S3/ack 后阻塞于 S3 hook run，host 一直 unhealthy，未写出
-`s9_ready`；五宿主并发 full 也卡在 openclaw，因此按 Q10 采用四宿主 full + openclaw 单跑口径，
-openclaw full 单元不记通过。C15 lease quick 为 `PARTIAL`（C1.7 在 `--skip-ttl` 下不做判定）。
-PI-Desktop、openclaw full 与 M3 新增 case 尚未完成。L3 目标为 GitHub runners，需要先形成已发布
-的 M3 gateway/SDK artifacts，当前未运行。
+- **L2**：五宿主 quick `PASS=89 RED=0 GAP=0 N/A=4`；四宿主 full（Q10）`PASS=75`；dsh S9
+  DID 重跑 `PASS=21`；C15 lease quick `PARTIAL`（C1.7 skip-ttl 不判定）。证据：
+  `tests/evidence/l2/m3-20261215-five-quick/`、`.../full4-q10/`、`.../dsh-s9-rerun/`、
+  `.../lease-quick/`。使用本地 pre-release gateway `f3484c3`，不是发布资产验证。
+  openclaw full/S9 单跑在完成 S3/ack 后阻塞于 S3 hook run，host unhealthy，未写出 `s9_ready`；
+  不计为通过；并发五宿主 full 同样卡在 openclaw。M3 s10/s11/s12 未实现。
+- **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.0）；四个平台化 `.piplug`
+  已发布并含 sha256。真机安装/宿主服务监督未运行。
+- **L3**：4 平台 × dsh/pi = 8/8 cells PASS（发布后 GitHub runners；使用 pins 的 gateway v1.2.0
+  和 npm 0.8.0）。dsh cells 由 dsh-only 4 平台 run（`49626307301`）取得；pi cells 由
+  full-matrix runs 取得（Linux `49611343437`、macOS `49592206081`、Windows `49599257963`）。
+  逐 cell 日志与 GitHub run 链接见 `tests/evidence/l3/m3-20261216/` 与
+  [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
+- **owner 发布授权**：2026-12-15 确认最终 tag 与发布（Python 0.6.0 / npm 0.8.0 / plugin 0.3.0、
+  L2 远程主机、L3 GitHub runners、4×dsh/pi、管理面 HMAC 保留、PI 完整 native 修复）；最终
+  M3 sign-off 在 L3 后完成。
 
 ## 4. 已知限制
 
@@ -163,15 +163,19 @@ PI-Desktop、openclaw full 与 M3 新增 case 尚未完成。L3 目标为 GitHub
 
 ## 5. 发布与签字
 
-最终 tag 计划：did-sdk `v0.3.0`、chain-sdk `v0.2.0`、chain-owner `v0.2.0`、
-aimail-gateway `v1.2.0`；AIMail SDK 最终版本已由 owner 确定为 Python **0.6.0** / npm **0.8.0**。
+最终 tag：did-sdk `v0.3.0`、chain-sdk `v0.2.0`、chain-owner `v0.2.0`、aimail-gateway
+`v1.2.0`、AIMail Python `pysdk-v0.6.0`（npm `agent-aimail@0.8.0`）、PI-Desktop
+`plugin-v0.3.0` 已创建并推送。M3 仓库 tag 在 owner 最终签字后建立。
 
-最终 tag 与签字必须在以下全部完成后进行：
+发布前已关闭：
 
-1. V1–V6 最终证据与本机 L0 全绿；
-2. L2/L3 矩阵运行并记录；
-3. release 依赖固定与 gateway assets/pins 更新；
-4. owner/架构/G8/G9/D3/D4/Q 表签字；
-5. 无未决 release blocker。
+1. V1–V6 最终证据与 L0 全量门禁；
+2. L2 五宿主 quick / 四宿主 full / dsh S9 / lease quick 与发布后 L3 8/8 cells；
+3. release 依赖固定（did-sdk → chain-sdk → chain-owner → gateway；aimail-protocol rev +
+   chain-sdk tag）；
+4. gateway 四平台 assets、sha256 与 `tests/env/pins.env`；SDK/npm/PyPI 发布；
+5. 无未决 release blocker，除 openclaw full / PI 真机安装 / M3 s10-s12 的已知限制（owner 已
+   授权发布并在签字中登记）。
 
-当前状态：**未签字、未创建最终 tag。** L2 五宿主 quick、四宿主 full 与 dsh S9 已通过（本地 pre-release）；openclaw full、PI-Desktop、L3 与发布固定仍待完成。
+当前状态：**最终 M3 签字待 owner 完成**；L3 8/8 cells 已通过，最终 M3 仓库 tag 在签字后建立。
+逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。

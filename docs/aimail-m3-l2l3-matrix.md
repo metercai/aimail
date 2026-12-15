@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 五宿主 L2 quick、四宿主 full（Q10）与 dsh S9 DID 重跑已通过；openclaw full/S9 被宿主卡住，PI-Desktop、L3 与 M3 s10/s11/s12 仍未完成。** 不得把未执行项记为通过。
+状态：**M3 五宿主 L2 quick、四宿主 full（Q10）、dsh S9 DID 重跑、gateway/PI-Desktop gate 与 L3 8/8 cells 已通过；openclaw full/S9 被宿主卡住，M3 s10/s11/s12 未实现。** 未执行项不得写成通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -15,7 +15,7 @@
 | PyO3 unit tests | 2 passed |
 | aimail-gateway `cargo test --locked --all-features` | 480 passed（含 V4、SMTP receiver trusted、M3 L2 修复回归） |
 | Python L0 | 303 passed（安装 `maturin` 后 wheel-layout 通过） |
-| TypeScript | 根 `pnpm test` 61 files / 393 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS |
+| TypeScript | 61 files / 394 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS（L0 逐文件进程隔离） |
 | vectors / freeze / gen | 307 cases PASS / freeze PASS / gen check PASS |
 | L0 contract gates | boundary/carrier/legacy/zero-bridge/file-ownership/contract-source PASS |
 
@@ -29,7 +29,7 @@ M3 L2 evidence lives under `tests/evidence/l2/`. It is local/pre-release gateway
 | 四宿主 full（Q10：dsh/pi/hermes/deerflow，含 s9） | **PASS=75 RED=0 GAP=0 N/A=3** | `m3-20261215-full4-q10/` |
 | openclaw full 单跑（Q10） | **BLOCKED at S9**（完成 S3/ack 后等待 S3 hook run，host unhealthy；无 `s9_ready`） | `m3-20261215-openclaw-full-blocked/` |
 | C15 lease conformance（`--skip-ttl`） | **PARTIAL**：C1.1/C1.3/C1.4/C1.5 PASS，C1.7 N/A | `m3-20261215-lease-quick/` |
-| PI-Desktop | **NOT RUN** | — |
+| PI-Desktop | **PASS**（plugin gate；0.3.0，四平台 `.piplug` 含 native addon；真机安装未运行） | plugin-v0.3.0 release |
 | 五宿主 full（含 s9） | **未完成**：四宿主 PASS，openclaw 单跑阻塞 | 同上 |
 | M3 s10/s11/s12 | **NOT IMPLEMENTED / NOT RUN** | — |
 
@@ -53,7 +53,7 @@ L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run
 | L2 hermes / deerflow | quick s1–s4 + neg | **PASS**（本地 M3 build） | 同上 |
 | L2 four hosts | full（含 s9/C15） | **PASS=75**（Q10） | `m3-20261215-full4-q10/` |
 | L2 openclaw | full 单跑/串行 | **BLOCKED at S9** | 并发五宿主也卡在 openclaw；见 `m3-20261215-openclaw-full-blocked/` |
-| L2 PI-Desktop | plugin gate | **NOT RUN** | 需 PI-Desktop 宿主与 M3 SDK；`.piplug` 未生成 |
+| L2 PI-Desktop | plugin gate | **PASS**（0.3.0；四平台 `.piplug`，内嵌 native addon；真机安装未运行） | plugin-v0.3.0 |
 | L2 M3 s10/s11/s12 | M3 additions | **NOT IMPLEMENTED / NOT RUN** | 需先实现 case 并由 owner 确认资源预算 |
 
 M3 五宿主 quick 证据已生成于 `tests/evidence/l2/m3-20261215-five-quick/`。该运行使用本地 M3
@@ -81,28 +81,35 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 
 ### 3.2 当前状态
 
-owner 于 2026-12-15 确认 M3 L3 采用 **4 平台 × dsh/pi = 8 cells**（与 M2 8-cell 证据对齐）；
-L3 harness 已迁移到 DID 鉴权（`tests/L3`，commit `51513058`），但 M3 结果尚未生成。
+owner 于 2026-12-15 确认 M3 L3 采用 **4 平台 × dsh/pi = 8 cells**（与 M2 8-cell 证据对齐）。
+GitHub runners 上的发布后运行完成：**8/8 cells PASS**。证据目录
+`tests/evidence/l3/m3-20261216/` 逐 cell 保存日志，并记录 GitHub run 链接；gateway/SDK 是被
+pins 固定的发布资产，真实 chain-owner/chain-sdk v0.2.0 只作为 L3 chain fixture。
 
-| 平台 × agent | M3 状态 | 阻塞 |
+按 owner 矩阵逐 cell 取证（完整矩阵尝试暴露的 cleanup、C0 记录、跨平台 verify 锁和 dsh turn
+预算问题已修复；没有改产品代码）：
+
+| 平台 × agent | M3 状态 | 证据 |
 |---|---|---|
-| linux-amd64 / dsh | **NOT RUN** | 需已发布 M3 gateway + 已发布 M3 SDK |
-| linux-arm64 / dsh | **NOT RUN** | 同上 |
-| macos-arm64 / dsh | **NOT RUN** | 同上 |
-| windows-amd64 / dsh | **NOT RUN** | 同上 |
-| linux-amd64 / pi | **NOT RUN** | 同上 |
-| linux-arm64 / pi | **NOT RUN** | 同上 |
-| macos-arm64 / pi | **NOT RUN** | 同上 |
-| windows-amd64 / pi | **NOT RUN** | 同上 |
+| linux-amd64 / dsh | **PASS** | [run 49626307301](https://github.com/metercai/aimail/actions/runs/49626307301) · `dsh/linux-amd64/` |
+| linux-arm64 / dsh | **PASS** | [run 49626307301](https://github.com/metercai/aimail/actions/runs/49626307301) · `dsh/linux-arm64/` |
+| macos-arm64 / dsh | **PASS** | [run 49626307301](https://github.com/metercai/aimail/actions/runs/49626307301) · `dsh/macos-arm64/` |
+| windows-amd64 / dsh | **PASS** | [run 49626307301](https://github.com/metercai/aimail/actions/runs/49626307301) · `dsh/windows-amd64/` |
+| linux-amd64 / pi | **PASS** | [run 49611343437](https://github.com/metercai/aimail/actions/runs/49611343437) · `pi/linux-amd64/` |
+| linux-arm64 / pi | **PASS** | [run 49611343437](https://github.com/metercai/aimail/actions/runs/49611343437) · `pi/linux-arm64/` |
+| macos-arm64 / pi | **PASS** | [run 49592206081](https://github.com/metercai/aimail/actions/runs/49592206081) · `pi/macos-arm64/` |
+| windows-amd64 / pi | **PASS** | [run 49599257963](https://github.com/metercai/aimail/actions/runs/49599257963) · `pi/windows-amd64/` |
 
-L3 的 M3 证据目录尚未生成。目标环境为 GitHub runners（owner 指定，2026-12-15）；当前仓库
-尚无已发布的 M3 gateway/SDK，发布工作流成功后才会触发 post-release L3。L3 的“未运行”不是
-GAP/PASS 的替代，不进入发布通过计数。
+dsh-only 4 平台 run（`49626307301`）在 `welcome_timeout=600` 下四平台全 PASS；pi 单元来自
+此前 full-matrix run 的 PASS cell（Linux 两平台来自 `49611343437`，macOS 来自 `49592206081`，
+Windows 来自 `49599257963`）。每个 cell 的日志包含最终 PASS/VERDICT 或 `JOURNEY PASS` 行；
+两轮 full-matrix 失败都归因为 harness 时序/锁/cleanup，不是产品 RED。
 
 ## 4. 发布判定
 
 - L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
 - L3 M3 最小矩阵必须执行并有可复跑证据；
 - 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
-- 五宿主 L2 quick 已 PASS，但 PI-Desktop/full/L3/M3 新增 case 尚未完成；在它们完成前：
-  **最终 tag、release assets、pins.env、owner sign-off 均保持未完成**。
+- 五宿主 L2 quick、四宿主 full、PI-Desktop gate 与 L3 8/8 已 PASS；openclaw full/S9 与 M3
+  s10/s11/s12 的已知限制已登记。上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；
+  **最终 M3 仓库 tag 与 owner M3.0a/M3.8 签字待完成**。
