@@ -59,6 +59,11 @@ BINDING_FILE="$(sed -n 's/^BINDING_FILE[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1
 [ -n "${L3_GW_SHARED:-}" ] || : > "$SPOOL"
 GW_PID=""; SINK_PID=""
 cleanup() {
+  # A host that dies while holding the portable applicant lock must not strand the other host.
+  if [ "${_L3_APPLICANT_LOCK:-}" = dir ]; then
+    rmdir "${_verify_lock_dir:-}" 2>/dev/null || true
+    _L3_APPLICANT_LOCK=""
+  fi
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" >/dev/null 2>&1 || true
   [ -n "${SINK_PID:-}" ] && kill "$SINK_PID" >/dev/null 2>&1 || true
 }
