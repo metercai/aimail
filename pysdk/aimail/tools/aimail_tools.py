@@ -139,27 +139,24 @@ def _activate_failure_envelope(result: dict) -> dict:
 
 
 class _GatewayClient:
-    def __init__(self, gateway_url: str, api_key: str, timeout: int = 30,
+    def __init__(self, gateway_url: str, timeout: int = 30,
                  identity: str = "", *, extra_headers: Optional[Dict[str, str]] = None):
         self.gateway_url = gateway_url.rstrip("/")
-        self.api_key = api_key
         self.timeout = timeout
-        # v1 signature identity: the key's email (address-scoped) or its system_id (system-level).
-        # Sent as X-Api-Identity; the raw key stays offline and only the derived signature crosses
-        # the wire. The retired per-address pull paths are gone: the kernel owns the only pull
-        # surface, and `X-Agent-System-Id` in `extra_headers` is what selects it.
+        # The address the kernel signs for with its local DID. The retired per-address pull paths
+        # are gone: the kernel owns the only pull surface, and `X-Agent-System-Id` in extra_headers
+        # selects it.
         self.identity = identity
-        self.extra_headers: Dict[str, str] = dict(extra_headers or {})
         self.extra_headers: Dict[str, str] = dict(extra_headers or {})
 
 
     def signed_headers(self, method: str, path: str, data: Optional[bytes] = None) -> Dict[str, str]:
-        """The v1 signature headers for one request — the transport's rule, not this class's.
+        """The DID `AIMail-HttpSig-v1` headers for one request — the transport's rule, not this class's.
 
         `extra_headers` rides on every leg (the gateway authorizes the AgentSystemId per request).
         """
         return json.loads(_ffi.signed_headers_json(
-            self.api_key, self.identity, "", method, path, data,
+            self.identity, "", method, path, data,
             json.dumps(self.extra_headers)))
 
     def _request(
@@ -276,29 +273,6 @@ class _GatewayClient:
 
     # ── Domain / API Key management ─────────────────────────────
 
-    def activate_address(self, code: str, email_address: str = "", scopes: Optional[list] = None) -> dict:
-        """POST /api/v1/activate-address -- Agent activates an address code to get raw_key.
-
-        No authentication required -- the address activation code IS the credential.
-
-        Args:
-            code: The address activation code (e.g. "addr-xxxx-xxxx-...")
-            email_address: The email address to bind to the API key (required)
-            scopes: Optional scope list (defaults to ["agent"])
-
-        Returns ``{"status": 200, "raw_key": "sk-...", "api_key_id": N, ...}``
-        """
-        body = {"code": code, "email_address": email_address, "scopes": scopes or ["agent"]}
-        result = self._request("POST", "/api/v1/activate-address", body=body)
-        raw_key = result.get("raw_key", "")
-        if not raw_key:
-            return {"success": False, "error": f"activation failed: {result}"}
-        return {
-            "success": True,
-            "raw_key": raw_key,
-            "api_key_id": result.get("api_key_id", ""),
-        }
-
     def activate_address_code(self, code: str, email_address: str,
                               agent_system_id: str = "", anchor_id: str = "",
                               did: str = "", proof_signature: str = "",
@@ -310,7 +284,7 @@ class _GatewayClient:
         address lowercased and pull matches on exact email SQL — a case
         mismatch would silently orphan the agent's mail.
 
-        Returns ``{"success": True, "raw_key", "system_id", "email_address",
+        Returns ``{"success": True, "system_id", "email_address",
         "expires_at", "manager_address"}`` on success. On failure returns the
         typed envelope ``{"success": False, "error_code", "error", "hint",
         "retryable", "status"}`` — the stable code + a behaviour hint so the
@@ -341,12 +315,10 @@ class _GatewayClient:
             headers=({"X-Agent-System-Id": agent_system_id}
                      if str(agent_system_id or "").strip() else None),
         )
-        raw_key = result.get("raw_key", "")
-        if not raw_key:
+        if not result.get("success"):
             return _activate_failure_envelope(result)
         return {
             "success": True,
-            "raw_key": raw_key,
             "system_id": result.get("system_id", ""),
             "email_address": result.get("email_address", ""),
             "expires_at": result.get("expires_at", ""),
@@ -373,7 +345,7 @@ class _GatewayClient:
 
         1. ``~/.aimail/systems/{system_id}/{cleaned_addr}/agentmail.json``
            — fields isomorphic to the register chain (agent_id, email,
-           gateway_url, domain, system_id, api_key, expires_at). No
+           gateway_url, domain, system_id, did_mail, did_api, expires_at). No
            ``webhook_url``/``webhook_secret``: the binding carries no local
            inbound endpoint any more (the gateway does not push, and the
            kernel's pull service hands mail to the host's own callback).
@@ -428,10 +400,8 @@ class _GatewayClient:
                 cfg = {}
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.
-        #    Audit D3: here we once wrote the agent-level raw_key into a field named admin_key —— semantic mismatch
-        #    (it is not a management key) and duplicates holding a key with agentmail.json. Now only write connection info
-        #    + scope marker; the agent's own key is only in one copy in agentmail.json
-        #    (aimail_base._load_gateway_config already accepts files with scope=agent).
+        #    This file carries connection facts and a scope marker only; the DID binding lives
+        #    in agentmail.json (aimail_base._load_gateway_config accepts files with scope=agent).
         # M1.6: this path helper moves into aimail-store; until then it lives with its only caller.
         gp = _abm._gateway_config_path(sid)
         if not gp.is_file():
@@ -466,7 +436,6 @@ class _GatewayClient:
 
         return {
             "success": True,
-            "raw_key": act["raw_key"],
             "system_id": sid,
             "email_address": email,
             "expires_at": act.get("expires_at", ""),
@@ -506,7 +475,6 @@ class _GatewayClient:
                 chosen = "auto"
         return json.dumps({
             "base_url": self.gateway_url,
-            "api_key": self.api_key,
             "identity": self.identity or "",
             "anchor": anchor,
             "agent_system_id": agent_system_id,
@@ -808,7 +776,6 @@ def role_calibrator() -> dict:
     config = _load_profile_config() or {}
     return json.loads(_ffi.tool_role_calibrator(
         str(config.get("gateway_url") or ""),
-        str(config.get("api_key") or ""),
         str(config.get("email") or ""),
         str(config.get("workspace_path") or ""),
         bool(config),
@@ -840,12 +807,10 @@ def send_mail(
     persona = _current_persona_name()
     out = json.loads(_ffi.tool_send_mail(
         str(config.get("gateway_url") or ""),
-        str(config.get("api_key") or ""),
         str(config.get("email") or ""),
         str(_aimail_dir()),
         _outbound_binding_dir(config),
         bool(config),
-        bool(config.get("api_key")),
         str(config.get("email") or ""),
         str(config.get("domain") or ""),
         persona or "",
@@ -910,7 +875,6 @@ def manage_contacts(
     config = _load_profile_config() or {}
     return json.loads(_ffi.tool_manage_contacts(
         str(config.get("gateway_url") or ""),
-        str(config.get("api_key") or ""),
         str(config.get("email") or ""),
         str(config.get("manager_address") or ""),
         action,
@@ -938,7 +902,7 @@ def contact_profile(address: str = "", name: str = "") -> dict:
     config = _load_profile_config()
     if not config:
         return {"address": address, "profile": None}
-    client = _GatewayClient(config["gateway_url"], config["api_key"],
+    client = _GatewayClient(config["gateway_url"],
                             identity=config.get("email", ""))
 
     # Search by address (exact match) — semantic endpoint
@@ -965,7 +929,7 @@ def set_contact_profile(address: str, profile: str) -> dict:
     config = _load_profile_config()
     if not config:
         return {"success": False, "error": "no profile config"}
-    client = _GatewayClient(config["gateway_url"], config["api_key"],
+    client = _GatewayClient(config["gateway_url"],
                             identity=config.get("email", ""))
     return client.put_contact(address, profile)
 

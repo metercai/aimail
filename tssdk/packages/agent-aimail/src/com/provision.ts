@@ -20,6 +20,8 @@ import * as os from 'node:os'
 import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, gatewayConfigPath } from './config.js'
 import { POINTER_FILE } from './contract.js'
+import { kernel } from './native.js'
+import { getAgentSystemId } from './agent-system-id.js'
 
 export interface ActivationPreflight {
   valid: boolean
@@ -41,9 +43,16 @@ export interface ActivatedAddress {
   system_id: string
   email_address: string
   manager_address?: string | undefined
-  raw_key: string
   kind: string
   expires_at?: string | undefined
+  /** Persisted DID binding fields written by the kernel. */
+  did_mail?: string | undefined
+  did_api?: string | undefined
+  did_anchor_id?: string | undefined
+  did_api_anchor_id?: string | undefined
+  did_issuer?: string | undefined
+  key_encryption_ref?: string | undefined
+  binding_path?: string | undefined
 }
 
 export interface SystemGatewayConfig {
@@ -88,7 +97,7 @@ async function publicPost(
   body: Record<string, unknown>,
   headers?: Record<string, string>,
 ): Promise<Record<string, unknown>> {
-  const client = new GatewayClient(gatewayUrl.replace(/\/+$/, ''), '', 30_000)
+  const client = new GatewayClient(gatewayUrl.replace(/\/+$/, ''), 30_000)
   return asRecord(await client.request('POST', pathname, body, headers))
 }
 
@@ -126,38 +135,59 @@ export async function activateAddressCode(opts: {
   code: string
   email: string
   agentSystemId?: string
-  /** sha256(email + anchor) — the anchor relation registered with the gateway (contract §7.1). */
-  anchorId?: string
+  /** Workspace path is the activation anchor source for the DID binding. */
+  workspacePath?: string
 }): Promise<ActivatedAddress> {
-  const anchor = String(opts.anchorId ?? '').trim()
-  const res = await publicPost(
-    opts.gatewayUrl,
-    '/api/v1/activate-address-code',
-    {
-      code: opts.code,
-      email_address: opts.email.trim().toLowerCase(),
-      ...(anchor ? { anchor_id: anchor } : {}),
-    },
-    opts.agentSystemId ? { 'X-Agent-System-Id': opts.agentSystemId } : undefined,
+  const gatewayUrl = opts.gatewayUrl.replace(/\/+$/, '')
+  const email = opts.email.trim().toLowerCase()
+  const agentSystemId = String(opts.agentSystemId ?? (await getAgentSystemId())).trim()
+  const now = new Date().toISOString()
+  const rawBound = await kernel().bindAddress(
+    gatewayUrl,
+    opts.code,
+    email,
+    AIMAIL_HOME(),
+    '',
+    agentSystemId,
+    String(opts.workspacePath ?? ''),
+    now,
+    30_000,
   )
-  const status = Number(res.status ?? 0)
-  const raw = str(res.raw_key)
-  const sid = str(res.system_id)
-  if (status !== 200 || !raw || !sid) {
+  const bound = asRecord(JSON.parse(rawBound))
+  if (bound.success !== true) {
     throw new ProvisionError(
-      status === 0 ? 'gateway_unreachable' : status === 403 ? 'activation_invalid' : 'activation_failed',
-      str(res.error) || str(res.detail) || `activate-address-code failed (HTTP ${status})`,
-      status === 0,
+      str(bound.code) === 'gateway_unreachable' ? 'gateway_unreachable' : 'activation_failed',
+      str(bound.error) || str(bound.detail) || 'activate-address-code failed',
+      bound.retryable === true,
     )
+  }
+  const sid = str(bound.system_id)
+  if (!sid) {
+    throw new ProvisionError('activation_failed', 'kernel bind returned no system_id')
+  }
+  let persisted = asRecord(undefined)
+  const bindingPath = str(bound.binding_path)
+  if (bindingPath) {
+    try {
+      persisted = asRecord(JSON.parse(await fs.readFile(bindingPath, 'utf-8')))
+    } catch {
+      /* the bind result still carries the core fields */
+    }
   }
   return {
     success: true,
     system_id: sid,
-    email_address: str(res.email_address) || opts.email.toLowerCase(),
-    manager_address: str(res.manager_address) || undefined,
-    raw_key: raw,
-    kind: str(res.kind) || 'new',
-    expires_at: str(res.expires_at) || undefined,
+    email_address: str(bound.email_address) || email,
+    manager_address: str(bound.manager_address) || str(persisted.manager_address) || undefined,
+    kind: 'new',
+    expires_at: str(bound.expires_at) || str(persisted.expires_at) || undefined,
+    did_mail: str(persisted.did_mail) || str(bound.did_mail) || undefined,
+    did_api: str(persisted.did_api) || undefined,
+    did_anchor_id: str(persisted.did_anchor_id) || str(bound.did_anchor_id) || undefined,
+    did_api_anchor_id: str(persisted.did_api_anchor_id) || str(bound.did_api_anchor_id) || undefined,
+    did_issuer: str(persisted.did_issuer) || str(bound.issuer_did) || undefined,
+    key_encryption_ref: str(persisted.key_encryption_ref) || undefined,
+    binding_path: bindingPath || undefined,
   }
 }
 

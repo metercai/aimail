@@ -12,7 +12,6 @@ export type { GatewayClientOptions, GatewayFetchImpl } from './gateway.js'
 export { startSystemPull, type SystemPullHandle } from './system-pull.js'
 export { parseStep } from '../com/native.js'
 export type { KernelDelivery, KernelStep } from '../com/native.js'
-export { computeApiSignature, sha256Hex } from './api-signature.js'
 export {
   AIMAIL_HOME,
   systemDir,

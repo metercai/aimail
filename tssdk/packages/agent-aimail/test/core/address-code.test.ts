@@ -3,7 +3,7 @@
  *
  * MockClient pins:
  * 1. activateAddressCode — lowercases the email, maps failure shapes,
- *    surfaces raw_key/system_id/expires_at on success.
+ *    surfaces system_id/expires_at on success (DID-only activation).
  * 2. activateAddressCodePersist — writes a register-isomorphic
  *    agentmail.json (saveBinding field set + expires_at + manager_address),
  *    the create-if-absent agent-scope connection file (no admin key), and the
@@ -75,7 +75,6 @@ describe('activateAddressCode', () => {
     const c = new MockClient()
     c.responses.push({
       status: 200,
-      raw_key: 'rk-1',
       system_id: 'shared_addr_e2e',
       email_address: 'e2e-agent@e2e.local',
       expires_at: '2026-09-13T00:00:00Z',
@@ -84,12 +83,11 @@ describe('activateAddressCode', () => {
     expect(c.calls[0].path).toBe('/api/v1/activate-address-code')
     expect(c.calls[0].body?.email_address).toBe('e2e-agent@e2e.local')
     expect(r.success).toBe(true)
-    expect(r.raw_key).toBe('rk-1')
     expect(r.system_id).toBe('shared_addr_e2e')
     expect(r.expires_at).toBe('2026-09-13T00:00:00Z')
   })
 
-  it('maps a failed activation (no raw_key) to success:false + status', async () => {
+  it('maps a failed activation to success:false + status', async () => {
     const c = new MockClient()
     c.responses.push({ status: 403, error: 'pre-bound address mismatch' })
     const r = await activateAddressCode(c, 'bad', 'a@b.test')
@@ -156,12 +154,11 @@ describe('activateAddressCode failure → typed envelope', () => {
   it('a 2xx success envelope is untouched (no new required fields)', async () => {
     const c = new MockClient()
     c.responses.push({
-      status: 200, raw_key: 'rk-1', system_id: 'shared_addr_x',
+      status: 200, system_id: 'shared_addr_x',
       email_address: 'a@b.test', expires_at: '2026-12-31T00:00:00Z',
     })
     const r = await activateAddressCode(c, 'c', 'a@b.test')
     expect(r.success).toBe(true)
-    expect(r.raw_key).toBe('rk-1')
     expect(r.error_code).toBeUndefined()
     expect(r.hint).toBeUndefined()
   })
@@ -185,7 +182,8 @@ function fakeBinder(act: Record<string, unknown>) {
       domain,
       system_id: sid,
       agent_system_id: agentSystemId,
-      api_key: String(act.raw_key),
+      did_mail: 'did:key:test-mail',
+      did_api: 'did:key:test-api',
       agent_id: agentId || email.split('@')[0],
       binding_source: 'activate-address-code',
       activated_at: now,
@@ -214,7 +212,6 @@ describe('activateAddressCodePersist', () => {
     const c = new MockClient()
     c.responses.push({
       status: 200,
-      raw_key: 'rk-2',
       system_id: 'shared_addr_e2e',
       email_address: 'e2e-agent2@e2e.local',
       expires_at: '2026-09-13T00:00:00Z',
@@ -228,9 +225,9 @@ describe('activateAddressCodePersist', () => {
     })
     expect(r.success).toBe(true)
     expect(r.pointer_written).toBe(true)
-    // F1 (2026-11-20 QA): the agent key must not ride back into the agent
-    // context — it lives in the binding file only.
-    expect('raw_key' in r).toBe(false)
+    // M3: the activation result carries the persisted DID binding, never an agent key.
+    expect(r.did_mail).toBe('did:key:test-mail')
+    expect(r.did_api).toBe('did:key:test-api')
 
     const cfgPath = path.join(
       home, 'systems', 'shared_addr_e2e', 'e2e-agent2_e2e.local', 'agentmail.json',
@@ -238,7 +235,7 @@ describe('activateAddressCodePersist', () => {
     expect(r.config_path).toBe(cfgPath)
     const cfg = JSON.parse(await fs.readFile(cfgPath, 'utf8')) as Record<string, unknown>
     // register-isomorphic field set (saveBinding) + address-flow extras
-    for (const k of ['email', 'gateway_url', 'domain', 'system_id', 'api_key']) {
+    for (const k of ['email', 'gateway_url', 'domain', 'system_id', 'did_mail', 'did_api']) {
       expect(cfg[k], `missing ${k}`).toBeTruthy()
     }
     expect(cfg.agent_id).toBe('e2e-agent2')
@@ -274,7 +271,6 @@ describe('activateAddressCodePersist', () => {
     const c = new MockClient()
     c.responses.push({
       status: 200,
-      raw_key: 'rk-3',
       system_id: 'shared_addr_e2e',
       email_address: 'x@e2e.local',
     })
@@ -293,7 +289,6 @@ describe('activateAddressCodePersist', () => {
     c.baseUrl = 'http://derived.example:9999'
     c.responses.push({
       status: 200,
-      raw_key: 'rk-derive',
       system_id: 'shared_addr_e2e',
       email_address: 'e2e-derive@e2e.local',
       expires_at: '2026-12-01T00:00:00Z',
@@ -311,7 +306,7 @@ describe('activateAddressCodePersist', () => {
     ) as Record<string, unknown>
     expect(cfg.gateway_url).toBe(c.baseUrl)
     // The documented 7-field set (S1-09): every one present, no silent drop.
-    const need = ['agent_id', 'api_key', 'domain', 'email', 'expires_at', 'gateway_url', 'system_id']
+    const need = ['agent_id', 'did_mail', 'did_api', 'domain', 'email', 'expires_at', 'gateway_url', 'system_id']
     for (const k of need) expect(cfg[k], `missing ${k}`).toBeTruthy()
     const gw = JSON.parse(
       await fs.readFile(path.join(home, 'systems', 'shared_addr_e2e', 'aimail_gateway.json'), 'utf8'),
@@ -325,14 +320,13 @@ describe('activateAddressCodePersist', () => {
     c.baseUrl = ''
     c.responses.push({
       status: 200,
-      raw_key: 'rk-orphan',
       system_id: 'shared_addr_e2e',
       email_address: 'x@e2e.local',
     })
     const r = await activateAddressCodePersist(c, 'code', 'x@e2e.local', {})
     expect(r.success).toBe(false)
     expect(r.error).toContain('cannot derive gateway_url')
-    // Fails before the activation request: no orphaned raw_key, nothing on disk.
+    // Fails before the activation request: nothing on disk.
     expect(c.calls).toHaveLength(0)
     expect(await fs.readdir(path.join(home, 'systems')).catch(() => [])).toEqual([])
   })

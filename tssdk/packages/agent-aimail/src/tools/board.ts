@@ -1,7 +1,8 @@
 /**
- * Board tools (A2A) — mirror aimail_board.py. Dual-credential auth:
- * board token (board_creds.json) when present, else agent api_key; member
- * email passed as query param on every board API call.
+ * Board tools (A2A) — mirror aimail_board.py. Auth: the address's DID signature,
+ * plus an explicit board token (board_creds.json) as Bearer when present; member
+ * email is passed as a query param on every board API call. There is no agent
+ * fallback credential.
  *
  * B1 (2026-11-03): the agent-facing board handle is the board's email
  * address. The internal 20-hex board_id is derived locally
@@ -92,9 +93,14 @@ async function boardClient(
   boardId: string,
 ): Promise<{ client: GatewayClient; email: string }> {
   const cfg = await loadAgentConfig(ctx.systemId, ctx.email ?? '')
-  if (!cfg || !cfg.api_key) throw new Error('aimail not configured for this agent')
+  if (!cfg || !cfg.did_mail || !cfg.did_api) throw new Error('aimail DID binding not available for this agent')
   const token = boardToken(ctx.systemId, cfg.email, boardId)
-  const client = new GatewayClient(boardGatewayUrl(boardId, cfg), token || cfg.api_key, 30_000, cfg.email)
+  const client = new GatewayClient(
+    boardGatewayUrl(boardId, cfg),
+    30_000,
+    cfg.email,
+    token ? { token } : {},
+  )
   return { client, email: cfg.email }
 }
 

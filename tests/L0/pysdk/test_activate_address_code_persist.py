@@ -107,10 +107,15 @@ def gateway():
     _FakeGateway.seen = []
     _FakeGateway.status = 200
     _FakeGateway.response = {
-        "raw_key": RAW_KEY,
+        "success": True,
+        "status": "activated",
         "system_id": AGENT_SCOPE_SID,
         "email_address": ADDR,
         "expires_at": "2026-12-31T00:00:00Z",
+        "did_anchor_id": "did-anchor-1",
+        "did_state": "bound",
+        "issuer_did": "did:web:gw.test",
+        "kind": "new",
     }
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _FakeGateway)
     th = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -162,7 +167,6 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
                                 profile_home=str(pf))
 
     assert res["success"] is True, res
-    assert res["raw_key"] == RAW_KEY
     assert res["system_id"].startswith("shared_addr_"), res["system_id"]
     assert res["email_address"] == ADDR
     assert res["expires_at"] == "2026-12-31T00:00:00Z"
@@ -173,27 +177,30 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
     # First call (activation) asserts no change; second call must be PUT system-domains and **carry the same secret persisted to disk**.
     assert len(seen) == 1, seen
     assert seen[0]["path"] == "/api/v1/activate-address-code"
-    assert seen[0]["body"] == {"code": "addr-CODE",
-                               "email_address": ADDR.lower()}
+    assert seen[0]["body"]["code"] == "addr-CODE"
+    assert seen[0]["body"]["email_address"] == ADDR.lower()
+    assert str(seen[0]["body"]["did"]).startswith("did:key:z")
+    assert seen[0]["body"]["did_api"]
+    assert seen[0]["body"]["proof_signature"]
 
     p = _binding(hermes_home)
     assert res["config_path"] == str(p)
     assert _mode(p) == 0o600, oct(_mode(p))
     assert _mode(p.parent) == 0o700, oct(_mode(p.parent))
     cfg = json.loads(p.read_text())
-    assert cfg == {
-        "agent_id": "agent.demo",              # defaults to the local-part
-        "email": ADDR,
-        "gateway_url": url,
-        "domain": "example.test",
-        "system_id": AGENT_SCOPE_SID,
-        "api_key": RAW_KEY,
-        "expires_at": "2026-12-31T00:00:00Z",
-        # Provenance stamp (2026-11-25): activation is the only path that mints a binding, and the
-        # stamp is what lets pysdk/aimail/com/binding.py report a hand-written file.
-        "binding_source": "activate-address-code",
-        "activated_at": cfg["activated_at"],
-    }
+    assert cfg["agent_id"] == "agent.demo"    # defaults to the local-part
+    assert cfg["email"] == ADDR
+    assert cfg["gateway_url"] == url
+    assert cfg["domain"] == "example.test"
+    assert cfg["system_id"] == AGENT_SCOPE_SID
+    assert cfg["did_mail"] == seen[0]["body"]["did"]
+    assert cfg["did_anchor_id"] == "did-anchor-1"
+    assert "api_key" not in cfg
+    assert cfg["expires_at"] == "2026-12-31T00:00:00Z"
+    # Provenance stamp (2026-11-25): activation is the only path that mints a binding, and the
+    # stamp is what lets pysdk/aimail/com/binding.py report a hand-written file.
+    assert cfg["binding_source"] == "activate-address-code"
+    assert cfg["activated_at"]
     # a real RFC3339 instant, not a constant
     from datetime import datetime
     datetime.fromisoformat(cfg["activated_at"].replace("Z", "+00:00"))
@@ -396,7 +403,7 @@ def test_binding_omits_manager_when_the_gateway_has_none(hermes_home, gateway):
 
     activate_address_code("c", ADDR, gateway_url=url)
 
-    assert "manager_address" not in json.loads(_binding(hermes_home).read_text())
+    assert not json.loads(_binding(hermes_home).read_text()).get("manager_address")
 
 
 # ── 6. generic host: activation wires the shared-core context ─────────────

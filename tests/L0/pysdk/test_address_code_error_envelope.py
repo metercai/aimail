@@ -90,7 +90,7 @@ def test_gateway_failure_maps_to_the_typed_envelope(gateway, status, body,
                                                      error_code):
     _FakeGateway.status = status
     _FakeGateway.response = body
-    res = _GatewayClient(gateway, "").activate_address_code(
+    res = _GatewayClient(gateway).activate_address_code(
         "addr-x", "agent.demo@example.test")
 
     assert res["success"] is False
@@ -106,7 +106,7 @@ def test_gateway_failure_maps_to_the_typed_envelope(gateway, status, body,
 def test_network_unreachable_maps_to_retryable_network():
     # port 1 on loopback: nothing listens ⇒ connection refused ⇒ the
     # transport layer's status-0 shape (the same shape a timeout produces).
-    res = _GatewayClient("http://127.0.0.1:1", "").activate_address_code(
+    res = _GatewayClient("http://127.0.0.1:1").activate_address_code(
         "addr-x", "agent.demo@example.test")
 
     assert res["success"] is False
@@ -131,9 +131,9 @@ def test_emitted_error_code_set_matches_the_design_table(gateway):
     for status, expected in cases:
         _FakeGateway.status = status
         _FakeGateway.response = {"error": "x"}
-        emitted.add(_GatewayClient(gateway, "").activate_address_code(
+        emitted.add(_GatewayClient(gateway).activate_address_code(
             "c", "a@b.test")["error_code"])
-    emitted.add(_GatewayClient("http://127.0.0.1:1", "").activate_address_code(
+    emitted.add(_GatewayClient("http://127.0.0.1:1").activate_address_code(
         "c", "a@b.test")["error_code"])
     # NO_ACTIVATION_CONTEXT is produced at the tool level (asserted in
     # test_address_lifecycle.py); the client layer covers the other six.
@@ -144,13 +144,14 @@ def test_success_envelope_is_untouched(gateway):
     """2xx keeps its exact existing shape (no new required fields)."""
     _FakeGateway.status = 200
     _FakeGateway.response = {
-        "raw_key": "rk-1", "system_id": "shared_addr_x",
+        "success": True,
+        "system_id": "shared_addr_x",
         "email_address": "a@b.test", "expires_at": "2026-12-31T00:00:00Z",
     }
-    res = _GatewayClient(gateway, "").activate_address_code(
+    res = _GatewayClient(gateway).activate_address_code(
         "addr-x", "a@b.test")
 
     assert res["success"] is True
-    assert res["raw_key"] == "rk-1"
+    assert "raw_key" not in res
     assert res["system_id"] == "shared_addr_x"
     assert "error_code" not in res and "hint" not in res

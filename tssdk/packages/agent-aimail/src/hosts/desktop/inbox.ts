@@ -24,7 +24,6 @@ import {
 
 export interface DesktopInboxSettings {
   gatewayUrl: string
-  apiKey: string
   /** GatewaySystemId: one SSE/pull stream per (AgentSystemId, Gateway). */
   systemId: string
   /** Aggregates every binding of this AgentSystemId (the v2 pull path). */
@@ -48,8 +47,6 @@ function text(value: unknown): string {
 export function resolveDesktopConfig(raw: Record<string, unknown>): DesktopConfigResult {
   const gatewayUrl = text(raw['gatewayUrl']).replace(/\/+$/, '')
   if (!/^https?:\/\//i.test(gatewayUrl)) return { ok: false, reason: 'gatewayUrl must be an http(s) URL' }
-  const apiKey = text(raw['apiKey'])
-  if (!apiKey) return { ok: false, reason: 'apiKey is not set' }
   const systemId = text(raw['systemId'])
   if (!systemId) return { ok: false, reason: 'systemId is not set' }
 
@@ -69,7 +66,6 @@ export function resolveDesktopConfig(raw: Record<string, unknown>): DesktopConfi
     ok: true,
     config: {
       gatewayUrl,
-      apiKey,
       systemId,
       intervalSeconds,
       ...(address ? { address } : {}),

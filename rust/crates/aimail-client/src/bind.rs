@@ -14,7 +14,7 @@ use aimail_store::keystore::{
     pending_identity_for, pending_root, pending_sign, pending_sign_for,
 };
 use aimail_store::Store;
-use aimail_types::{Binding, KeyPurpose, KeyRef, Secret};
+use aimail_types::{Binding, KeyPurpose, KeyRef};
 use serde_json::{json, Value};
 
 use aimail_transport::http::HttpConfig;
@@ -217,20 +217,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "retryable": reply.status == 0,
         });
     }
-    let raw_key = reply
-        .fields
-        .get("raw_key")
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
-        .to_string();
-    if raw_key.is_empty() {
-        return json!({
-            "success": false,
-            "error": "activation response carried no raw_key",
-            "detail": Value::Object(reply.fields),
-            "retryable": false,
-        });
-    }
     let system_id = text(&reply.fields, "system_id");
     let email_address = {
         let value = text(&reply.fields, "email_address");
@@ -245,6 +231,14 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         .map(|(_, domain)| domain.to_string())
         .unwrap_or_default();
     let did_anchor_id = text(&reply.fields, "did_anchor_id");
+    if did_anchor_id.is_empty() {
+        return json!({
+            "success": false,
+            "error": "activation response carried no DID anchor",
+            "detail": Value::Object(reply.fields),
+            "retryable": false,
+        });
+    }
     let did_api_anchor_id = text(&reply.fields, "did_api_anchor_id");
     let key_encryption_anchor_id = text(&reply.fields, "key_encryption_anchor_id");
     let issuer_did = text(&reply.fields, "issuer_did");
@@ -319,7 +313,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         domain,
         system_id: system_id.clone(),
         agent_system_id: request.agent_system_id.trim().to_string(),
-        api_key: Secret::new(raw_key.clone()),
         agent_id,
         expires_at: optional(&reply.fields, "expires_at"),
         manager_address: optional(&reply.fields, "manager_address"),
@@ -346,7 +339,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
 
     json!({
         "success": true,
-        "raw_key": raw_key,
         "system_id": system_id,
         "email_address": email_address,
         "domain": binding.domain,

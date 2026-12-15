@@ -3,7 +3,7 @@
  *
  * The binding file is a CACHE, not the authority: the authority is the agent-scope key the
  * gateway issued when an activation code was consumed (`POST /api/v1/activate-address-code`),
- * and every pull is authenticated with it. A hand-written file therefore buys nothing by itself:
+ * and every pull is authenticated with its DID-signature headers. A hand-written file therefore buys nothing by itself:
  *
  *   - without a real key the gateway answers 401 and no mail is ever delivered;
  *   - with a real key for THAT address it is the same capability an activation would have granted;
@@ -24,9 +24,9 @@
 /** The only value a real activation writes into `binding_source`. */
 export const BINDING_SOURCE_ACTIVATION = 'activate-address-code'
 
-/** The seven fields a V2 binding must carry (contract §7.1). */
+/** The fields a V2 DID binding must carry (contract §7.1, M3). */
 export const REQUIRED_BINDING_FIELDS = (
-  ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'api_key', 'agent_id'] as const
+  ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'did_mail', 'did_api', 'agent_id'] as const
 )
 
 export interface ProvenanceVerdict {

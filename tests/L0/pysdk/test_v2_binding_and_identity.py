@@ -75,7 +75,7 @@ def _cfg(**over):
     tests/L0/pysdk/aimail/test_binding_provenance.py; fixtures here model the real thing.
     """
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
-           "domain": "test.local", "agent_id": "a", "api_key": "sk-x",
+           "domain": "test.local", "agent_id": "a", "did_mail": "did:key:test",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
@@ -97,8 +97,7 @@ def test_v1_binding_still_recognised():
     assert base.is_agent_scope_binding(cfg) is True
 
 
-def test_binding_without_key_or_system_is_not_agent_scope():
-    assert base.is_agent_scope_binding(_cfg(api_key="")) is False
+def test_binding_without_system_is_not_agent_scope():
     assert base.is_agent_scope_binding(_cfg(system_id="")) is False
     assert base.is_agent_scope_binding({}) is False
 
@@ -110,7 +109,7 @@ def test_is_armable_filters_paused_keyless_and_foreign(tmp_path, monkeypatch):
     asid = "asid_self"
     assert binding_mod.is_armable(_cfg(agent_system_id=asid), asid) is True
     assert binding_mod.is_armable(_cfg(agent_system_id=asid, paused=True), asid) is False
-    assert binding_mod.is_armable(_cfg(agent_system_id=asid, api_key=""), asid) is False
+    assert binding_mod.is_armable(_cfg(agent_system_id=asid, did_mail=""), asid) is False
     assert binding_mod.is_armable(_cfg(agent_system_id="asid_other"), asid) is False
     assert binding_mod.is_armable(_cfg(system_id="shared_addr_x"), asid) is False
 

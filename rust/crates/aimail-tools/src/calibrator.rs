@@ -26,12 +26,11 @@ pub fn not_activated() -> Value {
 
 /// Whether the tool may call the gateway at all.
 ///
-/// `configured` is the host's fact (is there a binding for this profile?) and `api_key` is the
-/// kernel's empty check; both refusals are the tool's answer, so both belong here rather than in
-/// each adapter.
+/// `configured` is the host's fact (is there a binding for this profile?); the refusal is the
+/// tool's answer, so it belongs here rather than in each adapter.
 #[must_use]
-pub fn may_call(configured: bool, api_key: &str) -> bool {
-    configured && !api_key.is_empty()
+pub fn may_call(configured: bool) -> bool {
+    configured
 }
 
 /// The outcome envelope for a welcome request.

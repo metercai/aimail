@@ -34,7 +34,7 @@ function seedActive(email: string, extra: Record<string, unknown> = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
     file,
-    JSON.stringify({ email, system_id: SID, gateway_url: 'http://gw.invalid', api_key: 'k-1', ...extra }),
+    JSON.stringify({ email, system_id: SID, gateway_url: 'http://gw.invalid', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', ...extra }),
     'utf-8',
   )
 }

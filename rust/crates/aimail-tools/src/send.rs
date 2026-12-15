@@ -819,8 +819,6 @@ pub struct Send<'a> {
     pub binding_dir: &'a std::path::Path,
     /// Whether the profile has an aimail config at all.
     pub configured: bool,
-    /// Whether it carries an API key.
-    pub has_api_key: bool,
     /// The profile's address — the sender unless a persona overrides it.
     pub base_email: &'a str,
     /// The profile's domain, for the minted `Message-ID`.
@@ -876,12 +874,6 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
         return serde_json::json!({
             "success": false,
             "error": "aimail not configured for this profile",
-        });
-    }
-    if !req.has_api_key {
-        return serde_json::json!({
-            "success": false,
-            "error": "aimail api_key not available (activation may have failed)",
         });
     }
     if req.base_email.is_empty() {
@@ -1797,7 +1789,6 @@ mod tests {
             mail_dir: &space.mail,
             binding_dir: &space.binding,
             configured: true,
-            has_api_key: true,
             base_email: "agent@test.local",
             domain: "test.local",
             persona: None,
@@ -2260,21 +2251,13 @@ mod tests {
         );
         let to = json!("a@x");
         let cc = json!(null);
-        for (configured, has_api_key, email, expected) in [
+        for (configured, email, expected) in [
             (
                 false,
-                true,
                 "agent@test.local",
                 "aimail not configured for this profile",
             ),
             (
-                true,
-                false,
-                "agent@test.local",
-                "aimail api_key not available (activation may have failed)",
-            ),
-            (
-                true,
                 true,
                 "",
                 "aimail email not configured for this profile — cannot send",
@@ -2282,7 +2265,6 @@ mod tests {
         ] {
             let mut req = request(&space, &to, &cc, &[], &quiet);
             req.configured = configured;
-            req.has_api_key = has_api_key;
             req.base_email = email;
             let out = send(&script, &req);
             assert_eq!(out["success"], json!(false));
@@ -2636,7 +2618,7 @@ mod tests {
 
     #[test]
     fn a_restricted_send_puts_a_signed_sealed_envelope_on_the_wire() {
-        use aimail_types::{Binding, Secret};
+        use aimail_types::Binding;
 
         let space = workspace("sealed-send");
         let keystore = FileKeystore::new(&space.binding);
@@ -2648,7 +2630,6 @@ mod tests {
             domain: "test.local".into(),
             system_id: "sys1".into(),
             agent_system_id: String::new(),
-            api_key: Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -2699,7 +2680,7 @@ mod tests {
     #[test]
     fn a_sealed_send_uses_remote_recipient_key_and_opens_for_that_recipient() {
         use aimail_host::Keystore as _;
-        use aimail_types::{Binding, Secret};
+        use aimail_types::Binding;
 
         let space = workspace("sealed-remote");
         let keystore = FileKeystore::new(&space.binding);
@@ -2711,7 +2692,6 @@ mod tests {
             domain: "test.local".into(),
             system_id: "sys1".into(),
             agent_system_id: String::new(),
-            api_key: Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -2837,8 +2817,7 @@ mod tests {
             "email": "agent@test.local",
             "gateway_url": "https://gw.test",
             "domain": "test.local",
-            "system_id": "sys",
-            "api_key": "k"
+            "system_id": "sys"
         }))
         .unwrap();
         binding.did_mail = Some(did.clone());

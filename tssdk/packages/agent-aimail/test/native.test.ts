@@ -75,7 +75,7 @@ describe('the step JSON one event, one spelling', () => {
     // field but `step` — it happened, and it was silent (ids arrived as 0, sessions never travelled
     // back through `feed`).
     const service = kernel().PullService.scripted(
-      JSON.stringify({ base_url: 'http://127.0.0.1:1', api_key: '', identity: 'a@x', mode: 'poll', interval_ms: 1 }),
+      JSON.stringify({ base_url: 'http://127.0.0.1:1', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', identity: 'a@x', mode: 'poll', interval_ms: 1 }),
       JSON.stringify({
         polls: [{ kind: 'mail', deliveries: [{ id: 5, email: 'a@x', headers: {}, body: { subject: 's' } }] }],
       }),

@@ -21,7 +21,6 @@ import {
 } from '../../com/provision.js'
 import { aimailAddress, loadAgentConfig, listSystemDirs, saveAgentConfig, updateAgentConfig } from '../../com/index.js'
 import type { AgentConfig } from '../../com/index.js'
-import { anchorId } from '../../com/anchor-id.js'
 import { currentWorkspacePath, ensureWorkspace } from './workspace.js'
 import { getAgentSystemId } from '../../com/agent-system-id.js'
 import { findExistingSystem } from './system-core.js'
@@ -51,10 +50,6 @@ export async function findBinding(email: string): Promise<{ sid: string; cfg: Ag
     if (cfg) return { sid, cfg }
   }
   return undefined
-}
-
-function domainOf(email: string): string {
-  return email.includes('@') ? (email.split('@').pop() ?? '').toLowerCase() : ''
 }
 
 
@@ -163,9 +158,8 @@ export async function runAddressTool(
       code,
       email,
       agentSystemId: await getAgentSystemId(),
-      // The gateway records this and every pull must present it again — that is what stops a
-      // locally edited binding from moving the mailbox to another workspace.
-      anchorId: anchorId(email, workspace.path),
+      // The workspace is the anchor source the kernel records at activation.
+      workspacePath: workspace.path,
     })
   } catch (e) {
     if (e instanceof ProvisionError) return fail(e.errorCode, e.message, e.retryable)
@@ -179,21 +173,17 @@ export async function runAddressTool(
     await aimailAddress({ action: 'unbind', email })
   }
 
+  const persisted = await loadAgentConfig(act.system_id, email)
+  if (!persisted) return fail('activation_failed', 'activation wrote no DID binding')
   const next: AgentConfig = {
-    ...(found && found.sid === act.system_id ? found.cfg : {}),
-    email,
-    gateway_url: gw,
-    system_id: act.system_id,
-    domain: domainOf(email),
-    api_key: act.raw_key,
-    agent_system_id: await getAgentSystemId(),
+    ...persisted,
     workspace_id: workspace.id,
     workspace_path: workspace.path,
     ...(workspace.title ? { workspace_title: workspace.title } : {}),
     paused: false,
     ...(act.manager_address ? { manager_address: act.manager_address } : {}),
     ...(act.expires_at ? { expires_at: act.expires_at } : {}),
-  } as AgentConfig
+  }
   await saveAgentConfig(next, act.system_id)
   const hub = ctx.get('mailHub') as HubService | undefined
   void hub?.reconcile?.()

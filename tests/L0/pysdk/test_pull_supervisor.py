@@ -29,7 +29,6 @@ def clean_process_registry():
 def config(base_url="http://127.0.0.1:9", asid="asid_test"):
     return json.dumps({
         "base_url": base_url,
-        "api_key": "key",
         "identity": "a@test.local",
         "agent_system_id": asid,
         "mode": "poll",
@@ -197,7 +196,7 @@ class _BlockingClient:
 def test_start_system_pull_returns_the_live_handle_for_the_same_group():
     client = _BlockingClient()
     kwargs = dict(
-        agent_system_id="asid_live", gateway_url="http://gw-live", api_key="key",
+        agent_system_id="asid_live", gateway_url="http://gw-live",
         representative_email="a@test.local", members=[],
         on_email=lambda cfg, mail: None, client=client, log=lambda line: None,
     )
@@ -216,5 +215,5 @@ def test_start_system_pull_returns_the_live_handle_for_the_same_group():
 def test_start_system_pull_still_requires_ids():
     with pytest.raises(ValueError):
         system_pull.start_system_pull(
-            agent_system_id="", gateway_url="http://gw", api_key="k",
+            agent_system_id="", gateway_url="http://gw",
             representative_email="a@test.local", members=[], on_email=lambda c, m: None)

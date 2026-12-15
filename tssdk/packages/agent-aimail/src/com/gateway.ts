@@ -1,13 +1,12 @@
 /**
  * Gateway HTTP client — mirrors Python `_GatewayClient` (aimail_tools.py).
- * Auth: v1 signature (X-Api-Identity + X-Api-Timestamp + X-Api-Signature);
- * the raw API key stays offline (see api-signature.ts). Board APIs add dual-
- * credential email query param when memberEmail provided.
- * Contract: gateway REST API + docs/API-SIGNATURE-PROTOCOL.md.
+ * Auth: DID/httpsig headers for the address's api-access DID. Board APIs may add
+ * an explicit Bearer board token plus the member email query param; there is no
+ * fallback credential.
+ * Contract: gateway REST API + AIMail-HttpSig.
  */
 import { kernel } from '../com/native.js'
 import type { GatewayResponse, AttachmentSpec } from './types.js'
-import { computeApiSignature } from './api-signature.js'
 import {
   AGENT_SYSTEM_ACK_PATH,
   AGENT_SYSTEM_PENDING_PATH,
@@ -20,8 +19,10 @@ export interface GatewayClientOptions {
   /** Pending/ack endpoint overrides (AgentSystemId aggregation). */
   pendingPath?: string
   ackPath?: string
-  /** Extra signed headers (e.g. X-Agent-System-Id). */
+  /** Extra request headers (e.g. X-Agent-System-Id / X-Aimail-Anchor). */
   extraHeaders?: Record<string, string>
+  /** Explicit board credential token; emitted as `Authorization: Bearer <token>`. */
+  token?: string
   /**
    * Transport override. The default is the kernel's client (`aimail-transport::http`, through the
    * addon) — the same client, envelope rules, budget and process client id the Python SDK uses. A
@@ -69,10 +70,11 @@ function kernelTransport(baseUrl: string, timeoutMs: number): GatewayFetchImpl {
 
 export class GatewayClient {
   readonly baseUrl: string
-  readonly apiKey: string
   readonly timeoutMs: number
-  /** v1 identity: key's email (address-scoped) or its system_id (system keys). */
+  /** DID binding address used to resolve the signing key (when empty, no auth headers). */
   readonly identity: string
+  /** Explicit board token (Bearer); never an agent API key. */
+  readonly token: string | undefined
   readonly streamPath: string
   readonly pendingPath: string
   readonly ackPath: string
@@ -82,11 +84,11 @@ export class GatewayClient {
   /** False when the transport was injected: a broker cannot stream a body. */
   readonly streamCapable: boolean
 
-  constructor(gatewayUrl: string, apiKey: string, timeoutMs = 30_000, identity = '', opts: GatewayClientOptions = {}) {
+  constructor(gatewayUrl: string, timeoutMs = 30_000, identity = '', opts: GatewayClientOptions = {}) {
     this.baseUrl = gatewayUrl.replace(/\/+$/, '')
-    this.apiKey = apiKey
     this.timeoutMs = timeoutMs
     this.identity = identity
+    this.token = opts.token
     // Aggregate-only defaults: the per-address pull endpoints are gone, so a client without
     // explicit paths speaks the one surviving transport (and must send X-Agent-System-Id).
     this.streamPath = opts.streamPath ?? AGENT_SYSTEM_STREAM_PATH
@@ -97,17 +99,27 @@ export class GatewayClient {
     this.streamCapable = opts.fetchImpl === undefined
   }
 
-  /** v1 signature headers for a request (empty when no key). */
+  /** DID/httpsig headers for a request (empty when no identity). */
   private signedHeaders(method: string, path: string, body?: Uint8Array): Record<string, string> {
-    const h: Record<string, string> = {}
-    if (!this.apiKey) return h
-    if (this.identity) h['X-Api-Identity'] = this.identity
-    const sig = computeApiSignature(this.apiKey, method, path, body ?? new Uint8Array(0))
-    if (sig) {
-      h['X-Api-Timestamp'] = sig.timestamp
-      h['X-Api-Signature'] = sig.signature
+    if (!this.identity) return {}
+    try {
+      const raw = kernel().signedHeadersJson(
+        this.identity,
+        '',
+        method,
+        path,
+        body ? Buffer.from(body) : null,
+        '{}',
+      )
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const out: Record<string, string> = {}
+      for (const [name, value] of Object.entries(parsed)) {
+        if (typeof value === 'string') out[name] = value
+      }
+      return out
+    } catch {
+      return {}
     }
-    return h
   }
 
   /** Core request — mirrors _request: JSON in/out, status never overwritten. */
@@ -131,9 +143,9 @@ export class GatewayClient {
       reqHeaders['Content-Type'] = reqHeaders['Content-Type'] ?? 'application/json'
     }
 
-    // v1 API signature (raw key stays offline).
     Object.assign(reqHeaders, this.signedHeaders(method, path, data))
     Object.assign(reqHeaders, this.extraHeaders)
+    if (this.token) reqHeaders['Authorization'] = `Bearer ${this.token}`
     if (headers) Object.assign(reqHeaders, headers)
 
     try {
@@ -323,7 +335,7 @@ export class GatewayClient {
     }
   }
 
-  // ── Board API (dual-credential: apiKey/token + member email) ─
+  // ── Board API (explicit board token + member email) ─────────
 
   private async boardRequest(method: string, path: string, memberEmail: string, body?: Record<string, unknown>): Promise<GatewayResponse> {
     const sep = path.includes('?') ? '&' : '?'

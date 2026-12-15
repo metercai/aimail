@@ -23,8 +23,6 @@ pub const ACTIONS: [&str; 4] = ["bind", "pause", "resume", "unbind"];
 /// The active binding's local facts, as the store reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
-    /// The key. Empty means "active binding without a usable key" — bind treats it as absent.
-    pub api_key: String,
     /// Local `AgentSystemId` (what the aggregate stream authorizes).
     pub system_id: String,
     /// The address the file belongs to (compared lowercased).
@@ -135,13 +133,11 @@ pub fn decide(request: &Request, view: &View, environment_gateway_url: &str) -> 
 
     if action == "bind" {
         if let Some(active) = &view.active {
-            if !active.api_key.trim().is_empty() {
-                return Decision::AlreadyBound {
-                    email,
-                    system_id: active.system_id.clone(),
-                    path: active.path.clone(),
-                };
-            }
+            return Decision::AlreadyBound {
+                email,
+                system_id: active.system_id.clone(),
+                path: active.path.clone(),
+            };
         }
         if !view.archived_path.is_empty() {
             return Decision::Restore {
@@ -451,10 +447,9 @@ mod tests {
         }
     }
 
-    fn active(api_key: &str) -> View {
+    fn active(_api_key: &str) -> View {
         View {
             active: Some(Binding {
-                api_key: api_key.to_string(),
                 system_id: "sid1".to_string(),
                 email: "a@x".to_string(),
                 path: "/b/binding.json".to_string(),
@@ -505,20 +500,6 @@ mod tests {
                 path: "/b/binding.json".to_string(),
             },
             "an existing key must not be rotated and the code must stay unconsumed"
-        );
-    }
-
-    #[test]
-    fn an_active_binding_without_a_key_falls_through_to_the_archive() {
-        let mut view = active("");
-        view.archived_path = "/b/binding.json.archived".to_string();
-        let decision = decide(&request("bind", "a@x"), &view, "");
-        assert_eq!(
-            decision,
-            Decision::Restore {
-                email: "a@x".to_string(),
-                archived_path: "/b/binding.json.archived".to_string(),
-            }
         );
     }
 

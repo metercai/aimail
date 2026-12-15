@@ -59,7 +59,8 @@ const cfg = {
   system_id: 'shared_addr_hot',
   email: 'hotadd@h.local',
   gateway_url: 'http://127.0.0.1:1',
-  api_key: 'k',
+  did_mail: 'did:key:test-mail',
+  did_api: 'did:key:test-api',
   domain: 'h.local',
   // V2: only an AgentSystemId group is armable now (per-address pull retired).
   agent_system_id: 'as-e2e',

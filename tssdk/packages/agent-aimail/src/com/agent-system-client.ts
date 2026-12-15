@@ -32,7 +32,6 @@ export function isV2AgentScopeBinding(cfg: AgentConfig | undefined | null): bool
  */
 export function buildAgentSystemClient(
   gatewayUrl: string,
-  apiKey: string,
   agentSystemId: string,
   identity: string,
   /** Bindings of this group — their anchors ride along so the gateway can verify them (§7.1). */
@@ -57,7 +56,7 @@ export function buildAgentSystemClient(
       ? { sent: token.slice(0, 12), workspace: String(m.workspace_path ?? '') }
       : { sent: '<none>', missing: true, workspace: String(m.workspace_path ?? '') })
   }
-  return new GatewayClient(gatewayUrl, apiKey, PULL_HTTP_TIMEOUT_MS, identity, {
+  return new GatewayClient(gatewayUrl, PULL_HTTP_TIMEOUT_MS, identity, {
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     streamPath: '/api/v1/agent-system/pending/stream',
     pendingPath: '/api/v1/agent-system/pending',
@@ -90,7 +89,7 @@ export async function resolveAgentSystemMembers(
     for (const sid of await listSystemDirs()) {
       for (const c of await listAgentConfigs(sid)) {
         if (!isV2AgentScopeBinding(c) || c.agent_system_id !== asid) continue
-        if (c.paused === true || !c.api_key) continue
+        if (c.paused === true || !c.did_mail || !c.did_api) continue
         if (wantGateway && String(c.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
         const email = String(c.email ?? '').trim().toLowerCase()
         if (!email || seen.has(email)) continue

@@ -44,7 +44,7 @@ function resolvePlatformHome(dir: string): string {
 
 /**
  * Activate the AIMail mailbox you were given (address-level self-service,
- * type 3). Exchanges the one-time code for YOUR OWN agent key, persists it
+ * type 3). Exchanges the one-time code for YOUR OWN DID binding, persists it
  * locally (0600, register-isomorphic fields + expires_at) and makes the other
  * mail tools work. No CLI, no admin key.
  *
@@ -58,7 +58,7 @@ function resolvePlatformHome(dir: string): string {
 export async function activateAddressCode(
   args: ActivateAddressCodeArgs,
 ): Promise<ToolResult> {
-  const client = new GatewayClient(args.gatewayUrl, '', 30_000)
+  const client = new GatewayClient(args.gatewayUrl, 30_000)
   const home = args.profile_home ?? args.platformHome
   const res = await activateAddressCodePersist(client, args.code, args.address, {
     gatewayUrl: args.gatewayUrl,
@@ -135,7 +135,7 @@ export async function roleCalibrator(
   ctx: ToolCtx,
 ): Promise<ToolResult> {
   const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
+  const client = new GatewayClient(cfg.gateway_url, 30_000, cfg.email)
   const res = await client.request('POST', '/api/v1/system/welcome', { to: [] })
   const status = Number(res.status)
   if (status >= 200 && status < 300) {
@@ -221,7 +221,7 @@ function agentIdentity(): string {
 async function requireConfig(systemId: string, email?: string): Promise<AgentConfig> {
   const cfg = email ? await loadAgentConfig(systemId, email) : undefined
   if (!cfg) throw new Error('aimail not configured for this agent (agentmail.json missing)')
-  if (!cfg.api_key) throw new Error('aimail api_key not available')
+  if (!cfg.did_mail || !cfg.did_api) throw new Error('aimail DID binding not available')
   return cfg
 }
 
@@ -287,12 +287,10 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
   const out = JSON.parse(
     await kernel().toolSendMail(
       cfg?.gateway_url ?? '',
-      cfg?.api_key ?? '',
       cfg?.email ?? '',
       agentMailDir(cfg?.email ?? ''),
       bindingDir(cfg),
       !!cfg,
-      !!cfg?.api_key,
       cfg?.email ?? '',
       cfg?.domain ?? '',
       '',
@@ -368,7 +366,6 @@ export async function manageContacts(ctx: ToolCtx, args: ManageContactsArgs): Pr
   return JSON.parse(
     await kernel().toolManageContacts(
       cfg?.gateway_url ?? '',
-      cfg?.api_key ?? '',
       cfg?.email ?? '',
       cfg?.manager_address ?? '',
       args.action,
@@ -393,7 +390,7 @@ export async function contactProfile(ctx: ToolCtx, args: ContactProfileArgs): Pr
     return { success: false, error: 'address or name is required' }
   }
   const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
+  const client = new GatewayClient(cfg.gateway_url, 30_000, cfg.email)
   if (args.address) {
     // exact lookup — gateway returns {address, profile} (404 → none)
     const r = await client.contactGet(args.address)
@@ -424,7 +421,7 @@ export async function contactProfile(ctx: ToolCtx, args: ContactProfileArgs): Pr
 
 export async function setContactProfile(ctx: ToolCtx, args: { address: string; profile: string }): Promise<ToolResult> {
   const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, cfg.api_key, 30_000, cfg.email)
+  const client = new GatewayClient(cfg.gateway_url, 30_000, cfg.email)
   const r = await client.contactPut(args.address, args.profile)
   return { success: r.status >= 200 && r.status < 300, ...r }
 }

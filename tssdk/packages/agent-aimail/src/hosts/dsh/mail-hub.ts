@@ -179,7 +179,7 @@ export class MailHub {
     // when no V2 binding exists yet.
     const liveAgentSystemId = await getAgentSystemId()
     const firstV2 = bindings.find(
-      (b) => b.paused !== true && Boolean(b.api_key) && isV2AgentScopeBinding(b) && Boolean(b.agent_system_id),
+      (b) => b.paused !== true && Boolean(b.did_mail) && Boolean(b.did_api) && isV2AgentScopeBinding(b) && Boolean(b.agent_system_id),
     )
     const agentSystemId = firstV2?.agent_system_id ?? liveAgentSystemId
     this.agentSystemId = agentSystemId
@@ -187,7 +187,7 @@ export class MailHub {
     const legacy: AgentConfig[] = []
     let activeBindings = 0
     for (const b of bindings) {
-      if (b.paused === true || !b.api_key) continue
+      if (b.paused === true || !b.did_mail || !b.did_api) continue
       activeBindings++
       if (!isV2AgentScopeBinding(b)) {
         // V1 binding (no agent_system_id): the per-address pull endpoints were retired
@@ -259,7 +259,7 @@ export class MailHub {
         systemId: rep.email,
         agentSystemId,
         gatewayUrl: group.gatewayUrl,
-        apiKey: rep.api_key,
+        identity: rep.email,
         // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
         // so a partial claim list is refused exactly like a missing one.
         members,

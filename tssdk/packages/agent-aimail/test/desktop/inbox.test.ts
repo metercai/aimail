@@ -26,7 +26,6 @@ const AT = new Date('2026-11-24T03:04:05.678Z')
 
 const config = {
   gatewayUrl: 'https://gw.example',
-  apiKey: 'k-1',
   systemId: 'sys-1',
 }
 
@@ -48,7 +47,6 @@ describe('resolveDesktopConfig', () => {
   it('accepts a complete set and normalizes the URL and interval', () => {
     const res = resolveDesktopConfig({
       gatewayUrl: 'https://gw.example/',
-      apiKey: ' k-1 ',
       systemId: 'sys-1',
       address: 'a@gw.example',
       agentSystemId: 'as-1',
@@ -59,7 +57,6 @@ describe('resolveDesktopConfig', () => {
       ok: true,
       config: {
         gatewayUrl: 'https://gw.example',
-        apiKey: 'k-1',
         systemId: 'sys-1',
         address: 'a@gw.example',
         agentSystemId: 'as-1',
@@ -70,32 +67,28 @@ describe('resolveDesktopConfig', () => {
   })
 
   it('refuses each missing field by name instead of inventing a default', () => {
-    expect(resolveDesktopConfig({ apiKey: 'k', systemId: 's' })).toEqual({
+    expect(resolveDesktopConfig({ systemId: 's' })).toEqual({
       ok: false,
       reason: 'gatewayUrl must be an http(s) URL',
     })
-    expect(resolveDesktopConfig({ gatewayUrl: 'ftp://gw', apiKey: 'k', systemId: 's' })).toEqual({
+    expect(resolveDesktopConfig({ gatewayUrl: 'ftp://gw', systemId: 's' })).toEqual({
       ok: false,
       reason: 'gatewayUrl must be an http(s) URL',
     })
-    expect(resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's' })).toEqual({
-      ok: false,
-      reason: 'apiKey is not set',
-    })
-    expect(resolveDesktopConfig({ gatewayUrl: 'https://gw', apiKey: 'k' })).toEqual({
+    expect(resolveDesktopConfig({ gatewayUrl: 'https://gw' })).toEqual({
       ok: false,
       reason: 'systemId is not set',
     })
     expect(
-      resolveDesktopConfig({ gatewayUrl: 'https://gw', apiKey: 'k', systemId: 's', projectId: 'p1' }),
+      resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's', projectId: 'p1' }),
     ).toEqual({ ok: false, reason: 'projectId must be a host project id (a positive integer)' })
   })
 
   it('defaults the interval and leaves optional fields out', () => {
-    const res = resolveDesktopConfig({ gatewayUrl: 'https://gw', apiKey: 'k', systemId: 's' })
+    const res = resolveDesktopConfig({ gatewayUrl: 'https://gw', systemId: 's' })
     expect(res).toEqual({
       ok: true,
-      config: { gatewayUrl: 'https://gw', apiKey: 'k', systemId: 's', intervalSeconds: 30 },
+      config: { gatewayUrl: 'https://gw', systemId: 's', intervalSeconds: 30 },
     })
   })
 })

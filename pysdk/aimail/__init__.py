@@ -10,7 +10,7 @@ Unified usage (recommended — hosts AND third parties):
 
     import aimail
     aimail.send_mail(to="x@example.com", subject="hi", body="hello")
-    client = aimail.GatewayClient("https://aimail.example.com", api_key="...", identity="agent@dom")
+    client = aimail.GatewayClient("https://aimail.example.com", identity="agent@dom")
     aimail.manage_contacts(action="check", name=...)
 
 The runtime core is implemented as flat scripts (``aimail_base.py``,

@@ -49,8 +49,8 @@ pub struct Host {
 
 /// The one network call a bind may make.
 ///
-/// `activate` answers the gateway's activation reply as JSON: `success`, `raw_key`, `system_id`,
-/// `email_address`, `expires_at`, `manager_address`, or a failure carrying `error`/`status`.
+/// `activate` performs the DID activation and returns its reply as JSON (`binding_path` on success,
+/// or a failure carrying `error`/`status`).
 pub trait Activation {
     /// Redeem one activation code.
     fn activate(
@@ -512,15 +512,16 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                 };
             }
         }
-        // Mode ①: a local key exists. Nothing is called, nothing is rotated.
+        // Mode ①: a local DID-bound identity exists. Nothing is called, nothing is rotated.
         if let Some((document, path)) = traces.active.as_ref() {
-            let key = document
-                .get("api_key")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            if !key.is_empty() {
+            let has_did = ["did_mail", "did_anchor_id"].iter().any(|field| {
+                document
+                    .get(*field)
+                    .and_then(Value::as_str)
+                    .map(|value| !value.trim().is_empty())
+                    .unwrap_or(false)
+            });
+            if has_did {
                 let system_id = document
                     .get("system_id")
                     .and_then(Value::as_str)
@@ -762,108 +763,75 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
     }
 }
 
-/// Persist a successful activation: the binding, the system connection file and the pointer.
+/// Finish a successful DID activation: the binding was written by the kernel's bind flow; add
+/// the system connection file and the profile pointer.
 fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
-    // Success is "the gateway gave us a key", not a status code: the activation endpoint answers
-    // 200 with a body, and a 200 that carries no key is a failure (the shipped rule).
-    let raw_key = reply
-        .get("raw_key")
+    let status = reply.get("status").and_then(Value::as_i64).unwrap_or(0);
+    let error = reply
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let binding_path = reply
+        .get("binding_path")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .trim()
         .to_string();
-    if raw_key.is_empty() {
-        let status = reply.get("status").and_then(Value::as_i64).unwrap_or(0);
-        let error = reply
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+    if binding_path.is_empty() {
         return Outcome {
             value: crate::address::activation_failure(status, error),
             ..Outcome::default()
         };
     }
-    let system_id = reply
+    let binding: Value = match std::fs::read(&binding_path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+    {
+        Some(binding) => binding,
+        None => {
+            return Outcome {
+                value: crate::address::activation_failure(
+                    status,
+                    "the activation succeeded but its DID binding could not be read",
+                ),
+                ..Outcome::default()
+            };
+        }
+    };
+    let has_did = ["did_mail", "did_anchor_id"].iter().any(|field| {
+        binding
+            .get(*field)
+            .and_then(Value::as_str)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
+    });
+    if !has_did {
+        return Outcome {
+            value: crate::address::activation_failure(
+                status,
+                "activation response carried no DID binding",
+            ),
+            ..Outcome::default()
+        };
+    }
+    let system_id = binding
         .get("system_id")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let address = reply
-        .get("email_address")
+    let address = binding
+        .get("email")
         .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
         .unwrap_or(email)
         .to_string();
-    let domain = address
-        .split_once('@')
-        .map(|(_, domain)| domain.to_string())
-        .unwrap_or_default();
-    let agent_id = address
-        .split_once('@')
-        .map(|(local, _)| local.to_string())
-        .unwrap_or_else(|| address.clone());
-
-    let mut document = serde_json::Map::new();
-    document.insert("agent_id".to_string(), json!(agent_id));
-    document.insert("email".to_string(), json!(address));
-    document.insert("gateway_url".to_string(), json!(gateway));
-    document.insert("domain".to_string(), json!(domain));
-    document.insert("system_id".to_string(), json!(system_id));
-    document.insert("api_key".to_string(), json!(raw_key));
-    if !host.agent_system_id.trim().is_empty() {
-        document.insert(
-            "agent_system_id".to_string(),
-            json!(host.agent_system_id.trim()),
-        );
-    }
-    if !host.workspace_path.trim().is_empty() {
-        document.insert(
-            "workspace_path".to_string(),
-            json!(host.workspace_path.trim()),
-        );
-    }
-    // The only place a binding is minted: a hand-written file cannot produce a key the gateway
-    // accepts, so the stamp says where this one came from (`v2.binding` reports files without it).
-    document.insert("binding_source".to_string(), json!("activate-address-code"));
-    document.insert("activated_at".to_string(), json!(host.now));
-    if let Some(expires) = reply.get("expires_at").filter(|value| !value.is_null()) {
-        document.insert("expires_at".to_string(), expires.clone());
-    }
-    if let Some(manager) = reply
-        .get("manager_address")
+    let domain = binding
+        .get("domain")
         .and_then(Value::as_str)
-        .filter(|manager| !manager.trim().is_empty())
-    {
-        document.insert("manager_address".to_string(), json!(manager.trim()));
-    }
-    let binding = Value::Object(document.clone());
-    let layout = aimail_store::binding::BindingFile::at(&host.home);
-    let path = layout.path_for(&system_id, &address);
-    let Ok(text) = serde_json::to_string_pretty(&binding) else {
-        return Outcome {
-            value: json!({
-                "success": false,
-                "action": "bind",
-                "reason": "persist-failed",
-                "error": "the activation succeeded but the binding could not be encoded",
-                "email": address,
-            }),
-            ..Outcome::default()
-        };
-    };
-    if aimail_store::private::write_text(&path, format!("{text}\n").as_bytes()).is_err() {
-        return Outcome {
-            value: json!({
-                "success": false,
-                "action": "bind",
-                "reason": "persist-failed",
-                "error": "the activation succeeded but the binding could not be written",
-                "email": address,
-            }),
-            ..Outcome::default()
-        };
-    }
+        .unwrap_or_default()
+        .to_string();
 
-    // The system's connection file is create-if-absent: an existing system keeps its own admin key.
+    // The system's connection file is create-if-absent: an existing system keeps its own facts.
     let connection = host
         .home
         .join("systems")
@@ -881,22 +849,20 @@ fn activate(email: &str, gateway: &str, host: &Host, reply: &Value) -> Outcome {
         }
     }
 
+    let manager = binding
+        .get("manager_address")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let mut value = json!({
         "success": true,
         "action": "bind",
         "reason": "activated",
-        // `email_address` is the field `activate_address_code_persist` has always returned; `email`
-        // is the field every other answer carries. Both, so neither caller has to guess.
         "email_address": address,
         "email": address,
         "system_id": system_id,
-        "raw_key": raw_key,
-        "expires_at": reply.get("expires_at").cloned().unwrap_or(json!("")),
-        "manager_address": binding
-            .get("manager_address")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "config_path": path.to_string_lossy(),
+        "expires_at": binding.get("expires_at").cloned().unwrap_or(json!("")),
+        "manager_address": manager,
+        "config_path": binding_path,
         "gateway_calls": 1,
     });
     pointer_write(host, &system_id, &address, &mut value);
@@ -917,6 +883,8 @@ mod tests {
     struct Script {
         reply: Value,
         calls: RefCell<Vec<(String, String, String)>>,
+        /// Simulates the kernel bind flow writing a DID binding during activation.
+        binding: Option<(std::path::PathBuf, Value)>,
     }
 
     impl Script {
@@ -924,7 +892,13 @@ mod tests {
             Self {
                 reply,
                 calls: RefCell::new(Vec::new()),
+                binding: None,
             }
+        }
+
+        fn with_binding(mut self, path: std::path::PathBuf, document: Value) -> Self {
+            self.binding = Some((path, document));
+            self
         }
     }
 
@@ -942,6 +916,12 @@ mod tests {
                 email.to_string(),
                 format!("{gateway_url}|{agent_system_id}|{workspace_path}"),
             ));
+            if let Some((path, document)) = &self.binding {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(path, serde_json::to_vec_pretty(document).unwrap_or_default());
+            }
             self.reply.clone()
         }
     }
@@ -980,16 +960,27 @@ mod tests {
     const ADDR: &str = "agent@test.local";
 
     fn write_binding(space: &Env, address: &str, key: &str, extra: Value) -> std::path::PathBuf {
+        write_binding_for(space, "system-1", address, key, extra)
+    }
+
+    fn write_binding_for(
+        space: &Env,
+        system: &str,
+        address: &str,
+        did: &str,
+        extra: Value,
+    ) -> std::path::PathBuf {
         let layout = aimail_store::binding::BindingFile::at(&space.home);
-        let path = layout.path_for("system-1", address);
+        let path = layout.path_for(system, address);
         std::fs::create_dir_all(path.parent().expect("dir")).expect("dirs");
         let mut document = json!({
             "agent_id": "agent",
             "email": address,
             "gateway_url": "http://127.0.0.1:9",
             "domain": "test.local",
-            "system_id": "system-1",
-            "api_key": key,
+            "system_id": system,
+            "did_mail": did,
+            "did_anchor_id": format!("anchor:{did}"),
         });
         if let (Some(base), Some(extra)) = (document.as_object_mut(), extra.as_object()) {
             for (key, value) in extra {
@@ -1085,10 +1076,20 @@ mod tests {
             aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
         )
         .expect("archive");
+        let binding_path = aimail_store::binding::BindingFile::at(&space.home)
+            .path_for("system-2", ADDR);
+        let document = json!({
+            "agent_id": "agent", "email": ADDR,
+            "gateway_url": "http://gw.test", "domain": "test.local",
+            "system_id": "system-2", "did_mail": "did:key:new",
+            "did_anchor_id": "anchor:new", "did_api": "did:key:api",
+        });
         let script = Script::new(json!({
-            "success": true, "raw_key": "k-new", "system_id": "system-2",
-            "email_address": ADDR, "expires_at": "",
-        }));
+            "success": true, "binding_path": binding_path,
+            "system_id": "system-2", "email_address": ADDR,
+            "expires_at": "",
+        }))
+        .with_binding(binding_path, document);
         let mut request = ask("bind", "addr-1");
         request.gateway_url = "http://gw.test".to_string();
         let out = lifecycle(&request, &host(&space), &script);
@@ -1134,11 +1135,26 @@ mod tests {
     #[test]
     fn an_activation_persists_the_binding_the_connection_file_and_the_pointer() {
         let space = env("activate");
-        let script = Script::new(json!({
-            "success": true, "raw_key": "k-new", "system_id": "system-9",
-            "email_address": ADDR, "expires_at": "2027-01-01T00:00:00Z",
-            "manager_address": " boss@corp.test ",
-        }));
+        let binding_path = aimail_store::binding::BindingFile::at(&space.home)
+            .path_for("system-9", ADDR);
+        let document = json!({
+            "agent_id": "agent", "email": ADDR,
+            "gateway_url": "http://gw.test", "domain": "test.local",
+            "system_id": "system-9", "did_mail": "did:key:new",
+            "did_anchor_id": "anchor:new", "did_api": "did:key:api",
+            "binding_source": "activate-address-code",
+            "manager_address": "boss@corp.test",
+            "workspace_path": "/work/ws",
+            "activated_at": "2026-12-03T10:00:00Z",
+            "expires_at": "2027-01-01T00:00:00Z",
+        });
+        let reply = json!({
+            "success": true, "binding_path": binding_path,
+            "system_id": "system-9", "email_address": ADDR,
+            "expires_at": "2027-01-01T00:00:00Z",
+            "manager_address": "boss@corp.test",
+        });
+        let script = Script::new(reply).with_binding(binding_path, document);
         let mut request = ask("bind", "addr-9");
         request.gateway_url = "http://gw.test".to_string();
         let out = lifecycle(&request, &host(&space), &script);
@@ -1154,7 +1170,7 @@ mod tests {
         let binding = layout.path_for("system-9", ADDR);
         let document: Value =
             serde_json::from_slice(&std::fs::read(&binding).expect("binding")).expect("json");
-        assert_eq!(document["api_key"], json!("k-new"));
+        assert_eq!(document["did_mail"], json!("did:key:new"));
         assert_eq!(document["binding_source"], json!("activate-address-code"));
         assert_eq!(document["manager_address"], json!("boss@corp.test"));
         assert_eq!(document["workspace_path"], json!("/work/ws"));

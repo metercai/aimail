@@ -53,7 +53,7 @@ def test_bind_carries_did_proof_and_writes_the_address_leaf(monkeypatch, tmp_pat
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}", "")
+        client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
         result = client.activate_address_code_persist("code-1", "alice@test.local")
     finally:
         server.shutdown()

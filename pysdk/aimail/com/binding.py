@@ -34,7 +34,7 @@ BINDING_SOURCE_ACTIVATION = "activate-address-code"
 
 #: The seven fields a V2 binding must carry (contract §7.1).
 REQUIRED_BINDING_FIELDS = ("email", "gateway_url", "domain", "system_id",
-                           "agent_system_id", "api_key", "agent_id")
+                           "agent_system_id", "did_mail", "agent_id")
 
 
 def binding_provenance(cfg) -> tuple:
@@ -119,7 +119,7 @@ def is_armable(cfg: dict, agent_system_id: str = "") -> bool:
     """Can this binding supply or join an aggregate stream for *agent_system_id*?"""
     if not is_v2(cfg):
         return False
-    if not str(cfg.get("api_key") or ""):
+    if not str(cfg.get("did_mail") or "").strip():
         return False
     if cfg.get("paused") is True:
         return False
@@ -157,7 +157,7 @@ def iter_active(agent_system_id: str, gateway_url: str = "",
     seen: Dict[str, dict] = {}
     for cfg in _base.iter_agentmail_configs(system_id):
         if include_paused:
-            ok = (is_v2(cfg) and bool(str(cfg.get("api_key") or ""))
+            ok = (is_v2(cfg) and bool(str(cfg.get("did_mail") or "").strip())
                   and (not want_asid
                        or str(cfg.get("agent_system_id") or "").strip() == want_asid))
         else:

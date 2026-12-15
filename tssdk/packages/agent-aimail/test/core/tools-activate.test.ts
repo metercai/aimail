@@ -25,7 +25,6 @@ import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
 
 const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
-const RAW_KEY = 'rk-ts-1'
 
 let home: string
 let prevHome: string | undefined
@@ -64,12 +63,12 @@ function startGateway(body: Record<string, unknown> = {}, status = 200) {
 }
 
 const ok = {
-  raw_key: RAW_KEY,
   system_id: SID,
   email_address: ADDR,
   expires_at: '2026-12-31T00:00:00Z',
   // the kernel bind now issues/stores the DID facts too
   did_anchor_id: 'a'.repeat(64),
+  did_api_anchor_id: 'b'.repeat(64),
   issuer_did: 'did:web:test.local',
 }
 
@@ -102,9 +101,6 @@ describe('activate_address_code tool — profile_home', () => {
 
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.system_id).toBe(SID)
-      // REQ-5: the key is persisted in the binding, never echoed to the model.
-      expect(r).not.toHaveProperty('raw_key')
-      expect(r).not.toHaveProperty('api_key')
       expect(r.pointer_written).toBe(true)
       expect(r.pointer_path).toBe(path.join(pf, POINTER_FILE))
 
@@ -123,7 +119,7 @@ describe('activate_address_code tool — profile_home', () => {
     }
   })
 
-  it('binding still lands 0600 and carries the agent key', async () => {
+  it('binding still lands 0600 and carries the DID binding fields', async () => {
     const gw = await startGateway(ok)
     try {
       await activateAddressCode({
@@ -132,7 +128,8 @@ describe('activate_address_code tool — profile_home', () => {
       const cfgPath = path.join(process.env.AIMAIL_HOME!, 'systems', SID,
         `${ADDR.split('@')[0]}_e2e.local`, BINDING_FILE)
       const cfg = JSON.parse(await fs.readFile(cfgPath, 'utf8')) as Record<string, unknown>
-      expect(cfg.api_key).toBe(RAW_KEY)
+      expect(cfg.did_mail).toBeTruthy()
+      expect(cfg.did_api).toBeTruthy()
       expect(cfg.system_id).toBe(SID)
       expect(cfg.domain).toBe('e2e.local')
       expect(cfg.agent_id).toBe('ts-agent')

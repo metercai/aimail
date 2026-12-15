@@ -684,23 +684,22 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// its client, and the envelope is `aimail-tools::calibrator`. A profile with no key answers
 /// "not activated" without touching the network — that order is the tool's contract.
 #[pyfunction]
-#[pyo3(signature = (base_url, api_key, identity, anchor="", configured=true, timeout_ms=30_000))]
+#[pyo3(signature = (base_url, identity, anchor="", configured=true, timeout_ms=30_000))]
 fn tool_role_calibrator(
     py: Python<'_>,
     base_url: &str,
-    api_key: &str,
     identity: &str,
     anchor: &str,
     configured: bool,
     timeout_ms: u64,
 ) -> String {
-    if !aimail_tools::calibrator::may_call(configured, api_key) {
+    if !aimail_tools::calibrator::may_call(configured) {
         return aimail_tools::calibrator::not_activated().to_string();
     }
     let path = aimail_tools::calibrator::WELCOME_PATH;
     let body = aimail_tools::calibrator::welcome_body();
     let headers = aimail_transport::service::signed_headers_for(
-        base_url, api_key, identity, anchor, "POST", path, &body,
+        base_url, identity, anchor, "POST", path, &body,
     );
     let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
     let reply = py.allow_threads(|| {
@@ -716,11 +715,10 @@ fn tool_role_calibrator(
 /// *what the answer means*; this function moves the bytes with the transport's one signed request.
 /// The agent may not edit a whitelist itself, so `add` is a mail to the manager, not a write.
 #[pyfunction]
-#[pyo3(signature = (base_url, api_key, identity, manager_address, action, address="", direction="all", description="", configured=true, timeout_ms=30_000))]
+#[pyo3(signature = (base_url, identity, manager_address, action, address="", direction="all", description="", configured=true, timeout_ms=30_000))]
 fn tool_manage_contacts(
     py: Python<'_>,
     base_url: &str,
-    api_key: &str,
     identity: &str,
     manager_address: &str,
     action: &str,
@@ -745,7 +743,6 @@ fn tool_manage_contacts(
     let call = aimail_tools::contacts::call_for(&intent, identity);
     let headers = aimail_transport::service::signed_headers_for(
         base_url,
-        api_key,
         identity,
         "",
         call.method,
@@ -774,9 +771,8 @@ fn tool_manage_contacts(
 /// of it. `extra_json` is a JSON object (a host's `X-Agent-System-Id`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (api_key, identity, anchor, method, path, body=None, extra_json="{}"))]
+#[pyo3(signature = (identity, anchor, method, path, body=None, extra_json="{}"))]
 fn signed_headers_json(
-    api_key: &str,
     identity: &str,
     anchor: &str,
     method: &str,
@@ -786,7 +782,6 @@ fn signed_headers_json(
 ) -> String {
     aimail_transport::service::signed_headers_json(
         "",
-        api_key,
         identity,
         anchor,
         method,
@@ -804,16 +799,14 @@ fn signed_headers_json(
 /// and its clock, and appends the log line the kernel renders.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (base_url, api_key, identity, mail_dir, binding_dir, configured, has_api_key, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000, now_unix=0, security_level="plain"))]
+#[pyo3(signature = (base_url, identity, mail_dir, binding_dir, configured, base_email, domain, persona="", persona_approved=false, agent_header="", reply_to="", to_json="\"\"", cc_json="null", subject="", body="", attachments_json="[]", roots_json="[]", cwd="", save_snapshots=true, now="", timeout_ms=30_000, now_unix=0, security_level="plain"))]
 fn tool_send_mail(
     py: Python<'_>,
     base_url: &str,
-    api_key: &str,
     identity: &str,
     mail_dir: &str,
     binding_dir: &str,
     configured: bool,
-    has_api_key: bool,
     base_email: &str,
     domain: &str,
     persona: &str,
@@ -854,7 +847,6 @@ fn tool_send_mail(
     };
     let sender = aimail_client::send::HttpSender::new(
         base_url.to_string(),
-        api_key.to_string(),
         identity.to_string(),
         timeout_ms,
     );
@@ -886,7 +878,6 @@ fn tool_send_mail(
                 mail_dir: std::path::Path::new(mail_dir),
                 binding_dir: std::path::Path::new(binding_dir),
                 configured,
-                has_api_key,
                 base_email,
                 domain,
                 persona,
@@ -919,8 +910,8 @@ fn tool_send_mail(
 /// only when the host gave a workspace: `sha256(email + NUL + anchor)` from `aimail-ident`, so the
 /// gateway never sees the anchor itself.
 struct ActivateCode {
-    base_url: String,
-    identity: String,
+    home: std::path::PathBuf,
+    now: String,
     timeout_ms: u64,
 }
 
@@ -933,38 +924,18 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         agent_system_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
-        let mut body = serde_json::json!({
-            "code": code,
-            "email_address": email.trim().to_lowercase(),
-        });
-        if !workspace_path.trim().is_empty() {
-            body["anchor_id"] = serde_json::json!(aimail_ident::anchor_id(email, workspace_path));
-        }
-        let path = "/api/v1/activate-address-code";
-        let bytes = serde_json::to_vec(&body).unwrap_or_default();
-        let mut headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            "",
-            &self.identity,
-            "",
-            "POST",
-            path,
-            &bytes,
-        );
-        if !agent_system_id.trim().is_empty() {
-            headers.push((
-                "X-Agent-System-Id".to_string(),
-                agent_system_id.trim().to_string(),
-            ));
-        }
-        let config = aimail_transport::http::HttpConfig::new(self.base_url.clone())
-            .with_timeout_ms(self.timeout_ms);
-        let reply =
-            aimail_transport::blocking::request(config, "POST", path, Some(&bytes), &headers);
-        let mut out = serde_json::Value::Object(reply.fields.clone());
-        out["status"] = serde_json::json!(reply.status);
-        let _ = gateway_url;
-        out
+        let request = aimail_client::bind::BindRequest {
+            gateway_url,
+            code,
+            email,
+            home: &self.home,
+            agent_id: "",
+            agent_system_id,
+            workspace_path,
+            now: &self.now,
+            timeout_ms: self.timeout_ms,
+        };
+        aimail_client::bind::bind_address(&request)
     }
 }
 
@@ -1008,18 +979,9 @@ fn tool_aimail_address(
         code: code.to_string(),
         gateway_url: gateway_url.to_string(),
     };
-    // The port is only consulted for a cloud activation, and its base URL is the one the request
-    // resolved — so the visitor is built from the same string the decision used.
-    let base_url = if gateway_url.trim().is_empty() {
-        env_gateway_url.trim().to_string()
-    } else {
-        gateway_url.trim().to_string()
-    };
     let visitor = ActivateCode {
-        base_url,
-        // The shipped activation call carries no api key and no identity: the code is the only
-        // credential it has, and the `X-Agent-System-Id` header rides along when the host declares one.
-        identity: String::new(),
+        home: std::path::PathBuf::from(home),
+        now: now.to_string(),
         timeout_ms,
     };
     let outcome =

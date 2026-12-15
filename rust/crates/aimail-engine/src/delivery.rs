@@ -31,7 +31,6 @@ use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 /// HTTP anchor lookup + local rejection copy.
 pub struct HttpDidVerifier {
     base_url: String,
-    api_key: String,
     identity: String,
     anchor: String,
     allowed_sources: Vec<String>,
@@ -54,7 +53,6 @@ impl HttpDidVerifier {
     ) -> Self {
         Self {
             base_url: base_url.into(),
-            api_key: String::new(),
             identity: String::new(),
             anchor: String::new(),
             allowed_sources: Vec::new(),
@@ -76,7 +74,6 @@ impl HttpDidVerifier {
             config.home.clone().unwrap_or_default(),
             config.system_id.clone(),
         );
-        verifier.api_key = config.api_key.clone();
         verifier.identity = config.identity.clone();
         verifier.anchor = config.anchor.clone();
         verifier.allowed_sources = config.anchor_sources.clone();
@@ -141,7 +138,6 @@ impl HttpDidVerifier {
         let headers = if with_auth {
             aimail_transport::service::signed_headers_for(
                 base_url,
-                &self.api_key,
                 &self.identity,
                 &self.anchor,
                 "GET",
@@ -488,7 +484,6 @@ impl HttpDidVerifier {
         };
         let headers = signed_headers_for_home(
             &self.base_url,
-            "",
             &local,
             "",
             Some(&self.home),
@@ -935,7 +930,7 @@ mod tests {
     #[test]
     fn open_sealed_decrypts_the_recipient_body_and_swaps_inner_signature() {
         use aimail_host::Keystore as _;
-        use aimail_types::{Binding, Secret};
+        use aimail_types::Binding;
 
         let home = std::env::temp_dir().join(format!(
             "aimail-open-sealed-{}-{}",
@@ -962,7 +957,6 @@ mod tests {
             domain: "test.local".into(),
             system_id: "sys1".into(),
             agent_system_id: String::new(),
-            api_key: Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -1078,7 +1072,7 @@ mod tests {
     #[test]
     fn sealed_failure_sends_a_signed_plain_receipt_to_the_sender() {
         use aimail_host::Keystore as _;
-        use aimail_types::{Binding, Secret};
+        use aimail_types::Binding;
         use std::io::{Read, Write};
 
         let home = std::env::temp_dir().join(format!(
@@ -1105,7 +1099,6 @@ mod tests {
             domain: "test.local".into(),
             system_id: "sys1".into(),
             agent_system_id: String::new(),
-            api_key: Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,

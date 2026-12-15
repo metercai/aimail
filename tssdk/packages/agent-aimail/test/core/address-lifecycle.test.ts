@@ -27,7 +27,6 @@ import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
 
 const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
-const RAW_KEY = 'rk-ts-lifecycle'
 
 let home: string
 let prevHome: string | undefined
@@ -66,10 +65,12 @@ function startGateway(body: Record<string, unknown> = {}, status = 200) {
 }
 
 const ok = {
-  raw_key: RAW_KEY,
   system_id: SID,
   email_address: ADDR,
   expires_at: '2026-12-31T00:00:00Z',
+  did_anchor_id: 'a'.repeat(64),
+  did_api_anchor_id: 'b'.repeat(64),
+  issuer_did: 'did:web:test.local',
 }
 
 /** The active binding path under the scratch home. */
@@ -133,11 +134,12 @@ describe('aimailAddress — bind', () => {
       expect(r.system_id).toBe(SID)
       expect(gw.seen).toHaveLength(1)
       expect(gw.seen[0].path).toBe('/api/v1/activate-address-code')
-      expect(gw.seen[0].body).toEqual({ code: 'addr-ts', email_address: ADDR })
+      expect(gw.seen[0].body).toMatchObject({ code: 'addr-ts', email_address: ADDR })
 
       const bp = bindingPath()
       const cfg = JSON.parse(await fs.readFile(bp, 'utf8')) as Record<string, unknown>
-      expect(cfg.api_key).toBe(RAW_KEY)
+      expect(cfg.did_mail).toBeTruthy()
+      expect(cfg.did_api).toBeTruthy()
       expect((await fs.stat(bp)).mode & 0o777).toBe(0o600)
 
       const ptr = path.join(pf, POINTER_FILE)
@@ -207,7 +209,8 @@ describe('aimailAddress — bind', () => {
       expect(r.pointer_written).toBe(true)
 
       const cfg = JSON.parse(await fs.readFile(bindingPath(), 'utf8')) as Record<string, unknown>
-      expect(cfg.api_key).toBe(RAW_KEY)
+      expect(cfg.did_mail).toBeTruthy()
+      expect(cfg.did_api).toBeTruthy()
     } finally {
       await gw.close()
     }
@@ -377,7 +380,8 @@ describe('aimailAddress — unbind', () => {
       await expect(fs.access(bindingPath())).rejects.toThrow()
       const arc = bindingPath() + BINDING_ARCHIVED_SUFFIX
       const cfg = JSON.parse(await fs.readFile(arc, 'utf8')) as Record<string, unknown>
-      expect(cfg.api_key).toBe(RAW_KEY)
+      expect(cfg.did_mail).toBeTruthy()
+      expect(cfg.did_api).toBeTruthy()
       expect((await fs.stat(arc)).mode & 0o777).toBe(0o600)
       await expect(fs.access(path.join(pf, POINTER_FILE))).rejects.toThrow()
 
@@ -424,7 +428,7 @@ describe('aimailAddress — unbind', () => {
       const bp = bindingPath()
       const foreign = {
         email: 'impostor@e2e.local', gateway_url: 'http://x', domain: 'e2e.local',
-        system_id: SID, api_key: 'rk-foreign', agent_id: 'impostor',
+        system_id: SID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', agent_id: 'impostor',
       }
       await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
       const { archiveBinding } = await import('../../src/com/address-code.js')
@@ -432,7 +436,7 @@ describe('aimailAddress — unbind', () => {
       expect(r.success).toBe(false)
       expect(r.reason).toBe('email-mismatch')
       // the foreign binding is untouched
-      expect((JSON.parse(await fs.readFile(bp, 'utf8')) as { api_key: string }).api_key).toBe('rk-foreign')
+      expect((JSON.parse(await fs.readFile(bp, 'utf8')) as { did_mail: string }).did_mail).toBe('did:key:test-mail')
     } finally {
       await gw.close()
     }
@@ -467,14 +471,14 @@ describe('aimailAddress — unbind', () => {
       const bp = bindingPath()
       const foreign = {
         email: 'impostor@e2e.local', gateway_url: 'http://x', domain: 'e2e.local',
-        system_id: SID, api_key: 'rk-foreign', agent_id: 'impostor',
+        system_id: SID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', agent_id: 'impostor',
       }
       await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
       const r = await aimailAddressTool({ action: 'unbind', email: ADDR })
       expect(r.success).toBe(false)
       expect(r.reason).toBe('not-bound')
       // the foreign binding is untouched
-      expect((JSON.parse(await fs.readFile(bp, 'utf8')) as { api_key: string }).api_key).toBe('rk-foreign')
+      expect((JSON.parse(await fs.readFile(bp, 'utf8')) as { did_mail: string }).did_mail).toBe('did:key:test-mail')
     } finally {
       await gw.close()
     }

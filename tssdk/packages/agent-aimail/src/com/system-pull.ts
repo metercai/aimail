@@ -40,12 +40,13 @@ export interface SystemPullOptions {
    * resolved from the binding store for this `(agentSystemId, gatewayUrl)`.
    */
   members?: readonly Pick<AgentConfig, 'email' | 'workspace_path'>[]
-  apiKey: string
+  /** DID identity used for signing; defaults to systemId (a representative address in agent scope). */
+  identity?: string
   onEmail: (mail: SystemPullMail) => void | Promise<void | PullDeliveryResult>
   log?: (line: string) => void
   client?: RequestClient
   /** Test seam: the kernel service (production omits it; the loop builds one). */
-  serviceFor?: (gatewayUrl: string, apiKey: string) => import('./native.js').KernelPullService | undefined
+  serviceFor?: (gatewayUrl: string) => import('./native.js').KernelPullService | undefined
   signal?: AbortSignal
   /** Transport seam (plugin hosts without a global `fetch`): forwarded to the constructed client. */
   fetchImpl?: GatewayFetchImpl
@@ -80,16 +81,15 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     ?? (opts.agentSystemId
       ? buildAgentSystemClient(
           opts.gatewayUrl,
-          opts.apiKey,
           opts.agentSystemId,
-          opts.systemId,
+          opts.identity ?? opts.systemId,
           // Resolved HERE when the caller omits them on purpose: an aggregate request without
           // anchor claims is refused (403 `anchor_mismatch`) the moment the address has a recorded
           // anchor, and the refusal used to look like a dead key (silent zero delivery).
           opts.members ?? (await resolveAgentSystemMembers(opts.agentSystemId, opts.gatewayUrl)),
           opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {},
         )
-      : new GatewayClient(opts.gatewayUrl, opts.apiKey, PULL_HTTP_TIMEOUT_MS, opts.systemId))
+      : new GatewayClient(opts.gatewayUrl, PULL_HTTP_TIMEOUT_MS, opts.identity ?? opts.systemId))
   // The same ServiceConfig document `startPolling` builds: one group, one kernel service.
   const config = serviceConfigForClient(client, {
     ...(opts.intervalMs !== undefined ? { intervalMs: opts.intervalMs } : {}),
@@ -106,7 +106,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
   }
   // ONE construction point for the group: the supervisor diffs it against the live registry and
   // keeps an existing service untouched (never re-opens an unchanged stream).
-  const seam = opts.serviceFor?.(opts.gatewayUrl ?? '', opts.apiKey ?? '')
+  const seam = opts.serviceFor?.(opts.gatewayUrl ?? '')
   if (!seam) ensureGroup(key, config)
   const authFailure = opts.onAuthFailure
     ? (status: number, streak: number) => {

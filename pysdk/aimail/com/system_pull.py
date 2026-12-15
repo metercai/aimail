@@ -164,7 +164,6 @@ def _service_config_json(client, resolved: dict) -> str:
         home = ""
     return json.dumps({
         "base_url": getattr(client, "gateway_url", "") or "",
-        "api_key": getattr(client, "api_key", "") or "",
         "identity": getattr(client, "identity", "") or "",
         "anchor": anchor,
         "agent_system_id": agent_system_id,
@@ -208,7 +207,7 @@ def _as_int(value: Any, default: Any) -> int:
         return int(default)
 
 
-def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
+def start_system_pull(*, agent_system_id: str, gateway_url: str,
                       representative_email: str, members: list,
                       on_email: Callable[[dict, dict], Any],
                       settings: Optional[dict] = None,
@@ -238,7 +237,7 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
 
     rep = str(representative_email or "").strip()
     resolved = settings or _base.resolve_agent_pull_settings(
-        {"system_id": "agent:" + asid, "api_key": api_key,
+        {"system_id": "agent:" + asid,
          "gateway_url": gw, "agent_system_id": asid, "email": rep}, env=env)
     key = _supervisor.group_key(asid, gw)
     if not resolved.get("enabled"):
@@ -280,7 +279,7 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str, api_key: str,
             supervisor_driven = False
         else:
             aggregate = _pull_client.build_agent_system_client(
-                gw, api_key, asid, identity=rep, members=members)
+                gw, asid, identity=rep, members=members)
             # Register (or keep) the group in the process-wide registry. An existing key is left
             # untouched by the registry: its live service keeps the stream it already holds.
             _supervisor.ensure_group(key, _service_config_json(aggregate, resolved))
@@ -401,7 +400,6 @@ def start_agent_pull(*args: Any, **kwargs: Any) -> SystemPullHandle:
 
 
 def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], Any],
-                    api_key_for: Optional[Callable[[dict], str]] = None,
                     settings_for: Optional[Callable[[dict], dict]] = None,
                     client_for: Optional[Callable[[dict], Any]] = None,
                     env: Optional[dict] = None,
@@ -437,14 +435,9 @@ def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], An
             log(_ledger("pull.all_paused", asid=group_asid, gateway=gw,
                         members=", ".join(str(m.get("email", "")) for m in members)))
             continue
-        key = str((api_key_for(rep) if api_key_for else rep.get("api_key")) or "")
-        if not key:
-            log(_ledger("pull.no_key", asid=group_asid, gateway=gw))
-            continue
         handle = start_system_pull(
             agent_system_id=group_asid,
             gateway_url=gw,
-            api_key=key,
             representative_email=str(rep.get("email") or ""),
             members=members,
             on_email=on_email,

@@ -47,7 +47,8 @@ async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
     gateway_url: gateway,
     domain: 'token.tm',
     system_id: SYSTEM_ID,
-    api_key: 'deadbeef',
+    did_mail: 'did:key:test-mail',
+    did_api: 'did:key:test-api',
     session_id: 'session-1',
     ...extra,
   }
@@ -96,8 +97,8 @@ beforeAll(async () => {
       const answer: [number, Record<string, unknown>] =
         (req.url ?? '').includes('/activate-address-code')
           ? [200, {
-              raw_key: 'deadbeef', system_id: SYSTEM_ID, email_address: EMAIL,
-              did_anchor_id: 'a'.repeat(64), issuer_did: 'did:web:test.local',
+              system_id: SYSTEM_ID, email_address: EMAIL,
+              did_anchor_id: 'a'.repeat(64), did_api_anchor_id: 'b'.repeat(64), issuer_did: 'did:web:test.local',
             }]
           : (req.url ?? '').includes('/api/v1/send')
             ? (sendAnswers.shift() ?? [200, { email_id: 'api-returned-id' }])

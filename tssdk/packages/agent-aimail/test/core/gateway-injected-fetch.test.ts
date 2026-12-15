@@ -14,6 +14,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { GatewayClient, type GatewayFetchImpl } from '../../src/com/gateway.js'
+import { kernel, setKernelForTests } from '../../src/com/native.js'
 
 function reply(status: number, text: string): Awaited<ReturnType<GatewayFetchImpl>> {
   return { status, text: async () => text }
@@ -22,7 +23,15 @@ function reply(status: number, text: string): Awaited<ReturnType<GatewayFetchImp
 describe('GatewayClient with an injected transport', () => {
   it('sends the signed request through the injected transport', async () => {
     const fetchImpl = vi.fn(async () => reply(200, JSON.stringify({ status: 'ok', items: [] })))
-    const client = new GatewayClient('https://gw.example/', 'k-1', 30_000, 'sys-1', {
+    const real = kernel()
+    setKernelForTests({
+      ...real,
+      signedHeadersJson: () => JSON.stringify({
+        'X-Aimail-Did': 'did:key:test',
+        'X-Aimail-Signature': 'sig',
+      }),
+    })
+    const client = new GatewayClient('https://gw.example/', 30_000, 'agent@example.com', {
       fetchImpl,
       pendingPath: '/api/v1/agent-system/pending',
       extraHeaders: { 'X-Agent-System-Id': 'as-1' },
@@ -37,12 +46,13 @@ describe('GatewayClient with an injected transport', () => {
     expect(new TextDecoder().decode(init.body)).toBe('{"ids":[1]}')
     expect(init.headers['Content-Type']).toBe('application/json')
     expect(init.headers['X-Agent-System-Id']).toBe('as-1')
-    expect(init.headers['X-Api-Identity']).toBe('sys-1')
-    expect(init.headers['X-Api-Signature']).toBeTruthy()
+    expect(init.headers['X-Aimail-Did']).toBe('did:key:test')
+    expect(init.headers['X-Aimail-Signature']).toBe('sig')
+    setKernelForTests(undefined)
   })
 
   it('never invents a status: a 401 or a non-JSON body comes back as-is', async () => {
-    const unauthorized = new GatewayClient('https://gw.example', 'k', 30_000, '', {
+    const unauthorized = new GatewayClient('https://gw.example', 30_000, '', {
       fetchImpl: async () => reply(401, JSON.stringify({ error: 'bad key' })),
     })
     expect(await unauthorized.request('GET', '/api/v1/admin/pending')).toEqual({
@@ -50,14 +60,14 @@ describe('GatewayClient with an injected transport', () => {
       error: 'bad key',
     })
 
-    const html = new GatewayClient('https://gw.example', 'k', 30_000, '', {
+    const html = new GatewayClient('https://gw.example', 30_000, '', {
       fetchImpl: async () => reply(502, '<html>bad gateway</html>'),
     })
     expect(await html.request('GET', '/x')).toEqual({ status: 502, body: '<html>bad gateway</html>' })
   })
 
   it('turns a thrown transport error into status 0, not an exception', async () => {
-    const client = new GatewayClient('https://gw.example', 'k', 30_000, '', {
+    const client = new GatewayClient('https://gw.example', 30_000, '', {
       fetchImpl: async () => {
         throw new Error('broker refused: net.domains')
       },

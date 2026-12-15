@@ -117,7 +117,8 @@ describe('startAgentLevel', () => {
         domain: 'e2e.local',
         agent_id: 'agent',
         gateway_url: 'http://127.0.0.1:1',
-        api_key: 'k',
+        did_mail: 'did:key:test-mail',
+        did_api: 'did:key:test-api',
         // V2: the only armable shape (per-address pull is retired) — asid + provenance stamp.
         agent_system_id: 'as-e2e',
         workspace_path: '/work/e2e',

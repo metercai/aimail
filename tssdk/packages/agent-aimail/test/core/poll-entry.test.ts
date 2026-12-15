@@ -50,7 +50,8 @@ function binding(over: Partial<AgentConfig> = {}): AgentConfig {
     gateway_url: 'http://127.0.0.1:1',
     domain: 'e2e.local',
     system_id: AGENT_SID,
-    api_key: 'deadbeef',
+    did_mail: 'did:key:test-mail',
+    did_api: 'did:key:test-api',
     agent_id: 'agent',
     // Provenance stamp: fixtures model what activateAddressCodePersist writes (see
     // core/binding-provenance.ts — an unstamped binding never arms).
@@ -135,7 +136,7 @@ describe('isAgentScopeBinding — address-code artifact is the pull side', () =>
     // `shared-<name>-xxxx` is the SYSTEM-level (non-address) id shape — it must not
     // arm polling. A V2 address-level binding is instead marked by `agent_system_id`.
     expect(isAgentScopeBinding(binding({ system_id: 'shared-public-a1b2c3d4' }))).toBe(false)
-    expect(isAgentScopeBinding(binding({ api_key: '' }))).toBe(false)
+    expect(isAgentScopeBinding(binding({ did_mail: '', did_api: '' }))).toBe(false)
     expect(isAgentScopeBinding(undefined)).toBe(false)
     expect(isAgentScopeBinding(null)).toBe(false)
   })

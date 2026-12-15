@@ -23,7 +23,6 @@ import { AIMAIL_HOME, gatewayConfigPath } from './config.js'
 export interface SystemGatewayConfig {
   system_id?: string
   gateway_url?: string
-  api_key?: string
   domain?: string
   system_name?: string
   manager_address?: string

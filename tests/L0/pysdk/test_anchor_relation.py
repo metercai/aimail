@@ -70,13 +70,13 @@ def test_header_is_empty_when_nothing_to_claim():
 
 def test_aggregate_client_sends_the_anchor_header():
     client = pc.build_agent_system_client(
-        "https://gw.test", "k" * 16, "asid_x", identity="a@x.com",
+        "https://gw.test", "asid_x", identity="a@x.com",
         members=[{"email": "a@x.com", "workspace_path": WS_A}])
     assert client.extra_headers[A.ANCHOR_HEADER] == "a@x.com;" + A.anchor_id("a@x.com", WS_A)
 
 
 def test_aggregate_client_omits_the_header_when_nothing_to_claim():
-    client = pc.build_agent_system_client("https://gw.test", "k" * 16, "asid_x", identity="a@x.com")
+    client = pc.build_agent_system_client("https://gw.test", "asid_x", identity="a@x.com")
     assert A.ANCHOR_HEADER not in client.extra_headers
 
 

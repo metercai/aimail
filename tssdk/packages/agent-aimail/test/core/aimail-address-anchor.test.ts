@@ -59,11 +59,13 @@ beforeEach(async () => {
       }
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({
-        raw_key: 'k-new',
         system_id: 'shared_addr_sys',
         email_address: EMAIL,
         expires_at: '2099-01-01T00:00:00Z',
         manager_address: 'manager@test.local',
+        did_anchor_id: 'a'.repeat(64),
+        did_api_anchor_id: 'b'.repeat(64),
+        issuer_did: 'did:web:test.local',
       }))
     })()
   })

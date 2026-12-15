@@ -1182,7 +1182,7 @@ def is_agent_scope_binding(cfg) -> bool:
     """
     if not isinstance(cfg, dict):
         return False
-    if not str(cfg.get("system_id") or "") or not str(cfg.get("api_key") or ""):
+    if not str(cfg.get("system_id") or ""):
         return False
     return is_v1_agent_scope_binding(cfg) or is_v2_agent_scope_binding(cfg)
 

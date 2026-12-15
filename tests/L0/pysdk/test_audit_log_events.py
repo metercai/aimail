@@ -90,7 +90,7 @@ def test_delivery_path_writes_dispatch_and_ack(home):
     from aimail.com import _ffi
     from aimail.tools import aimail_tools as tools
 
-    client = tools._GatewayClient("http://127.0.0.1:1", "", identity="agent@test.local")
+    client = tools._GatewayClient("http://127.0.0.1:1", identity="agent@test.local")
     service = _ffi.PullService.scripted(
         _json.dumps({
             "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "api_key": "", "identity": "agent@test.local",

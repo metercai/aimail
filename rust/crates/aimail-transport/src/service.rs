@@ -92,8 +92,6 @@ impl std::fmt::Debug for SharedRequestSigner {
 pub struct ServiceConfig {
     /// Gateway base URL, without a trailing slash.
     pub base_url: String,
-    /// The address's API key. Empty means "unsigned" (hosts that authenticate some other way).
-    pub api_key: String,
     /// Cross-gateway anchor sources that may be fetched from a `vc` issuer, as exact base URLs.
     pub anchor_sources: Vec<String>,
     /// Pinned chain-owner attestation signer per cross-gateway anchor source (base URL → did:key).
@@ -140,10 +138,9 @@ pub struct ServiceConfig {
 impl ServiceConfig {
     /// A config for one address, with the shipped defaults.
     #[must_use]
-    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
+    pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             base_url: base_url.into(),
-            api_key: api_key.into(),
             anchor_sources: Vec::new(),
             anchor_source_trust_roots: std::collections::BTreeMap::new(),
             identity: String::new(),
@@ -1883,7 +1880,6 @@ impl HttpLink {
 #[allow(clippy::too_many_arguments)]
 pub fn signed_headers_json(
     base_url: &str,
-    api_key: &str,
     identity: &str,
     anchor: &str,
     method: &str,
@@ -1891,7 +1887,7 @@ pub fn signed_headers_json(
     body: &[u8],
     extra: &str,
 ) -> String {
-    let mut headers = signed_headers_for(base_url, api_key, identity, anchor, method, path, body);
+    let mut headers = signed_headers_for(base_url, identity, anchor, method, path, body);
     if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str::<serde_json::Value>(extra)
     {
         for (name, value) in fields {
@@ -1910,13 +1906,12 @@ pub fn signed_headers_json(
 
 pub fn signed_headers_for(
     base_url: &str,
-    api_key: &str,
     identity: &str,
     anchor: &str,
     method: &str,
     path: &str,
     body: &[u8],
- ) -> Vec<(String, String)> {
+) -> Vec<(String, String)> {
     let home = std::env::var_os("AIMAIL_HOME")
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
@@ -1926,14 +1921,13 @@ pub fn signed_headers_for(
                 .map(|value| std::path::PathBuf::from(value).join(".aimail"))
         });
     signed_headers_for_home(
-        base_url, api_key, identity, anchor, home.as_deref(), method, path, body,
+        base_url, identity, anchor, home.as_deref(), method, path, body,
     )
 }
 
 /// Same as [`signed_headers_for`], with an explicit home for the M3.5 DID signer.
 pub fn signed_headers_for_home(
     base_url: &str,
-    api_key: &str,
     identity: &str,
     anchor: &str,
     home: Option<&std::path::Path>,
@@ -1941,7 +1935,7 @@ pub fn signed_headers_for_home(
     path: &str,
     body: &[u8],
 ) -> Vec<(String, String)> {
-    let config = ServiceConfig::new(base_url.to_string(), api_key.to_string());
+    let config = ServiceConfig::new(base_url.to_string());
     let mut config = ServiceConfig {
         identity: identity.to_string(),
         anchor: anchor.to_string(),
@@ -2469,7 +2463,7 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
             .unwrap_or("")
             .to_string()
     };
-    let mut config = ServiceConfig::new(text_of("base_url"), text_of("api_key"));
+    let mut config = ServiceConfig::new(text_of("base_url"));
     config.identity = text_of("identity");
     if let Some(sources) = value.get("anchor_sources").and_then(Value::as_array) {
         config.anchor_sources = sources
@@ -2958,7 +2952,7 @@ mod scenarios {
     }
 
     fn poll_config() -> ServiceConfig {
-        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        let mut config = ServiceConfig::new("http://127.0.0.1:9");
         config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
@@ -3023,7 +3017,6 @@ mod scenarios {
         let mut doc = serde_json::json!({
             "email": email,
             "gateway_url": "http://127.0.0.1:9",
-            "api_key": "key",
         });
         if let (Some(base), Some(add)) = (doc.as_object_mut(), extra.as_object()) {
             for (key, value) in add {
@@ -3974,7 +3967,7 @@ mod scenarios {
         script.polls.borrow_mut().push(PollAnswer::Mail {
             deliveries: vec![mail(11)],
         });
-        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        let mut config = ServiceConfig::new("http://127.0.0.1:9");
         config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Auto;
         config.interval_ms = 1;
@@ -4005,7 +3998,7 @@ mod scenarios {
         script.frames.borrow_mut().push(Frame::Mail {
             deliveries: vec![mail(21)],
         });
-        let mut config = ServiceConfig::new("http://127.0.0.1:9", "key");
+        let mut config = ServiceConfig::new("http://127.0.0.1:9");
         config.agent_system_id = "asid_scenario".into();
         config.mode = Mode::Stream;
         config.interval_ms = 1;
@@ -4033,7 +4026,6 @@ mod scenarios {
         let config = config_from_json(
             &serde_json::json!({
                 "base_url": "http://gw.test",
-                "api_key": "k",
                 "identity": "a@test.local",
                 "anchor": "a@test.local;abc",
                 "agent_system_id": "asid_1",
@@ -4064,7 +4056,7 @@ mod scenarios {
         // well: there is no fallback path, so a binding without an AgentSystemId cannot be aimed at a
         // surface that no longer exists — the SDKs refuse such a binding and say "re-activate".
         let config = config_from_json(
-            &serde_json::json!({ "base_url": "http://gw.test", "api_key": "k" }).to_string(),
+            &serde_json::json!({ "base_url": "http://gw.test" }).to_string(),
         )
         .expect("config");
         assert_eq!(config.pending_path(), AGENT_SYSTEM_PENDING_PATH);
@@ -4076,7 +4068,7 @@ mod scenarios {
 
     #[test]
     fn no_request_signer_means_no_hardcoded_hmac_fallback() {
-        let mut config = ServiceConfig::new("http://gw.test", "legacy-key");
+        let mut config = ServiceConfig::new("http://gw.test");
         config.identity = "alice@test.local".into();
         let headers = signed_headers(&config, "GET", "/api/v1/whoami", b"");
         assert!(!headers.iter().any(|(key, _)| key == "X-Api-Signature"));
@@ -4102,7 +4094,7 @@ mod scenarios {
         let seed = [5u8; 32];
         let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
         let did = did_sdk::crypto::encode_did_key(&public);
-        let mut config = ServiceConfig::new("http://gw.test", "");
+        let mut config = ServiceConfig::new("http://gw.test");
         config.identity = "Alice@Example.com".into();
         config.request_signer = Some(SharedRequestSigner(std::sync::Arc::new(TestSigner {
             did: did.clone(),
@@ -4202,7 +4194,6 @@ mod scenarios {
             .unwrap();
         let headers = signed_headers_for_home(
             "http://gw.test",
-            "legacy-key",
             email,
             "",
             Some(&home),

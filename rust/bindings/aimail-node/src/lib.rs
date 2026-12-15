@@ -408,6 +408,28 @@ pub fn tool_spec_json() -> String {
     aimail_contract::tool_spec_json().to_string()
 }
 
+/// The DID `AIMail-HttpSig-v1` headers for one request, as a JSON object of strings.
+#[napi]
+pub fn signed_headers_json(
+    identity: String,
+    anchor: String,
+    method: String,
+    path: String,
+    body: Option<Buffer>,
+    extra_json: Option<String>,
+) -> String {
+    let body = body.map(|bytes| bytes.to_vec()).unwrap_or_default();
+    aimail_transport::service::signed_headers_json(
+        "",
+        &identity,
+        &anchor,
+        &method,
+        &path,
+        &body,
+        extra_json.as_deref().unwrap_or("{}"),
+    )
+}
+
 /// One gateway request, answered as the reply JSON `aimail._core.http_request` returns.
 ///
 /// `AsyncTask`, not a plain call: the request blocks on the network, and a host that answers from a
@@ -567,7 +589,6 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
 #[napi(ts_return_type = "Promise<string>")]
 pub fn tool_role_calibrator(
     base_url: String,
-    api_key: String,
     identity: String,
     anchor: String,
     configured: bool,
@@ -575,7 +596,6 @@ pub fn tool_role_calibrator(
 ) -> AsyncTask<RoleCalibrator> {
     AsyncTask::new(RoleCalibrator {
         base_url,
-        api_key,
         identity,
         anchor,
         configured,
@@ -586,7 +606,6 @@ pub fn tool_role_calibrator(
 /// The work `tool_role_calibrator` hands to libuv's thread pool.
 pub struct RoleCalibrator {
     base_url: String,
-    api_key: String,
     identity: String,
     anchor: String,
     configured: bool,
@@ -598,14 +617,13 @@ impl Task for RoleCalibrator {
     type JsValue = String;
 
     fn compute(&mut self) -> napi::Result<String> {
-        if !aimail_tools::calibrator::may_call(self.configured, &self.api_key) {
+        if !aimail_tools::calibrator::may_call(self.configured) {
             return Ok(aimail_tools::calibrator::not_activated().to_string());
         }
         let path = aimail_tools::calibrator::WELCOME_PATH;
         let body = aimail_tools::calibrator::welcome_body();
         let headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
-            &self.api_key,
             &self.identity,
             &self.anchor,
             "POST",
@@ -636,7 +654,6 @@ impl Task for RoleCalibrator {
 #[allow(clippy::too_many_arguments)]
 pub fn tool_manage_contacts(
     base_url: String,
-    api_key: String,
     identity: String,
     manager_address: String,
     action: String,
@@ -648,7 +665,6 @@ pub fn tool_manage_contacts(
 ) -> AsyncTask<ManageContacts> {
     AsyncTask::new(ManageContacts {
         base_url,
-        api_key,
         identity,
         manager_address,
         action,
@@ -663,7 +679,6 @@ pub fn tool_manage_contacts(
 /// The work `tool_manage_contacts` hands to libuv's thread pool.
 pub struct ManageContacts {
     base_url: String,
-    api_key: String,
     identity: String,
     manager_address: String,
     action: String,
@@ -694,7 +709,6 @@ impl Task for ManageContacts {
         let call = aimail_tools::contacts::call_for(&intent, &self.identity);
         let headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
-            &self.api_key,
             &self.identity,
             "",
             call.method,
@@ -771,12 +785,10 @@ pub async fn bind_address(
 #[allow(clippy::too_many_arguments)]
 pub fn tool_send_mail(
     base_url: String,
-    api_key: String,
     identity: String,
     mail_dir: String,
     binding_dir: String,
     configured: bool,
-    has_api_key: bool,
     base_email: String,
     domain: String,
     persona: String,
@@ -798,12 +810,10 @@ pub fn tool_send_mail(
 ) -> AsyncTask<SendMail> {
     AsyncTask::new(SendMail {
         base_url,
-        api_key,
         identity,
         mail_dir,
         binding_dir,
         configured,
-        has_api_key,
         base_email,
         domain,
         persona,
@@ -828,12 +838,10 @@ pub fn tool_send_mail(
 /// The work `tool_send_mail` hands to libuv's thread pool.
 pub struct SendMail {
     base_url: String,
-    api_key: String,
     identity: String,
     mail_dir: String,
     binding_dir: String,
     configured: bool,
-    has_api_key: bool,
     base_email: String,
     domain: String,
     persona: String,
@@ -874,7 +882,6 @@ impl Task for SendMail {
         };
         let sender = aimail_client::send::HttpSender::new(
             self.base_url.clone(),
-            self.api_key.clone(),
             self.identity.clone(),
             self.timeout_ms,
         );
@@ -906,7 +913,6 @@ impl Task for SendMail {
                 mail_dir: std::path::Path::new(&self.mail_dir),
                 binding_dir: std::path::Path::new(&self.binding_dir),
                 configured: self.configured,
-                has_api_key: self.has_api_key,
                 base_email: &self.base_email,
                 domain: &self.domain,
                 persona: if self.persona.is_empty() {
@@ -946,7 +952,8 @@ impl Task for SendMail {
 
 /// The one signed activation POST the lifecycle needs (see the Python binding's twin).
 struct ActivateCode {
-    base_url: String,
+    home: std::path::PathBuf,
+    now: String,
     timeout_ms: u64,
 }
 
@@ -959,41 +966,18 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         agent_system_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
-        let mut body = serde_json::json!({
-            "code": code,
-            "email_address": email.trim().to_lowercase(),
-        });
-        if !workspace_path.trim().is_empty() {
-            body["anchor_id"] = serde_json::json!(aimail_ident::anchor_id(email, workspace_path));
-        }
-        let path = "/api/v1/activate-address-code";
-        let bytes = serde_json::to_vec(&body).unwrap_or_default();
-        let mut headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            "",
-            "",
-            "",
-            "POST",
-            path,
-            &bytes,
-        );
-        if !agent_system_id.trim().is_empty() {
-            headers.push((
-                "X-Agent-System-Id".to_string(),
-                agent_system_id.trim().to_string(),
-            ));
-        }
-        let reply = aimail_transport::blocking::request(
-            config(&self.base_url, self.timeout_ms),
-            "POST",
-            path,
-            Some(&bytes),
-            &headers,
-        );
-        let mut out = serde_json::Value::Object(reply.fields.clone());
-        out["status"] = serde_json::json!(reply.status);
-        let _ = gateway_url;
-        out
+        let request = aimail_client::bind::BindRequest {
+            gateway_url,
+            code,
+            email,
+            home: &self.home,
+            agent_id: "",
+            agent_system_id,
+            workspace_path,
+            now: &self.now,
+            timeout_ms: self.timeout_ms,
+        };
+        aimail_client::bind::bind_address(&request)
     }
 }
 
@@ -1066,13 +1050,9 @@ impl Task for AddressLifecycle {
             code: self.code.clone(),
             gateway_url: self.gateway_url.clone(),
         };
-        let base_url = if self.gateway_url.trim().is_empty() {
-            self.env_gateway_url.trim().to_string()
-        } else {
-            self.gateway_url.trim().to_string()
-        };
         let visitor = ActivateCode {
-            base_url,
+            home: std::path::PathBuf::from(&self.home),
+            now: self.now.clone(),
             timeout_ms: self.timeout_ms,
         };
         let outcome = aimail_tools::lifecycle::lifecycle(&request, &host, &visitor);

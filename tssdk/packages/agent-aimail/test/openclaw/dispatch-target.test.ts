@@ -38,7 +38,8 @@ const ADDRESS_SCOPE: AgentConfig = {
   system_id: 'shared_addr_addra',
   email: ADDR,
   agent_id: 'agenta',
-  api_key: 'k',
+  did_mail: 'did:key:test-mail',
+  did_api: 'did:key:test-api',
   gateway_url: 'http://127.0.0.1:1',
 } as AgentConfig
 
@@ -47,7 +48,8 @@ const SYSTEM_SCOPE: AgentConfig = {
   system_id: 'hosts123456',
   email: 'support@e2.local',
   agent_id: 'support',
-  api_key: 'k',
+  did_mail: 'did:key:test-mail',
+  did_api: 'did:key:test-api',
   gateway_url: 'http://127.0.0.1:1',
 } as AgentConfig
 
@@ -136,7 +138,8 @@ describe('resolveDispatchAgentId — address-level bindings do not pass address 
       agent_system_id: 'asid_abcdef0123456789abcdef0123456789',
       email: ADDR,
       agent_id: 'agenta',
-      api_key: 'k',
+      did_mail: 'did:key:test-mail',
+      did_api: 'did:key:test-api',
       gateway_url: 'http://127.0.0.1:1',
     } as AgentConfig
     expect(resolveDispatchAgentId(V2_SCOPE, ADDR)).toBe('main')

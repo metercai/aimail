@@ -646,7 +646,6 @@ mod tests {
             let binding: aimail_types::Binding =
                 serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             assert!(!binding.email.is_empty(), "{}", path.display());
-            assert_eq!(binding.api_key.expose(), "<redacted>", "{}", path.display());
             let again = serde_json::to_vec(&binding).expect("serialize");
             let reparsed: aimail_types::Binding = serde_json::from_slice(&again).expect("reparse");
             assert_eq!(
@@ -672,7 +671,7 @@ mod tests {
             "domain": "test.local",
             "system_id": "system-1",
             "agent_system_id": "asid_x",
-            "api_key": "k",
+            "did_mail": "did:key:test",
             "agent_id": "agent",
             "future_field": {"nested": 1}
         });

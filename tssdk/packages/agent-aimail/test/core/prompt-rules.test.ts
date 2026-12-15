@@ -32,7 +32,8 @@ async function writeAgentConfig(extra: Record<string, unknown> = {}): Promise<vo
     gateway_url: FAKE_GATEWAY,
     domain: 'token.tm',
     system_id: SYSTEM_ID,
-    api_key: 'deadbeef',
+    did_mail: 'did:key:test-mail',
+    did_api: 'did:key:test-api',
     ...extra,
   }
   const dir = path.join(home, 'systems', SYSTEM_ID, cleanAddr(AGENT_EMAIL))
@@ -64,7 +65,8 @@ function cfgOf(prompt_rules?: unknown): AgentConfig {
     gateway_url: FAKE_GATEWAY,
     domain: 'token.tm',
     system_id: SYSTEM_ID,
-    api_key: 'deadbeef',
+    did_mail: 'did:key:test-mail',
+    did_api: 'did:key:test-api',
     ...(prompt_rules !== undefined ? { prompt_rules } : {}),
   } as AgentConfig
 }

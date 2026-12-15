@@ -77,7 +77,7 @@ const PULL_LIMIT_ENV = 'AIMAIL_PULL_LIMIT'
  */
 export function isAgentScopeBinding(cfg: AgentConfig | undefined | null): boolean {
   if (!cfg) return false
-  if (!cfg.system_id || !cfg.api_key) return false
+  if (!cfg.system_id || !cfg.did_mail || !cfg.did_api) return false
   return isV1AgentScopeBinding(cfg) || isV2AgentScopeBinding(cfg)
 }
 
@@ -112,7 +112,7 @@ export async function countActiveAgentSystemBindings(
   for (const sid of await listSystemDirs()) {
     for (const c of await listAgentConfigs(sid)) {
       if (!isV2AgentScopeBinding(c) || c.agent_system_id !== asid) continue
-      if (c.paused === true || !c.api_key) continue
+      if (c.paused === true || !c.did_mail || !c.did_api) continue
       if (wantGateway && (c.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
       const email = String(c.email ?? '').trim().toLowerCase()
       if (email) seen.add(email)
@@ -157,7 +157,7 @@ export async function startAgentSystemGroups(
   // agent_system_id; defensive filter keeps a stray V1 out of the groups.
   const groups = new Map<string, AgentConfig[]>()
   for (const c of [...dedup.values()].sort((a, b) => (a.email ?? '').localeCompare(b.email ?? ''))) {
-    if (!isV2AgentScopeBinding(c) || !c.api_key) continue
+    if (!isV2AgentScopeBinding(c) || !c.did_mail || !c.did_api) continue
     const key = `${c.agent_system_id}\u0000${c.gateway_url}`
     const g = groups.get(key)
     if (g) g.push(c)
@@ -182,12 +182,12 @@ export async function startAgentSystemGroups(
     }
     const client = opts.clientFor
       ? opts.clientFor(rep)
-      : buildAgentSystemClient(rep.gateway_url, rep.api_key, asid, rep.email, members)
+      : buildAgentSystemClient(rep.gateway_url, asid, rep.email, members)
     const pullHandle = await startSystemPull({
       systemId: rep.email,
       agentSystemId: asid,
       gatewayUrl: rep.gateway_url,
-      apiKey: rep.api_key,
+      identity: rep.email,
       ...(opts.log ? { log: opts.log } : {}),
       ...(opts.clientFor ? { client: client } : {}),
       ...(opts.serviceFor ? { serviceFor: () => opts.serviceFor?.(rep) } : {}),

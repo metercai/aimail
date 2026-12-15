@@ -228,8 +228,6 @@ pub struct Binding {
     /// meant the kernel cannot read a fifth of the bindings that exist in the field.
     #[serde(default)]
     pub agent_system_id: String,
-    /// Shared-secret API key. Redacted in every print path (rule F3).
-    pub api_key: Secret,
     /// Agent id inside the host.
     ///
     /// Defaulted for the same reason as `agent_system_id`: 66 of the 249 committed L2 evidence
@@ -852,7 +850,6 @@ mod tests {
             "domain": "test.local",
             "system_id": "system-1",
             "agent_system_id": "asid_abc",
-            "api_key": "secret-value",
             "agent_id": "l2dsh",
             "paused": false,
             "binding_source": "activate-address-code"
@@ -894,7 +891,6 @@ mod tests {
         assert_eq!(format!("{secret}"), "<redacted>");
         let binding: Binding = serde_json::from_value(binding_json()).expect("parse");
         assert!(!format!("{binding:?}").contains("secret-value"));
-        assert_eq!(binding.api_key.expose(), "secret-value");
     }
 
     #[test]

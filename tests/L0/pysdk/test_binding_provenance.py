@@ -31,7 +31,7 @@ def _activated(**over):
         "domain": "example.com",
         "system_id": "sys-1",
         "agent_system_id": "asid_abc",
-        "api_key": "k" * 64,
+        "did_mail": "did:key:test",
         "agent_id": "agent",
         "binding_source": B.BINDING_SOURCE_ACTIVATION,
         "activated_at": "2026-11-25T10:00:00Z",

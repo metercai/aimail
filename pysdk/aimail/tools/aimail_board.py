@@ -78,15 +78,13 @@ def _get_board_token(board_id: str) -> Optional[str]:
 
 
 def _board_client(board_id: str, cfg: dict):
-    """Board client construction: with board token → Bearer channel (api_key set
-    to empty, no HMAC signature — board contract is Bearer+email, gateway
-    board/handlers.rs); without token → api_key HMAC channel (system-level)."""
+    """Board client construction: with a board token the gateway uses its Bearer + email channel;
+    without a token the client still signs as the agent DID."""
     gateway_url = _resolve_gateway_url(board_id)
     token = _get_board_token(board_id)
     if token:
-        return _GatewayClient(gateway_url, ""), token
-    return _GatewayClient(gateway_url, cfg.get("api_key", ""),
-                          identity=cfg.get("email", "")), token
+        return _GatewayClient(gateway_url), token
+    return _GatewayClient(gateway_url, identity=cfg.get("email", "")), token
 
 
 def _board_request(client, method, path, email, token: str = "", **kwargs):
@@ -94,9 +92,8 @@ def _board_request(client, method, path, email, token: str = "", **kwargs):
 
     Board auth (gateway board/handlers.rs): Authorization: Bearer
     <member token> + member email must both match. When the caller has a
-    board token it is sent as Bearer (client's HMAC signature headers are
-    not part of the board contract). The member email rides the query
-    string as the second credential.
+    board token it is sent as Bearer; the agent DID headers are not part of
+    the board contract. The member email rides the query string as the second credential.
     """
     import urllib.parse as _up
     sep = "&" if "?" in path else "?"

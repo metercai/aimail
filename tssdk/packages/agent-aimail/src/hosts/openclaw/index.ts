@@ -56,7 +56,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
   id: 'agent-aimail',
   name: 'AIMail',
   description:
-    'AIMail email capability for OpenClaw: 15 mail/board tools, inbound email delivery with HMAC verification, register/deregister/status commands.',
+    'AIMail email capability for OpenClaw: 15 mail/board tools, inbound email delivery with DID verification, register/deregister/status commands.',
   register(api) {
     // Host identification (#5): this entry is loaded by OpenClaw's plugin
     // loader; verify the environment matches before activating.

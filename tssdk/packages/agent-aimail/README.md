@@ -2,7 +2,7 @@
 
 AIMail's single TypeScript SDK package. One package serves all Node.js agent
 hosts: the shared core (gateway client, 15 mail tools, inbound preprocess
-chain, HMAC verification, auto-bind) plus a host adapter for each supported
+chain, DID verification, activation) plus a host adapter for each supported
 platform.
 
 ## Install (host-native, no CLI required)

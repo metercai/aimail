@@ -26,7 +26,7 @@ let home: string
 async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
   const cfg = {
     email: EMAIL, gateway_url: FAKE_GATEWAY, domain: 'token.tm',
-    system_id: SYSTEM_ID, api_key: 'deadbeef', session_id: 'session-1',
+    system_id: SYSTEM_ID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', session_id: 'session-1',
     manager_address: 'boss@token.tm',
     ...extra,
   }
@@ -75,7 +75,7 @@ describe('D4: the send carries the host identity', () => {
     })
     await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
     setKernelForTests(undefined)
-    expect(seen[0]![11]).toBe('dsh/9.9.9')  // agentHeader: after mailDir/bindingDir/configured/hasApiKey/baseEmail/domain/persona/personaApproved
+    expect(seen[0]![9]).toBe('dsh/9.9.9')  // agentHeader: after baseUrl/identity/mailDir/bindingDir/configured/baseEmail/domain/persona/personaApproved
   })
 })
 
@@ -104,7 +104,7 @@ describe('D6: manage_contacts passes its profile to the kernel and returns its a
     setKernelForTests(undefined)
     expect(r).toMatchObject({ success: true, in_contacts: true, direction: 'from' })
     expect(seen[0]).toEqual([
-      FAKE_GATEWAY, 'deadbeef', EMAIL, 'boss@token.tm', 'check', 'a@x', 'from', '', true, 30_000,
+      FAKE_GATEWAY, EMAIL, 'boss@token.tm', 'check', 'a@x', 'from', '', true, 30_000,
     ])
   })
 
@@ -120,7 +120,7 @@ describe('D6: manage_contacts passes its profile to the kernel and returns its a
     })
     await manageContacts(ctx, { action: 'add', address: 'bob@example.com', description: 'works with us' })
     setKernelForTests(undefined)
-    expect(seen[0]![7]).toBe('works with us')
+    expect(seen[0]![6]).toBe('works with us')
   })
 })
 
@@ -188,7 +188,7 @@ describe('D7: contact_profile name search reads `results` + ambiguous', () => {
 })
 
 describe('B1: getContactProfiles batch endpoint', () => {
-  const client = new GatewayClient(FAKE_GATEWAY, 'deadbeef')
+  const client = new GatewayClient(FAKE_GATEWAY, 30_000)
 
   it('sends comma-joined addresses; maps the real gateway response shapes', async () => {
     const { calls, restore } = stubFetch({

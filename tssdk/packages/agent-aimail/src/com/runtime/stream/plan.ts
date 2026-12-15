@@ -9,13 +9,12 @@
 export interface StreamSystem {
   systemId: string
   gatewayUrl: string
-  apiKey: string
 }
 
 export interface StreamBinding {
   email: string
   gatewayUrl: string
-  apiKey: string
+  didApi?: string
   /** Owning system; absent only for legacy callers. */
   system_id?: string
   paused?: boolean
@@ -25,7 +24,6 @@ export interface StreamPlan {
   scope: 'system' | 'address'
   identity: string
   gatewayUrl: string
-  apiKey: string
   emails: string[]
 }
 
@@ -35,7 +33,7 @@ export function planStreams(
 ): StreamPlan[] {
   const bySystem = new Map<string, StreamPlan>()
   for (const s of systems) {
-    if (!s.gatewayUrl || !s.apiKey || !s.systemId) continue
+    if (!s.gatewayUrl || !s.systemId) continue
     const key = `${s.gatewayUrl}\n${s.systemId}`
     if (bySystem.has(key)) continue
     const emails = bindings
@@ -44,7 +42,7 @@ export function planStreams(
       .map((b) => b.email)
     bySystem.set(key, {
       scope: 'system', identity: s.systemId, gatewayUrl: s.gatewayUrl,
-      apiKey: s.apiKey, emails,
+      emails,
     })
   }
   if (bySystem.size > 0) return [...bySystem.values()]
@@ -52,12 +50,12 @@ export function planStreams(
   // actionable address (still one router, never per workspace/session).
   const byAddr = new Map<string, StreamPlan>()
   for (const b of bindings) {
-    if (b.paused || !b.gatewayUrl || !b.apiKey || !b.email) continue
+    if (b.paused || !b.gatewayUrl || !b.email) continue
     const key = `${b.gatewayUrl}\n${b.email}`
     if (byAddr.has(key)) continue
     byAddr.set(key, {
       scope: 'address', identity: b.email, gatewayUrl: b.gatewayUrl,
-      apiKey: b.apiKey, emails: [b.email],
+      emails: [b.email],
     })
   }
   return [...byAddr.values()]

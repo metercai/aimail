@@ -24,7 +24,6 @@ fn post_binding(
 ) -> aimail_transport::http::Reply {
     let headers = aimail_transport::service::signed_headers_for_home(
         base_url,
-        "",
         email,
         "",
         Some(home),
@@ -196,7 +195,6 @@ mod tests {
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
             agent_system_id: String::new(),
-            api_key: aimail_types::Secret::new("test-key"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -435,7 +433,6 @@ mod api_rotation_tests {
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
             agent_system_id: String::new(),
-            api_key: aimail_types::Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,

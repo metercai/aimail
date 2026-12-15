@@ -22,7 +22,6 @@ import { describe, expect, it } from 'vitest'
 import { kernel } from '../src/com/native.js'
 import { deriveAgentSystemId } from '../src/com/agent-system-id.js'
 import { anchorHeader, anchorId } from '../src/com/anchor-id.js'
-import { computeApiSignature } from '../src/com/api-signature.js'
 import * as gen from '../src/com/contract-generated.js'
 import { normalizeMessageId } from '../src/tools/tools.js'
 
@@ -47,13 +46,13 @@ function cases(name: string): Case[] {
 
 /** Vector files this suite recomputes with the shipped TypeScript. */
 const COVERED: Record<string, string> = {
-  'hmac_v1.json': 'v1 API signature (src/core/api-signature.ts)',
   'ident.json': 'anchor/thread identity (core/anchor-id.ts, core/agent-system-id.ts, runtime/session-router.ts)',
   'did_constants.json': 'mail-layer wire constants (src/core/contract-generated.ts)',
 }
 
 /** Vector files NOT recomputed here yet — reason + the layer that will cover them. */
 const DECLARED_GAPS: Record<string, string> = {
+  'hmac_v1.json': 'retired with M3 DID-only auth: the TS SDK no longer computes v1 HMAC signatures',
   'tools.json':
     'L5: the 15 tool semantics still live in src/core/tools.ts; the TS side recomputes them here ' +
     'once R5-L5 moves the semantics behind the kernel',
@@ -119,27 +118,6 @@ describe('I5 conformance vectors (TypeScript side)', () => {
     for (const [name, why] of Object.entries(DECLARED_GAPS)) {
       console.log(`[I5-ts] GAP ${name}: ${why}`)
     }
-  })
-
-  it('hmac_v1.json — v1 signature recomputed by src/core/api-signature.ts', () => {
-    const list = cases('hmac_v1.json')
-    expect(list.length).toBeGreaterThan(0)
-    list.forEach((c, i) => {
-      const key = String(c.key ?? '')
-      const got = computeApiSignature(
-        key,
-        String(c.method),
-        String(c.path),
-        String(c.body_utf8 ?? ''),
-        Number(c.timestamp_ms),
-      )
-      const want = (c.expected ?? {}) as { timestamp?: string; signature?: string }
-      const actual = { timestamp: got?.timestamp ?? null, signature: got?.signature ?? null }
-      expect(
-        actual,
-        `hmac_v1.json case #${i}: expected ${JSON.stringify(want)}, got ${JSON.stringify(actual)}`,
-      ).toEqual({ timestamp: want.timestamp ?? null, signature: want.signature ?? null })
-    })
   })
 
   it('ident.json — identity recomputed by the TS implementations', () => {

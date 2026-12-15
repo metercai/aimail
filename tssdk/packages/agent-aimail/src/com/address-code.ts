@@ -45,8 +45,6 @@ import type { GatewayResponse } from './types.js'
 export interface RequestClient {
   /** Base URL the client talks to (GatewayClient stores it without trailing slash). */
   readonly baseUrl: string
-  /** The address's key (the kernel signs with it; this layer never signs). */
-  readonly apiKey?: string
   /** Reused wholesale: `X-Aimail-Anchor` and any other mailbox header the gateway requires. */
   readonly extraHeaders?: Record<string, string>
   /** `X-Api-Identity`: the key's email or its system id. */
@@ -71,7 +69,6 @@ export interface RequestClient {
 
 export interface ActivateAddressCodeResult {
   success: boolean
-  raw_key?: string | undefined
   system_id?: string | undefined
   email_address?: string | undefined
   expires_at?: string | undefined
@@ -81,6 +78,13 @@ export interface ActivateAddressCodeResult {
    * same mailbox the gateway recorded; empty when the gateway has none.
    */
   manager_address?: string | undefined
+  /** Persisted DID binding fields (M3). */
+  did_mail?: string | undefined
+  did_api?: string | undefined
+  did_anchor_id?: string | undefined
+  did_api_anchor_id?: string | undefined
+  did_issuer?: string | undefined
+  key_encryption_ref?: string | undefined
   /** Raw HTTP status of the gateway response (0 = network unreachable). */
   status?: number | undefined
   /** The gateway's own failure wording (present on success too, undefined). */
@@ -171,13 +175,12 @@ export async function activateAddressCode(
     // sha256(email + anchor). The gateway never sees the anchor itself.
     ...(anchor ? { anchor_id: anchor } : {}),
   }, systemId ? { 'X-Agent-System-Id': systemId } : undefined)
-  const rawKey = res.raw_key as string | undefined
-  if (!rawKey) {
+  const status = Number(res.status ?? 0)
+  if (status < 200 || status >= 300) {
     return activateFailureEnvelope(res)
   }
   return {
     success: true,
-    raw_key: rawKey,
     system_id: res.system_id as string | undefined,
     email_address: res.email_address as string | undefined,
     expires_at: res.expires_at as string | undefined,
@@ -213,7 +216,7 @@ export interface ActivateAddressCodePersistOptions {
 }
 
 export interface ActivateAddressCodePersistResult
-  extends Omit<ActivateAddressCodeResult, 'raw_key'> {
+  extends ActivateAddressCodeResult {
   config_path?: string | undefined
   pointer_written?: boolean | undefined
   /** Absolute path of the landed pointer ('' when none was written). */
@@ -243,7 +246,7 @@ export async function activateAddressCodePersist(
   // Derive the binding's gateway_url BEFORE the activation request: when the
   // caller omits opts.gatewayUrl, fall back to the client's configured base
   // URL (Python parity — self.gateway_url). Failing early means an empty
-  // result cannot leak an orphaned raw_key from a half-persisted activation.
+  // result cannot leak a half-persisted activation.
   const gatewayUrl = (opts.gatewayUrl ?? client.baseUrl ?? '').trim()
   if (!gatewayUrl) {
     return {
@@ -339,11 +342,16 @@ export async function activateAddressCodePersist(
 
   return {
     success: true,
-    // No raw_key here on purpose (F1): the key is already persisted in the
-    // binding file above and must not travel back into the agent context.
     system_id: sid,
     email_address: email,
     expires_at: bound.expires_at as string | undefined,
+    manager_address: cfg.manager_address ?? undefined,
+    did_mail: cfg.did_mail,
+    did_api: cfg.did_api,
+    did_anchor_id: String(bound.did_anchor_id ?? cfg.did_anchor_id ?? '') || undefined,
+    did_api_anchor_id: String(bound.did_api_anchor_id ?? cfg.did_api_anchor_id ?? '') || undefined,
+    did_issuer: String(bound.issuer_did ?? cfg.did_issuer ?? '') || undefined,
+    key_encryption_ref: cfg.key_encryption_ref,
     config_path: String(bound.binding_path ?? ''),
     pointer_written: pointerWritten,
     pointer_path: pointerPath,
@@ -604,7 +612,6 @@ export function serviceConfigForClient(
 ): string {
   return JSON.stringify({
     base_url: client.baseUrl,
-    api_key: client.apiKey ?? '',
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
@@ -954,8 +961,8 @@ export interface AimailAddressResult {
  *
  * `action` in `bind` | `pause` | `resume` | `unbind`:
  * - `bind` (three modes, idempotent): (1) an active local binding already
- *   carries an api_key => `already_bound` — no gateway call, a supplied code
- *   is NOT consumed, the key is never rotated, the binding file is
+ *   carries a DID binding => `already_bound` — no gateway call, a supplied code
+ *   is NOT consumed, the DID binding is never rotated, the binding file is
  *   untouched; (2) no active binding but an archived one exists => restore
  *   by rename (0 gateway calls, cloud key untouched) + pointer; (3) nothing
  *   local => cloud activation with the one-time code. A code together with

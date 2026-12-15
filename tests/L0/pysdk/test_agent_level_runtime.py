@@ -82,7 +82,8 @@ def _wait_until(pred, timeout=5.0):
 
 def _binding(sid: str, addr: str, **over) -> dict:
     cfg = {"agent_id": addr.split("@")[0], "system_id": sid, "email": addr,
-           "api_key": "raw-agent-key", "gateway_url": "http://127.0.0.1:1",
+           "domain": "a1.local", "did_mail": "did:key:test",
+           "gateway_url": "http://127.0.0.1:1",
            "agent_system_id": ASID, "binding_source": "activate-address-code",
            "activated_at": "2026-12-04T00:00:00Z"}
     cfg.update(over)
@@ -220,7 +221,7 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
     cfg = {
         "agent_id": "hotadd", "email": "hotadd@a1.local",
         "gateway_url": "http://127.0.0.1:1", "domain": "a1.local",
-        "system_id": "shared_addr_a1", "api_key": "k", "scope": "agent",
+        "system_id": "shared_addr_a1", "did_mail": "did:key:test", "scope": "agent",
         "agent_system_id": ASID, "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }

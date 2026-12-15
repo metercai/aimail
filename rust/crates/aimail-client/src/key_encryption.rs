@@ -106,7 +106,6 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
     let body = body.to_string();
     let headers = aimail_transport::service::signed_headers_for_home(
         &binding.gateway_url,
-        "",
         &email,
         "",
         Some(home),
@@ -197,7 +196,6 @@ mod tests {
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
             agent_system_id: String::new(),
-            api_key: aimail_types::Secret::new("test-key".to_string()),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -296,7 +294,6 @@ pub fn revoke_key_encryption(home: &std::path::Path, email: &str) -> Value {
     let body = json!({"anchor_id": anchor_id}).to_string();
     let headers = aimail_transport::service::signed_headers_for_home(
         &binding.gateway_url,
-        "",
         &email,
         "",
         Some(home),
@@ -362,7 +359,6 @@ mod revoke_tests {
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
             agent_system_id: String::new(),
-            api_key: aimail_types::Secret::new("k"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,

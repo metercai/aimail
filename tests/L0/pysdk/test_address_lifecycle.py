@@ -87,7 +87,8 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "gateway_url": "http://127.0.0.1:1",
         "domain": "example.test",
         "system_id": SID,
-        "api_key": key,
+        "did_mail": key,
+        "did_anchor_id": "anchor-" + key,
         # V2 shape: the one pull entry groups by AgentSystemId and refuses an unstamped binding.
         "agent_system_id": ASID,
         "binding_source": "activate-address-code",
@@ -156,7 +157,7 @@ def test_bind_restores_archive_without_code(env_home):
     p = a.with_name(BINDING_FILE)
     assert p.is_file() and not a.is_file()
     cfg = json.loads(p.read_text())
-    assert cfg["api_key"] == "sk-restored"
+    assert cfg["did_mail"] == "sk-restored"
     assert cfg.get("paused") is not True
     # pointer landed at the executing profile
     ptr = _pointer_file(env_home["a"])
@@ -240,8 +241,8 @@ def test_unbind_archives_and_clears_this_profile_pointer(env_home):
     assert r["success"] is True and r["reason"] == "archived", r
     a = p.with_name(BINDING_FILE + base.BINDING_ARCHIVED_SUFFIX)
     assert a.is_file() and not p.is_file()
-    assert json.loads(a.read_text())["api_key"] == "sk-survivor", \
-        "the key bytes must survive the archive"
+    assert json.loads(a.read_text())["did_mail"] == "sk-survivor", \
+        "the DID binding must survive the archive"
     assert r["pointer_cleared"] is True
     assert not ptr_a.is_file()
     assert ptr_b.is_file(), "another mailbox's pointer must not be touched"
@@ -386,7 +387,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
     d.mkdir(parents=True, exist_ok=True)
     (d / BINDING_FILE).write_text(json.dumps({
         "agent_id": "agent.paused", "email": paused_addr, "gateway_url": "http://127.0.0.1:1",
-        "domain": "example.test", "system_id": SID, "api_key": "sk-test-2", "paused": True,
+        "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-2", "paused": True,
         "agent_system_id": ASID, "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")
@@ -438,7 +439,7 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
     d.mkdir(parents=True, exist_ok=True)
     (d / BINDING_FILE).write_text(json.dumps({
         "agent_id": "agent.second", "email": second, "gateway_url": "http://127.0.0.1:2",
-        "domain": "example.test", "system_id": SID, "api_key": "sk-test-3",
+        "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-3",
         "agent_system_id": ASID, "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")

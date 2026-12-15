@@ -46,7 +46,7 @@ def mail(delivery_id: int, subject: str = "hi") -> dict:
 
 
 def client() -> aimail_tools._GatewayClient:
-    return aimail_tools._GatewayClient("http://127.0.0.1:9", "key", identity="a@test.local")
+    return aimail_tools._GatewayClient("http://127.0.0.1:9", identity="a@test.local")
 
 
 def test_a_delivery_reaches_the_host_and_is_acked():

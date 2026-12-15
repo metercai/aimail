@@ -34,7 +34,8 @@ function hasRegistry(): boolean {
 function config(n: number): string {
   return JSON.stringify({
     base_url: `http://gw-${n}.test`,
-    api_key: 'k',
+    did_mail: 'did:key:test-mail',
+    did_api: 'did:key:test-api',
     identity: `a${n}@test.local`,
     mode: 'poll',
     interval_ms: 1000,

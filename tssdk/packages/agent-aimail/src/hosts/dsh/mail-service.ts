@@ -100,7 +100,7 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
         continue
       }
       for (const cfg of configs) {
-        if (!cfg.api_key || cfg.paused || !cfg.workspace_path) continue
+        if (!cfg.did_mail || !cfg.did_api || cfg.paused || !cfg.workspace_path) continue
         let real: string
         try {
           real = await fs.realpath(cfg.workspace_path)

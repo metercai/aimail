@@ -31,7 +31,7 @@ beforeEach(async () => {
   await fs.writeFile(
     path.join(dir, BINDING_FILE),
     JSON.stringify({ agent_id: 'a', system_id: 'shared_addr_t', email: 'a@t.local',
-      gateway_url: 'http://127.0.0.1:1', api_key: 'k', domain: 't.local',
+      gateway_url: 'http://127.0.0.1:1', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', domain: 't.local',
       agent_system_id: 'as-e2e', workspace_path: '/work/t',
       binding_source: 'activate-address-code', activated_at: '2026-11-25T10:00:00.000Z' }),
   )

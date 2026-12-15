@@ -353,7 +353,6 @@ mod tests {
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
             agent_system_id: String::new(),
-            api_key: aimail_types::Secret::new("test-secret"),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,

@@ -13,7 +13,6 @@ use aimail_transport::http::HttpConfig;
 #[derive(Debug, Clone)]
 pub struct HttpSender {
     base_url: String,
-    api_key: String,
     identity: String,
     timeout_ms: u64,
 }
@@ -23,13 +22,11 @@ impl HttpSender {
     #[must_use]
     pub fn new(
         base_url: impl Into<String>,
-        api_key: impl Into<String>,
         identity: impl Into<String>,
         timeout_ms: u64,
     ) -> Self {
         Self {
             base_url: base_url.into(),
-            api_key: api_key.into(),
             identity: identity.into(),
             timeout_ms,
         }
@@ -47,7 +44,6 @@ impl Sender for HttpSender {
     fn post(&self, path: &str, content_type: &str, body: &[u8]) -> Reply {
         let mut headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
-            &self.api_key,
             &self.identity,
             "",
             "POST",
@@ -68,7 +64,6 @@ impl Sender for HttpSender {
     fn get(&self, path: &str) -> Reply {
         let headers = aimail_transport::service::signed_headers_for(
             &self.base_url,
-            &self.api_key,
             &self.identity,
             "",
             "GET",

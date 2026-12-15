@@ -79,12 +79,12 @@ for _m in (ab, B, T):
 
 
 def _agent_cfg(tmp_path, email="hermess1@a1.local", sid=""):
-    """Shape of the L3 hermes probe config: email present, system_id empty."""
+    """Shape of the L3 hermes probe config: DID-bound, no API key."""
     return {
         "email": email,
         "system_id": sid,
         "gateway_url": "http://127.0.0.1:9",
-        "api_key": "deadbeef",
+        "did_mail": "did:key:test",
         "domain": "a1.local",
     }
 
@@ -100,7 +100,7 @@ def test_signed_key_without_identity_is_not_gated_client_side(monkeypatch):
     the gateway decides (empty identity is always 401 identity_required
     server-side since the full-table-scan fallback was removed).
     """
-    c = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="")
+    c = T._GatewayClient("http://127.0.0.1:9", identity="")
     res = c._request("POST", "/api/v1/send", body={"to": []})
     assert res["status"] == 0
     assert "identity_required" not in str(res.get("error", ""))
@@ -108,20 +108,15 @@ def test_signed_key_without_identity_is_not_gated_client_side(monkeypatch):
 
 def test_unsigned_empty_key_is_not_gated_client_side():
     """Empty key (public activation endpoints) must NOT be refused client-side."""
-    c = T._GatewayClient("http://127.0.0.1:9", "", identity="")
+    c = T._GatewayClient("http://127.0.0.1:9", identity="")
     # Nothing may refuse it client-side: _request proceeds to urlopen (which
     # fails with connection refused -> status 0 error dict, NOT a refusal).
     res = c._request("GET", "/api/v1/activate-address")
     assert "identity_required" not in str(res.get("error", ""))
 
 
-def test_identity_is_put_on_the_wire_when_set(monkeypatch):
-    """The identity is a signed header on the request the kernel is asked to make.
-
-    Two halves, two subjects: this asserts the adapter's half (which headers it hands to
-    `aimail-transport`), `rust/crates/aimail-transport/tests/http_client.rs` asserts the kernel's
-    (that the client sends what it was given, with the process client id beside it).
-    """
+def test_did_headers_are_put_on_the_wire_when_set(monkeypatch):
+    """The adapter hands the kernel's DID headers to the transport; no identity => no headers."""
     captured = {}
 
     def _fake_request(base_url, method, path, body=None, headers_json="{}", timeout_ms=0):
@@ -130,23 +125,27 @@ def test_identity_is_put_on_the_wire_when_set(monkeypatch):
         return '{"status": 200, "ok": true}'
 
     monkeypatch.setattr(T._ffi, "http_request", _fake_request)
-    c = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="agent@x.com")
+    monkeypatch.setattr(
+        T._ffi,
+        "signed_headers_json",
+        lambda identity, anchor, method, path, data, extra: json.dumps({
+            "X-Aimail-Did": identity,
+            "X-Aimail-Signature": "sig",
+        }),
+    )
+    c = T._GatewayClient("http://127.0.0.1:9", identity="agent@x.com")
     res = c._request("POST", "/api/v1/send", body={"to": []})
     low = {k.lower(): v for k, v in captured["headers"].items()}
-    assert low.get("x-api-identity") == "agent@x.com"
-    assert low.get("x-api-signature")
+    assert low.get("x-aimail-did") == "agent@x.com"
+    assert low.get("x-aimail-signature") == "sig"
     assert captured["path"] == "/api/v1/send"
     assert res == {"status": 200, "ok": True}
 
 
-
-def test_signed_headers_carry_identity_for_system_key():
-    c = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="sys1")
-    h = c.signed_headers("POST", "/api/v1/whoami", b"{}")
-    assert h.get("X-Api-Identity") == "sys1"
-    assert h.get("X-Api-Signature")
-    c2 = T._GatewayClient("http://127.0.0.1:9", "deadbeef", identity="")
-    assert "X-Api-Identity" not in c2.signed_headers("GET", "/x", b"")
+def test_no_identity_emits_no_signature_headers():
+    c = T._GatewayClient("http://127.0.0.1:9", identity="")
+    assert c.identity == ""
+    assert c.extra_headers == {}
 
 
 # ── 2. Agent-scope call sites must pass identity=email ───────────────────────
@@ -160,7 +159,7 @@ def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(
         T._ffi, "tool_role_calibrator",
-        lambda base_url, api_key, identity, anchor, configured, timeout_ms: (
+        lambda base_url, identity, anchor, configured, timeout_ms: (
             seen.update(identity=identity)
             or '{"success": true, "email_id": "e-1", "message_id": "<m1@a1.local>", "cc": []}'))
     res = T.role_calibrator()
@@ -192,11 +191,11 @@ def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
     assert res["success"] is True
     assert res["thread_bootstrapped"] is True
     args = seen[0]
-    assert args[0] == cfg["gateway_url"] and args[1] == cfg["api_key"]
-    assert args[2] == cfg["email"], "the address-scoped identity"
-    assert args[5] is True and args[6] is True, "configured and has-key are the kernel's to judge"
-    assert args[7] == cfg["email"] and args[11], "sender address and the host identity header"
-    assert args[15] == "hi" and args[16] == "there"
+    assert args[0] == cfg["gateway_url"]
+    assert args[1] == cfg["email"], "the address-scoped identity"
+    assert args[4] is True, "configured is the kernel's to judge"
+    assert args[5] == cfg["email"]
+    assert args[13] == "hi" and args[14] == "there"
 
 
 # ── 3. System-scope call sites must pass identity=system_id ──────────────────
@@ -206,21 +205,20 @@ def test_board_client_agent_key_passes_identity_email(monkeypatch, tmp_path):
     calls = []
 
     class _FakeClient:
-        def __init__(self, url, key, *a, **kw):
-            calls.append((url, key, kw))
+        def __init__(self, url, *a, **kw):
+            calls.append((url, kw))
 
     monkeypatch.setattr(B, "_GatewayClient", _FakeClient)
     board_id = "a" * 20
-    cfg = {"email": "agent1@a1.local", "api_key": "agentkey1"}
+    cfg = {"email": "agent1@a1.local", "did_mail": "did:key:test"}
     B._board_client(board_id, cfg)
-    url, key, kw = calls[0]
-    assert key == "agentkey1"
+    url, kw = calls[0]
     assert kw.get("identity") == cfg["email"]
-    # token channel (empty key) stays ungated
+    # token channel has no API key fallback
     monkeypatch.setattr(B, "_get_board_token", lambda bid: "tok")
     calls.clear()
     B._board_client(board_id, cfg)
-    assert calls[0][1] == ""
+    assert calls[0][1] == {}
 
 
 # ── 4. Hermes v2 plugin: identity invariants ─────────────────────────────────

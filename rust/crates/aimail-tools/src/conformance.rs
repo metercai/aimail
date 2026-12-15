@@ -183,7 +183,6 @@ fn address_tool(input: &Value) -> Value {
             .get("active")
             .filter(|value| value.is_object())
             .map(|value| address::Binding {
-                api_key: text(value, "api_key").to_string(),
                 system_id: text(value, "system_id").to_string(),
                 email: text(value, "email").to_string(),
                 path: text(value, "path").to_string(),

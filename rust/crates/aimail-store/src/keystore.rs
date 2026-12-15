@@ -551,7 +551,7 @@ mod tests {
             "gateway_url": "https://gw.test",
             "domain": "test.local",
             "system_id": "sys",
-            "api_key": "k"
+            "did_mail": "did:key:test"
         }))
         .expect("binding fixture")
     }

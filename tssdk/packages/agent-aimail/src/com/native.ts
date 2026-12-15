@@ -69,26 +69,22 @@ export interface KernelNative {
   anchorId(email: string, anchor: string): string
   /** `X-Aimail-Anchor` value for `[[email, workspace_path], …]`. */
   anchorHeader(bindings: string[][]): string
+  /**
+   * DID-signed HTTP headers for one request, JSON object. The kernel resolves the address binding
+   * under `AIMAIL_HOME`, signs with its api-access DID, and merges the optional extra headers.
+   */
+  signedHeadersJson(
+    identity: string,
+    anchor: string,
+    method: string,
+    path: string,
+    body: Buffer | null,
+    extraJson: string,
+  ): string
   /** Thread root of one delivery (JSON in, JSON args). */
   threadRoot(payloadJson: string, headersJson: string): string
   /** Deterministic hermes `chat_id`. */
   chatId(root: string, anchor: string): string
-  /** v1 signature as `[timestamp, signature]`, or `null` for an empty key. */
-  signV1(
-    apiKey: string,
-    method: string,
-    path: string,
-    body: string,
-    timestampMs: number,
-  ): string[] | null
-  /** v1 signature over raw bytes as `[timestamp, signature]`, or `null` for an empty key. */
-  signV1Bytes(
-    apiKey: string,
-    method: string,
-    path: string,
-    body: Buffer,
-    timestampMs: number,
-  ): string[] | null
   /** `asid_<32 hex>` from the agent home and the machine fingerprint. */
   deriveAgentSystemId(agentHome: string, hardwareFingerprint: string): string
   /** The binding file path for one address, as the layout decides it. */
@@ -202,12 +198,10 @@ export interface KernelNative {
    */
   toolSendMail(
     baseUrl: string,
-    apiKey: string,
     identity: string,
     mailDir: string,
     bindingDir: string,
     configured: boolean,
-    hasApiKey: boolean,
     baseEmail: string,
     domain: string,
     persona: string,
@@ -234,7 +228,6 @@ export interface KernelNative {
    */
   toolManageContacts(
     baseUrl: string,
-    apiKey: string,
     identity: string,
     managerAddress: string,
     action: string,

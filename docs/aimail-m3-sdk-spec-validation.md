@@ -610,3 +610,13 @@ tests/evidence/l3/m3-sdk-spec-<date>/
   的 MIME 解析、DID header 提取、evidence 组装与 rejection 分支。
 - 管理面 system/platform/agent_admin API-key HMAC 仍保留为管理认证；agent-only HMAC 已全局
   退役。非 fresh 模式不再签发 agent API key。
+
+## SDK 激活/绑定 DID-only 迁移（临时小目标）
+
+- `Binding` 删除 `api_key`；所有地址激活响应/客户端不再读取、返回或持久化 `raw_key`。
+- Rust 客户端 `bind_address` 不再签发/交付 agent API key，激活成功必须带回 `did_anchor_id` 并写入 DID 字段；send 的 `has_api_key` 门禁删除。
+- `aimail-tools` 的 send/address/lifecycle/calibrator 改为 DID 绑定判定；`aimail_address` bind 由内核 `bind_address` 完成，生命周期层只完成连接文件与 pointer。
+- `aimail-transport` 的 `ServiceConfig`/signed-header 接口删除 `api_key` 参数，统一用 DID/httpsig；Python/Node FFI 相应删除 api_key/has_api_key 参数（含 `signed_headers_json`、send、contacts、calibrator）。
+- Python SDK：`GatewayClient`、system pull、board fallback、binding provenance、activation/persist 均去掉 agent API key；新增 DID 必填判定。Python L0：299 passed，4 个 wheel-layout 用例因本机未安装 `maturin` 无法构建 wheel（环境问题）。
+- TypeScript SDK：`GatewayClient` 改用 `signedHeadersJson`；激活、binding、pull、host、board 仅 DID 或显式 board Bearer token；删除 HMAC helper。`tsc --noEmit`、`pnpm run build`、vitest（60 files / 390 passed / 2 skipped）通过。
+- 管理面 system/platform/agent_admin API-key HMAC 仍作为管理认证保留；agent 侧不再有 API-key 兼容路径。

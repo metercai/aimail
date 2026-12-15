@@ -35,7 +35,7 @@ pub const REQUIRED_FIELDS: [&str; 7] = [
     "domain",
     "system_id",
     "agent_system_id",
-    "api_key",
+    "did_mail",
     "agent_id",
 ];
 
@@ -45,7 +45,7 @@ pub const BINDING_SOURCE_ACTIVATION: &str = "activate-address-code";
 /// Why a binding may not arm. The words are the ones the SDKs already log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// Not an agent-scope binding (no ApiKey or no gateway SystemId).
+    /// Not an agent-scope binding (no DID binding or no gateway SystemId).
     NotAgentScope,
     /// No `agent_system_id`: a V1 activation artefact, not a V2 binding.
     NotV2,
@@ -77,7 +77,7 @@ impl Refusal {
     #[must_use]
     pub fn detail(&self) -> &str {
         match self {
-            Self::NotAgentScope => "no api_key or no system_id",
+            Self::NotAgentScope => "no DID binding or no system_id",
             Self::NotV2 => "no agent_system_id (V1 artefact)",
             Self::Paused => "paused",
             Self::OtherAgentSystemId => "owned by another AgentSystemId",
@@ -202,10 +202,10 @@ impl BindingDoc {
         !self.text("agent_system_id").is_empty()
     }
 
-    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs a key and a system.
+    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs a DID and a system.
     #[must_use]
     pub fn is_agent_scope(&self) -> bool {
-        if self.text("system_id").is_empty() || self.text("api_key").is_empty() {
+        if self.text("system_id").is_empty() || self.text("did_mail").is_empty() {
             return false;
         }
         self.is_v1() || self.is_v2()
@@ -251,7 +251,7 @@ impl BindingDoc {
         if !self.is_v2() {
             return Err(Refusal::NotV2);
         }
-        if self.text("api_key").is_empty() {
+        if self.text("did_mail").is_empty() {
             return Err(Refusal::NotAgentScope);
         }
         if self.paused() {
@@ -489,7 +489,7 @@ impl BindingFile {
         for (_path, doc) in self.scan(system_id) {
             let ok = if include_paused {
                 doc.is_v2()
-                    && !doc.text("api_key").is_empty()
+                    && !doc.text("did_mail").is_empty()
                     && (agent_system_id.trim().is_empty()
                         || doc.text("agent_system_id") == agent_system_id.trim())
             } else {
@@ -634,7 +634,7 @@ mod tests {
             ("domain", json!("test.local")),
             ("system_id", json!("system-1")),
             ("agent_system_id", json!("asid_abc")),
-            ("api_key", json!("secret-value")),
+            ("did_mail", json!("did:key:test")),
             ("agent_id", json!("l2dsh")),
             ("binding_source", json!(BINDING_SOURCE_ACTIVATION)),
             ("activated_at", json!("2026-12-02T10:00:00Z")),

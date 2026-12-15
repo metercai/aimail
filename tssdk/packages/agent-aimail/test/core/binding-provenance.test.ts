@@ -30,7 +30,8 @@ const ACTIVATED = {
   domain: 'example.com',
   system_id: 'sys-1',
   agent_system_id: 'asid_abc',
-  api_key: 'k'.repeat(64),
+  did_mail: 'did:key:test-mail',
+  did_api: 'did:key:test-api',
   agent_id: 'agent',
   binding_source: BINDING_SOURCE_ACTIVATION,
   activated_at: '2026-11-25T10:00:00.000Z',
@@ -59,8 +60,8 @@ describe('binding provenance', () => {
     expect(bindingProvenance({ ...ACTIVATED, activated_at: 'not-a-date' }).ok).toBe(false)
   })
 
-  test('the seven §7.1 fields are required, so a stub cannot pass by adding a stamp', () => {
-    for (const field of ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'api_key', 'agent_id']) {
+  test('the DID binding fields are required, so a stub cannot pass by adding a stamp', () => {
+    for (const field of ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'did_mail', 'did_api', 'agent_id']) {
       const partial: Record<string, unknown> = { ...ACTIVATED }
       delete partial[field]
       const v = bindingProvenance(partial)

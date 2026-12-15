@@ -46,7 +46,8 @@ function seedBinding(sid: string, email: string, extra: Record<string, unknown> 
       email,
       system_id: sid,
       gateway_url: GW,
-      api_key: 'k-1',
+      did_mail: 'did:key:test-mail',
+      did_api: 'did:key:test-api',
       agent_system_id: ASID,
       workspace_path: `/work/${email.split('@')[0]}`,
       ...extra,
@@ -78,7 +79,7 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
       { email: 'a@test.local', workspace_path: '/work/a' },
       { email: 'b@test.local', workspace_path: '/work/b' },
     ]
-    const client = buildAgentSystemClient(GW, 'k-1', ASID, 'a@test.local', members, { fetchImpl })
+    const client = buildAgentSystemClient(GW, ASID, 'a@test.local', members, { fetchImpl })
 
     await client.request('POST', '/api/v1/agent-system/pending', { limit: 5 })
 
@@ -91,7 +92,7 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
 
   it('omits the header when there is nothing to claim', async () => {
     const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
-    const client = buildAgentSystemClient(GW, 'k-1', ASID, 'a@test.local', [], { fetchImpl })
+    const client = buildAgentSystemClient(GW, ASID, 'a@test.local', [], { fetchImpl })
 
     await client.request('POST', '/api/v1/agent-system/pending', { limit: 5 })
 

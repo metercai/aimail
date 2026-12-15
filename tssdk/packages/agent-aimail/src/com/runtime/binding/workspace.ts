@@ -49,7 +49,7 @@ export async function findOtherActiveAddress(email: string): Promise<string | un
       try {
         const cfg = JSON.parse(await fsp.readFile(path.join(base, root, e.name, BINDING_FILE), 'utf-8')) as Record<string, unknown>
         const em = String(cfg.email ?? '').toLowerCase()
-        if (em && em !== want && cfg.api_key && cfg.paused !== true) return em
+        if (em && em !== want && cfg.did_mail && cfg.paused !== true) return em
       } catch { /* skip */ }
     }
   }

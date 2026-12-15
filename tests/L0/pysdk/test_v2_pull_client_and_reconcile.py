@@ -26,7 +26,7 @@ def _cfg(**over):
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
-           "api_key": "sk-x", "agent_system_id": ASID,
+           "did_mail": "did:key:test", "agent_system_id": ASID,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
     return cfg
@@ -35,24 +35,24 @@ def _cfg(**over):
 # ── aggregate client (B2 regression) ────────────────────────────────────────────
 
 def test_aggregate_client_carries_paths_and_header():
-    client = pull_client_mod.build_agent_system_client("http://gw", "sk-x", ASID, identity="a@test.local")
+    client = pull_client_mod.build_agent_system_client("http://gw", ASID, identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is True
     # The paths are the kernel's (one surface); the id is what this layer must carry.
     headers = client.signed_headers("GET", "/api/v1/agent-system/pending/stream", b"")
     assert headers.get("X-Agent-System-Id") == ASID
-    assert headers.get("X-Api-Identity") == "a@test.local"
+    assert client.identity == "a@test.local"
 
 
 def test_legacy_client_is_unchanged():
     """A plain client keeps the V1 paths — the override must be opt-in, not a default."""
-    client = tools._GatewayClient("http://gw", "sk-x", identity="a@test.local")
+    client = tools._GatewayClient("http://gw", identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is False
     assert "X-Agent-System-Id" not in client.signed_headers("GET", "/x", b"")
 
 
 def test_aggregate_client_requires_asid():
     with pytest.raises(ValueError):
-        pull_client_mod.build_agent_system_client("http://gw", "sk-x", "")
+        pull_client_mod.build_agent_system_client("http://gw", "")
 
 
 # ── skip / accepted / error semantics in the shared delivery loop ───────────────
@@ -85,13 +85,13 @@ def _service_for(batches):
     from aimail.com import _ffi
     import json as _json
     return _ffi.PullService.scripted(_json.dumps({
-        "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "api_key": "", "identity": "a@test.local",
+        "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "identity": "a@test.local",
         "mode": "poll", "interval_ms": 1,
     }), _json.dumps({"polls": polls}))
 
 
 def _run(batches, on_email, rounds=8):
-    client = tools._GatewayClient("http://127.0.0.1:1", "", identity="a@test.local")
+    client = tools._GatewayClient("http://127.0.0.1:1", identity="a@test.local")
     service = _service_for(batches)
     stats = client.start_polling(on_email, interval=0, max_rounds=rounds, _service=service)
     return stats, service
@@ -195,7 +195,7 @@ def test_start_system_pull_delivers_via_fresh_lookup(tmp_path, monkeypatch):
             return {"pulled": 1, "acked": 1, "errors": 0}
 
     handle = system_pull_mod.start_system_pull(
-        agent_system_id=ASID, gateway_url="http://gw", api_key="sk-x",
+        agent_system_id=ASID, gateway_url="http://gw",
         representative_email="a@test.local", members=[_cfg(email="a@test.local")],
         on_email=lambda cfg, mail: binding_mod.accepted_result(),
         client=_FakeClient(), log=lambda l: None)
@@ -207,5 +207,5 @@ def test_start_system_pull_delivers_via_fresh_lookup(tmp_path, monkeypatch):
 def test_start_system_pull_requires_ids():
     with pytest.raises(ValueError):
         system_pull_mod.start_system_pull(
-            agent_system_id="", gateway_url="http://gw", api_key="k",
+            agent_system_id="", gateway_url="http://gw",
             representative_email="a@test.local", members=[], on_email=lambda c, m: None)

@@ -28,7 +28,7 @@ AGENT_SYSTEM_ACK_PATH = "/api/v1/agent-system/pending/ack"
 AGENT_SYSTEM_HEADER = "X-Agent-System-Id"
 
 
-def build_agent_system_client(gateway_url: str, api_key: str, agent_system_id: str,
+def build_agent_system_client(gateway_url: str, agent_system_id: str,
                               identity: str = "", timeout: Optional[float] = None,
                               members=None):
     """Aggregate pull client for one ``(AgentSystemId, Gateway)`` pair.
@@ -44,7 +44,6 @@ def build_agent_system_client(gateway_url: str, api_key: str, agent_system_id: s
         raise ValueError("aggregate pull client requires agent_system_id")
     return _GatewayClient(
         gateway_url,
-        api_key,
         timeout=int(timeout if timeout is not None else PULL_HTTP_TIMEOUT_S),
         identity=identity,
         extra_headers={
