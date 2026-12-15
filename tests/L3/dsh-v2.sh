@@ -649,11 +649,13 @@ say "published SDK under test: agent-aimail@${WANT_SDK:-<npm view failed>}"
 #     here read that as contamination (measured on macos-arm64, run 46150466725:
 #     turn 1 installed agent-aimail and this check aborted the cell).
 SDK_PKG="$(find "$DSH_HOME" -maxdepth 6 -path '*node_modules/agent-aimail/package.json' 2>/dev/null | head -1)"
+# C0 is the PRE-turn clean state (SDK_PKG_PRE died if it was installed before the prompt); the
+# post-turn package may be the agent's own bootstrap, so it must not decide whether C0 is recorded.
+l3cp_pass C0 "clean env: no agent-aimail before turn 1, no binding"
 if [ -n "$SDK_PKG" ]; then
   say "turn 1 bootstrapped the SDK itself ($SDK_PKG) — route recorded, the fixture installed nothing"
 else
   ok "clean state confirmed: no agent-aimail in the profile before the bootstrap"
-  l3cp_pass C0 "clean env: no agent-aimail in the profile, no binding"
 fi
 # (2) after the turn the agent must have installed it, from the registry
 # A real user, seeing the agent stop after reading the mail, would say "go ahead" — words,
