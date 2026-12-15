@@ -111,9 +111,6 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
         env=env,
         check=False,
     )
-    # Maturin stages through target/maturin; a restored/cleaned target cache may not have the
-    # directory and rename(2) then fails with ENOENT (seen on a cold GitHub runner). Create it.
-    (REPO / "rust" / "target" / "maturin").mkdir(parents=True, exist_ok=True)
     # Clean, then build the cdylib explicitly: maturin only stages it, and on a cold/racy CI
     # target it can otherwise finish without target/debug/lib_core.so.
     subprocess.run(

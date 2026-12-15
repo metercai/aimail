@@ -202,9 +202,11 @@ echo "[L0] pytest scope: all $(ls tests/L0/pysdk/test_*.py | wc -l) suite(s) blo
 # keep the traceback short but name the failing tests.
 # Parallel when pytest-xdist is available: 435 tests went 43s -> ~15s on 8 workers, three runs
 # clean. The suites bind ephemeral ports (`:0`), so workers do not fight over a fixed port; a
-# machine without xdist falls back to the serial run instead of failing.
+# machine without xdist falls back to the serial run instead of failing. Distribute by file:
+# test_wheel_layout builds one session-scoped wheel and runs cargo clean/build; two workers in
+# that file would race on target/maturin and produce a false red on a cold CI target.
 _par=""
-python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto"
+python3 -c "import xdist" >/dev/null 2>&1 && _par="-n auto --dist loadfile"
 [ -n "$_par" ] || echo "[L0] pytest-xdist not installed — running serially (slower, same verdict)"
 PYTHONPATH="$PWD/pysdk${PYTHONPATH:+:$PYTHONPATH}" python3 -m pytest tests/L0/pysdk/ -q --tb=line $_par 2>&1 | tail -25
 _pytest_rc=${PIPESTATUS[0]}
