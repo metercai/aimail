@@ -587,6 +587,7 @@ dependencies = [
 [[package]]
 name = "did-sdk"
 version = "0.3.0"
+source = "git+https://github.com/metercai/did-sdk?tag=v0.3.0#8a883b0cfd3b73e035222c9e172c6ef782338d02"
 dependencies = [
  "argon2",
  "async-lock",
@@ -1220,6 +1221,7 @@ dependencies = [
 [[package]]
 name = "keyvault-core"
 version = "0.3.0"
+source = "git+https://github.com/metercai/did-sdk?tag=v0.3.0#8a883b0cfd3b73e035222c9e172c6ef782338d02"
 dependencies = [
  "argon2",
  "async-lock",
