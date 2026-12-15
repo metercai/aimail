@@ -1,0 +1,74 @@
+════ L3 matrix: windows-amd64 · agents=[dsh] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-YY4Liy
+   sink: 127.0.0.1:12528 → /tmp/l3-session-YY4Liy/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (windows-amd64)
+  gateway pinned by pins.env: v1.2.0 (a53cc53f37a5…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.0/aimail-gateway-windows-amd64.exe (latest release v1.2.0)
+  gateway pinned ok: v1.2.0 sha256=a53cc53f37a5…
+  [32m✓[0m l3.local mapped to loopback for this run (/c/Windows/System32/drivers/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-fa74)
+    system key : 82fc8e19… (agent-side, install -k)
+    admin  key : a36e34b7… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh (concurrent)
+[hb] 19:41:31Z alive: 1185 dsh=264B
+[hb] 19:42:01Z alive: 1185 dsh=264B
+[hb] 19:42:31Z alive: 1185 dsh=264B
+[hb] 19:43:01Z alive: 1185 dsh=264B
+[hb] 19:43:31Z alive: 1185 dsh=264B
+[hb] 19:44:01Z alive: 1185 dsh=264B
+[hb] 19:44:31Z alive: 1185 dsh=264B
+[hb] 19:45:02Z alive: 1185 dsh=264B
+[hb] 19:45:32Z alive: 1185 dsh=264B
+[hb] 19:46:02Z alive: 1185 dsh=264B
+[hb] 19:46:32Z alive: 1185 dsh=264B
+[hb] 19:47:02Z alive: 1185 dsh=264B
+[hb] 19:47:32Z alive: 1185 dsh=264B
+[hb] 19:48:02Z alive: 1185 dsh=264B
+[hb] 19:48:32Z alive: 1185 dsh=264B
+[hb] 19:49:02Z alive: 1185 dsh=264B
+[hb] 19:49:33Z alive: 1185 dsh=264B
+[hb] 19:50:03Z alive: 1185 dsh=264B
+[hb] 19:50:33Z alive: 1185 dsh=264B
+[hb] 19:51:03Z alive: 1185 dsh=264B
+[hb] 19:51:33Z alive: 1185 dsh=264B
+[hb] 19:52:03Z alive: 1185 dsh=264B
+[hb] 19:52:33Z alive: 1185 dsh=264B
+[hb] 19:53:03Z alive: 1185 dsh=264B
+[hb] 19:53:33Z alive: 1185 dsh=264B
+[hb] 19:54:03Z alive: 1185 dsh=264B
+[hb] 19:54:34Z alive: 1185 dsh=264B
+[hb] 19:55:04Z alive: 1185 dsh=264B
+[hb] 19:55:34Z alive: 1185 dsh=2261B
+[hb] 19:56:04Z alive: 1185 dsh=4166B
+[hb] 19:56:34Z alive: 1185 dsh=4166B
+[hb] 19:57:04Z alive: 1185 dsh=4166B
+[hb] 19:57:34Z alive: 1185 dsh=5899B
+[hb] 19:58:04Z alive: 1185 dsh=6381B
+[hb] 19:58:34Z alive: 1185 dsh=6695B
+[hb] 19:59:05Z alive: 1185 dsh=6695B
+[hb] 19:59:35Z alive: 1185 dsh=6695B
+[hb] 20:00:05Z alive: 1185 dsh=6695B
+[hb] 20:00:35Z alive: 1185 dsh=6695B
+[hb] 20:01:05Z alive: 1185 dsh=6695B
+[hb] 20:01:35Z alive: 1185 dsh=7029B
+[hb] 20:02:05Z alive: 1185 dsh=7029B
+[hb] 20:02:35Z alive: 1185 dsh=7111B
+[hb] 20:03:05Z alive: 1185 dsh=7111B
+[hb] 20:03:35Z alive: 1185 dsh=7111B
+[hb] 20:04:05Z alive: 1185 dsh=7111B
+[hb] 20:04:36Z alive: 1185 dsh=7111B
+[hb] 20:05:06Z alive: 1185 dsh=7111B
+[hb] 20:05:36Z alive: 1185 dsh=7111B
+[hb] 20:06:06Z alive: 1185 dsh=7111B
+[hb] 20:06:36Z alive: 1185 dsh=7111B
+[hb] 20:07:06Z alive: 1185 dsh=7111B
+[hb] 20:07:36Z alive: 1185 dsh=7111B
+[hb] 20:08:06Z alive: 1185 dsh=7851B
+PASS dsh
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh] FAIL=[]  session=/tmp/l3-session-YY4Liy
+VERDICT: PASS

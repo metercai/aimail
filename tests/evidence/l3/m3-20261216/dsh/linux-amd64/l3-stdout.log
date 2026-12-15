@@ -1,0 +1,45 @@
+════ L3 matrix: linux-amd64 · agents=[dsh] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-IDlBwB
+   sink: 127.0.0.1:12528 → /tmp/l3-session-IDlBwB/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (linux-amd64)
+  gateway pinned by pins.env: v1.2.0 (e060295a7740…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.0/aimail-gateway-linux-amd64 (latest release v1.2.0)
+  gateway pinned ok: v1.2.0 sha256=e060295a7740…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-f4ca)
+    system key : 7c08c343… (agent-side, install -k)
+    admin  key : 5f935d56… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh (concurrent)
+[hb] 19:28:22Z alive: 3198 dsh=262B
+[hb] 19:28:52Z alive: 3198 dsh=2250B
+[hb] 19:29:22Z alive: 3198 dsh=2250B
+[hb] 19:29:52Z alive: 3198 dsh=4156B
+[hb] 19:30:22Z alive: 3198 dsh=4156B
+[hb] 19:30:52Z alive: 3198 dsh=6654B
+[hb] 19:31:22Z alive: 3198 dsh=6654B
+[hb] 19:31:52Z alive: 3198 dsh=6654B
+[hb] 19:32:22Z alive: 3198 dsh=6654B
+[hb] 19:32:52Z alive: 3198 dsh=6654B
+[hb] 19:33:22Z alive: 3198 dsh=6654B
+[hb] 19:33:52Z alive: 3198 dsh=6988B
+[hb] 19:34:22Z alive: 3198 dsh=6988B
+[hb] 19:34:52Z alive: 3198 dsh=7070B
+[hb] 19:35:22Z alive: 3198 dsh=7070B
+[hb] 19:35:52Z alive: 3198 dsh=7070B
+[hb] 19:36:22Z alive: 3198 dsh=7070B
+[hb] 19:36:52Z alive: 3198 dsh=7070B
+[hb] 19:37:22Z alive: 3198 dsh=7070B
+[hb] 19:37:52Z alive: 3198 dsh=7070B
+[hb] 19:38:22Z alive: 3198 dsh=7070B
+[hb] 19:38:52Z alive: 3198 dsh=7070B
+[hb] 19:39:22Z alive: 3198 dsh=7070B
+[hb] 19:39:52Z alive: 3198 dsh=7070B
+[hb] 19:40:22Z alive: 3198 dsh=7070B
+PASS dsh
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh] FAIL=[]  session=/tmp/l3-session-IDlBwB
+VERDICT: PASS

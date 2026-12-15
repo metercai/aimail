@@ -1,0 +1,53 @@
+════ L3 matrix: macos-arm64 · agents=[dsh] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-BJKiAI
+   sink: 127.0.0.1:12528 → /tmp/l3-session-BJKiAI/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (macos-arm64)
+  gateway pinned by pins.env: v1.2.0 (deed8e246d70…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.0/aimail-gateway-macos-arm64 (latest release v1.2.0)
+  gateway pinned ok: v1.2.0 sha256=deed8e246d70…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-a731)
+    system key : 340238ce… (agent-side, install -k)
+    admin  key : 3d2f9204… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh (concurrent)
+[hb] 19:31:10Z alive: 6164 dsh=262B
+[hb] 19:31:40Z alive: 6164 dsh=262B
+[hb] 19:32:10Z alive: 6164 dsh=1945B
+[hb] 19:32:40Z alive: 6164 dsh=2250B
+[hb] 19:33:10Z alive: 6164 dsh=2250B
+[hb] 19:33:41Z alive: 6164 dsh=4162B
+[hb] 19:34:11Z alive: 6164 dsh=4162B
+[hb] 19:34:41Z alive: 6164 dsh=4162B
+[hb] 19:35:11Z alive: 6164 dsh=4162B
+[hb] 19:35:41Z alive: 6164 dsh=5281B
+[hb] 19:36:11Z alive: 6164 dsh=6661B
+[hb] 19:36:41Z alive: 6164 dsh=6661B
+[hb] 19:37:11Z alive: 6164 dsh=6661B
+[hb] 19:37:41Z alive: 6164 dsh=6661B
+[hb] 19:38:12Z alive: 6164 dsh=6661B
+[hb] 19:38:42Z alive: 6164 dsh=6661B
+[hb] 19:39:12Z alive: 6164 dsh=6661B
+[hb] 19:39:42Z alive: 6164 dsh=6995B
+[hb] 19:40:12Z alive: 6164 dsh=7077B
+[hb] 19:40:42Z alive: 6164 dsh=7077B
+[hb] 19:41:12Z alive: 6164 dsh=7077B
+[hb] 19:41:42Z alive: 6164 dsh=7077B
+[hb] 19:42:12Z alive: 6164 dsh=7077B
+[hb] 19:42:42Z alive: 6164 dsh=7077B
+[hb] 19:43:12Z alive: 6164 dsh=7077B
+[hb] 19:43:42Z alive: 6164 dsh=7077B
+[hb] 19:44:13Z alive: 6164 dsh=7077B
+[hb] 19:44:43Z alive: 6164 dsh=7077B
+[hb] 19:45:13Z alive: 6164 dsh=7077B
+[hb] 19:45:43Z alive: 6164 dsh=7077B
+[hb] 19:46:13Z alive: 6164 dsh=7077B
+[hb] 19:46:43Z alive: 6164 dsh=7379B
+[hb] 19:47:13Z alive: 6164 dsh=7379B
+PASS dsh
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh] FAIL=[]  session=/tmp/l3-session-BJKiAI
+VERDICT: PASS

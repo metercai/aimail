@@ -1,0 +1,136 @@
+  · pnpm not visible — installing it here (npm i -g pnpm@)
+  · pnpm shim: /tmp/l3-session-BJKiAI/agent-dsh/home/.local/bin/pnpm (npx pnpm@)
+════ L3: macos-arm64 / dsh  (LLM=mimo-v2.6-flash @ https://api.xiaomimimo.com/v1)
+── [1/6] agent env: dsh
+  [32m✓[0m dsh env ready (official npm + pnpm + profile warmed + LLM configured; single source)
+  [32m✓[0m host version matches the pin (dsh 0.2.2-rc.5)
+  verifying agent runs + LLM endpoint reachable…
+llm-config verify[dsh]: ok (https://api.xiaomimimo.com/v1 / mimo-v2.6-flash)
+llm-config verify[dsh]: 1 PASS, 0 FAIL
+  [32m✓[0m agent env ready: dsh
+── [2/6] published gateway (basic edition, macos-arm64)
+  [32m✓[0m gateway: shared session (http://127.0.0.1:18123 system_id=system-a731) — not booting a second one
+── [3/6] published CLI (README scenario 4: env + online bootstrap)
+── [4/6] dsh V2 journey (activation code → host agent bind → welcome loop)
+
+  [checkpoints] host=dsh  (C0–C13)
+════ dsh V2 journey: activation code → host agent bind → welcome loop (dsh-v2.sh [0]-[7])
+  [0/7] fixture: SMTP sink + gateway [relay] + LLM preflight + domain offer
+    shared gateway: session-owned (no restart, relay already wired)
+  [32m✓[0m gateway [relay]→sink up; LLM endpoint answering
+  [32m✓[0m fixture ready
+  [1/7] applicant verifies email + applies an address (D1: everything from the mail)
+  verify/send: 200
+  mailbox: verification code received (989568)
+  verify/check: 200
+  apply-address: l3agent-57a58d@l3.local
+  activation prompt captured from mail body (code len 34)
+  [32m✓[0m applicant: email verified + address applied (l3agent-57a58d@l3.local) + prompt from mail body
+  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过） — address l3agent-57a58d@l3.local; activation prompt captured
+  [2/7] turn 1 — web host (clean profile, no plugin) receives the activation prompt
+  [32m✓[0m web host up (token login 303)
+  session: session-e1246096-d858-4858-ba8a-99cf730b3ecb
+  [32m✓[0m turn 1 prompt injected (the activation mail body, verbatim)
+  [32m✓[0m C2   激活 prompt 原文注入且 agent 真实跑了一轮 — activation prompt delivered verbatim to the agent
+  [32m✓[0m turn 1 ran a real LLM turn (llmMs>0, progressed; it terminates with the [4] restart by design)
+  [turn-1 forensics] session session-e1246096-d858-4858-ba8a-99cf730b3ecb (    9654 bytes, head 600)
+    {
+      "version": 7,
+      "record": {
+        "identity": {
+          "formatVersion": 4,
+          "createdAt": 1797363136438,
+          "cwd": "/tmp/l3-ZowUQf/ws",
+          "isSeeded": false,
+          "inheritedEventCount": 0
+        },
+        "rows": {
+          "turnBoundary": {
+            "ver": 2,
+            "seq": 27,
+            "val": {
+              "openTurnStartSeq": 4,
+              "lastStepStartSeq": 27,
+              "lastStepBoundary": {
+                "kind": "start",
+                "seq": 27
+              },
+              "lastTurn": 1
+            }
+          },
+          "sandboxMode": {
+            "ver": 1,
+            "seq": 27,
+            "val": "danger-full-access"      [sessionStats] {"turns": 1, "steps": 1, "llmMs": 62945, "toolMs": 7645, "ttftMs": 2670, "ttftSteps": 1, "decodeMs": 60275, "decodeTokens": 2138, "lastTurn": 1, "openStep": {"turn": 1, "step": 2, "startTime": 1797363207471, "firstTokenTime": null}, "pendingCalls": {}}
+      [turnBoundary] {"openTurnStartSeq": 4, "lastStepStartSeq": 27, "lastStepBoundary": {"kind": "start", "seq": 27}, "lastTurn": 1}
+  [32m✓[0m turn 1 done; no binding on disk (the tool was missing — SKILL §1 path)
+  [3/7] the agent installs the plugin itself (the activation mail told it to)
+  [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证 — no harness read; install attribution from the bootstrap trace
+  published SDK under test: agent-aimail@0.8.0
+  [32m✓[0m C0   环境干净：无插件/无绑定/宿主可运行/LLM 可答 — clean env: no agent-aimail before turn 1, no binding
+  [32m✓[0m clean state confirmed: no agent-aimail in the profile before the bootstrap
+  plugin not installed yet after turn 1 — user nudge (words only; the agent must run the install)
+  [32m✓[0m agent bootstrapped the plugin itself: agent-aimail@0.8.0 (= npm latest) at /tmp/l3-session-BJKiAI/agent-dsh/home/.dsh/profiles/web/node_modules/agent-aimail/package.json (fixture ran no install)
+  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap — installer ran (trace: status=ok host=dsh kind=node version=0.8.0 tool=/tmp/l3-session-BJKiAI/agent-dsh/npm-global/lib/node_modules/agent-aimail at=2026-12-15T19:35:34Z)
+  [32m✓[0m C4   宿主探测：脚本自写 host=<预期> — host=dsh kind/version=0.8.0
+  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest — /tmp/l3-session-BJKiAI/agent-dsh/home/.dsh/profiles/web/node_modules/agent-aimail/package.json (version 0.8.0)
+  [32m✓[0m C6   注册/加载：宿主注册表列出插件且工具已注册 — registry hits=1; tools evidence present
+  [32m✓[0m composed profile carries the tool-mail row (global layer, count=1)
+  [4/7] host restart (plugin installs take effect on the next boot)
+  [32m✓[0m host restarted (plugin now in the booted tree)
+  [32m✓[0m C7   重启语义：夹具重启后工具可见 — host restarted; plugin present in the booted tree
+  [32m✓[0m activation skill installed: /tmp/l3-session-BJKiAI/agent-dsh/home/.dsh/skills/agentmail-activation/SKILL.md
+  [32m✓[0m plugin registered with the host: agent-aimail
+  [5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address
+  session: session-757278db-8736-4af4-afd9-66d844788313
+  [32m✓[0m turn 2 prompt injected (user: installed, continue + the activation prompt)
+  binding landed: /tmp/l3-session-BJKiAI/agent-dsh/home/.aimail/systems/system-a731/l3agent-57a58d_l3.local/agentmail.json
+  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — /tmp/l3-session-BJKiAI/agent-dsh/home/.aimail/systems/system-a731/l3agent-57a58d_l3.local/agentmail.json
+  [32m✓[0m the bind was driven by the activation skill (loaded 1 time(s) in this session)
+  [32m✓[0m ownership row present (agent_system_addresses: 1)
+  [32m✓[0m bind turn added 6492ms of LLM time (total: 179390 → 185882)
+  [32m✓[0m binding mode owner-only (600): /tmp/l3-session-BJKiAI/agent-dsh/home/.aimail/systems/system-a731/l3agent-57a58d_l3.local/agentmail.json
+  [32m✓[0m bind turn closed (llmMs: 185882); binding owner-only; no webhook_url
+  [33m! status.json did not report the stream, but the hub logged one — counting the hub's own evidence[0m
+  [32m✓[0m SSE streams up (mode=sse, streams non-empty)
+  [32m✓[0m C9   拉取通道：streams >= 1 — SSE streams established
+  [6/7] welcome closed loop — agent calibrates, applicant (default manager) approves
+  welcome not queued yet — user nudge: run the identity calibration (SKILL §3)
+  [32m✓[0m welcome queued (ledger row 3a09156b-25d0-4b8f-ab44-eb29f44bf00b) — the agent calibrated
+  [32m✓[0m C10  welcome 入站进入 agent 会话 — delivered (1)
+  [32m✓[0m C11  校准：role prompt 注入并由 send_mail 回复 — role_calibrator ran; welcome queued for the agent
+      manager [CMD] approve persona sent via SMTP inbound
+  [32m✓[0m approval processed (manager_persona_approved; persona='L3 dsh V2 regression persona')
+  [32m✓[0m persona-applied notice delivered via agent ledger (inbound+dispatch; llmMs: 486947 → 486947)
+  [32m✓[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知 — persona-approved notice delivered to the agent (agent ledger)
+  [7/7] query-mail signature assertion (whoami readback)
+  agent address : l3agent-57a58d@l3.local
+  did_mail      : did:key:z6Mkiszgcyn3Bmz3o2rPRPhyGd2Jd7f6zzoLkX6CVLdXQvDD
+  did_api       : did:key:z6Mko17fjVWYBwvqzDnR9GoaucwNpo3GCmQVLSJKsW1G49v1
+  query mail sent (HTTP 201)
+  agent_persona    : L3 dsh V2 regression persona
+  agent_signature  : -- L3 dsh V2
+  ✓ identity card (persona) + email signature in effect
+  [32m✓[0m query-mail signature assertion passed
+
+  [32m✓[0m ════ dsh V2 JOURNEY PASS — activation code → host agent bind → welcome loop closed (llmMs: 486947)
+
+  ── checkpoints summary (dsh) ──
+  [32m✓[0m C0   环境干净：无插件/无绑定/宿主可运行/LLM 可答
+  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过）
+  [32m✓[0m C2   激活 prompt 原文注入且 agent 真实跑了一轮
+  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap
+  [32m✓[0m C4   宿主探测：脚本自写 host=<预期>
+  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest
+  [32m✓[0m C6   注册/加载：宿主注册表列出插件且工具已注册
+  [32m✓[0m C7   重启语义：夹具重启后工具可见
+  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在
+  [32m✓[0m C9   拉取通道：streams >= 1
+  [32m✓[0m C10  welcome 入站进入 agent 会话
+  [32m✓[0m C11  校准：role prompt 注入并由 send_mail 回复
+  [32m✓[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知
+  [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证
+  ── dsh: 0 failed, 0 missing, 14/14 recorded ──
+
+  [32m✓[0m ════ L3 PASS: macos-arm64 / dsh — V2 activation code → host bind → welcome loop closed
+  [archive] state archived to /Users/runner/work/aimail/aimail/l3-logs/dsh/state-archive
