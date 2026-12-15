@@ -10,7 +10,7 @@
 |---|---|---|---|
 | did-sdk | 0.3.0 | `v0.3.0` | `8a883b0`（`v0.3.0-rc.1`） |
 | chain-sdk | 0.2.0 | `v0.2.0` | `7c5736e`（`v0.2.0-rc.1`） |
-| chain-owner | 0.2.0 | `v0.2.0` | `aed61cb`（`v0.2.0-rc.1`） |
+| chain-owner | 0.2.0 | `v0.2.0` | `d86b567` |
 | aimail-gateway | 1.2.0 | `v1.2.0` | `38b52f4`（`v1.2.0-rc.1`） |
 | AIMail Python SDK | 0.6.0 | 待定（最终 tag pending） | `f848c38d` |
 | AIMail npm SDK | 0.8.0 | 待定（最终 tag pending） | `f848c38d` |

@@ -10,7 +10,7 @@ The local `-rc.1` tags are evaluation tags only. Several candidate heads have mo
 |---|---|---|---|---|
 | did-sdk | 0.3.0 | `8a883b0` | `v0.3.0-rc.1` | `v0.3.0` |
 | chain-sdk | 0.2.0 | `7c5736e` | `v0.2.0-rc.1` | `v0.2.0` |
-| chain-owner | 0.2.0 | `aed61cb` | `v0.2.0-rc.1` | `v0.2.0` |
+| chain-owner | 0.2.0 | `d86b567` | `v0.2.0-rc.1` (older) | `v0.2.0` |
 | aimail-gateway | 1.2.0 | `be1144b` | `v1.2.0-rc.1` (older `85de2fa`) | `v1.2.0` |
 | AIMail SDK | Python 0.6.0 / npm 0.8.0 | `f848c38d` | none for M3 | final SDK tag at publish |
 
