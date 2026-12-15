@@ -244,6 +244,21 @@ tracked_gen=$(git ls-files "tssdk/packages/agent-aimail/src/generated" | wc -l)
     exit 1
 }
 echo "[L0] generated-artifact guard: src/generated is untracked (canonical = aimail-contract/tool-spec.json)"
-pnpm test 2>&1 | tail -2
+# The TypeScript suites mutate process-wide state (AIMAIL_HOME/HOME/cwd) and call the native
+# kernel; a shared worker lets one file's cleanup change the next file's identity binding
+# (CI-only flakes in sendmail/tools-activate, 2026-12-15). Run each test file in its own
+# process. Still all 61 files; this is isolation, not a reduced gate.
+node packages/agent-aimail/scripts/gen-tool-spec.mjs >/dev/null 2>&1
+ts_fail=0; ts_files=0
+for f in $(find test packages -type f -name '*.test.ts' | sort); do
+  ts_files=$((ts_files + 1))
+  if ! ./node_modules/.bin/vitest run "$f" --reporter=dot >/tmp/aimail-vitest-$$.log 2>&1; then
+    ts_fail=$((ts_fail + 1))
+    echo "  ✗ tssdk test file failed: $f"
+    tail -8 /tmp/aimail-vitest-$$.log
+  fi
+done
+[ "$ts_fail" -eq 0 ] || { echo "[L0] FAIL: $ts_fail tssdk test file(s) failed"; exit 1; }
+echo "[L0] tssdk: $ts_files test file(s) isolated one-per-process — PASS"
 
 echo "═══ [L0] PASS — all gates green ═══"
