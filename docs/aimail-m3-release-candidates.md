@@ -1,16 +1,16 @@
 # AIMail M3 Release Candidates
 
-Status: candidate commit with local `-rc.1` evaluation tags. No final release tag has been
-created and no release candidate is signed off.
+Status: candidate commits tagged locally as `-rc.1` for evaluation. No final release tag has
+been created and no release candidate is signed off.
 
 ## Candidate matrix
 
 | Repository | Candidate version | Dependency line | Candidate tag (planned) |
 |---|---|---|---|
-| did-sdk | 0.3.0 | single base SDK | `v0.3.0-rc.1` |
-| chain-sdk | 0.2.0 | did-sdk 0.3.0 / keyvault-core 0.3.0 | `v0.2.0-rc.1` |
-| chain-owner | 0.2.0 | chain-sdk 0.2.0 | `v0.2.0-rc.1` |
-| aimail-gateway | 1.2.0 | did-sdk 0.3.0 / chain-sdk 0.2.0 / current aimail-protocol | `v1.2.0-rc.1` |
+| did-sdk | 0.3.0 (`8a883b0`) | single base SDK | `v0.3.0-rc.1` |
+| chain-sdk | 0.2.0 (`7c5736e`) | did-sdk 0.3.0 / keyvault-core 0.3.0 | `v0.2.0-rc.1` |
+| chain-owner | 0.2.0 (`aed61cb`) | chain-sdk 0.2.0 | `v0.2.0-rc.1` |
+| aimail-gateway | 1.2.0 (`85de2fa`) | did-sdk 0.3.0 / chain-sdk 0.2.0 / current aimail-protocol | `v1.2.0-rc.1` |
 | aimail SDK | pending release review | aimail-protocol / did-sdk 0.3.0 | pending |
 
 The gateway Cargo version is already 1.2.0; `tests/env/pins.env` remains at the published
@@ -42,14 +42,14 @@ v1.1.0 assets until the four release assets exist and their sha256 values can be
 2. M3.1b gateway `trusted` integrity recomputation is not implemented.
 3. `tests/env/pins.env` cannot be advanced until gateway v1.2.0 release assets are built and
    hashed.
-4. Final release tags and owner sign-off have not been produced; only local `-rc.1`
-   evaluation tags are planned for the candidate commits.
+4. Final release tags and owner sign-off have not been produced; the local `-rc.1`
+   evaluation tags are on the candidate commits listed above.
 
 ## Release steps (after blockers close)
 
 1. Re-run the V1–V6 evidence commands and the gateway V4/V5 probe.
-2. Finish the candidate commits and create the `-rc.1` tags for did-sdk, chain-sdk,
-   chain-owner and gateway on those exact commits.
+2. Re-tag the candidate commits if any post-candidate fixes are made, then create final
+   release tags once the gate and owner sign-off are complete.
 3. Build gateway assets for embedded platforms, record sha256 values in `tests/env/pins.env`,
    and run `check-version-consistency.sh`.
 4. Obtain owner sign-off for M3.0a; only then publish release tags.
