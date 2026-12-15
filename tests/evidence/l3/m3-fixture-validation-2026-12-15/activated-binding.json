@@ -1,0 +1,28 @@
+{
+  "email": "l3agent-f797cb@l3.local",
+  "gateway_url": "http://127.0.0.1:18123",
+  "domain": "l3.local",
+  "system_id": "system-ffdc",
+  "agent_system_id": "asid_l3bindtest",
+  "agent_id": "l3agent-f797cb",
+  "expires_at": "2026-12-16T15:17:48.934Z",
+  "manager_address": "l3user-7868@example.com",
+  "paused": null,
+  "workspace_id": null,
+  "workspace_path": null,
+  "binding_source": "activate-address-code",
+  "activated_at": "2026-12-15T15:23:32.456Z",
+  "system_name": null,
+  "did_mail": "did:key:z6MkntZZeZJS6adeXSNz74WKgKbtPdhMj79KWxqWvuKxsaNL",
+  "did_api": "did:key:z6MksYx8hwXax49Xh8ZXKUjcH4C4J5z2LY72hJjcS2NN8Vwu",
+  "did_mail_primary": true,
+  "key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000004",
+  "did_anchor_id": "0x0000000000000000000000000000000000000000000000000000000000000002",
+  "did_api_anchor_id": "0x0000000000000000000000000000000000000000000000000000000000000003",
+  "did_issuer": "did:web:gw.example.com",
+  "domain_control_anchor_id": "0x0000000000000000000000000000000000000000000000000000000000000001",
+  "domain_control_txt_value": "ev-anchor=chain:0x0000000000000000000000000000000000000000000000000000000000000001",
+  "key_encryption_keys": {
+    "0x0000000000000000000000000000000000000000000000000000000000000004": "key-encryption-da498320de536a76d0448718037f7962"
+  }
+}

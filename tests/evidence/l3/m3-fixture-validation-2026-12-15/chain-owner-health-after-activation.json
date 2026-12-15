@@ -1,0 +1,1 @@
+{"attestation_signer":"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S","audit_head":"sha256:fb38c2db8c3f591be5e46e22d64b2e3e5e53d8a9ffb6ad41c2a5230e13d48067","block_number":4,"detail":"chain-owner v0.1","healthy":true,"mode":"centralized","next_participant_id":2,"state_hash":"sha256:7cb3274d0b11f7ab9d68a6a57b32090c3d5016bae02cbb3bf318d8a89bb9418b","version":"0.2.0"}

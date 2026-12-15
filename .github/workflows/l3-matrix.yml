@@ -123,15 +123,79 @@ jobs:
         with:
           node-version: '24'
 
+      - uses: actions/setup-python@v5
+        if: steps.filter.outputs.run == 'true'
+        with:
+          python-version: '3.11'
+
       - name: Checkout aimail (scripts + L3 tests)
         if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@v4
         with:
           path: aimail
 
+      # The published M3 gateway needs a real chain-owner credential/authority and the
+      # DomainControl TXT.  L3 builds the released chain-owner/chain-sdk fixture binaries
+      # from their tags; only the gateway and SDK under test come from release assets.
+      - name: Checkout chain-owner v0.2.0 (M3 fixture)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-owner
+          ref: v0.2.0
+          path: chain-owner
+          persist-credentials: false
+
+      - name: Checkout chain-sdk v0.2.0 (M3 keygen)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-sdk
+          ref: v0.2.0
+          path: chain-sdk
+          persist-credentials: false
+
       # L3's entire dependency on advanced = tests/env/** (the single source of environment prep: prepare/verify +
       # llm-config.py, now self-contained in the aimail repo, pure stdlib) — no more cross-repo checkout: advanced is private,
       # and the triggering repo's GITHUB_TOKEN cannot access it (measured 404); also, L3's principle is that artifacts under test never come from the working tree.
+
+      - name: Rust toolchain (pinned, for the M3 chain fixture)
+        if: steps.filter.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+
+      - name: Cache M3 chain fixture build
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            chain-owner/target
+            chain-sdk/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-m3-l3-${{ hashFiles('chain-owner/Cargo.lock', 'chain-sdk/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-m3-l3-
+
+      - name: Build M3 chain fixture (chain-owner service + chain-sdk keygen)
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path "$GITHUB_WORKSPACE/chain-owner/Cargo.toml" -p centralized-chain-service
+          cargo build --locked --manifest-path "$GITHUB_WORKSPACE/chain-sdk/Cargo.toml" --example mini_cli
+
+      - name: Export M3 fixture binary paths
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          ext=""
+          if [ "${{ matrix.platform }}" = "windows-amd64" ]; then ext=".exe"; fi
+          ws="$GITHUB_WORKSPACE"
+          if command -v cygpath >/dev/null 2>&1; then ws="$(cygpath -u "$ws")"; fi
+          echo "L3_CHAIN_OWNER_BIN=$ws/chain-owner/target/debug/centralized-state-service$ext" >> "$GITHUB_ENV"
+          echo "L3_KEYGEN_BIN=$ws/chain-sdk/target/debug/examples/mini_cli$ext" >> "$GITHUB_ENV"
 
       # openclaw's official distribution is a published image, and its L3 journey drives the host
       # CLI. The container is started here (the image entrypoint wires its own LLM config) and

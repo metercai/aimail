@@ -105,6 +105,33 @@ The binding must carry `did_mail`, `did_api`, `did_anchor_id`, `did_api_anchor_i
 - If the installed SDK/keystore cannot be reached, the check exits `2` and the journey
   reports `ENV GAP`; it never falls back to HMAC or fabricates a pass.
 
+### 6.2 M3 chain-owner and DomainControl fixture
+
+The published gateway v1.2.0 is an M3 gateway: activation requires a chain owner and a fresh
+DomainControl TXT check. The L3 session therefore starts the **real** released chain-owner
+(`metercai/chain-owner` tag `v0.2.0`) with a genesis ChainOwner plus the gateway's Issuer
+participant for `l3.local`, seeded `EmailBinding` / `DomainControl` / `KeyEncryption` types and
+an attestation signer. The workflow builds the fixture's `centralized-state-service` and
+chain-sdk's `mini_cli` from the same tags.
+
+The session:
+
+1. generates the gateway's chain KeyVault with `mini_cli init-keys`;
+2. configures `[m3] fresh_install=true`, `[chain_anchor]` (endpoint, participant, KeyVault,
+   `/health.attestation_signer` trust root), and `[relay] dns_server`;
+3. creates the session domain once and reads its exact TXT value from the public
+   `/api/v1/domain-control/l3.local/status` endpoint;
+4. starts `tests/L3/lib/txt_dns.py`, a zero-dependency responder that synthesizes only
+   `_email-verification.l3.local TXT` and forwards every other query to the runner resolver
+   (or SERVFAIL when no resolver is discoverable);
+5. leaves the per-host journeys to call the idempotent `domain_control.py` helper, so dsh/pi
+   cannot create a second DomainControl anchor/TXT concurrently.
+
+Neither the gateway nor the SDK under test comes from the working tree. `L3_GATEWAY_HOSTNAME`
+may be set to `127.0.0.1` for a host that cannot edit `/etc/hosts`; the normal CI value is
+`l3.local`. The chain-owner and TXT responder are stopped by the session's ownership-guarded
+cleanup (shared children never stop the session owner's processes).
+
 ## 7. Paid-for incidents (do not reintroduce)
 
 | symptom | root cause | guard now |

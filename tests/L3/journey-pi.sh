@@ -270,25 +270,12 @@ ok "gateway [relay]→sink up; LLM endpoint answering"
 python3 "$AIMAIL_REPO/tests/env/lib/llm-config.py" write --platform pi --home "$PI_HOME" \
   --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --api-key "$LLM_API_KEY" >/dev/null \
   || die "llm-config write (pi → $LLM_BASE_URL) failed"
-# domain offer (management-scope system key HMAC; intentionally retained for management
-# endpoints, not agent authentication). Signed curl — no tssdk dist dependency.
-python3 - "$GW_URL" "$ADMIN_KEY" "$SYSTEM_ID" <<'PY' || die "domain offer (l3.local) failed"
-import sys, json, os, time, uuid, urllib.request, urllib.error, hashlib, hmac
-gw, key, sid = sys.argv[1], sys.argv[2], sys.argv[3]
-body = json.dumps({"id": "l3.local", "domain": "l3.local"}).encode()
-ts = str(int(time.time() * 1000))
-base = f"POST\n/api/v1/admin/systems/{sid}/domains\n{ts}\n{hashlib.sha256(body).hexdigest()}"
-sig = hmac.new(hashlib.sha256(key.encode()).hexdigest().encode(), base.encode(), hashlib.sha256).hexdigest()
-req = urllib.request.Request(gw.rstrip("/") + f"/api/v1/admin/systems/{sid}/domains",
-    data=body, method="POST",
-    headers={"Content-Type": "application/json", "X-Api-Identity": sid,
-             "X-Api-Timestamp": ts, "X-Api-Signature": sig})
-try:
-    with urllib.request.urlopen(req, timeout=15) as r:
-        print("  domain offer: HTTP", r.status)
-except urllib.error.HTTPError as e:
-    print("  domain offer: HTTP", e.code, (e.read() or b"")[:200]); sys.exit(1)
-PY
+# DomainControl is created once by the gateway session (the helper is idempotent and
+# accepts an existing domain). The system key is management-only, never an agent credential.
+python3 "$AIMAIL_REPO/tests/L3/lib/domain_control.py" \
+  --gateway "$GW_URL" --admin-key "$ADMIN_KEY" --system-id "$SYSTEM_ID" \
+  --domain "${L3_M3_DOMAIN:-l3.local}" >/dev/null \
+  || die "domain-control ensure (l3.local) failed"
 ok "fixture ready"
 
 # ═══ [1] applicant: verify email + apply address (all from the mailbox) ═══════

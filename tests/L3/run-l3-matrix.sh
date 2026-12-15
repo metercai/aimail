@@ -64,6 +64,8 @@ esac
 GW_HOME="$SESSION/gw"; mkdir -p "$GW_HOME/data"
 # shellcheck source=lib/gateway-session.sh
 . "$HERE/lib/gateway-session.sh"
+# The session owns the M3 chain-owner/TXT fixture; cleanup on any exit path.
+trap 'l3_m3_down 2>/dev/null || true' EXIT
 
 echo "════ L3 matrix: $PLATFORM · agents=[$AGENTS] · one gateway on 127.0.0.1:$GW_HTTP_PORT"
 echo "   session: $SESSION"
@@ -84,7 +86,9 @@ echo "── [0/1] published gateway (shared by every agent)"
 l3_gw_up || exit $?
 export L3_GW_URL="$GW_URL" L3_ADMIN_KEY="$ADMIN_KEY" L3_SYS_KEY="$SYS_KEY" L3_SYSTEM_ID="$SYSTEM_ID" \
        L3_GW_HOME="$GW_HOME" L3_GW_BIN="$GW_BIN" L3_GW_HTTP_PORT="$GW_HTTP_PORT" L3_GW_SMTP_PORT="$GW_SMTP_PORT" \
-       L3_GW_SHARED=1 SINK_PORT SPOOL
+       L3_GW_SHARED=1 SINK_PORT SPOOL \
+       L3_DOMAIN_READY="${L3_DOMAIN_READY:-1}" L3_M3_DOMAIN="${L3_M3_DOMAIN:-l3.local}" \
+       L3_TXT_VALUE="${L3_TXT_VALUE:-}"
 
 # The hosts run at the same time; each keeps its own logs and exit code.
 echo "── [1/1] hosts: $AGENTS (concurrent)"

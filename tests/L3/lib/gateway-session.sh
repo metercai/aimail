@@ -11,6 +11,9 @@
 # result vocabulary helpers (say/ok/gap/die).
 set -uo pipefail
 
+# M3 fixture: real chain-owner + chain KeyVault + portable DomainControl TXT responder.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/m3-fixture.sh"
+
 # Reuse: the matrix already booted the gateway and exported the three secrets + the system id.
 # Returns 1 when there is no shared session, so the caller can fall through to l3_gw_up.
 l3_gw_reuse() {
@@ -22,6 +25,7 @@ l3_gw_reuse() {
   GW_PID=""
   GW_HTTP_PORT="${L3_GW_HTTP_PORT:-$GW_HTTP_PORT}"; GW_SMTP_PORT="${L3_GW_SMTP_PORT:-$GW_SMTP_PORT}"
   export L3_GW_SHARED=1   # the journeys must not restart a gateway they do not own
+  L3_M3_OWNER=0; export L3_M3_OWNER  # only the session owner may stop the M3 fixture
   GW_HOME="${L3_GW_HOME:-$GW_HOME}"; mkdir -p "$GW_HOME" 2>/dev/null || true
   # The journeys verify the binary and read its version: point them at the SESSION's binary, not at a
   # per-cell path that this mode never populated (`GW_BIN` was derived from GW_HOME before the reuse).
@@ -119,6 +123,17 @@ fi
 
 # Minimal config (local loopback, port auto-selected to avoid host processes —— see advanced agent-turn criteria)
 GW_HTTP_PORT="${GW_HTTP_PORT:-18123}"; GW_SMTP_PORT="${GW_SMTP_PORT:-12526}"
+# The activation prompt carries the gateway URL built from [http] hostname.  l3.local is the
+# normal CI value (mapped through /etc/hosts); an IP/localhost override is useful on hosts where
+# the runner cannot edit /etc/hosts.  The mail domain (L3_M3_DOMAIN) is independent.
+L3_GATEWAY_HOSTNAME="${L3_GATEWAY_HOSTNAME:-l3.local}"
+# M3: the published gateway needs a chain anchor and a fresh DomainControl TXT check.
+L3_M3_OWNER=1; export L3_M3_OWNER
+l3_m3_prepare || gap "M3 L3 fixture could not start chain-owner"
+mkdir -p "$GW_HOME/gateway-vc"
+L3_M3_KEYS_TOML="'$(_l3_m3_mixed "$L3_M3_KEYS_DIR")'"
+L3_M3_PASSWORD_TOML="'$(_l3_m3_mixed "$L3_M3_PASSWORD_FILE")'"
+L3_M3_VC_TOML="'$(_l3_m3_mixed "$GW_HOME/gateway-vc")'"
 # Windows(git-bash): config is the **file content** read by the gateway(native PE), MSYS only translates argv
 # does not translate strings inside files —— /d/a/... in Windows semantics = D:\d\a\... (relative to current drive root),
 # Misalignment with the D:\a\... on the bash side ⇒ the gateway wrote to the path it understood, but bash cannot find the key.
@@ -133,10 +148,10 @@ esac
 cat > "$GW_HOME/config.toml" <<EOF
 [http]
 bind = "127.0.0.1:${GW_HTTP_PORT}"
-hostname = "l3.local"
+hostname = "${L3_GATEWAY_HOSTNAME}"
 [smtp]
 bind = "127.0.0.1:${GW_SMTP_PORT}"
-hostname = "l3.local"
+hostname = "${L3_GATEWAY_HOSTNAME}"
 [storage]
 path = ${GW_PATH_TOML}
 [logging]
@@ -148,22 +163,33 @@ email = "admin@l3.local"
 # 否则 agent 注册会以 webhook_target_not_allowed 失败 → welcome 400。
 [webhook]
 allow_private_targets = true
+# The session owns one sink and the M3 TXT responder.  The journeys must not restart this
+# gateway; a single-cell journey may restart with the same relay config already present.
+[relay]
+smtp_server = "127.0.0.1:${L3_SINK_PORT}"
+dns_server = "127.0.0.1:${L3_DNS_PORT}"
+[retry]
+poll_interval_secs = 1
+initial_backoff_secs = 1
+[m3]
+fresh_install = true
+[did]
+mode = "verified"
+[chain_anchor]
+enabled = true
+endpoint = "$L3_M3_CHAIN_ENDPOINT"
+participant_id = 1
+controller_did = "did:web:gw.example.com"
+key_vault_scheme = "file-keystore"
+key_vault_path = ${L3_M3_KEYS_TOML}
+password_env = "L3_CHAIN_KEYSTORE_PASSWORD"
+password_file = ${L3_M3_PASSWORD_TOML}
+allow_auto_generate_password = false
+operator_key = "$L3_M3_OPERATOR_KEY"
+participant_did_key = "$L3_M3_PARTICIPANT_KEY"
+vc_storage_path = ${L3_M3_VC_TOML}
+attestation_trust_root = "$L3_M3_ATTESTATION_TRUST_ROOT"
 EOF
-# Session-owned sink: the relay must be in the config BEFORE the boot. The journeys used to append
-# [relay] and restart the gateway, which is impossible when several of them share one.
-# A session-owned sink means the relay must be in the config BEFORE the gateway boots: the journeys
-# used to append [relay] and restart, which is impossible when several of them share one gateway.
-if [ -n "${L3_SINK_PORT:-}" ]; then
-  python3 - "$GW_HOME/config.toml" "$L3_SINK_PORT" <<'PYRELAY' || die "could not write [relay] into the session config"
-import sys
-cfg = open(sys.argv[1], encoding="utf-8").read()
-if "[relay]" not in cfg:
-    cfg += '\n[relay]\nsmtp_server = "127.0.0.1:%s"\n' % sys.argv[2]
-if "[retry]" not in cfg:
-    cfg += '\n[retry]\npoll_interval_secs = 1\ninitial_backoff_secs = 1\n'
-open(sys.argv[1], "w", encoding="utf-8").write(cfg)
-PYRELAY
-fi
 # ── l3.local must RESOLVE on the runner ────────────────────────────────────────────────────────
 # The activation prompt the gateway mails carries `gateway: http://l3.local:<port>` (built from
 # [http] hostname, deliberately a real-looking domain), and the AGENT is the one that has to fetch
@@ -173,13 +199,16 @@ fi
 # Map it to loopback the way a deployment would, platform by platform; if that is refused, say so
 # loudly instead of letting the bind failure look like a product defect.
 _ensure_l3_hosts() {
-  local entry="127.0.0.1 l3.local" hosts_file=""
+  local entry="127.0.0.1 ${L3_GATEWAY_HOSTNAME}" hosts_file=""
+  case "$L3_GATEWAY_HOSTNAME" in
+    127.0.0.1|localhost|::1) ok "$L3_GATEWAY_HOSTNAME is already reachable without a hosts entry"; return 0 ;;
+  esac
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*|Windows*) hosts_file="/c/Windows/System32/drivers/etc/hosts" ;;
     *)                             hosts_file="/etc/hosts" ;;
   esac
-  if grep -qE "^[^#]*[[:space:]]l3\.local([[:space:]]|$)" "$hosts_file" 2>/dev/null; then
-    ok "l3.local already maps to loopback ($hosts_file)"
+  if grep -qE "^[^#]*[[:space:]]${L3_GATEWAY_HOSTNAME//./\.}([[:space:]]|$)" "$hosts_file" 2>/dev/null; then
+    ok "$L3_GATEWAY_HOSTNAME already maps to loopback ($hosts_file)"
     return 0
   fi
   if [ "$hosts_file" = "/etc/hosts" ]; then
@@ -187,10 +216,10 @@ _ensure_l3_hosts() {
   else
     printf '%s\r\n' "$entry" >> "$hosts_file" 2>/dev/null || true
   fi
-  if grep -qE "^[^#]*[[:space:]]l3\.local([[:space:]]|$)" "$hosts_file" 2>/dev/null; then
-    ok "l3.local mapped to loopback for this run ($hosts_file)"
+  if grep -qE "^[^#]*[[:space:]]${L3_GATEWAY_HOSTNAME//./\.}([[:space:]]|$)" "$hosts_file" 2>/dev/null; then
+    ok "$L3_GATEWAY_HOSTNAME mapped to loopback for this run ($hosts_file)"
   else
-    warn "could not map l3.local → 127.0.0.1 in $hosts_file (no privilege): the agent cannot fetch the gateway URL from the prompt"
+    warn "could not map $L3_GATEWAY_HOSTNAME → 127.0.0.1 in $hosts_file (no privilege): the agent cannot fetch the gateway URL from the prompt"
   fi
 }
 _ensure_l3_hosts
@@ -235,4 +264,8 @@ ok "gateway up: $GW_URL (system_id=$SYSTEM_ID)"
 say "  system key : ${SYS_KEY:0:8}… (agent-side, install -k)"
 say "  admin  key : ${ADMIN_KEY:0:8}… (platform, welcome/approve)"
 [ -n "$SYS_KEY" ] && [ -n "$ADMIN_KEY" ] || die "missing gateway key(s)"
+# The gateway now has chain authority; create the session domain once and serve its exact TXT.
+l3_m3_domain_ready || exit $?
+L3_DOMAIN_READY=1; export L3_DOMAIN_READY
+ok "M3 fixture ready: chain-owner=$L3_M3_CHAIN_ENDPOINT; TXT for $L3_M3_DOMAIN served on $L3_DNS_PORT"
 }

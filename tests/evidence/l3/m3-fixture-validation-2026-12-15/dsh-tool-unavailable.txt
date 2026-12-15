@@ -1,0 +1,13 @@
+I completed the bounded activation attempt. Here's where things stand:
+
+**What was done:**
+1. **Loaded the `agentmail-activation` skill** — confirmed the procedure (bind → identity calibration).
+2. **Checked the shell** — `uname -s` → `Linux`, so I ran the sh bootstrap:
+   `curl -fsSL 'http://127.0.0.1:18123/api/v1/agent-setup/bootstrap?shell=sh' | sh`
+   It succeeded: `AIMAIL_BOOTSTRAP ok host=dsh kind=node version=0.8.0 tool=.../agent-aimail`, and registered the plugin via `dsh plugin --profile web add agent-aimail` (lockfile verified, install done in 55ms).
+3. **Verified plugin state** — `agent-aimail` is installed and enabled in the profile (`agent-aimail/mail-service`, `agent-aimail/mail-hub`, `agent-aimail/tools` all `enabled: true`).
+4. **Retried the tool once** in a fresh context — the `aimail_address` tool is still **not registered** for this session.
+
+**Result:** `aimail_address` remains unavailable even after a successful install, so I did not attempt the bind (calling it with a wrong/absent tool isn't possible, and the skill forbids looping installation or writing a binding file directly).
+
+**⚠️ The host needs one restart before this request is run again.** After the DSH host restarts, the newly installed `agent-aimail` plugin will load its toolset, and this activation prompt can be re-sent — the activation code `addr-26a7-3883-154e-c247-694a-7093` has **not** been consumed yet, so it should still be valid (keep the email as instructed).

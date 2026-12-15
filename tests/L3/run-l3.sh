@@ -309,7 +309,7 @@ LOG="$WORK/l3.log"
 # Log archive: on failure workflow uploads $HOME/l3-logs (full OS deterministic path); EXIT trap fallback lands final log
 LOG_ARCHIVE="${L3_LOG_ARCHIVE:-$HOME/l3-logs}"
 mkdir -p "$LOG_ARCHIVE" 2>/dev/null || true
-trap 'archive_agent_state; cp -f "$WORK"/* "$LOG_ARCHIVE/" 2>/dev/null; cp -f "$LOG" "$LOG_ARCHIVE/" 2>/dev/null; true' EXIT
+trap 'command -v l3_m3_down >/dev/null 2>&1 && l3_m3_down >/dev/null 2>&1; archive_agent_state; cp -f "$WORK"/* "$LOG_ARCHIVE/" 2>/dev/null; cp -f "$LOG" "$LOG_ARCHIVE/" 2>/dev/null; true' EXIT
 
 # Asset name platform → release asset suffix
 asset_suffix() {
