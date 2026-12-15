@@ -134,7 +134,7 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 
 **尚未完成、因此不能签字：**
 
-- L2 五宿主 quick 已在 192.168.9.241 通过（本地 pre-release gateway `f3484c3`）；**full、PI-Desktop 与 M3 新增 s10/s11/s12 仍待运行或实现**；
+- L2 五宿主 quick、四宿主 full（Q10，含 s9）与 dsh S9 DID 重跑已在 192.168.9.241 通过（本地 pre-release gateway `f3484c3`）；**openclaw full/S9 被宿主卡住，PI-Desktop 与 M3 新增 s10/s11/s12 仍待运行或实现**；
 - L3 4 平台 × dsh/pi 矩阵（owner 2026-12-15 确认）；L3 harness 已迁移到 DID 鉴权，但尚未运行；
 - 最终依赖固定（当前 gateway/chain-sdk/chain-owner 的开发依赖仍使用 sibling path；
   release 提交应改为固定的 tag/rev，并重新全量验证）；
@@ -144,9 +144,12 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 M3 L2 五宿主 quick（s1 s2 s3 s4 neg）已在 owner 指定的远程主机 `192.168.9.241` 通过：
 `PASS=89 RED=0 GAP=0 N/A=4`，证据为 `tests/evidence/l2/m3-20261215-five-quick/`。该运行使用
 真实 chain-owner、DomainControl TXT 与本地 M3 gateway build，不是发布资产验证。dsh S9 单独
-通过（`PASS=21`，真第二进程 DID 409）；C15 lease quick 为 `PARTIAL`（C1.7 在 `--skip-ttl`
-下不做判定）。PI-Desktop、五宿主 full 与 M3 新增 case 尚未完成。L3 目标为 GitHub runners，
-需要先形成已发布的 M3 gateway/SDK artifacts，当前未运行。
+通过（`PASS=21`，真第二进程 DID 409）；四宿主 full（dsh/pi/hermes/deerflow，含 s9）通过
+`PASS=75`。openclaw full 单跑在完成 S3/ack 后阻塞于 S3 hook run，host 一直 unhealthy，未写出
+`s9_ready`；五宿主并发 full 也卡在 openclaw，因此按 Q10 采用四宿主 full + openclaw 单跑口径，
+openclaw full 单元不记通过。C15 lease quick 为 `PARTIAL`（C1.7 在 `--skip-ttl` 下不做判定）。
+PI-Desktop、openclaw full 与 M3 新增 case 尚未完成。L3 目标为 GitHub runners，需要先形成已发布
+的 M3 gateway/SDK artifacts，当前未运行。
 
 ## 4. 已知限制
 
@@ -171,4 +174,4 @@ aimail-gateway `v1.2.0`；AIMail SDK 最终版本已由 owner 确定为 Python *
 4. owner/架构/G8/G9/D3/D4/Q 表签字；
 5. 无未决 release blocker。
 
-当前状态：**未签字、未创建最终 tag。** L2 五宿主 quick 已通过（本地 pre-release）；L2 full/PI-Desktop、L3 与发布固定仍待完成。
+当前状态：**未签字、未创建最终 tag。** L2 五宿主 quick、四宿主 full 与 dsh S9 已通过（本地 pre-release）；openclaw full、PI-Desktop、L3 与发布固定仍待完成。

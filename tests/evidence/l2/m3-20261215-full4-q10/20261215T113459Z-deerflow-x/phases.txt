@@ -1,0 +1,6 @@
+t=1797334751 phase=s9_mail_a_start
+t=1797334755 phase=s9_mail_a_done acked=1
+t=1797334755 phase=s9_second_start
+t=1797334755 phase=s9_second_done {"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}
+t=1797334757 phase=s9_mail_b_start
+t=1797334758 phase=s9_mail_b_done acked=3

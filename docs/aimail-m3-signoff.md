@@ -24,7 +24,7 @@
 | V5 全新安装 | **agent 路径已清理**；管理面 API-key HMAC 仍保留 | fresh-install/DID/HMAC retired 测试、SDK DID-only 迁移 |
 | V6 D3/S3 | **已跑** | did-sdk 单基础 SDK、chain-sdk 服务侧超集、host KeyVault |
 | L0 | 主要套件通过（Python 303，含 wheel-layout） | 发布说明 §3 |
-| L2 | **五宿主 quick PASS**（本地 pre-release）；full/PI-Desktop 未运行 | `tests/evidence/l2/m3-20261215-five-quick/` |
+| L2 | **五宿主 quick PASS、四宿主 full PASS**（本地 pre-release）；openclaw full blocked/PI-Desktop 未运行 | `tests/evidence/l2/m3-20261215-five-quick/`、`m3-20261215-full4-q10/` |
 | L3 | **未运行**（M3 最小矩阵） | L2/L3 矩阵 §3 |
 | Release assets / pins | **未生成**；`pins.env` 仍为上一发布 | 发布候选文档 |
 | 最终 tag | **未创建** | 发布候选文档 |
@@ -34,7 +34,7 @@
 
 - [ ] V1–V6 最终证据在最终候选提交上重跑；
 - [x] `tests/L0/run.sh` 全量 PASS（Python 303、TS 393、Rust/FFI、vectors、freeze、gen、boundary），在最终候选提交上复跑；
-- [ ] L2 五宿主 quick 已 PASS（`PASS=89`）；full（按 Q10 口径）+ PI-Desktop 仍待运行；目标环境：owner 指定的 192.168.9.241 远程主机；
+- [ ] L2 五宿主 quick 已 PASS（`PASS=89`）；四宿主 full 已 PASS（`PASS=75`，Q10）；openclaw full/S9 blocked；PI-Desktop 仍待运行；目标环境：owner 指定的 192.168.9.241 远程主机；
 - [ ] L3 M3 最小矩阵（Q8）；目标环境：GitHub runners；
 - [ ] gateway 四平台 release assets、sha256 与 `tests/env/pins.env` 更新；
 - [ ] release 依赖改为固定 tag/rev（不得使用未固定的 sibling path）；

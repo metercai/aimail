@@ -30,14 +30,20 @@ and re-run the full verification.
   `local-m3-f3484c3`, real chain-owner and DomainControl TXT. Evidence:
   `tests/evidence/l2/m3-20261215-five-quick/`.
 - M3 dsh S9 with DID second client: **PASS=21** (`tests/evidence/l2/m3-20261215-dsh-s9/`).
+- M3 four-host full (Q10, s1-s4/neg/s9): **PASS=75 RED=0 GAP=0 N/A=3** on 192.168.9.241
+  (`tests/evidence/l2/m3-20261215-full4-q10/`); dsh S9 DID rerun **PASS=21**
+  (`m3-20261215-dsh-s9-rerun/`).
+- M3 openclaw full single: **BLOCKED at S9** after S3/ack; host unhealthy and no `s9_ready`
+  (`m3-20261215-openclaw-full-blocked/`). The all-five concurrent full also stalled at openclaw.
 - M3 C15 lease quick (`--skip-ttl`): **PARTIAL** (C1.7 N/A; `tests/evidence/l2/m3-20261215-lease-quick/`).
-- L2 five-host full / PI-Desktop and L3 M3 minimal matrix: **not run**. Historical M2 L3
-  evidence is not M3 evidence. See [L2/L3 matrix](aimail-m3-l2l3-matrix.md).
+- PI-Desktop and L3 M3 minimal matrix: **not run**. Historical M2 L3 evidence is not M3 evidence.
+  See [L2/L3 matrix](aimail-m3-l2l3-matrix.md).
 
 ## Open release blockers
 
-1. L2 five-host quick passed locally, but five-host full (s9), PI-Desktop and M3 s10/s11/s12 are
-   not run/implemented. L3 cannot run until published M3 gateway/SDK artifacts and GitHub access are
+1. L2 quick and four-host full (Q10) passed locally; openclaw full/S9 is blocked by the host
+   (S3 hook run never completed; container unhealthy), and PI-Desktop/M3 s10/s11/s12 are not
+   run/implemented. L3 cannot run until published M3 gateway/SDK artifacts and GitHub access are
    available. Existing L2 harness paths now use DID for M3; the management fixture uses the retained
    management HMAC surface.
 2. L3 M3 minimal matrix is not run; target environment is GitHub runners (owner, 2026-12-15).

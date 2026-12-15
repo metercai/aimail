@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 五宿主 L2 quick 已在 owner 指定的 192.168.9.241 上通过；PI-Desktop、五宿主 full、L3 与 M3 s10/s11/s12 仍未运行。** 不得把未执行项记为通过。
+状态：**M3 五宿主 L2 quick、四宿主 full（Q10）与 dsh S9 DID 重跑已通过；openclaw full/S9 被宿主卡住，PI-Desktop、L3 与 M3 s10/s11/s12 仍未完成。** 不得把未执行项记为通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -13,22 +13,24 @@
 | chain-owner `cargo test --locked --all-features` | 71 passed |
 | AIMail Rust（native exclusions） | 489 passed |
 | PyO3 unit tests | 2 passed |
-| aimail-gateway `cargo test --locked --all-features` | 479 passed（含 V4、SMTP receiver trusted） |
+| aimail-gateway `cargo test --locked --all-features` | 480 passed（含 V4、SMTP receiver trusted、M3 L2 修复回归） |
 | Python L0 | 303 passed（安装 `maturin` 后 wheel-layout 通过） |
 | TypeScript | 根 `pnpm test` 61 files / 393 passed / 2 skipped；`tsc --noEmit`、`pnpm run build` PASS |
 | vectors / freeze / gen | 307 cases PASS / freeze PASS / gen check PASS |
 | L0 contract gates | boundary/carrier/legacy/zero-bridge/file-ownership/contract-source PASS |
 
-M3 L2 quick evidence: `tests/evidence/l2/m3-20261215-five-quick/`. It is local/pre-release
-gateway evidence (`local-m3-f3484c3`), not published-gateway verification.
+M3 L2 evidence lives under `tests/evidence/l2/`. It is local/pre-release gateway evidence
+(`local-m3-f3484c3`), not published-gateway verification.
 
 | M3 L2 check | 结果 | 证据 |
 |---|---|---|
 | 五宿主 quick（s1 s2 s3 s4 neg） | **PASS=89 RED=0 GAP=0 N/A=4** | `m3-20261215-five-quick/` |
-| dsh S9 with DID second client (`L2_SLOT_SECOND=1`) | **PASS=21**；真第二进程用 host DID，409+宿主持续 ack | `m3-20261215-dsh-s9/` |
+| dsh S9 with DID second client (`L2_SLOT_SECOND=1`) | **PASS=21**；真第二进程用 host DID，409+宿主持续 ack | `m3-20261215-dsh-s9-rerun/` |
+| 四宿主 full（Q10：dsh/pi/hermes/deerflow，含 s9） | **PASS=75 RED=0 GAP=0 N/A=3** | `m3-20261215-full4-q10/` |
+| openclaw full 单跑（Q10） | **BLOCKED at S9**（完成 S3/ack 后等待 S3 hook run，host unhealthy；无 `s9_ready`） | `m3-20261215-openclaw-full-blocked/` |
 | C15 lease conformance（`--skip-ttl`） | **PARTIAL**：C1.1/C1.3/C1.4/C1.5 PASS，C1.7 N/A | `m3-20261215-lease-quick/` |
 | PI-Desktop | **NOT RUN** | — |
-| 五宿主 full（含 s9） | **NOT RUN** | 只跑了 dsh S9 单独验证 |
+| 五宿主 full（含 s9） | **未完成**：四宿主 PASS，openclaw 单跑阻塞 | 同上 |
 | M3 s10/s11/s12 | **NOT IMPLEMENTED / NOT RUN** | — |
 
 L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run.sh` 全量 PASS。
@@ -49,8 +51,8 @@ L0 的 wheel-layout 结果已在安装 `maturin` 后重跑通过；`tests/L0/run
 |---|---|---|---|
 | L2 dsh / pi / openclaw | quick s1–s4 + neg | **PASS**（本地 M3 build） | `m3-20261215-five-quick/` |
 | L2 hermes / deerflow | quick s1–s4 + neg | **PASS**（本地 M3 build） | 同上 |
-| L2 four hosts | full（含 s9/C15） | **NOT RUN** | 仅 dsh S9 单独 PASS |
-| L2 openclaw | full 单跑/串行 | **NOT RUN** | — |
+| L2 four hosts | full（含 s9/C15） | **PASS=75**（Q10） | `m3-20261215-full4-q10/` |
+| L2 openclaw | full 单跑/串行 | **BLOCKED at S9** | 并发五宿主也卡在 openclaw；见 `m3-20261215-openclaw-full-blocked/` |
 | L2 PI-Desktop | plugin gate | **NOT RUN** | 需 PI-Desktop 宿主与 M3 SDK；`.piplug` 未生成 |
 | L2 M3 s10/s11/s12 | M3 additions | **NOT IMPLEMENTED / NOT RUN** | 需先实现 case 并由 owner 确认资源预算 |
 

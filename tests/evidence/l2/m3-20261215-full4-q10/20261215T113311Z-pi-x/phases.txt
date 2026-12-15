@@ -1,0 +1,30 @@
+t=1797334395 phase=s1_bind_start
+t=1797334396 phase=turn_start Call_the_aimail_address_tool_now
+t=1797334402 phase=turn_end ms=5000 how=effect
+t=1797334403 phase=s1_bind_done
+t=1797334403 phase=s4_bind_start
+t=1797334404 phase=s4_bind_done
+t=1797334404 phase=stage_dispatch
+t=1797334404 phase=live_boot_wait
+t=1797334464 phase=live_boot_ready
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334464 phase=whitelist_start
+t=1797334465 phase=whitelist_done
+t=1797334465 phase=probe_sent
+t=1797334468 phase=after_s3
+t=1797334468 phase=s9_live_start
+t=1797334472 phase=s9_live_ready
+t=1797334472 phase=s9_mail_a_start
+t=1797334474 phase=s9_mail_a_done acked=2
+t=1797334474 phase=s9_second_start
+t=1797334474 phase=s9_second_done {"status":"skipped","detail":"second client not attempted (L2_SLOT_SECOND=0; gateway-level C1.1 is authoritative)"}
+t=1797334476 phase=s9_mail_b_start
+t=1797334479 phase=s9_mail_b_done acked=3
+t=1797334479 phase=s9_probe_done
+t=1797334481 phase=s9_stopped
