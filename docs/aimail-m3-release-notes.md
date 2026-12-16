@@ -147,7 +147,7 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
   openclaw；使用 pins 的 gateway v1.2.0 和 npm 0.8.0）。dsh cells 来自 run `49626307301`；
   pi cells 来自 `49611343437` / `49592206081` / `49599257963`；Hermes/openclaw 的
   linux-amd64、linux-arm64、macos-arm64 来自 run `49671655309`，Windows Hermes 来自
-  `49720536708`，Windows openclaw 来自 `49728364549`。逐 cell 日志与 run 链接见
+  `49746239238`，Windows openclaw 来自 `49728364549`。逐 cell 日志与 run 链接见
   `tests/evidence/l3/m3-20261216/` 与 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
 - **owner 发布授权**：2026-12-15 确认最终 tag 与发布（Python 0.6.0 / npm 0.8.0 / plugin 0.3.0、
   L2 远程主机、L3 GitHub runners、4×dsh/pi、管理面 HMAC 保留、PI 完整 native 修复）；最终

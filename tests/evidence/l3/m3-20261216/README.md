@@ -59,14 +59,14 @@ The 8 dsh/pi cells remain as above. The new cells:
 | linux-amd64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-amd64/hermes.log` |
 | linux-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-arm64/hermes.log` |
 | macos-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/macos-arm64/hermes.log` |
-| windows-amd64 / hermes | **PASS** | [49720536708](https://github.com/metercai/aimail/actions/runs/49720536708) | `hermes/windows-amd64/hermes.log` |
+| windows-amd64 / hermes | **PASS** | [49746239238](https://github.com/metercai/aimail/actions/runs/49746239238) | `hermes/windows-amd64/hermes.log` |
 | linux-amd64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-amd64/openclaw.log` |
 | linux-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-arm64/openclaw.log` |
 | macos-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/macos-arm64/openclaw.log` |
 | windows-amd64 / openclaw | **PASS** | [49728364549](https://github.com/metercai/aimail/actions/runs/49728364549) | `openclaw/windows-amd64/openclaw.log` |
 
 The earlier Windows cells hit the fixture LLM preflight with `HTTP 402 Insufficient account
-balance`; after the account was topped up, Windows Hermes passed in run `49720536708` and Windows
+balance`; after the account was topped up, Windows Hermes passed in run `49746239238` and Windows
 openclaw passed in run `49728364549`. The quota-failure record is retained as historical evidence
 under `../m3-20261216-windows-llm-402/`.
 

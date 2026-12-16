@@ -1,5 +1,5 @@
   · pnpm not visible — installing it here (npm i -g pnpm@)
-  · pnpm shim: /tmp/l3-session-smOowp/agent-hermes/home/.local/bin/pnpm (npx pnpm@)
+  · pnpm shim: /tmp/l3-session-okF5q4/agent-hermes/home/.local/bin/pnpm (npx pnpm@)
 ════ L3: windows-amd64 / hermes  (LLM=mimo-v2.6-flash @ https://api.xiaomimimo.com/v1)
 ── [1/6] agent env: hermes
   [32m✓[0m hermes env ready (pysdk host; single source)
@@ -9,7 +9,7 @@ llm-config verify[hermes]: ok (https://api.xiaomimimo.com/v1 / mimo-v2.6-flash)
 llm-config verify[hermes]: 1 PASS, 0 FAIL
   [32m✓[0m agent env ready: hermes
 ── [2/6] published gateway (basic edition, windows-amd64)
-  [32m✓[0m gateway: shared session (http://127.0.0.1:18123 system_id=system-0f84) — not booting a second one
+  [32m✓[0m gateway: shared session (http://127.0.0.1:18123 system_id=system-dfb3) — not booting a second one
 ── [3/6] published CLI (README scenario 4: env + online bootstrap)
 ── [4/6] hermes V2 journey (activation code → agent self-install → bind → welcome loop)
 
@@ -22,14 +22,14 @@ llm-config verify[hermes]: 1 PASS, 0 FAIL
   [32m✓[0m fixture ready
   [1/7] applicant verifies email + applies an address (D1: everything from the mail)
   verify/send: 200
-  mailbox: verification code received (470516)
+  mailbox: verification code received (356731)
   verify/check: 200
-  apply-address: l3agent-6ee1be@l3.local
+  apply-address: l3agent-4e7fbd@l3.local
   activation prompt captured from mail body (code len 34)
-  [32m✓[0m applicant: email verified + address applied (l3agent-6ee1be@l3.local) + prompt from mail body
-  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过） — address l3agent-6ee1be@l3.local; activation prompt captured
+  [32m✓[0m applicant: email verified + address applied (l3agent-4e7fbd@l3.local) + prompt from mail body
+  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过） — address l3agent-4e7fbd@l3.local; activation prompt captured
     [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)
-      ✓ Gateway is running (PID: 8168)
+      ✓ Gateway is running (PID: 3260)
         (Running manually, not as a system service)
       
       To install as a Windows Scheduled Task (auto-start on login):
@@ -40,12 +40,12 @@ llm-config verify[hermes]: 1 PASS, 0 FAIL
   [32m✓[0m C2   激活 prompt 原文注入且 agent 真实跑了一轮 — activation prompt delivered verbatim to the agent
   [3/7] the agent installs the plugin itself (the activation mail told it to)
   published SDK under test: agent-aimail@0.6.0
-  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap — installer ran (trace: status=ok host=hermes kind=python version=0.6.0 tool=python at=2026-12-16T05:13:41Z)
+  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap — installer ran (trace: status=ok host=hermes kind=python version=0.6.0 tool=python at=2026-12-16T08:06:44Z)
   [32m✓[0m C4   宿主探测：脚本自写 host=<预期> — host=hermes kind/version=0.6.0
-  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest — /tmp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/6af9bb7784a94a6babdc13a079ff8d36/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info (version 0.6.0)
-  [32m✓[0m agent bootstrapped the plugin itself: agent-aimail@0.6.0 (= PyPI latest) at /tmp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/6af9bb7784a94a6babdc13a079ff8d36/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info (fixture ran no install)
+  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest — /tmp/l3-session-okF5q4/agent-hermes/home/.hermes/installs/5d78265ac73232fa/environments/b5b3147c4fd149faadc067c5830aaacf/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info (version 0.6.0)
+  [32m✓[0m agent bootstrapped the plugin itself: agent-aimail@0.6.0 (= PyPI latest) at /tmp/l3-session-okF5q4/agent-hermes/home/.hermes/installs/5d78265ac73232fa/environments/b5b3147c4fd149faadc067c5830aaacf/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info (fixture ran no install)
   [4/7] install applies on the next host session — restarting (tools are deferred)
-    [evidence] restart PYTHONPATH += /tmp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/6af9bb7784a94a6babdc13a079ff8d36/venv/Lib/site-packages (from PKG=/tmp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/6af9bb7784a94a6babdc13a079ff8d36/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info)
+    [evidence] restart PYTHONPATH += /tmp/l3-session-okF5q4/agent-hermes/home/.hermes/installs/5d78265ac73232fa/environments/b5b3147c4fd149faadc067c5830aaacf/venv/Lib/site-packages (from PKG=/tmp/l3-session-okF5q4/agent-hermes/home/.hermes/installs/5d78265ac73232fa/environments/b5b3147c4fd149faadc067c5830aaacf/venv/Lib/site-packages/agent_aimail-0.6.0.dist-info)
     [evidence] hermes plugins --help:
     usage: hermes plugins [-h]
                           {install,search,browse,validate,update,auto-update,autoupdate,adopt,trust-update-url,check-updates,check,remove,rm,uninstall,list,ls,enable,disable,capabilities,idle-tasks,doctor,pack,show,info,config,configure,settings} ...
@@ -67,20 +67,11 @@ llm-config verify[hermes]: 1 PASS, 0 FAIL
                             Show or set unattended plugin updates
                             (plugins.auto_apply)
         adopt               Adopt a self-cloned plugin dir into provenance
-    [evidence] hermes plugins list: 1231 row(s) total
+    [evidence] hermes plugins list: 1163 row(s) total
     [evidence] hermes plugins enable aimail:
-      Using CPython 3.14.9 interpreter at: C:\Users\runneradmin\AppData\Local\Temp\l3-session-smOowp\agent-hermes\home\.hermes\tools\python-3.14.9+20261021-win32-x64\python.exe
-      Creating virtual environment at: venv
-      Activate with: venv\Scripts\activate
-         Building hermes-agent @ file:///C:/Users/RUNNER~1/AppData/Local/Temp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/7605140f144c49cf809a4d2b5740f748/workspace
-      DEBUG Resolving build requirements
-      DEBUG Creating PEP 517 build environment
-      DEBUG Calling `setuptools.build_meta.get_requires_for_build_editable()`
-      DEBUG running egg_info
-      DEBUG creating hermes_agent.egg-info
-      DEBUG writing hermes_agent.egg-info\PKG-INFO
-      DEBUG writing dependency_links to hermes_agent.egg-info\dependency_links.txt
-      DEBUG writing entry points to hermes_agent.egg-info\entry_points.txt
+      No plugin named 'aimail'. Run `hermes plugins list` to see the exact names 
+      (nested plugins use their full key, e.g. web/firecrawl). Bundled plugins can 
+      only be enabled or disabled. To add one: `hermes plugins install <owner/repo>`.
     [evidence] enabled plugin name: aimail
     [evidence] aimail rows after enable: 0
   [31m✗[0m C6   注册/加载：宿主注册表列出插件且工具已注册 — host registry lists 0 aimail entries
@@ -88,14 +79,14 @@ llm-config verify[hermes]: 1 PASS, 0 FAIL
   [32m✓[0m C7   重启语义：夹具重启后工具可见 — restart performed (gateway stopped, session ledger cleared) before the bind turn
     [evidence] hermes plugins list (aimail rows):
       <no aimail row>
-    [evidence] entry point: 0 row(s); PYTHONPATH=/tmp/l3-session-smOowp/agent-hermes/home/.hermes/installs/fa9bc1085a2a4191/environments/6af9bb7784a94a6babdc13a079ff8d36/venv/Lib/site-packages
+    [evidence] entry point: 0 row(s); PYTHONPATH=/tmp/l3-session-okF5q4/agent-hermes/home/.hermes/installs/5d78265ac73232fa/environments/b5b3147c4fd149faadc067c5830aaacf/venv/Lib/site-packages
   [5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address
-    turn 2 exited non-zero
-binding complete: l3agent-6ee1be@l3.local did_mail=did:key:z6MkmxBje3aHEPd9hByR8KTKTncwAfm8wjr8enjkTqrmw2yB did_api=did:key:z6Mku2u8PSMrUVdK7hMu3ZwvQX6wou1AtKWg9BuWJqd4JwR4 anchors=0x0000000000000000000000000000000000000000000000000000000000000002,0x0000000000000000000000000000000000000000000000000000000000000003
-  [32m✓[0m binding landed: /tmp/l3-session-smOowp/agent-hermes/home/.aimail/systems/system-0f84/l3agent-6ee1be_l3.local/agentmail.json (agent_system_id, gateway_url, no webhook_url)
-  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — /tmp/l3-session-smOowp/agent-hermes/home/.aimail/systems/system-0f84/l3agent-6ee1be_l3.local/agentmail.json
+binding complete: l3agent-4e7fbd@l3.local did_mail=did:key:z6MkmE8FissQFtpEhhxSYVAS5715dda9gEHwZP1XvfT14cUN did_api=did:key:z6Mkw85874hY5XoV1ocbEZHNUKRyKtkV2AjV1DxckEXDpGtL anchors=0x0000000000000000000000000000000000000000000000000000000000000002,0x0000000000000000000000000000000000000000000000000000000000000003
+  [32m✓[0m binding landed: /tmp/l3-session-okF5q4/agent-hermes/home/.aimail/systems/system-dfb3/l3agent-4e7fbd_l3.local/agentmail.json (agent_system_id, gateway_url, no webhook_url)
+  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — /tmp/l3-session-okF5q4/agent-hermes/home/.aimail/systems/system-dfb3/l3agent-4e7fbd_l3.local/agentmail.json
   [6/7] welcome closed loop — agent calibrates, applicant (default manager) approves
-  [32m✓[0m welcome queued (ledger row c48e84d0-1834-4098-ae4f-e3c14022069b) — the agent calibrated
+  welcome not queued yet — user nudge: run the identity calibration (SKILL §3)
+  [32m✓[0m welcome queued (ledger row 26245920-4520-45c2-8876-218efa1e4c5f) — the agent calibrated
   [32m✓[0m C10  welcome 入站进入 agent 会话 — delivered (1)
   [32m✓[0m C11  校准：role prompt 注入并由 send_mail 回复 — role_calibrator ran; welcome queued for the agent
   [33m⊘[0m C9   拉取通道：streams >= 1 — SKIP: hermes receives mail through the gateway's session push; transport proven by C10 (welcome delivered)
@@ -103,9 +94,9 @@ binding complete: l3agent-6ee1be@l3.local did_mail=did:key:z6MkmxBje3aHEPd9hByR8
   [32m✓[0m persona-applied notice delivered (pending row 2; llmMs: 0 → 0)
   [32m✓[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知 — persona-approved notice delivered to the agent (row 2)
   [7/7] query-mail signature assertion (whoami readback)
-  agent address : l3agent-6ee1be@l3.local
-  did_mail      : did:key:z6MkmxBje3aHEPd9hByR8KTKTncwAfm8wjr8enjkTqrmw2yB
-  did_api       : did:key:z6Mku2u8PSMrUVdK7hMu3ZwvQX6wou1AtKWg9BuWJqd4JwR4
+  agent address : l3agent-4e7fbd@l3.local
+  did_mail      : did:key:z6MkmE8FissQFtpEhhxSYVAS5715dda9gEHwZP1XvfT14cUN
+  did_api       : did:key:z6Mkw85874hY5XoV1ocbEZHNUKRyKtkV2AjV1DxckEXDpGtL
   query mail sent (HTTP 201)
   agent_persona    : L3 pi V2 regression persona
   agent_signature  : -- L3 pi V2

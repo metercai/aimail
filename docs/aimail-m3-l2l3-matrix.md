@@ -86,7 +86,7 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 owner 于 2026-12-15 确认 M3 L3 基线 **4 平台 × dsh/pi = 8 cells**；2026-12-16 owner 又要求补齐
 Hermes 和 openclaw，矩阵扩展为 **4 平台 × 4 宿主 = 16 cells**。当前 **16/16 cells PASS**：
 原 dsh/pi 8/8，Hermes/openclaw 的 linux-amd64、linux-arm64、macos-arm64 来自 run 49671655309，
-Windows Hermes 来自 run 49720536708，Windows openclaw 来自 run 49728364549。
+Windows Hermes 来自 run 49746239238，Windows openclaw 来自 run 49728364549。
 证据目录 `tests/evidence/l3/m3-20261216/` 逐 cell 保存日志与 run 链接；历史 LLM 402 记录在
 `tests/evidence/l3/m3-20261216-windows-llm-402/`（已解决）。gateway/SDK 仍是 pins 固定的发布
 资产，真实 chain-owner/chain-sdk v0.2.0 只作为 L3 chain fixture。
@@ -107,7 +107,7 @@ Windows Hermes 来自 run 49720536708，Windows openclaw 来自 run 49728364549�
 | linux-amd64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/linux-amd64/` |
 | linux-arm64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/linux-arm64/` |
 | macos-arm64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/macos-arm64/` |
-| windows-amd64 / hermes | **PASS** | [run 49720536708](https://github.com/metercai/aimail/actions/runs/49720536708) · `hermes/windows-amd64/` |
+| windows-amd64 / hermes | **PASS** | [run 49746239238](https://github.com/metercai/aimail/actions/runs/49746239238) · `hermes/windows-amd64/` |
 | linux-amd64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/linux-amd64/` |
 | linux-arm64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/linux-arm64/` |
 | macos-arm64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/macos-arm64/` |
@@ -115,7 +115,7 @@ Windows Hermes 来自 run 49720536708，Windows openclaw 来自 run 49728364549�
 
 dsh-only 4 平台 run（`49626307301`）在 `welcome_timeout=600` 下四平台全 PASS；pi 单元来自
 此前 full-matrix run 的 PASS cell（Linux 两平台来自 `49611343437`，macOS 来自 `49592206081`，
-Windows 来自 `49599257963`）。Hermes/openclaw 的 3 平台来自 `49671655309`，Windows Hermes 来自 `49720536708`，Windows
+Windows 来自 `49599257963`）。Hermes/openclaw 的 3 平台来自 `49671655309`，Windows Hermes 来自 `49746239238`，Windows
 openclaw 来自 `49728364549`。每个 cell 的日志包含最终 PASS/VERDICT 或 `JOURNEY PASS` 行；
 此前 full-matrix 的失败都归因为 harness 时序/锁/cleanup，不是产品 RED。L3 默认矩阵定义已扩展
 为四宿主（workflow/run-v2/run-l3-matrix/GATE）。

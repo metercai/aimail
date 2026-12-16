@@ -1,6 +1,6 @@
-════ L3 matrix: windows-amd64 · agents=[hermes openclaw] · one gateway on 127.0.0.1:18123
-   session: /tmp/l3-session-smOowp
-   sink: 127.0.0.1:12528 → /tmp/l3-session-smOowp/mail.spool
+════ L3 matrix: windows-amd64 · agents=[hermes] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-okF5q4
+   sink: 127.0.0.1:12528 → /tmp/l3-session-okF5q4/mail.spool
 ── [0/1] published gateway (shared by every agent)
 ── gateway: fetching the PINNED asset (windows-amd64)
   gateway pinned by pins.env: v1.2.0 (a53cc53f37a5…)
@@ -8,89 +8,50 @@
   gateway pinned ok: v1.2.0 sha256=a53cc53f37a5…
   [32m✓[0m l3.local mapped to loopback for this run (/c/Windows/System32/drivers/etc/hosts)
   starting gateway…
-  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-0f84)
-    system key : a41240a2… (agent-side, install -k)
-    admin  key : 22411dc2… (platform, welcome/approve)
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-dfb3)
+    system key : 2638b4ca… (agent-side, install -k)
+    admin  key : 2babf56d… (platform, welcome/approve)
   [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
-── [1/1] hosts: hermes openclaw (concurrent)
-[hb] host openclaw starts in 60s (staggered)
-[hb] 05:01:15Z alive: 1367 1369 hermes=273B
-[hb] 05:01:45Z alive: 1367 1369 hermes=273B openclaw=0B
-[hb] 05:02:15Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:02:45Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:03:16Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:03:46Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:04:16Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:04:46Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:05:16Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:05:46Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:06:17Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:06:47Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:07:17Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:07:47Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:08:17Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:08:48Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:09:18Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:09:48Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:10:18Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:10:48Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:11:18Z alive: 1367 1369 hermes=273B openclaw=279B
-[hb] 05:11:49Z alive: 1367 1369 hermes=273B openclaw=1433B
-[hb] 05:12:19Z alive: 1367 1369 hermes=273B openclaw=2291B
-[hb] 05:12:49Z alive: 1367 1369 hermes=2115B openclaw=2291B
-[hb] 05:13:19Z alive: 1367 1369 hermes=2537B openclaw=2291B
-[hb] 05:13:50Z alive: 1367 1369 hermes=2537B openclaw=2291B
-[hb] 05:14:20Z alive: 1367 1369 hermes=2537B openclaw=2291B
-[hb] 05:14:50Z alive: 1367 1369 hermes=2537B openclaw=2291B
-[hb] 05:15:20Z alive: 1367 1369 hermes=2537B openclaw=2291B
-[hb] 05:15:50Z alive: 1367 1369 hermes=5675B openclaw=2291B
-[hb] 05:16:20Z alive: 1367 1369 hermes=5720B openclaw=2291B
-[hb] 05:16:51Z alive: 1367 1369 hermes=7505B openclaw=2291B
-[hb] 05:17:21Z alive: 1367 1369 hermes=7505B openclaw=3299B
-[hb] 05:17:51Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:18:21Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:18:51Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:19:21Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:19:51Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:20:22Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:20:52Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:21:22Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:21:52Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:22:22Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:22:52Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:23:22Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:23:53Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:24:23Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:24:53Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:25:23Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:25:53Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:26:23Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:26:53Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:27:24Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:27:54Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:28:24Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:28:54Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:29:24Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:29:54Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:30:24Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:30:55Z alive: 1367 hermes=7505B openclaw=5264B
-[hb] 05:31:25Z alive: 1367 hermes=7505B openclaw=5264B
+── [1/1] hosts: hermes (concurrent)
+[hb] 07:59:49Z alive: 1772 hermes=273B
+[hb] 08:00:19Z alive: 1772 hermes=273B
+[hb] 08:00:49Z alive: 1772 hermes=273B
+[hb] 08:01:19Z alive: 1772 hermes=273B
+[hb] 08:01:49Z alive: 1772 hermes=273B
+[hb] 08:02:19Z alive: 1772 hermes=273B
+[hb] 08:02:50Z alive: 1772 hermes=273B
+[hb] 08:03:20Z alive: 1772 hermes=273B
+[hb] 08:03:50Z alive: 1772 hermes=273B
+[hb] 08:04:20Z alive: 1772 hermes=273B
+[hb] 08:04:50Z alive: 1772 hermes=273B
+[hb] 08:05:20Z alive: 1772 hermes=2115B
+[hb] 08:05:50Z alive: 1772 hermes=2537B
+[hb] 08:06:20Z alive: 1772 hermes=2537B
+[hb] 08:06:50Z alive: 1772 hermes=2537B
+[hb] 08:07:20Z alive: 1772 hermes=2537B
+[hb] 08:07:50Z alive: 1772 hermes=2537B
+[hb] 08:08:21Z alive: 1772 hermes=2537B
+[hb] 08:08:51Z alive: 1772 hermes=2537B
+[hb] 08:09:21Z alive: 1772 hermes=2537B
+[hb] 08:09:51Z alive: 1772 hermes=2537B
+[hb] 08:10:21Z alive: 1772 hermes=2537B
+[hb] 08:10:51Z alive: 1772 hermes=2537B
+[hb] 08:11:21Z alive: 1772 hermes=2537B
+[hb] 08:11:51Z alive: 1772 hermes=2537B
+[hb] 08:12:21Z alive: 1772 hermes=2537B
+[hb] 08:12:51Z alive: 1772 hermes=2537B
+[hb] 08:13:21Z alive: 1772 hermes=2537B
+[hb] 08:13:51Z alive: 1772 hermes=2537B
+[hb] 08:14:22Z alive: 1772 hermes=2537B
+[hb] 08:14:52Z alive: 1772 hermes=2537B
+[hb] 08:15:22Z alive: 1772 hermes=2537B
+[hb] 08:15:52Z alive: 1772 hermes=6572B
+[hb] 08:16:22Z alive: 1772 hermes=6842B
+[hb] 08:16:52Z alive: 1772 hermes=6842B
+[hb] 08:17:22Z alive: 1772 hermes=7634B
+[hb] 08:17:52Z alive: 1772 hermes=7716B
 PASS hermes
-FAIL openclaw (rc=1, log: /tmp/l3-session-smOowp/openclaw.log)
 
-──── tail openclaw
-      [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap
-      [31m✗[0m C4   宿主探测：脚本自写 host=<预期> — detected host=hermes but expected openclaw (the script's detection is the defect)
-      [31m✗[0m C5   安装落盘：包在盘上且版本 == registry latest — MISSING (未实现或未记录)
-      [31m✗[0m C6   注册/加载：宿主注册表列出插件且工具已注册 — MISSING (未实现或未记录)
-      [31m✗[0m C7   重启语义：夹具重启后工具可见 — MISSING (未实现或未记录)
-      [31m✗[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — MISSING (未实现或未记录)
-      [31m✗[0m C9   拉取通道：streams >= 1 — MISSING (未实现或未记录)
-      [31m✗[0m C10  welcome 入站进入 agent 会话 — MISSING (未实现或未记录)
-      [31m✗[0m C11  校准：role prompt 注入并由 send_mail 回复 — MISSING (未实现或未记录)
-      [31m✗[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知 — MISSING (未实现或未记录)
-      [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证
-    [31m✗ openclaw V2 journey failed (rc=1)
 ──────────────────────────────────────────────────────────
-L3 matrix: PASS=[hermes] FAIL=[openclaw]  session=/tmp/l3-session-smOowp
-VERDICT: FAIL
+L3 matrix: PASS=[hermes] FAIL=[]  session=/tmp/l3-session-okF5q4
+VERDICT: PASS
