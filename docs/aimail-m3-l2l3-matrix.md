@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 五宿主 L2 quick、四宿主 full（Q10）、Hermes openclaw full 单跑、dsh S9 DID 重跑、gateway/PI-Desktop gate 与 L3 dsh/pi 8/8 已通过；L3 Hermes/openclaw 矩阵运行中；M3 s10/s11/s12 未实现。** 未执行项不得写成通过。
+状态：**M3 L2 五宿主 quick、四宿主 full、Hermes/openclaw full 单跑、dsh S9 DID 重跑、gateway/PI-Desktop gate 已通过；L3 4 平台 × 4 宿主矩阵 14/16 cells PASS，Windows Hermes/openclaw 被 LLM 账户余额 HTTP 402 阻塞；M3 s10/s11/s12 未实现。** 未执行/未通过项不得写成通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -83,10 +83,13 @@ cell（发布的是 M2 版本）；它不是 M3 证据，也不覆盖 M3 的 sea
 
 ### 3.2 当前状态
 
-owner 于 2026-12-15 确认 M3 L3 采用 **4 平台 × dsh/pi = 8 cells**（与 M2 8-cell 证据对齐）。
-GitHub runners 上的发布后运行完成：**8/8 cells PASS**。证据目录
-`tests/evidence/l3/m3-20261216/` 逐 cell 保存日志，并记录 GitHub run 链接；gateway/SDK 是被
-pins 固定的发布资产，真实 chain-owner/chain-sdk v0.2.0 只作为 L3 chain fixture。
+owner 于 2026-12-15 确认 M3 L3 基线 **4 平台 × dsh/pi = 8 cells**；2026-12-16 owner 又要求补齐
+Hermes 和 openclaw，矩阵扩展为 **4 平台 × 4 宿主 = 16 cells**。当前 **14/16 cells PASS**：
+原 dsh/pi 8/8 与 Hermes/openclaw 的 linux-amd64、linux-arm64、macos-arm64 6/8；Windows
+Hermes/openclaw 两格在 LLM preflight 收到 HTTP 402 `Insufficient account balance`，尚未完成。
+证据目录 `tests/evidence/l3/m3-20261216/` 逐 cell 保存日志与 run 链接；Windows 402 证据在
+`tests/evidence/l3/m3-20261216-windows-llm-402/`。gateway/SDK 仍是 pins 固定的发布资产，
+真实 chain-owner/chain-sdk v0.2.0 只作为 L3 chain fixture。
 
 按 owner 矩阵逐 cell 取证（完整矩阵尝试暴露的 cleanup、C0 记录、跨平台 verify 锁和 dsh turn
 预算问题已修复；没有改产品代码）：
@@ -101,17 +104,28 @@ pins 固定的发布资产，真实 chain-owner/chain-sdk v0.2.0 只作为 L3 ch
 | linux-arm64 / pi | **PASS** | [run 49611343437](https://github.com/metercai/aimail/actions/runs/49611343437) · `pi/linux-arm64/` |
 | macos-arm64 / pi | **PASS** | [run 49592206081](https://github.com/metercai/aimail/actions/runs/49592206081) · `pi/macos-arm64/` |
 | windows-amd64 / pi | **PASS** | [run 49599257963](https://github.com/metercai/aimail/actions/runs/49599257963) · `pi/windows-amd64/` |
+| linux-amd64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/linux-amd64/` |
+| linux-arm64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/linux-arm64/` |
+| macos-arm64 / hermes | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `hermes/macos-arm64/` |
+| windows-amd64 / hermes | **BLOCKED** | LLM HTTP 402 (insufficient balance) in [run 49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) · `m3-20261216-windows-llm-402/` |
+| linux-amd64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/linux-amd64/` |
+| linux-arm64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/linux-arm64/` |
+| macos-arm64 / openclaw | **PASS** | [run 49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) · `openclaw/macos-arm64/` |
+| windows-amd64 / openclaw | **BLOCKED** | LLM HTTP 402 (insufficient balance) in [run 49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) · `m3-20261216-windows-llm-402/` |
 
 dsh-only 4 平台 run（`49626307301`）在 `welcome_timeout=600` 下四平台全 PASS；pi 单元来自
 此前 full-matrix run 的 PASS cell（Linux 两平台来自 `49611343437`，macOS 来自 `49592206081`，
-Windows 来自 `49599257963`）。每个 cell 的日志包含最终 PASS/VERDICT 或 `JOURNEY PASS` 行；
-两轮 full-matrix 失败都归因为 harness 时序/锁/cleanup，不是产品 RED。
+Windows 来自 `49599257963`）。Hermes/openclaw 的 3 平台来自 `49671655309`。每个 cell 的日志
+包含最终 PASS/VERDICT 或 `JOURNEY PASS` 行；此前 full-matrix 的失败都归因为 harness
+时序/锁/cleanup，不是产品 RED。Windows 两格是外部 LLM 余额 402，不是产品/harness RED。
+L3 默认矩阵定义已扩展为四宿主（workflow/run-v2/run-l3-matrix/GATE）。
 
 ## 4. 发布判定
 
 - L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
 - L3 M3 最小矩阵必须执行并有可复跑证据；
 - 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
-- 五宿主 L2 quick、四宿主 full、Hermes/openclaw full、PI-Desktop gate 与 L3 dsh/pi 8/8 已 PASS；
-  L3 Hermes/openclaw 运行中；M3 s10/s11/s12 未实现。上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；
-  **最终 M3 仓库 tag 与 owner M3.0a/M3.8 签字待完成**。
+- 五宿主 L2 quick、四宿主 full、Hermes/openclaw full、PI-Desktop gate 与 L3 14/16 cells 已 PASS；
+  Windows Hermes/openclaw 被 LLM 账户余额 402 阻塞，不能写成通过；M3 s10/s11/s12 未实现。
+  上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；**最终 M3 仓库 tag 与 owner
+  M3.0a/M3.8 签字待完成**。

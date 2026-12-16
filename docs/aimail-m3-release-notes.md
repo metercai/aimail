@@ -1,6 +1,6 @@
 # AIMail M3 发布说明（M3.8）
 
-状态：**M3.8 已发布（2026-12-15）；L3 8/8 cells PASS；最终 M3 签字待 owner 完成。**
+状态：**M3.8 已发布（2026-12-15）；L3 4×4 矩阵 14/16 cells PASS，Windows Hermes/openclaw 被 LLM 余额 402 阻塞；最终 M3 签字待 owner 完成。**
 owner 已授权创建最终 tag 并发布（2026-12-15）；L3 在发布后于 GitHub runners 运行，最终
 sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
 [规范验证门](aimail-m3-sdk-spec-validation.md) 为准。
@@ -143,11 +143,12 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
   造成的 S9 block 不是产品 RED。并发五宿主 full 不作 PASS 依据。M3 s10/s11/s12 未实现。
 - **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.0）；四个平台化 `.piplug`
   已发布并含 sha256。真机安装/宿主服务监督未运行。
-- **L3**：4 平台 × dsh/pi = 8/8 cells PASS（发布后 GitHub runners；使用 pins 的 gateway v1.2.0
-  和 npm 0.8.0）。dsh cells 由 dsh-only 4 平台 run（`49626307301`）取得；pi cells 由
-  full-matrix runs 取得（Linux `49611343437`、macOS `49592206081`、Windows `49599257963`）。
-  逐 cell 日志与 GitHub run 链接见 `tests/evidence/l3/m3-20261216/` 与
-  [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
+- **L3**：4 平台 × 4 宿主矩阵 **14/16 cells PASS**（owner 2026-12-16 要求加入 Hermes 和
+  openclaw；使用 pins 的 gateway v1.2.0 和 npm 0.8.0）。dsh cells 来自 run `49626307301`；
+  pi cells 来自 `49611343437` / `49592206081` / `49599257963`；Hermes/openclaw 的
+  linux-amd64、linux-arm64、macos-arm64 来自 run `49671655309`。Windows Hermes/openclaw 两格
+  在 LLM preflight 返回 HTTP 402 `Insufficient account balance`，未完成，不能写成通过。逐 cell
+  日志与 run 链接见 `tests/evidence/l3/m3-20261216/` 与 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
 - **owner 发布授权**：2026-12-15 确认最终 tag 与发布（Python 0.6.0 / npm 0.8.0 / plugin 0.3.0、
   L2 远程主机、L3 GitHub runners、4×dsh/pi、管理面 HMAC 保留、PI 完整 native 修复）；最终
   M3 sign-off 在 L3 后完成。
@@ -161,6 +162,7 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 - `recipient_binding=strict` 可能因 Bcc、转发或别名误伤；默认 `off`，建议先 `signal` 观察。
 - 并发五宿主 full 不作为 PASS 依据；L2 采用 Q10 split（四宿主 full + openclaw full 单跑 +
   Hermes full 单跑）。L3 范围见矩阵与 GATE。
+- L3 默认矩阵已扩为四宿主；Windows Hermes/openclaw 尚被外部 LLM 余额阻塞，补足余额后需补跑。
 - 当前发布证据不能替代最终 L2/L3 运行；未运行项不得写成通过。
 
 ## 5. 发布与签字
@@ -179,5 +181,6 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 5. 无未决 release blocker，除 PI 真机安装 / M3 s10-s12 的已知限制（owner 已授权发布并在
    签字中登记）；L2 Q10 split 已完成。
 
-当前状态：**最终 M3 签字待 owner 完成**；L3 8/8 cells 已通过，最终 M3 仓库 tag 在签字后建立。
+当前状态：**最终 M3 签字待 owner 完成**；L3 14/16 cells 已通过，Windows 两格待 LLM 余额恢复后补跑，
+最终 M3 仓库 tag 在签字后建立。
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。

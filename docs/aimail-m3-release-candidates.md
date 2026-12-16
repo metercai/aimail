@@ -1,6 +1,6 @@
 # AIMail M3 Release Record
 
-状态：**M3.8 已发布（2026-12-15）；L3 8/8 cells PASS；最终 M3 tag 与 owner 签字待完成。**
+状态：**M3.8 已发布（2026-12-15）；L3 4×4 矩阵 14/16 cells PASS（Windows Hermes/openclaw 被 LLM 余额 402 阻塞）；最终 M3 tag 与 owner 签字待完成。**
 上游、网关、SDK 与 PI-Desktop 最终 tag 已创建并推送；本文件保留“release candidates”文件名，
 内容已更新为最终发布记录。候选 `-rc.1` tag 只是评估点，不是发布点。
 
@@ -42,9 +42,9 @@ gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f
 - PI-Desktop plugin gate：PASS（DID + native addon，0.3.0）；真机安装未运行。
 - L3 M3 fixture：真实 chain-owner v0.2.0、gateway chain KeyVault、DomainControl TXT、
   可移植 DNS；证据/记录见 `tests/evidence/l3/m3-fixture-validation-2026-12-15/` 与 L3 矩阵。
-- L3 4 平台 × dsh/pi = **8/8 cells PASS**：dsh cells（run `49626307301`，4 平台）与 pi
-  cells（full-matrix runs `49611343437` / `49592206081` / `49599257963`）；逐 cell 日志见
-  `tests/evidence/l3/m3-20261216/`，详见 L2/L3 矩阵 §3。
+- L3 owner 2026-12-16 扩展为 **4 平台 × 4 宿主 = 16 cells**：14/16 PASS（dsh/pi 8/8 +
+  Hermes/openclaw 的 Linux x64/arm64、macOS 6/8）；Windows Hermes/openclaw 被 LLM 余额 402
+  阻塞。逐 cell 日志见 `tests/evidence/l3/m3-20261216/`，详见 L2/L3 矩阵 §3。
 
 ## Known release limitations
 
