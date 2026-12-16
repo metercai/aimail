@@ -1,7 +1,7 @@
 # M3 L3 post-release matrix — 2026-12-16
 
-Scope: owner-approved 4 platforms × dsh/pi = 8 cells, executed on GitHub runners against the
-**published** M3 artifacts:
+Scope: **4 platforms × 4 hosts = 16 cells** (dsh/pi baseline; owner added Hermes/openclaw on
+2026-12-16), executed on GitHub runners against the **published** M3 artifacts:
 
 - gateway `v1.2.0` from the release asset pinned in `tests/env/pins.env`
   (`linux-amd64` sha256 `e060295a7740…`); each job downloads and verifies the pin.
@@ -10,9 +10,10 @@ Scope: owner-approved 4 platforms × dsh/pi = 8 cells, executed on GitHub runner
 - M3 chain-owner/chain-sdk built from their public `v0.2.0` tags solely as the L3 chain fixture;
   the gateway and SDK under test are release assets, not the working tree.
 
-The approved matrix is satisfied **cell-by-cell**. Full-matrix attempts were used to find and fix
+The expanded matrix is satisfied **cell-by-cell**. Full-matrix attempts were used to find and fix
 harness-only flakes (gateway pid cleanup, dsh C0 pre-turn capture, missing `flock` on macOS/Windows,
-and the 300 s dsh turn budget). After those fixes:
+the 300 s dsh turn budget, Windows host-turn timeouts and shared-home bootstrap-trace attribution).
+After those fixes:
 
 | Cell | Verdict | Evidence run | Cell log |
 |---|---|---|---|
@@ -58,16 +59,19 @@ The 8 dsh/pi cells remain as above. The new cells:
 | linux-amd64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-amd64/hermes.log` |
 | linux-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-arm64/hermes.log` |
 | macos-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/macos-arm64/hermes.log` |
-| windows-amd64 / hermes | **BLOCKED (LLM quota)** | [49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) | `../m3-20261216-windows-llm-402/hermes.log` |
+| windows-amd64 / hermes | **PASS** | [49720536708](https://github.com/metercai/aimail/actions/runs/49720536708) | `hermes/windows-amd64/hermes.log` |
 | linux-amd64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-amd64/openclaw.log` |
 | linux-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-arm64/openclaw.log` |
 | macos-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/macos-arm64/openclaw.log` |
-| windows-amd64 / openclaw | **BLOCKED (LLM quota)** | [49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) | `../m3-20261216-windows-llm-402/openclaw.log` |
+| windows-amd64 / openclaw | **PASS** | [49728364549](https://github.com/metercai/aimail/actions/runs/49728364549) | `openclaw/windows-amd64/openclaw.log` |
 
-The Windows failures occurred at the fixture LLM preflight, before any host action:
-`HTTP 402 Insufficient account balance`. They are external-quota blockers, not host or SDK
-verdicts. The Windows cells must be rerun after quota is restored.
+The earlier Windows cells hit the fixture LLM preflight with `HTTP 402 Insufficient account
+balance`; after the account was topped up, Windows Hermes passed in run `49720536708` and Windows
+openclaw passed in run `49728364549`. The quota-failure record is retained as historical evidence
+under `../m3-20261216-windows-llm-402/`.
 
 Harness fixes required for the new hosts: host-specific LLM config writers for Hermes/openclaw,
-openclaw provider credentials preserved across the plugin-install restart, and (Windows) the
-`py` launcher redirected to Hermes's bundled interpreter plus a Windows-safe tool-count probe.
+openclaw provider credentials preserved across the plugin-install restart, portable per-turn
+timeouts for Windows, the `py` launcher redirected to Hermes's bundled interpreter, a Windows-safe
+openclaw tool-count probe, and selecting the expected host's line from the shared Windows
+`bootstrap.log` (concurrent cells append host=hermes and host=openclaw).

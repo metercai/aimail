@@ -1,4 +1,4 @@
-# L3 Windows Hermes/openclaw — blocked by LLM quota (HTTP 402)
+# L3 Windows Hermes/openclaw — historical LLM quota block (HTTP 402), resolved
 
 Runs:
 - [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) (all four platforms):
