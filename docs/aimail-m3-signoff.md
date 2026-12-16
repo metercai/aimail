@@ -1,8 +1,9 @@
 # AIMail M3 签字记录（M3.0a / M3.8）
 
 状态：**M3.0a 与 M3.8 已由 owner 于 2026-12-16 签字；L3 4×4 矩阵 16/16 cells PASS；M3 最终 tag 已创建。**
-2026-12-16 追加：owner 要求的 L2 s10/s11/s12 已补齐并取证；取证发现的产品缺陷已在 main 修复，
-**尚未发布补丁版本**（见 §6）。
+2026-12-16 追加：owner 要求的 L2 s10/s11/s12 已补齐并取证；取证发现的产品缺陷已在 main 修复。
+2026-12-17 追加：M3.8.1 补丁已发布（Python 0.6.1 / npm 0.8.1 / plugin 0.3.1 / gateway v1.2.1），
+补丁 L3 4×4 矩阵 16/16 cells PASS；见 §6–§7。
 依据：[M3 执行计划 v8](aimail-m3-execution-plan.md)、[规范验证门](aimail-m3-sdk-spec-validation.md)、
 [M3 决策登记](aimail-m3-decision-register.md)、[L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
 
@@ -103,7 +104,25 @@ Owner 在 M3.8 签字后要求补齐此前未实现的 L2 `s10/s11/s12`，并确
 | 多地址 group 用 representative identity 拉附件/组 payload；deerflow s10 403 | aimail `761690bd` |
 | gateway trusted 模式的 SMTP 证据结果未保存/转发，被降级为 delegated | aimail-gateway `b0bc32b` |
 
-当前状态：M3.8 已发布资产仍为 Python 0.6.0 / npm 0.8.0 / plugin 0.3.0 / gateway v1.2.0，
-M3 tags 仍指向原签字提交；上述修复只在 main。**需要新的补丁版本（Python 0.6.1 / npm 0.8.1 /
-plugin 0.3.1 / gateway v1.2.1）并重新登记发布证据后，用户才能获得这些修复。** 本 addendum
-不回溯修改原 M3.0a/M3.8 签字栏。
+当前状态：上述修复已在 **M3.8.1 补丁**发布（Python 0.6.1 / npm 0.8.1 / plugin 0.3.1 /
+gateway v1.2.1）；M3.8 的 `M3` tags 保留指向原签字提交。本 addendum 不回溯修改原
+M3.0a/M3.8 签字栏。
+
+## 7. M3.8.1 patch release — 2026-12-17
+
+Owner 2026-12-17 指令：先发布补丁版本，再跑 L3 获取证据。已发布：
+
+- gateway `v1.2.1`（commit `0b0e5d2`），四个 release asset 与 `tests/env/pins.env` 已更新；
+- AIMail Python `0.6.1`（`pysdk-v0.6.1`）、npm `agent-aimail@0.8.1`、PI-Desktop plugin
+  `0.3.1`（`plugin-v0.3.1`，四个平台 `.piplug`）；发布 commit `16d76013`；
+- 补丁 L3（4 平台 × 4 宿主）**16/16 cells PASS**；证据
+  `tests/evidence/l3/m3-20261217-patch/`（发布 run `49855487638`；macOS 复跑 `49873090393`；
+  Linux-amd64/openclaw 复跑 `49883506469`）。逐 cell 记录见该目录 README。
+- L3 发布 run 的整体失败来自 Linux-amd64/openclaw 的宿主 flake 和 macOS runner 取消；两处
+  逐 cell 复跑通过，不涉及补丁产物变更。L2 s10/s11/s12 证据见
+  `tests/evidence/l2/m3-20261216-s10-s12/`。
+
+补丁验证还修复了 `send_mail` 工具面进入 core-boundary ratchet 的超限（adapter 行数压回
+baseline 以内），并补充了 `aimail-contract/tool-spec.json` 的源定义。`M3.8.1` 标签指向
+本补丁的最终记录提交；原 `M3` 标签保持指向 M3.8。
+

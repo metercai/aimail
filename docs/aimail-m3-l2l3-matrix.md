@@ -1,6 +1,6 @@
 # AIMail M3 L2/L3 矩阵（M3.8）
 
-状态：**M3 L2 五宿主 quick、四宿主 full、Hermes/openclaw full 单跑、dsh S9 DID 重跑、gateway/PI-Desktop gate、M3 L2 s10/s11/s12 五宿主与 dsh s12 模式矩阵已通过；L3 4 平台 × 4 宿主矩阵 16/16 cells PASS。** 未执行/未通过项不得写成通过。
+状态：**M3 L2 五宿主 quick、四宿主 full、Hermes/openclaw full 单跑、dsh S9 DID 重跑、gateway/PI-Desktop gate、M3 L2 s10/s11/s12 五宿主与 dsh s12 模式矩阵已通过；M3.8 与 M3.8.1 补丁的 L3 4 平台 × 4 宿主矩阵均 16/16 cells PASS。** 未执行/未通过项不得写成通过。
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
@@ -135,6 +135,22 @@ openclaw 来自 `49728364549`。每个 cell 的日志包含最终 PASS/VERDICT �
 此前 full-matrix 的失败都归因为 harness 时序/锁/cleanup，不是产品 RED。L3 默认矩阵定义已扩展
 为四宿主（workflow/run-v2/run-l3-matrix/GATE）。
 
+### 3.3 M3.8.1 补丁 L3（2026-12-17）
+
+针对已发布 gateway v1.2.1、npm `agent-aimail@0.8.1`、Python `agent-aimail==0.6.1` 的同一
+4×4 矩阵 **16/16 cells PASS**。证据目录 `tests/evidence/l3/m3-20261217-patch/` 逐 cell 保存
+host log，并保留发布 run 与两次复跑的 stdout：
+
+- 发布 run [49855487638](https://github.com/metercai/aimail/actions/runs/49855487638)：
+  linux-arm64、windows-amd64 的 8 个 cell 与 linux-amd64 的 dsh/pi/hermes 3 个 cell PASS；
+- macOS 复跑 [49873090393](https://github.com/metercai/aimail/actions/runs/49873090393)：
+  4 个 cell PASS；
+- linux-amd64/openclaw 复跑 [49883506469](https://github.com/metercai/aimail/actions/runs/49883506469)：
+  PASS。
+
+发布 run 的 L3 整体因 linux-amd64/openclaw 的宿主 flake 与 macOS runner 取消而失败；两处
+逐 cell 复跑通过，产物与契约不变。首次失败日志留存在证据目录 `history/`。
+
 ## 4. 发布判定
 
 - L2 quick 必须至少覆盖五宿主 + PI-Desktop；full 按 owner 口径；
@@ -142,4 +158,5 @@ openclaw 来自 `49728364549`。每个 cell 的日志包含最终 PASS/VERDICT �
 - 所有 cell 的 `RED`/`GAP` 必须归因、修复或由 owner 明确 waiver；
 - 五宿主 L2 quick、四宿主 full、Hermes/openclaw full、PI-Desktop gate、L3 16/16 cells 与
   M3 s10/s11/s12 五宿主/模式矩阵已 PASS；上游/SDK/plugin 最终 tag、release assets、pins 与发布已完成；
-  **最终 M3 仓库 tag 与 owner M3.0a/M3.8 签字待完成**。
+  M3.8 的 owner M3.0a/M3.8 签字与 `M3` tags 已完成；M3.8.1 补丁（0.6.1 / 0.8.1 / 0.3.1 /
+  gateway v1.2.1）与补丁 L3 16/16 已完成，补丁 `M3.8.1` tags 已创建。

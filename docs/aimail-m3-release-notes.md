@@ -1,8 +1,9 @@
-# AIMail M3 发布说明（M3.8）
+# AIMail M3 发布说明（M3.8 / M3.8.1 补丁）
 
-状态：**M3.0a 与 M3.8 已由 owner 于 2026-12-16 签字并发布；L3 4×4 矩阵 16/16 cells PASS。**
-owner 已授权创建最终 tag 并发布（2026-12-15）；L3 在发布后于 GitHub runners 运行，最终
-sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
+状态：**M3.0a 与 M3.8 已由 owner 于 2026-12-16 签字并发布；M3.8.1 补丁已于 2026-12-17 发布；
+两轮 L3 4×4 矩阵均为 16/16 cells PASS。**
+owner 已授权创建最终 tag 并发布（2026-12-15）；M3.8.1 补丁按 owner 2026-12-17 的补丁发布指令
+发布，L3 在补丁发布后复跑。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
 [规范验证门](aimail-m3-sdk-spec-validation.md) 为准。
 
 ## 1. 发布物与版本矩阵
@@ -12,16 +13,33 @@ sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-p
 | did-sdk | 0.3.0 | `v0.3.0`（已创建） | `8a883b0` |
 | chain-sdk | 0.2.0 | `v0.2.0`（已创建） | `347eb48` |
 | chain-owner | 0.2.0 | `v0.2.0`（已创建） | `bb5022f` |
-| aimail-gateway | 1.2.0 | `v1.2.0`（已创建） | `02ec4c0` |
-| AIMail Python SDK | 0.6.0 | `pysdk-v0.6.0`（已创建） | `67c015aa` |
-| AIMail npm SDK | 0.8.0 | 随 Python tag 发布 | `67c015aa` |
-| PI-Desktop plugin | 0.3.0 | `plugin-v0.3.0`（已创建） | `d6334c97` |
+| aimail-gateway | 1.2.1 | `v1.2.1`（已创建） | `0b0e5d2` |
+| AIMail Python SDK | 0.6.1 | `pysdk-v0.6.1`（已创建） | `16d76013` |
+| AIMail npm SDK | 0.8.1 | 随 Python tag 发布 | `16d76013` |
+| PI-Desktop plugin | 0.3.1 | `plugin-v0.3.1`（已创建） | `16d76013` |
 
-依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`。
+依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.1`。
 M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端；M4 才做链升级。
-网关 v1.2.0 的四个 release asset、sha256 与 `tests/env/pins.env` 已固定；插件 0.3.0 的四个
-平台化 `.piplug`（内嵌 native addon）已发布。最终 M3 tags：aimail `M3`（签字提交）与
-aimail-gateway `M3`（v1.2.0 提交）已创建。
+网关 v1.2.1 的四个 release asset、sha256 与 `tests/env/pins.env` 已固定；插件 0.3.1 的四个
+平台化 `.piplug`（内嵌 native addon）已发布。M3.8 的最终 tags 仍为 aimail `M3`（签字提交）
+与 aimail-gateway `M3`（v1.2.0 提交）；M3.8.1 补丁使用 v1.2.1 / pysdk-v0.6.1 /
+plugin-v0.3.1。
+
+### 1.1 M3.8.1 补丁（2026-12-17）
+
+补丁关闭 M3.8 后 owner 要求的 L2 s10/s11/s12 取证中暴露的产品缺陷：
+
+- TypeScript/Python `send_mail` 的逐封 `security_level` 工具面；补丁 `ff7f8de6` + `f5b9c422`；
+- `PullRegistry` 安装入站 `DeliveryVerifier`，宿主入站重新进行内签/DID 自检；`4ca32c40`；
+- 多地址 group 的附件/入站身份按 delivery address，而非 group representative；`761690bd`；
+- gateway trusted 模式保留 SMTP 证据计算的结果（`integrity=pass`），不再降级为 delegated；
+  aimail-gateway `b0bc32b`。
+
+发布物：Python 0.6.1、npm `agent-aimail@0.8.1`、PI-Desktop plugin 0.3.1、gateway v1.2.1。
+补丁的 L3 4×4 矩阵 **16/16 cells PASS**（cell-by-cell 证据：
+`tests/evidence/l3/m3-20261217-patch/`；发布 run `49855487638`，macOS 补跑 `49873090393`，
+Linux-amd64/openclaw 补跑 `49883506469`）。L2 s10/s11/s12 证据见
+`tests/evidence/l2/m3-20261216-s10-s12/`。
 
 ## 2. M3 新增能力
 
@@ -145,7 +163,7 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
   post-release 本地 pre-release gateway `b0bc32b` 上取证通过（final5 PASS=211 RED=0 GAP=0
   N/A=3；openclaw S11/S12 单跑 PASS=24；dsh s12 模式矩阵 9/9）；证据见
   `tests/evidence/l2/m3-20261216-s10-s12/`，不是已发布 gateway `v1.2.0` 资产的验证。
-- **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.0）；四个平台化 `.piplug`
+- **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.1）；四个平台化 `.piplug`
   已发布并含 sha256。真机安装/宿主服务监督未运行。
 - **L3**：4 平台 × 4 宿主矩阵 **16/16 cells PASS**（owner 2026-12-16 要求加入 Hermes 和
   openclaw；使用 pins 的 gateway v1.2.0 和 npm 0.8.0）。dsh cells 来自 run `49626307301`；
@@ -153,6 +171,11 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
   linux-amd64、linux-arm64、macos-arm64 来自 run `49671655309`，Windows Hermes 来自
   `49746239238`，Windows openclaw 来自 `49728364549`。逐 cell 日志与 run 链接见
   `tests/evidence/l3/m3-20261216/` 与 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
+- **L3（M3.8.1 补丁）**：针对已发布 gateway v1.2.1 + npm 0.8.1 / Python 0.6.1 的 4×4 矩阵
+  **16/16 cells PASS**（发布 run `49855487638`；macOS 补跑 `49873090393`；Linux-amd64/openclaw
+  补跑 `49883506469`）。逐 cell 日志见 `tests/evidence/l3/m3-20261217-patch/`。发布 run 的 L3
+  整体因 Linux-amd64/openclaw 的宿主 flake 与 macOS 取消而失败，逐 cell 复跑通过；该 flake
+  不改变已发布产物。
 - **owner 发布授权**：2026-12-15 确认最终 tag 与发布（Python 0.6.0 / npm 0.8.0 / plugin 0.3.0、
   L2 远程主机、L3 GitHub runners、4×dsh/pi、管理面 HMAC 保留、PI 完整 native 修复）；最终
   M3 sign-off 在 L3 后完成。
@@ -172,9 +195,9 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
 ## 5. 发布与签字
 
 最终 tag：did-sdk `v0.3.0`、chain-sdk `v0.2.0`、chain-owner `v0.2.0`、aimail-gateway
-`v1.2.0`、AIMail Python `pysdk-v0.6.0`（npm `agent-aimail@0.8.0`）、PI-Desktop
-`plugin-v0.3.0` 已创建并推送；aimail `M3`（签字提交）与 aimail-gateway `M3`（v1.2.0 提交）
-也已创建。
+`v1.2.1`、AIMail Python `pysdk-v0.6.1`（npm `agent-aimail@0.8.1`）、PI-Desktop
+`plugin-v0.3.1` 已创建并推送；M3.8 的 aimail `M3`（签字提交）与 aimail-gateway `M3`
+（v1.2.0 提交）保留，M3.8.1 补丁用 v1.2.1 / pysdk-v0.6.1 / plugin-v0.3.1。
 
 发布前已关闭：
 
@@ -185,10 +208,10 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
 4. gateway 四平台 assets、sha256 与 `tests/env/pins.env`；SDK/npm/PyPI 发布；
 5. 无未决 release blocker，除 PI 真机安装与 M3 s10-s12 的 post-release 本地补充取证
    （owner 已授权发布并在签字中登记；见 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)）；
-   L2 Q10 split 已完成。s10/s11/s12 取证发现并已在 main 修复但**尚未发布补丁**的产品缺陷
-   （TS/Python `send_mail` security_level、PullRegistry verifier、多地址附件身份、gateway
-   trusted SMTP 证据传播），已发布 M3.8 资产不含这些修复；补丁版本与重新登记见
+   L2 Q10 split 已完成。s10/s11/s12 取证发现的产品缺陷已在 M3.8.1 补丁发布
+   （Python 0.6.1 / npm 0.8.1 / plugin 0.3.1 / gateway v1.2.1），L3 patch 16/16；见
    [签字记录 addendum](aimail-m3-signoff.md) §6。
 
-当前状态：**M3.0a 与 M3.8 已签字，M3.8 已发布；L3 16/16 cells PASS；M3 仓库 tag 已创建。**
+当前状态：**M3.0a 与 M3.8 已签字，M3.8 已发布；M3.8.1 补丁已发布，补丁 L3 16/16 cells PASS；
+M3 仓库 tag 与 v1.2.1 / pysdk-v0.6.1 / plugin-v0.3.1 已创建。**
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
