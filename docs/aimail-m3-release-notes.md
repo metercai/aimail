@@ -185,7 +185,10 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
 4. gateway 四平台 assets、sha256 与 `tests/env/pins.env`；SDK/npm/PyPI 发布；
 5. 无未决 release blocker，除 PI 真机安装与 M3 s10-s12 的 post-release 本地补充取证
    （owner 已授权发布并在签字中登记；见 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)）；
-   L2 Q10 split 已完成。
+   L2 Q10 split 已完成。s10/s11/s12 取证发现并已在 main 修复但**尚未发布补丁**的产品缺陷
+   （TS/Python `send_mail` security_level、PullRegistry verifier、多地址附件身份、gateway
+   trusted SMTP 证据传播），已发布 M3.8 资产不含这些修复；补丁版本与重新登记见
+   [签字记录 addendum](aimail-m3-signoff.md) §6。
 
 当前状态：**M3.0a 与 M3.8 已签字，M3.8 已发布；L3 16/16 cells PASS；M3 仓库 tag 已创建。**
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。

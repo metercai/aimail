@@ -54,7 +54,8 @@ gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f
 3. M3 新增 s10/s11/s12 已在 post-release 本地 pre-release gateway `b0bc32b` 上取证通过
    （final5 PASS=211 RED=0 GAP=0 N/A=3；openclaw S11/S12 单跑 PASS=24；dsh s12 模式矩阵
    9/9，证据 `tests/evidence/l2/m3-20261216-s10-s12/`），不是已发布 gateway 资产验证；
-   openclaw `/hooks/agent` 单 turn 准入导致 M3 final 拆分取证。
+   openclaw `/hooks/agent` 单 turn 准入导致 M3 final 拆分取证。取证暴露的产品修复只在 main，
+   尚未发补丁版本（见 [签字记录 addendum](aimail-m3-signoff.md) §6）。
 4. L3 是 owner 认可的 M3 矩阵（2026-12-16 扩为 4 平台 × 4 宿主 = 16 cells），覆盖 dsh/pi/hermes/openclaw。
 5. 管理面 API-key HMAC 作为独立管理认证保留（owner 2026-12-15 确认）；agent 侧 DID-only。
 6. 最终 M3 tags（aimail `M3`、aimail-gateway `M3`）与 owner M3.0a/M3.8 签字已完成（2026-12-16）。

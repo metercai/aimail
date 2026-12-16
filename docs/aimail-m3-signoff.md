@@ -1,6 +1,8 @@
 # AIMail M3 签字记录（M3.0a / M3.8）
 
 状态：**M3.0a 与 M3.8 已由 owner 于 2026-12-16 签字；L3 4×4 矩阵 16/16 cells PASS；M3 最终 tag 已创建。**
+2026-12-16 追加：owner 要求的 L2 s10/s11/s12 已补齐并取证；取证发现的产品缺陷已在 main 修复，
+**尚未发布补丁版本**（见 §6）。
 依据：[M3 执行计划 v8](aimail-m3-execution-plan.md)、[规范验证门](aimail-m3-sdk-spec-validation.md)、
 [M3 决策登记](aimail-m3-decision-register.md)、[L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
 
@@ -76,3 +78,32 @@ chain-sdk 0.2.0 后 `v0.2.0`；4. gateway 固定 chain-sdk 0.2.0 / aimail-protoc
 
 已完成：owner/架构最终签字 → M3 仓库 tag（aimail `M3` 指向本签字提交，aimail-gateway `M3` 指向
 v1.2.0 提交）。
+
+
+## 6. Post-signoff addendum — s10/s11/s12 remediation (2026-12-16)
+
+Owner 在 M3.8 签字后要求补齐此前未实现的 L2 `s10/s11/s12`，并确认 SDK/agent/用户侧 HMAC
+已完全退役、仅保留独立管理面认证。三个 case 已实现并运行；证据：
+`tests/evidence/l2/m3-20261216-s10-s12/`。
+
+- 五宿主 final：`PASS=211 RED=0 GAP=0 N/A=3`；openclaw S11/S12 单跑 `PASS=24 RED=0 GAP=0`；
+  dsh s12 外部签名 SMTP 模式矩阵 9/9 PASS（transparent/verified/trusted × off/signal/strict）。
+- s10：sealed restricted + 一个附件；宿主 inbound/ack、SDK 自检内签、解封、附件哈希均验证。
+- s11：全新地址使用 DID-only；`X-Aimail-Did`/`X-Aimail-Signature` 存在，无 agent HMAC；
+  gateway `hmac_policy=reject-agent`，新地址无 agent API key。
+- s12：SMTP 入口 side 的 gateway `DID-Auth-Results` 与 SDK verdict 对照；trusted/off 为
+  `integrity=pass; integrity-source=gateway`，strict 真实 SMTP 550。
+
+取证暴露并在 main 修复的产品缺陷（这些修复**不在**已发布 M3.8 资产中）：
+
+| 缺陷 | 修复提交 |
+|---|---|
+| TypeScript/Python `send_mail` 未向调用方暴露逐封 `security_level` | aimail `ff7f8de6`（测试 `f5b9c422`） |
+| `PullRegistry` 未安装 `DeliveryVerifier`，宿主入站未做内签/DID 自检 | aimail `4ca32c40` |
+| 多地址 group 用 representative identity 拉附件/组 payload；deerflow s10 403 | aimail `761690bd` |
+| gateway trusted 模式的 SMTP 证据结果未保存/转发，被降级为 delegated | aimail-gateway `b0bc32b` |
+
+当前状态：M3.8 已发布资产仍为 Python 0.6.0 / npm 0.8.0 / plugin 0.3.0 / gateway v1.2.0，
+M3 tags 仍指向原签字提交；上述修复只在 main。**需要新的补丁版本（Python 0.6.1 / npm 0.8.1 /
+plugin 0.3.1 / gateway v1.2.1）并重新登记发布证据后，用户才能获得这些修复。** 本 addendum
+不回溯修改原 M3.0a/M3.8 签字栏。
