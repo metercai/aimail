@@ -1374,10 +1374,14 @@ struct PullRegistry {
 impl PullRegistry {
     #[new]
     fn new() -> Self {
+        let mut registry = aimail_transport::pull_registry::PullRegistry::new();
+        registry.set_verifier_factory(|config| {
+            std::sync::Arc::new(
+                aimail_engine::delivery::HttpDidVerifier::from_service_config(config),
+            )
+        });
         Self {
-            inner: std::sync::Arc::new(std::sync::Mutex::new(
-                aimail_transport::pull_registry::PullRegistry::new(),
-            )),
+            inner: std::sync::Arc::new(std::sync::Mutex::new(registry)),
         }
     }
 

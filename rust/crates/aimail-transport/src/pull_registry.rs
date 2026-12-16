@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{json, Value};
 
-use crate::service::{config_from_json, HttpLink, PullService};
+use crate::service::{config_from_json, DeliveryVerifier, HttpLink, PullService, ServiceConfig};
 
 /// One live group: the service, plus an id that says whether it was ever recreated.
 struct Group {
@@ -39,7 +39,14 @@ struct Group {
 pub struct PullRegistry {
     groups: HashMap<String, Group>,
     next_generation: u64,
+    /// The binding installs the host's inbound trust hook (M3.4b). The registry lives in this
+    /// transport crate so it cannot depend on aimail-engine directly; the factory keeps that
+    /// dependency in the binding, where the concrete `HttpDidVerifier` lives.
+    verifier_factory: Option<VerifierFactory>,
 }
+
+type VerifierFactory =
+    std::sync::Arc<dyn Fn(&ServiceConfig) -> std::sync::Arc<dyn DeliveryVerifier> + Send + Sync>;
 
 impl Default for PullRegistry {
     fn default() -> Self {
@@ -54,7 +61,18 @@ impl PullRegistry {
         Self {
             groups: HashMap::new(),
             next_generation: 1,
+            verifier_factory: None,
         }
+    }
+
+    /// Install the factory for the inbound DeliveryVerifier every newly-created group receives.
+    /// Bindings call this once at construction; without it the registry preserves the old
+    /// no-verifier behavior (plain delivery, no sealed open, no DID selfcheck).
+    pub fn set_verifier_factory<F>(&mut self, factory: F)
+    where
+        F: Fn(&ServiceConfig) -> std::sync::Arc<dyn DeliveryVerifier> + Send + Sync + 'static,
+    {
+        self.verifier_factory = Some(std::sync::Arc::new(factory));
     }
 
     /// Reconcile the live set against `groups_json`.
@@ -93,7 +111,11 @@ impl PullRegistry {
             let generation = self.next_generation;
             self.next_generation = self.next_generation.saturating_add(1);
             let link = HttpLink::new(config.clone());
-            fresh.push((key.clone(), PullService::new(config, link), generation));
+            let mut service = PullService::new(config.clone(), link);
+            if let Some(factory) = self.verifier_factory.as_ref() {
+                service.set_verifier(factory(&config));
+            }
+            fresh.push((key.clone(), service, generation));
         }
 
         // Groups no longer desired stop at their next safe point and are forgotten. A stopped

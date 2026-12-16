@@ -1239,9 +1239,13 @@ impl Default for PullRegistry {
 impl PullRegistry {
     #[napi(constructor)]
     pub fn new() -> Self {
-        Self {
-            inner: aimail_transport::pull_registry::PullRegistry::new(),
-        }
+        let mut inner = aimail_transport::pull_registry::PullRegistry::new();
+        inner.set_verifier_factory(|config| {
+            std::sync::Arc::new(
+                aimail_engine::delivery::HttpDidVerifier::from_service_config(config),
+            )
+        });
+        Self { inner }
     }
     /// Reconcile the live groups against the desired set.
     ///
