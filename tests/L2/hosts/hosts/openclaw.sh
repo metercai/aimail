@@ -504,7 +504,10 @@ m3_openclaw_host_stages() {
   M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
   local _before _now _i
   _before="$(cat "$out/hook_ok_before" 2>/dev/null || echo 0)"
-  for _i in $(seq 1 240); do
+  # Under M3 the config raises agents.defaults.maxConcurrent (the real /hooks/agent lane), so the
+  # S3/S10 agent turns no longer block S12 admission. Keep a short grace window for the S3 turn to
+  # settle; do not burn the old 8-minute probe here.
+  for _i in $(seq 1 30); do
     _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
     [ "${_now:-0}" -gt "${_before:-0}" ] 2>/dev/null && break
     sleep 2
