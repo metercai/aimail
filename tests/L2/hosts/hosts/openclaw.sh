@@ -415,6 +415,12 @@ PY
   # whitelist block was evaluated and every later mail was rejected 550 "Sender not whitelisted".
   for i in $(seq 1 450); do [ -f "$out/ready" ] && break; sleep 2; done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
+    if [ "${M3:-0}" = "1" ] && ! case " ${STAGES:-} " in *" s3 "*) true ;; *) false ;; esac; then
+      # M3-only run without the S3 stage: do not inject the S3 probe. Its hook agent turn
+      # monopolises the host's /hooks/agent admission slot and made S10/S12 race a 503. The S3
+      # probe evidence is covered by the separate clean S3 run.
+      : > "$out/inject_done"
+    else
     # The container's warmup is complete at ready; remember how many successful agent runs are in
     # the host log so the M3 hook can wait for the S3 probe's agent run to finish before opening
     # the direct s10 send. Without this the s10 dispatch hit
@@ -448,6 +454,7 @@ PY
     _ack_base="$(ledger_count "$out/audit.log" ack)"
     l2_wait_ack "$out" 180 "$_ack_base" || true
     : > "$out/inject_done"   # release the container's pull client (see the handshake above)
+    fi
   fi
 
   # The handover MUST obey the same gate as the whitelist above: with LIFECYCLE=1 (second boot) the
@@ -500,15 +507,18 @@ m3_openclaw_host_stages() {
   case " $stages " in *" s11 "*) _wanted_s11=1 ;; esac
   case " $stages " in *" s12 "*) _wanted_s12=1 ;; esac
   _before="$(cat "$out/hook_ok_before" 2>/dev/null || echo 0)"
-  # /hooks/agent admits one agent run at a time in this image. S3's agent turn starts after the
-  # probe is acked and can still be running when M3's direct sends arrive; the second send then
-  # gets 503 "hook agent run did not start before admission timeout". The S3 turn here is short
-  # (measured ~80s), so give it up to 180s to release admission before the first direct send.
-  for _i in $(seq 1 90); do
-    _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
-    [ "${_now:-0}" -gt "${_before:-0}" ] 2>/dev/null && break
-    sleep 2
-  done
+  # /hooks/agent admits one agent run at a time in this image. When the S3 stage is in the run its
+  # agent turn starts after the probe is acked and can still be running when M3's direct sends
+  # arrive; give it up to 180s to release admission before the first direct send.
+  case " ${STAGES:-} " in
+  *" s3 "*)
+    for _i in $(seq 1 90); do
+      _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
+      [ "${_now:-0}" -gt "${_before:-0}" ] 2>/dev/null && break
+      sleep 2
+    done
+    ;;
+  esac
   dist="$(docker exec "l2oc-$$" bash -lc 'dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")"' 2>/dev/null)"
   if [ -z "$dist" ] || [ "$dist" = "." ]; then
     echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
