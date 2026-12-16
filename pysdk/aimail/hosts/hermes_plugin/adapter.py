@@ -127,8 +127,7 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
                     result = _tools.send_mail(to=str(_kwargs.get("to") or ""),
                                               subject=str(_kwargs.get("subject") or ""),
                                               body=content or "",
-                                              message_id=parent_mid or None,
-                                              security_level=str(_kwargs.get("security_level") or "plain"))
+                                              message_id=parent_mid or None, security_level=str(_kwargs.get("security_level") or "plain"))
                 ok = bool(isinstance(result, dict) and result.get("success", True))
                 detail = str((result or {}).get("error", "")) if isinstance(result, dict) else ""
             except Exception as e:  # noqa: BLE001 — a send failure must be reported, not raised

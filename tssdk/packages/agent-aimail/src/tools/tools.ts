@@ -268,8 +268,7 @@ export interface SendMailArgs {
   body: string
   cc?: string | string[]
   attachments?: string[]
-  message_id?: string
-  security_level?: 'plain' | 'restricted' | 'confidential' | 'secret'
+  message_id?: string; security_level?: 'plain' | 'restricted' | 'confidential' | 'secret'
 }
 
 export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolResult> {
@@ -308,8 +307,7 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
       cfg?.save_raw_snapshots !== false,
       new Date().toISOString(),
       Math.floor(Date.now() / 1000),
-      30_000,
-      args.security_level ?? 'plain',
+      30_000, args.security_level ?? 'plain',
     ),
   ) as ToolResult
 
