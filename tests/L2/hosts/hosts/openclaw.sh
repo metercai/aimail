@@ -62,13 +62,6 @@ prov = provs.setdefault("custom-api-xiaomimimo-com", {
     "models": [{"id": "mimo-v2.6-flash"}]})
 prov["apiKey"] = os.environ["LLM_API_KEY"]
 c.setdefault("agents", {}).setdefault("defaults", {})["model"] = "custom-api-xiaomimimo-com/mimo-v2.6-flash"
-# The L2 M3 stages deliver three independent mails (S3 probe, S10 sealed, S12 signed) through the
-# same /hooks/agent lane. The default main-lane concurrency is 1, so the second/third direct mail
-# gets "503 hook agent run did not start before admission timeout" while an earlier agent turn is
-# still running. Let the real host run those sessions in parallel during M3; every delivery still
-# goes through the real /hooks/agent admission and ack path.
-if os.environ.get("M3") == "1":
-    c["agents"]["defaults"]["maxConcurrent"] = 4
 c.setdefault("plugins", {}).update({"enabled": True, "allow": ["agent-aimail"]})
 c["plugins"].setdefault("entries", {})["agent-aimail"] = {"enabled": True}
 # The image default starts a managed memory-core dreaming cron job; its agent turn competes
@@ -502,12 +495,16 @@ m3_openclaw_host_stages() {
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
-  local _before _now _i
+  local _before _now _i _wanted_s10=0 _wanted_s11=0 _wanted_s12=0
+  case " $stages " in *" s10 "*) _wanted_s10=1 ;; esac
+  case " $stages " in *" s11 "*) _wanted_s11=1 ;; esac
+  case " $stages " in *" s12 "*) _wanted_s12=1 ;; esac
   _before="$(cat "$out/hook_ok_before" 2>/dev/null || echo 0)"
-  # Under M3 the config raises agents.defaults.maxConcurrent (the real /hooks/agent lane), so the
-  # S3/S10 agent turns no longer block S12 admission. Keep a short grace window for the S3 turn to
-  # settle; do not burn the old 8-minute probe here.
-  for _i in $(seq 1 30); do
+  # /hooks/agent admits one agent run at a time in this image. S3's agent turn starts after the
+  # probe is acked and can still be running when M3's direct sends arrive; the second send then
+  # gets 503 "hook agent run did not start before admission timeout". The S3 turn here is short
+  # (measured ~80s), so give it up to 180s to release admission before the first direct send.
+  for _i in $(seq 1 90); do
     _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
     [ "${_now:-0}" -gt "${_before:-0}" ] 2>/dev/null && break
     sleep 2
@@ -516,7 +513,18 @@ m3_openclaw_host_stages() {
   if [ -z "$dist" ] || [ "$dist" = "." ]; then
     echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
   else
-    m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "$stages" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+    # The S10 agent turn also holds the admission slot. Run S10 first, let its turn release, then
+    # run S11 (no mail) and S12. This is host sequencing, not a product verdict change.
+    if [ "$_wanted_s10" = "1" ]; then
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+    fi
+    if [ "$_wanted_s11" = "1" ]; then
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+    fi
+    if [ "$_wanted_s12" = "1" ]; then
+      [ "$_wanted_s10" = "1" ] && sleep 180
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+    fi
   fi
   : > "$out/m3_stages_done"
   return 0
