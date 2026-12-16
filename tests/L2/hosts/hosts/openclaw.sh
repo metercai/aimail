@@ -62,6 +62,13 @@ prov = provs.setdefault("custom-api-xiaomimimo-com", {
     "models": [{"id": "mimo-v2.6-flash"}]})
 prov["apiKey"] = os.environ["LLM_API_KEY"]
 c.setdefault("agents", {}).setdefault("defaults", {})["model"] = "custom-api-xiaomimimo-com/mimo-v2.6-flash"
+# The L2 M3 stages deliver three independent mails (S3 probe, S10 sealed, S12 signed) through the
+# same /hooks/agent lane. The default main-lane concurrency is 1, so the second/third direct mail
+# gets "503 hook agent run did not start before admission timeout" while an earlier agent turn is
+# still running. Let the real host run those sessions in parallel during M3; every delivery still
+# goes through the real /hooks/agent admission and ack path.
+if os.environ.get("M3") == "1":
+    c["agents"]["defaults"]["maxConcurrent"] = 4
 c.setdefault("plugins", {}).update({"enabled": True, "allow": ["agent-aimail"]})
 c["plugins"].setdefault("entries", {})["agent-aimail"] = {"enabled": True}
 # The image default starts a managed memory-core dreaming cron job; its agent turn competes
