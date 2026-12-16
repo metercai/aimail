@@ -717,6 +717,16 @@ def stage_s12_external(args, email, health):
         return evidence
     qhost = urllib.parse.quote(host_row["id"], safe="")
     qdomain = urllib.parse.quote(domain_row["id"], safe="")
+
+    def restore_domain():
+        sid = urllib.parse.quote(str(domain_row.get("system_id", "")), safe="")
+        st, resp = gw_admin_call(
+            args.gateway,
+            "POST",
+            "/api/v1/admin/systems/%s/domains" % sid,
+            {"id": domain_row["id"], "domain": domain},
+        )
+        evidence["restore_domain"] = {"status": st, "body": resp}
     # Make the host address and its bare domain non-internal for the SDK send: the outbound copy
     # then goes to the external SMTP sink with its real To header and signed body, instead of an
     # internal API copy.
@@ -748,6 +758,7 @@ def stage_s12_external(args, email, health):
         evidence["reactivate_host"] = {"status": st2, "body": resp2}
     evidence["send"] = {"ok": send.get("ok"), "result": (send.get("json") or {}).get("result") or {}, "stderr": send.get("stderr")}
     if not mid or not raw:
+        restore_domain()
         evidence["error"] = "no signed outbound MIME captured for SMTP injection"
         evidence["probe"] = None
         return evidence
@@ -771,6 +782,7 @@ def stage_s12_external(args, email, health):
     evidence["smtp_injection"] = smtp
     evidence["ack_baseline"] = baseline
     evidence["message_id"] = normalize_mid(mid)
+    restore_domain()
     if smtp.get("code") == 250:
         evidence["probe"] = probe_mail(
             args.home, email, mid, subject, body, baseline, args.host_roots, scan_host=False
