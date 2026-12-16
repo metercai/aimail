@@ -794,7 +794,7 @@ def stage_s12_external(args, email, health):
 
 def stage_s12(args):
     email = args.email
-    health = gateway_health(args.gateway)
+    health = gateway_health(args.gateway) or {}
     if os.environ.get("M3_S12_EXTERNAL", "0") == "1" and os.environ.get("M3_GW_ADMIN"):
         evidence = stage_s12_external(args, email, health)
     else:
@@ -839,6 +839,7 @@ def stage_s12_internal(args, email, health):
     evidence["probe"] = probe_mail(
         args.home, email, mid, subject, body, baseline, args.host_roots, scan_host=False
     )
+    return evidence
 
 
 
