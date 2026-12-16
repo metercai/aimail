@@ -20,12 +20,11 @@ name: l3-matrix
 #
 # Matrix = 4 platforms x 1 JOB (regression content identical, see run-l3.sh):
 #   platforms: linux-amd64 / linux-arm64 (native ARM) / macos-arm64 / windows-amd64
-#   agent cells: dsh and pi — the live self-bootstrap set (4 platforms x 2 hosts).
+#   agent cells: dsh, pi, hermes, openclaw — owner-added 2026-12-16 (4 platforms x 4 hosts).
 #     Owner ruling 2026-11-23: L3 = the published SDK, installed by the agent itself,
 #     closed-loop. Retired cells:
 #       dsh-aimail   the CLI entry (`aimail install`) is no longer shipped
-#       hermes       explicit-only journey; not the default L3 matrix
-#       openclaw     explicit-only journey; L2 scope on this machine's OS+CPU
+#       deerflow     no execution ability (owner: N/A)
 #     run-l3.sh still accepts the explicit-only journeys, so a matrix edit cannot silently
 #     re-enable a retired path.
 #   Inside a job every agent runs in PARALLEL against ONE gateway (run-l3-matrix.sh): per-agent
@@ -58,7 +57,7 @@ on:
         required: false
         default: ""
       agents:
-        description: "该平台要跑的宿主（空格分隔；留空 = 默认：dsh pi；可显式指定 openclaw hermes）"
+        description: "该平台要跑的宿主（空格分隔；留空 = 默认：dsh pi hermes openclaw）"
         required: false
         default: ""
 
@@ -90,11 +89,11 @@ jobs:
           # ONE job per OS: the runner boots ONE gateway and runs every host under test in parallel
           # (run-l3-matrix.sh). Booting a gateway (and re-downloading its pinned binary) per host was
           # a minute of identical work per cell.
-          # agents 可被 workflow_dispatch 的 inputs.agents 覆盖（默认两个宿主并发）
-          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'dsh pi' }}" }
-          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'dsh pi' }}" }
-          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'dsh pi' }}" }
-          - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'dsh pi' }}" }
+          # agents 可被 workflow_dispatch 的 inputs.agents 覆盖（默认四个宿主并发）
+          - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
+          - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
+          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
+          - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
 
     timeout-minutes: 150
     env:
@@ -232,7 +231,7 @@ jobs:
           fi
           echo "openclaw container ready"
 
-      # Eight agents (4 platforms x 2 hosts) hit one LLM endpoint at the same second when the
+      # Sixteen agents (4 platforms x 4 hosts) hit one LLM endpoint at the same second when the
       # matrix is dispatched whole; the turns then slow down and openclaw's long turn overflows
       # (measured: 622s / 270 messages when concurrent, PASS when alone). Platforms start
       # offset by index so the provider sees a ramp, not a thundering herd — the hosts inside a

@@ -16,36 +16,41 @@ welcome → identity card + signature.
 Not in scope: unit behaviour, contracts, install ergonomics on a dev machine, any artifact
 built from the working tree.
 
-## 2. Matrix — 4 platforms × 2 agents = 8 cells
+## 2. Matrix — 4 platforms × 4 agents = 16 cells
+
+Owner added Hermes and openclaw to the matrix on 2026-12-16 (the earlier 4×dsh/pi cell set
+remains the baseline; the 8 new cells are recorded in `tests/evidence/l3/m3-20261216/`).
 
 | platform | runner | agents |
 |---|---|---|
-| linux-amd64 | `ubuntu-latest` | dsh, pi |
-| linux-arm64 | `ubuntu-24.04-arm` | dsh, pi |
-| macos-arm64 | `macos-latest` | dsh, pi |
-| windows-amd64 | `windows-latest` | dsh, pi |
+| linux-amd64 | `ubuntu-latest` | dsh, pi, hermes, openclaw |
+| linux-arm64 | `ubuntu-24.04-arm` | dsh, pi, hermes, openclaw |
+| macos-arm64 | `macos-latest` | dsh, pi, hermes, openclaw |
+| windows-amd64 | `windows-latest` | dsh, pi, hermes, openclaw |
 
 Workflow: `.github/workflows/l3-matrix.yml` (matrix `include` above; `workflow_dispatch` input
 `cell=<platform>/<agent>` filters inside the job — a job-level `if` breaks dispatch, 422).
 
-Executable: `tests/L3/run-l3.sh` per cell, which hands the journey to `tests/L3/dsh-v2.sh` or `tests/L3/journey-pi.sh`.
-Local wrapper: `tests/L3/run-v2.sh [--cell platform/agent]`.
+Executable: `tests/L3/run-l3.sh` per cell, which hands the journey to `tests/L3/dsh-v2.sh` or
+`tests/L3/journey-<host>.sh` (`pi`, `hermes`, `openclaw`).
+Local wrapper: `tests/L3/run-v2.sh [--cell platform/agent]`; its default matrix is the four hosts
+across all four platforms.
 
-## 3. Why dsh and pi
+## 3. Hosts in the live matrix
 
-Owner ruling 2026-11-23. The retired cells and the reason each was retired:
+Owner ruling 2026-11-23 established the self-bootstrap L3 cells; owner added `hermes` and
+`openclaw` on 2026-12-16. The retired cells and the reason each was retired:
 
 | retired cell | reason |
 |---|---|
 | `dsh-aimail` (CLI entry) | the CLI install path (`aimail install`) is no longer shipped; the host plugin mechanism is the only install path |
-| `hermes` | reached through its own gateway session; it is an L2 host (`tests/L2/hosts/v2`), not an L3 cell |
 | `deerflow` | the host has no execution ability (owner: N/A) |
-| `openclaw` | L2 scope — covered on this machine's OS+CPU, not an L3 cross-platform cell |
 
-The live L3 matrix is every platform × `dsh` and `pi` — the two hosts that bootstrap the
-published SDK on their own. Other known journeys are explicit-only and are not part of the
-default matrix; unknown `L3_AGENT` values are refused (`rc=1`), and `run-v2.sh` refuses a
-non-L3 cell with `rc=2`. Editing the workflow matrix alone cannot re-enable a retired cell.
+The live L3 matrix is every platform × `dsh`, `pi`, `hermes`, `openclaw`. Hermes installs the
+published Python wheel; openclaw uses its published npm package (or the L2 container base when
+present) and its hooks surface. Unknown `L3_AGENT` values are refused (`rc=1`), and `run-v2.sh`
+refuses a non-L3 cell with `rc=2`. Editing the workflow matrix alone cannot re-enable a retired
+cell.
 
 ## 4. Commands
 

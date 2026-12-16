@@ -9,10 +9,8 @@
 #        identity card + signature).
 #   A host is accepted when its journey exists (tests/L3/journey-<host>.sh): dsh, pi,
 #   openclaw, hermes, deerflow. The default matrix below is the CI set — every platform ×
-#   dsh and pi, the hosts that bootstrap the published SDK on their own. openclaw is an L2
-#   host on this machine's platform, hermes is reached through its own gateway session, and
-#   deerflow has no execution ability (owner: N/A); ask for those cells by name instead of
-#   expecting them in the default run.
+#   dsh, pi, hermes and openclaw (owner-added 2026-12-16). Deerflow has no execution
+#   ability (owner: N/A); ask for that cell by name instead of expecting it in the default run.
 #
 #   run-v2.sh [--cell platform/agent]
 #
@@ -63,10 +61,12 @@ if [ -n "$CELL" ]; then
     *) echo "unknown agent $a"; exit 2 ;;
   esac
 else
-  # The L3 matrix = every platform × the hosts that can self-bootstrap the published
-  # SDK (dsh, pi). CI (.github/workflows/l3-matrix.yml) runs exactly this set.
+  # The L3 matrix = every platform × the owner-approved hosts (dsh, pi, hermes, openclaw).
+  # CI (.github/workflows/l3-matrix.yml) runs exactly this set.
   for p in $PLATFORMS; do run_cell "$p" dsh; done
   for p in $PLATFORMS; do run_cell "$p" pi; done
+  for p in $PLATFORMS; do run_cell "$p" hermes; done
+  for p in $PLATFORMS; do run_cell "$p" openclaw; done
 fi
 
 echo

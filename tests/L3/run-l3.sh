@@ -16,7 +16,7 @@
 # Activation flow: the dsh cell runs the full V2 activation-code journey (external
 # applicant verifies email → applies an address code → the host agent binds over
 # its web API) — dsh-v2.sh; pi uses the same activation-code journey through journey-pi.sh.
-# The live L3 matrix is the 4 platforms × dsh/pi; hermes/openclaw are explicit-only journeys.
+# The live L3 matrix is the 4 platforms × dsh/pi/hermes/openclaw (owner-added 2026-12-16).
 # Test targets: all from published channels (GitHub Release / npm), never from the working tree.
 #
 # Environment (injected by workflow):

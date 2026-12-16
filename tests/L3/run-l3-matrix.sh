@@ -34,7 +34,7 @@ PLATFORM="${L3_PLATFORM:-$(case "$(uname -s)/$(uname -m)" in
   MINGW*|MSYS*|CYGWIN*) echo windows-amd64 ;;
   *) echo linux-amd64 ;;
 esac)}"
-AGENTS="${L3_AGENTS:-dsh pi}"
+AGENTS="${L3_AGENTS:-dsh pi hermes openclaw}"
 GW_HTTP_PORT="${GW_HTTP_PORT:-18123}"; GW_SMTP_PORT="${GW_SMTP_PORT:-12526}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -113,7 +113,7 @@ for a in $AGENTS; do
     export L3_SESSION_DIR="$SESSION"
     export L3_LOG_ARCHIVE="${L3_LOG_ARCHIVE:-$_h/l3-logs}/$a"
     # Hosts still run concurrently inside the one gateway, but their START is staggered: the
-    # matrix's 8 agents (4 platforms x 2 hosts) hitting the provider in the same second produced
+    # matrix's 16 agents (4 platforms x 4 hosts) hitting the provider in the same second produced
     # socket drops and ~892s turns, while the same pair passed when it had the endpoint to itself
     # (measured). A slow ramp keeps the real-user concurrency without the thundering herd.
     case "$_idx" in 0) _delay=0 ;; *) _delay=$((_idx * 60)) ;; esac
