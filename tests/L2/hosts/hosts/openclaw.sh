@@ -415,6 +415,12 @@ PY
   # whitelist block was evaluated and every later mail was rejected 550 "Sender not whitelisted".
   for i in $(seq 1 450); do [ -f "$out/ready" ] && break; sleep 2; done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
+    # The container's warmup is complete at ready; remember how many successful agent runs are in
+    # the host log so the M3 hook can wait for the S3 probe's agent run to finish before opening
+    # the direct s10 send. Without this the s10 dispatch hit
+    # "hook agent run did not start before admission timeout" (503) while the S3 turn was busy.
+    docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' \
+      > "$out/hook_ok_before" 2>/dev/null || echo 0 > "$out/hook_ok_before"
     # One sender is not enough: the s6/s7/s8 drivers send as s6-a@/s6-b@/s6-reply@/
     # s7-a@/s7-reply@/s8-a@/s8-reply@. A single --sender left every driver mail bouncing
     # with 550 "Sender not whitelisted" (measured 2026-11-27), and repeating the flags in
@@ -489,6 +495,13 @@ m3_openclaw_host_stages() {
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
+  local _before _now _i
+  _before="$(cat "$out/hook_ok_before" 2>/dev/null || echo 0)"
+  for _i in $(seq 1 240); do
+    _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed.*status=ok" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
+    [ "${_now:-0}" -gt "${_before:-0}" ] 2>/dev/null && break
+    sleep 2
+  done
   dist="$(docker exec "l2oc-$$" bash -lc 'dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")"' 2>/dev/null)"
   if [ -z "$dist" ] || [ "$dist" = "." ]; then
     echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
