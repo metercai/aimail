@@ -415,7 +415,7 @@ PY
   # whitelist block was evaluated and every later mail was rejected 550 "Sender not whitelisted".
   for i in $(seq 1 450); do [ -f "$out/ready" ] && break; sleep 2; done
   if [ -f "$out/ready" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
-    if [ "${M3:-0}" = "1" ] && ! case " ${STAGES:-} " in *" s3 "*) true ;; *) false ;; esac; then
+    if [ "$M3FLAG" = "1" ] && ! case " ${STAGES:-} " in *" s3 "*) true ;; *) false ;; esac; then
       # M3-only run without the S3 stage: do not inject the S3 probe. Its hook agent turn
       # monopolises the host's /hooks/agent admission slot and made S10/S12 race a 503. The S3
       # probe evidence is covered by the separate clean S3 run.
