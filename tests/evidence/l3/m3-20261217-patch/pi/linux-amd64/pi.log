@@ -1,0 +1,98 @@
+  · pnpm not visible — installing it here (npm i -g pnpm@)
+  · pnpm shim: /tmp/l3-session-iSSFl9/agent-pi/home/.local/bin/pnpm (npx pnpm@)
+════ L3: linux-amd64 / pi  (LLM=mimo-v2.6-flash @ https://api.xiaomimimo.com/v1)
+── [1/6] agent env: pi
+  [32m✓[0m pi env ready (npm-installed host + models.json; single source)
+  [32m✓[0m host version matches the pin (pi 1.6.1)
+  verifying agent runs + LLM endpoint reachable…
+llm-config verify[pi]: ok (https://api.xiaomimimo.com/v1 / mimo-v2.6-flash)
+llm-config verify[pi]: 1 PASS, 0 FAIL
+  [32m✓[0m agent env ready: pi
+── [2/6] published gateway (basic edition, linux-amd64)
+  [32m✓[0m gateway: shared session (http://127.0.0.1:18123 system_id=system-e4c4) — not booting a second one
+── [3/6] published CLI (README scenario 4: env + online bootstrap)
+── [4/6] pi V2 journey (activation code → agent self-install → bind → welcome loop)
+
+  [checkpoints] host=pi  (C0–C13)
+  [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证 — no harness read; install attribution from the bootstrap trace
+/home/runner/work/aimail/aimail/aimail/tests/L3/journey-pi.sh: line 180: warn: command not found
+════ pi V2 journey: activation code → agent self-install → bind → welcome loop (journey-pi [0]-[7])
+  [0/7] fixture: SMTP sink + gateway [relay] + LLM preflight + domain offer
+    shared gateway: session-owned (no restart, relay already wired)
+  [32m✓[0m gateway [relay]→sink up; LLM endpoint answering
+  [32m✓[0m fixture ready
+  [1/7] applicant verifies email + applies an address (D1: everything from the mail)
+  verify/send: 200
+  mailbox: verification code received (121584)
+  verify/check: 200
+  apply-address: l3agent-4d7cb0@l3.local
+  activation prompt captured from mail body (code len 34)
+  [32m✓[0m applicant: email verified + address applied (l3agent-4d7cb0@l3.local) + prompt from mail body
+  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过） — address l3agent-4d7cb0@l3.local; activation prompt captured
+    [evidence] pi home probe: HOME=/tmp/l3-session-iSSFl9/agent-pi/home USERPROFILE=<unset> os.homedir=/tmp/l3-session-iSSFl9/agent-pi/home
+    [evidence]   /tmp/l3-session-iSSFl9/agent-pi/home/agent: 
+    [evidence]   /nonexistent/agent: 
+  [2/7] turn 1 — clean pi environment (no plugin) receives the activation prompt
+  [32m✓[0m C0   环境干净：无插件/无绑定/宿主可运行/LLM 可答 — clean env: no agent-aimail, no binding, host runs
+  [32m✓[0m turn 1 prompt injected (the activation mail body, verbatim)
+  [32m✓[0m C2   激活 prompt 原文注入且 agent 真实跑了一轮 — activation prompt delivered verbatim to the agent
+  [3/7] the agent installs the plugin itself (the activation mail told it to)
+  published SDK under test: agent-aimail@0.8.1
+/home/runner/work/aimail/aimail/aimail/tests/L3/journey-pi.sh: line 156: printf: write error: Broken pipe
+/home/runner/work/aimail/aimail/aimail/tests/L3/journey-pi.sh: line 161: printf: write error: Broken pipe
+tr: write error: Broken pipe
+/home/runner/work/aimail/aimail/aimail/tests/L3/journey-pi.sh: line 161: printf: write error: Broken pipe
+    [evidence] PKG=/tmp/l3-session-iSSFl9/agent-pi/home/.pi/agent/npm/node_modules/agent-aimail/package.json
+    [evidence]   ls: -rw-r--r-- 1 runner runner 4856 Dec 16 17:31 /tmp/l3-session-iSSFl9/agent-pi/home/.pi/agent/npm/node_modules/agent-aimail/package.json 
+    [evidence]   bytes: 4856
+    [evidence]   head: {   "name": "agent-aimail",   "description": "AIMail agent mail SDK \u2014 single package for OpenClaw / dsh (DeepSeek Harness) / Pi hosts. Host detection at st
+  [32m✓[0m agent bootstrapped the plugin itself: agent-aimail@0.8.1 (= npm latest) at /tmp/l3-session-iSSFl9/agent-pi/home/.pi/agent/npm/node_modules/agent-aimail/package.json (fixture ran no install)
+  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap — installer ran (trace: status=ok host=pi kind=node version=0.8.1 tool=/tmp/l3-session-iSSFl9/agent-pi/npm-global/lib/node_modules/agent-aimail at=2026-12-16T17:31:45Z)
+  [32m✓[0m C4   宿主探测：脚本自写 host=<预期> — host=pi kind/version=0.8.1
+  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest — /tmp/l3-session-iSSFl9/agent-pi/home/.pi/agent/npm/node_modules/agent-aimail/package.json (version 0.8.1)
+  [4/7] install applies on the next pi process (no daemon to restart)
+  [32m✓[0m C7   重启语义：夹具重启后工具可见 — pi loads the plugin on the next process (no daemon to restart)
+  [32m✓[0m C6   注册/加载：宿主注册表列出插件且工具已注册 — pi exposed the tools in the bind turn (per-process registration)
+  [5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address
+binding complete: l3agent-4d7cb0@l3.local did_mail=did:key:z6MkrHhSH1jWdwPcuF4eRRVoGLdm4uFcWCnecG99aoT2E65i did_api=did:key:z6MkfqjBTmDjfo3UdU9yDmVk6guU7ZQmuo6wEzuLbakHrcDb anchors=0x0000000000000000000000000000000000000000000000000000000000000005,0x0000000000000000000000000000000000000000000000000000000000000006
+  [32m✓[0m binding landed: /tmp/l3-session-iSSFl9/agent-pi/home/.aimail/systems/system-e4c4/l3agent-4d7cb0_l3.local/agentmail.json (agent_system_id, gateway_url, no webhook_url)
+  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — /tmp/l3-session-iSSFl9/agent-pi/home/.aimail/systems/system-e4c4/l3agent-4d7cb0_l3.local/agentmail.json
+  [6/7] welcome closed loop — agent calibrates, applicant (default manager) approves
+  welcome not queued yet — user nudge: run the identity calibration (SKILL §3)
+  [32m✓[0m welcome queued (ledger row 58315716-3e80-4c02-87e9-655b79482164) — the agent calibrated
+  [32m✓[0m C10  welcome 入站进入 agent 会话 — delivered (1)
+  [32m✓[0m C11  校准：role prompt 注入并由 send_mail 回复 — role_calibrator ran; welcome queued for the agent
+  [32m✓[0m approval processed (manager_persona_approved; persona='L3 pi V2 regression persona')
+  [32m✓[0m persona-applied notice delivered via pending row (6; llmMs: 0 → 0)
+  [32m✓[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知 — persona-approved notice delivered to the agent (pending row)
+  [7/7] query-mail signature assertion (whoami readback)
+  agent address : l3agent-4d7cb0@l3.local
+  did_mail      : did:key:z6MkrHhSH1jWdwPcuF4eRRVoGLdm4uFcWCnecG99aoT2E65i
+  did_api       : did:key:z6MkfqjBTmDjfo3UdU9yDmVk6guU7ZQmuo6wEzuLbakHrcDb
+  query mail sent (HTTP 201)
+  agent_persona    : L3 pi V2 regression persona
+  agent_signature  : -- L3 pi V2
+  ✓ identity card (persona) + email signature in effect
+  [32m✓[0m query-mail signature assertion passed
+
+  [32m✓[0m ════ pi V2 JOURNEY PASS — activation code → host agent bind → welcome loop closed (llm evidence: turn log)
+
+  ── checkpoints summary (pi) ──
+  [32m✓[0m C0   环境干净：无插件/无绑定/宿主可运行/LLM 可答
+  [32m✓[0m C1   申请地址并拿到有效激活 prompt（preflight 通过）
+  [32m✓[0m C2   激活 prompt 原文注入且 agent 真实跑了一轮
+  [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap
+  [32m✓[0m C4   宿主探测：脚本自写 host=<预期>
+  [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest
+  [32m✓[0m C6   注册/加载：宿主注册表列出插件且工具已注册
+  [32m✓[0m C7   重启语义：夹具重启后工具可见
+  [32m✓[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在
+  [32m✓[0m C9   拉取通道：streams >= 1
+  [32m✓[0m C10  welcome 入站进入 agent 会话
+  [32m✓[0m C11  校准：role prompt 注入并由 send_mail 回复
+  [32m✓[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知
+  [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证
+  ── pi: 0 failed, 0 missing, 14/14 recorded ──
+
+  [32m✓[0m ════ L3 PASS: linux-amd64 / pi — V2 activation code → agent self-install → bind → welcome loop closed
+  [archive] state archived to /home/runner/work/aimail/aimail/l3-logs/pi/state-archive

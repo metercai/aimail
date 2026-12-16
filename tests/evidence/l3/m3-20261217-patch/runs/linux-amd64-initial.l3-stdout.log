@@ -1,0 +1,72 @@
+════ L3 matrix: linux-amd64 · agents=[dsh pi hermes openclaw] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-iSSFl9
+   sink: 127.0.0.1:12528 → /tmp/l3-session-iSSFl9/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (linux-amd64)
+  gateway pinned by pins.env: v1.2.1 (d7324ddf1825…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.1/aimail-gateway-linux-amd64 (latest release v1.2.1)
+  gateway pinned ok: v1.2.1 sha256=d7324ddf1825…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-e4c4)
+    system key : 3f61610e… (agent-side, install -k)
+    admin  key : eac5ae83… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh pi hermes openclaw (concurrent)
+[hb] host pi starts in 60s (staggered)
+[hb] host hermes starts in 120s (staggered)
+[hb] host openclaw starts in 180s (staggered)
+[hb] 17:30:41Z alive: 3289 3290 3292 3294 dsh=262B
+[hb] 17:31:11Z alive: 3289 3290 3292 3294 dsh=1945B pi=0B
+[hb] 17:31:41Z alive: 3289 3290 3292 3294 dsh=2250B pi=2541B
+[hb] 17:32:11Z alive: 3289 3290 3292 3294 dsh=6652B pi=2541B hermes=0B
+[hb] 17:32:41Z alive: 3289 3290 3292 3294 dsh=6652B pi=2541B hermes=271B
+[hb] 17:33:11Z alive: 3289 3290 3292 3294 dsh=6652B pi=4854B hermes=271B openclaw=0B
+[hb] 17:33:41Z alive: 3289 3290 3292 3294 dsh=6652B pi=4854B hermes=271B openclaw=277B
+[hb] 17:34:11Z alive: 3289 3290 3292 3294 dsh=6652B pi=4854B hermes=1326B openclaw=2280B
+[hb] 17:34:41Z alive: 3289 3290 3292 3294 dsh=6652B pi=4854B hermes=2237B openclaw=2280B
+[hb] 17:35:11Z alive: 3289 3290 3292 3294 dsh=6986B pi=4854B hermes=2237B openclaw=4608B
+[hb] 17:35:41Z alive: 3289 3290 3292 3294 dsh=6986B pi=4854B hermes=2237B openclaw=4608B
+[hb] 17:36:11Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=2237B openclaw=4608B
+[hb] 17:36:41Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=2237B openclaw=4608B
+[hb] 17:37:11Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=7190B openclaw=6551B
+[hb] 17:37:41Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=7190B openclaw=6551B
+[hb] 17:38:11Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=7190B openclaw=6551B
+[hb] 17:38:41Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=7981B openclaw=6596B
+[hb] 17:39:11Z alive: 3289 3290 3292 3294 dsh=7068B pi=4854B hermes=8063B openclaw=6596B
+[hb] 17:39:42Z alive: 3289 3290 3294 dsh=7068B pi=4854B hermes=11022B openclaw=6596B
+[hb] 17:40:12Z alive: 3289 3290 3294 dsh=7068B pi=4854B hermes=11022B openclaw=6596B
+[hb] 17:40:42Z alive: 3289 3290 3294 dsh=7068B pi=4854B hermes=11022B openclaw=6596B
+[hb] 17:41:12Z alive: 3289 3290 3294 dsh=7068B pi=4854B hermes=11022B openclaw=6596B
+[hb] 17:41:42Z alive: 3289 3290 3294 dsh=7068B pi=4854B hermes=11022B openclaw=6596B
+[hb] 17:42:12Z alive: 3290 dsh=9711B pi=4854B hermes=11022B openclaw=8225B
+[hb] 17:42:42Z alive: 3290 dsh=9711B pi=4854B hermes=11022B openclaw=8225B
+[hb] 17:43:12Z alive: 3290 dsh=9711B pi=5637B hermes=11022B openclaw=8225B
+[hb] 17:43:42Z alive: 3290 dsh=9711B pi=5637B hermes=11022B openclaw=8225B
+[hb] 17:44:12Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+[hb] 17:44:42Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+[hb] 17:45:12Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+[hb] 17:45:42Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+[hb] 17:46:12Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+[hb] 17:46:42Z alive: 3290 dsh=9711B pi=5719B hermes=11022B openclaw=8225B
+PASS dsh
+PASS pi
+PASS hermes
+FAIL openclaw (rc=1, log: /tmp/l3-session-iSSFl9/openclaw.log)
+
+──── tail openclaw
+      [32m✓[0m C3   云端被请求：gateway 记录 agent_setup_bootstrap
+      [32m✓[0m C4   宿主探测：脚本自写 host=<预期>
+      [32m✓[0m C5   安装落盘：包在盘上且版本 == registry latest
+      [32m✓[0m C6   注册/加载：宿主注册表列出插件且工具已注册
+      [31m✗[0m C7   重启语义：夹具重启后工具可见 — MISSING (未实现或未记录)
+      [31m✗[0m C8   绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在 — MISSING (未实现或未记录)
+      [31m✗[0m C9   拉取通道：streams >= 1 — MISSING (未实现或未记录)
+      [31m✗[0m C10  welcome 入站进入 agent 会话 — MISSING (未实现或未记录)
+      [31m✗[0m C11  校准：role prompt 注入并由 send_mail 回复 — MISSING (未实现或未记录)
+      [31m✗[0m C12  批准：安全员批准、身份卡+签名生效、agent 收到通知 — MISSING (未实现或未记录)
+      [32m✓[0m C13  完整性：未读夹具仓库、安装归属可证
+    [31m✗ openclaw V2 journey failed (rc=1)
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh pi hermes] FAIL=[openclaw]  session=/tmp/l3-session-iSSFl9
+VERDICT: FAIL

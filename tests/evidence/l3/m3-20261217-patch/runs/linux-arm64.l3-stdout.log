@@ -1,0 +1,94 @@
+════ L3 matrix: linux-arm64 · agents=[dsh pi hermes openclaw] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-xS1C3M
+   sink: 127.0.0.1:12528 → /tmp/l3-session-xS1C3M/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (linux-arm64)
+  gateway pinned by pins.env: v1.2.1 (a12c5b4443e2…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.1/aimail-gateway-linux-arm64 (latest release v1.2.1)
+  gateway pinned ok: v1.2.1 sha256=a12c5b4443e2…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-242b)
+    system key : 9d650078… (agent-side, install -k)
+    admin  key : 823004b8… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh pi hermes openclaw (concurrent)
+[hb] host pi starts in 60s (staggered)
+[hb] host hermes starts in 120s (staggered)
+[hb] host openclaw starts in 180s (staggered)
+[hb] 17:36:57Z alive: 8496 8497 8499 8501 dsh=262B
+[hb] 17:37:27Z alive: 8496 8497 8499 8501 dsh=1945B pi=0B
+[hb] 17:37:57Z alive: 8496 8497 8499 8501 dsh=4155B pi=2541B
+[hb] 17:38:27Z alive: 8496 8497 8499 8501 dsh=6651B pi=2541B hermes=62B
+[hb] 17:38:58Z alive: 8496 8497 8499 8501 dsh=6651B pi=2541B hermes=271B
+[hb] 17:39:28Z alive: 8496 8497 8499 8501 dsh=6651B pi=4719B hermes=271B openclaw=62B
+[hb] 17:39:58Z alive: 8496 8497 8499 8501 dsh=6651B pi=4719B hermes=271B openclaw=277B
+[hb] 17:40:29Z alive: 8496 8497 8499 8501 dsh=6651B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:40:59Z alive: 8496 8497 8499 8501 dsh=6651B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:41:29Z alive: 8496 8497 8499 8501 dsh=6985B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:41:59Z alive: 8496 8497 8499 8501 dsh=6985B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:42:29Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:42:59Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:43:30Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=2280B
+[hb] 17:44:00Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=4332B
+[hb] 17:44:30Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=4608B
+[hb] 17:45:00Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=4608B
+[hb] 17:45:31Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=4608B
+[hb] 17:46:01Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=4608B
+[hb] 17:46:31Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:47:02Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:47:32Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:48:02Z alive: 8496 8497 8499 8501 dsh=7067B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:48:32Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:49:02Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:49:33Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:50:03Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:50:33Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2237B openclaw=6551B
+[hb] 17:51:04Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=2566B openclaw=6551B
+[hb] 17:51:34Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:52:04Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:52:34Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:53:05Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:53:35Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:54:06Z alive: 8497 8499 8501 dsh=9710B pi=4719B hermes=6598B openclaw=6551B
+[hb] 17:54:36Z alive: 8497 8499 dsh=9710B pi=4719B hermes=6598B openclaw=10408B
+[hb] 17:55:06Z alive: 8497 8499 dsh=9710B pi=5502B hermes=6598B openclaw=10408B
+[hb] 17:55:37Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:56:07Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:56:37Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:57:07Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:57:37Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:58:07Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:58:38Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:59:08Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 17:59:39Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:00:09Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:00:39Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:01:09Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:01:40Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:02:10Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:02:41Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:03:11Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:03:41Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:04:11Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:04:42Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:05:12Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:05:43Z alive: 8497 8499 dsh=9710B pi=5584B hermes=6598B openclaw=10408B
+[hb] 18:06:13Z alive: 8497 8499 dsh=9710B pi=5584B hermes=7521B openclaw=10408B
+[hb] 18:06:44Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:07:14Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:07:44Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:08:14Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:08:44Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:09:14Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:09:44Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:10:15Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+[hb] 18:10:45Z alive: 8497 dsh=9710B pi=5584B hermes=10375B openclaw=10408B
+PASS dsh
+PASS pi
+PASS hermes
+PASS openclaw
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh pi hermes openclaw] FAIL=[]  session=/tmp/l3-session-xS1C3M
+VERDICT: PASS

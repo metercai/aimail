@@ -1,0 +1,160 @@
+════ L3 matrix: linux-amd64 · agents=[openclaw] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-27Jh2E
+   sink: 127.0.0.1:12528 → /tmp/l3-session-27Jh2E/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (linux-amd64)
+  gateway pinned by pins.env: v1.2.1 (d7324ddf1825…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.1/aimail-gateway-linux-amd64 (latest release v1.2.1)
+  gateway pinned ok: v1.2.1 sha256=d7324ddf1825…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-a251)
+    system key : 51665d4e… (agent-side, install -k)
+    admin  key : aa30d129… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: openclaw (concurrent)
+[hb] 19:42:53Z alive: 3379 openclaw=277B
+[hb] 19:43:23Z alive: 3379 openclaw=2280B
+[hb] 19:43:53Z alive: 3379 openclaw=2280B
+[hb] 19:44:23Z alive: 3379 openclaw=2280B
+[hb] 19:44:53Z alive: 3379 openclaw=2280B
+[hb] 19:45:23Z alive: 3379 openclaw=2280B
+[hb] 19:45:53Z alive: 3379 openclaw=2280B
+[hb] 19:46:23Z alive: 3379 openclaw=2280B
+[hb] 19:46:53Z alive: 3379 openclaw=2280B
+[hb] 19:47:23Z alive: 3379 openclaw=2280B
+[hb] 19:47:53Z alive: 3379 openclaw=2280B
+[hb] 19:48:23Z alive: 3379 openclaw=2280B
+[hb] 19:48:54Z alive: 3379 openclaw=2280B
+[hb] 19:49:24Z alive: 3379 openclaw=2280B
+[hb] 19:49:54Z alive: 3379 openclaw=2280B
+[hb] 19:50:24Z alive: 3379 openclaw=2280B
+[hb] 19:50:54Z alive: 3379 openclaw=2280B
+[hb] 19:51:24Z alive: 3379 openclaw=2280B
+[hb] 19:51:54Z alive: 3379 openclaw=2280B
+[hb] 19:52:24Z alive: 3379 openclaw=2280B
+[hb] 19:52:54Z alive: 3379 openclaw=2280B
+[hb] 19:53:24Z alive: 3379 openclaw=2280B
+[hb] 19:53:54Z alive: 3379 openclaw=2280B
+[hb] 19:54:24Z alive: 3379 openclaw=2280B
+[hb] 19:54:54Z alive: 3379 openclaw=2280B
+[hb] 19:55:24Z alive: 3379 openclaw=2280B
+[hb] 19:55:54Z alive: 3379 openclaw=2280B
+[hb] 19:56:24Z alive: 3379 openclaw=2280B
+[hb] 19:56:54Z alive: 3379 openclaw=2280B
+[hb] 19:57:24Z alive: 3379 openclaw=2280B
+[hb] 19:57:54Z alive: 3379 openclaw=2280B
+[hb] 19:58:24Z alive: 3379 openclaw=2280B
+[hb] 19:58:54Z alive: 3379 openclaw=2280B
+[hb] 19:59:24Z alive: 3379 openclaw=2280B
+[hb] 19:59:54Z alive: 3379 openclaw=2280B
+[hb] 20:00:24Z alive: 3379 openclaw=2280B
+[hb] 20:00:54Z alive: 3379 openclaw=2280B
+[hb] 20:01:24Z alive: 3379 openclaw=2280B
+[hb] 20:01:54Z alive: 3379 openclaw=2280B
+[hb] 20:02:24Z alive: 3379 openclaw=2280B
+[hb] 20:02:54Z alive: 3379 openclaw=2280B
+[hb] 20:03:24Z alive: 3379 openclaw=2280B
+[hb] 20:03:54Z alive: 3379 openclaw=2280B
+[hb] 20:04:24Z alive: 3379 openclaw=2280B
+[hb] 20:04:54Z alive: 3379 openclaw=2280B
+[hb] 20:05:24Z alive: 3379 openclaw=2280B
+[hb] 20:05:54Z alive: 3379 openclaw=2280B
+[hb] 20:06:24Z alive: 3379 openclaw=2280B
+[hb] 20:06:54Z alive: 3379 openclaw=2280B
+[hb] 20:07:24Z alive: 3379 openclaw=2280B
+[hb] 20:07:54Z alive: 3379 openclaw=2280B
+[hb] 20:08:24Z alive: 3379 openclaw=2280B
+[hb] 20:08:54Z alive: 3379 openclaw=2280B
+[hb] 20:09:24Z alive: 3379 openclaw=2280B
+[hb] 20:09:54Z alive: 3379 openclaw=2280B
+[hb] 20:10:24Z alive: 3379 openclaw=2280B
+[hb] 20:10:54Z alive: 3379 openclaw=2280B
+[hb] 20:11:24Z alive: 3379 openclaw=2280B
+[hb] 20:11:54Z alive: 3379 openclaw=2280B
+[hb] 20:12:24Z alive: 3379 openclaw=2280B
+[hb] 20:12:54Z alive: 3379 openclaw=2280B
+[hb] 20:13:24Z alive: 3379 openclaw=2340B
+[hb] 20:13:54Z alive: 3379 openclaw=2340B
+[hb] 20:14:24Z alive: 3379 openclaw=2340B
+[hb] 20:14:54Z alive: 3379 openclaw=2340B
+[hb] 20:15:24Z alive: 3379 openclaw=2340B
+[hb] 20:15:54Z alive: 3379 openclaw=2340B
+[hb] 20:16:24Z alive: 3379 openclaw=2340B
+[hb] 20:16:54Z alive: 3379 openclaw=2340B
+[hb] 20:17:24Z alive: 3379 openclaw=2340B
+[hb] 20:17:54Z alive: 3379 openclaw=2340B
+[hb] 20:18:24Z alive: 3379 openclaw=2340B
+[hb] 20:18:54Z alive: 3379 openclaw=2340B
+[hb] 20:19:24Z alive: 3379 openclaw=2340B
+[hb] 20:19:54Z alive: 3379 openclaw=2340B
+[hb] 20:20:24Z alive: 3379 openclaw=4431B
+[hb] 20:20:54Z alive: 3379 openclaw=4774B
+[hb] 20:21:24Z alive: 3379 openclaw=4774B
+[hb] 20:21:54Z alive: 3379 openclaw=4774B
+[hb] 20:22:24Z alive: 3379 openclaw=4774B
+[hb] 20:22:54Z alive: 3379 openclaw=6717B
+[hb] 20:23:24Z alive: 3379 openclaw=6717B
+[hb] 20:23:54Z alive: 3379 openclaw=6717B
+[hb] 20:24:24Z alive: 3379 openclaw=6717B
+[hb] 20:24:54Z alive: 3379 openclaw=6717B
+[hb] 20:25:24Z alive: 3379 openclaw=6717B
+[hb] 20:25:54Z alive: 3379 openclaw=6717B
+[hb] 20:26:24Z alive: 3379 openclaw=6717B
+[hb] 20:26:54Z alive: 3379 openclaw=6717B
+[hb] 20:27:24Z alive: 3379 openclaw=6717B
+[hb] 20:27:54Z alive: 3379 openclaw=6717B
+[hb] 20:28:24Z alive: 3379 openclaw=6717B
+[hb] 20:28:54Z alive: 3379 openclaw=6717B
+[hb] 20:29:24Z alive: 3379 openclaw=6717B
+[hb] 20:29:54Z alive: 3379 openclaw=6717B
+[hb] 20:30:24Z alive: 3379 openclaw=6717B
+[hb] 20:30:54Z alive: 3379 openclaw=6717B
+[hb] 20:31:24Z alive: 3379 openclaw=6717B
+[hb] 20:31:54Z alive: 3379 openclaw=6717B
+[hb] 20:32:24Z alive: 3379 openclaw=6717B
+[hb] 20:32:54Z alive: 3379 openclaw=6717B
+[hb] 20:33:24Z alive: 3379 openclaw=6717B
+[hb] 20:33:54Z alive: 3379 openclaw=6717B
+[hb] 20:34:24Z alive: 3379 openclaw=6717B
+[hb] 20:34:55Z alive: 3379 openclaw=6717B
+[hb] 20:35:25Z alive: 3379 openclaw=6717B
+[hb] 20:35:55Z alive: 3379 openclaw=6717B
+[hb] 20:36:25Z alive: 3379 openclaw=6717B
+[hb] 20:36:55Z alive: 3379 openclaw=6717B
+[hb] 20:37:25Z alive: 3379 openclaw=6717B
+[hb] 20:37:55Z alive: 3379 openclaw=6717B
+[hb] 20:38:25Z alive: 3379 openclaw=6717B
+[hb] 20:38:55Z alive: 3379 openclaw=6717B
+[hb] 20:39:25Z alive: 3379 openclaw=6717B
+[hb] 20:39:55Z alive: 3379 openclaw=6717B
+[hb] 20:40:25Z alive: 3379 openclaw=6717B
+[hb] 20:40:55Z alive: 3379 openclaw=6717B
+[hb] 20:41:25Z alive: 3379 openclaw=6717B
+[hb] 20:41:55Z alive: 3379 openclaw=6717B
+[hb] 20:42:25Z alive: 3379 openclaw=6717B
+[hb] 20:42:55Z alive: 3379 openclaw=6717B
+[hb] 20:43:25Z alive: 3379 openclaw=6717B
+[hb] 20:43:55Z alive: 3379 openclaw=6717B
+[hb] 20:44:25Z alive: 3379 openclaw=6717B
+[hb] 20:44:55Z alive: 3379 openclaw=6717B
+[hb] 20:45:25Z alive: 3379 openclaw=6717B
+[hb] 20:45:55Z alive: 3379 openclaw=6717B
+[hb] 20:46:25Z alive: 3379 openclaw=6717B
+[hb] 20:46:55Z alive: 3379 openclaw=6717B
+[hb] 20:47:25Z alive: 3379 openclaw=6717B
+[hb] 20:47:55Z alive: 3379 openclaw=6717B
+[hb] 20:48:25Z alive: 3379 openclaw=6717B
+[hb] 20:48:55Z alive: 3379 openclaw=6717B
+[hb] 20:49:25Z alive: 3379 openclaw=6717B
+[hb] 20:49:55Z alive: 3379 openclaw=6717B
+[hb] 20:50:25Z alive: 3379 openclaw=6717B
+[hb] 20:50:55Z alive: 3379 openclaw=6717B
+[hb] 20:51:25Z alive: 3379 openclaw=6717B
+[hb] 20:51:55Z alive: 3379 openclaw=6717B
+[hb] 20:52:25Z alive: 3379 openclaw=6717B
+PASS openclaw
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[openclaw] FAIL=[]  session=/tmp/l3-session-27Jh2E
+VERDICT: PASS

@@ -1,0 +1,67 @@
+════ L3 matrix: macos-arm64 · agents=[dsh pi hermes openclaw] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-MKfKRF
+   sink: 127.0.0.1:12528 → /tmp/l3-session-MKfKRF/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (macos-arm64)
+  gateway pinned by pins.env: v1.2.1 (d4116acb99f2…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.1/aimail-gateway-macos-arm64 (latest release v1.2.1)
+  gateway pinned ok: v1.2.1 sha256=d4116acb99f2…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-72ec)
+    system key : 8f1a0708… (agent-side, install -k)
+    admin  key : 06062864… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: dsh pi hermes openclaw (concurrent)
+[hb] host hermes starts in 120s (staggered)
+[hb] host pi starts in 60s (staggered)
+[hb] host openclaw starts in 180s (staggered)
+[hb] 19:15:08Z alive: 2193 2194 2196 2197 dsh=262B
+[hb] 19:15:39Z alive: 2193 2194 2196 2197 dsh=262B pi=0B
+[hb] 19:16:09Z alive: 2193 2194 2196 2197 dsh=2250B pi=2542B
+[hb] 19:16:39Z alive: 2193 2194 2196 2197 dsh=6582B pi=2542B hermes=62B
+[hb] 19:17:09Z alive: 2193 2194 2196 2197 dsh=6582B pi=2542B hermes=271B
+[hb] 19:17:39Z alive: 2193 2194 2196 2197 dsh=6582B pi=4798B hermes=271B openclaw=62B
+[hb] 19:18:09Z alive: 2193 2194 2196 2197 dsh=6582B pi=4798B hermes=271B openclaw=277B
+[hb] 19:18:39Z alive: 2193 2194 2196 2197 dsh=6582B pi=4798B hermes=271B openclaw=2280B
+[hb] 19:19:09Z alive: 2193 2194 2196 2197 dsh=6582B pi=4798B hermes=271B openclaw=2280B
+[hb] 19:19:39Z alive: 2193 2194 2196 2197 dsh=6582B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:20:10Z alive: 2193 2194 2196 2197 dsh=6916B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:20:40Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:21:10Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:21:40Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:22:10Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=2280B
+[hb] 19:22:40Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=4610B
+[hb] 19:23:10Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=4610B
+[hb] 19:23:40Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=4610B
+[hb] 19:24:10Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=4610B
+[hb] 19:24:41Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:25:11Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:25:41Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:26:11Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:26:41Z alive: 2193 2194 2196 2197 dsh=6998B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:27:11Z alive: 2193 2194 2196 2197 dsh=7300B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:27:41Z alive: 2193 2194 2196 2197 dsh=7300B pi=4798B hermes=2237B openclaw=6412B
+[hb] 19:28:12Z alive: 2194 2196 2197 dsh=9659B pi=5581B hermes=2237B openclaw=6412B
+[hb] 19:28:42Z alive: 2194 2196 2197 dsh=9659B pi=5581B hermes=2237B openclaw=6412B
+[hb] 19:29:12Z alive: 2194 2196 2197 dsh=9659B pi=5663B hermes=2237B openclaw=6412B
+[hb] 19:29:42Z alive: 2194 2196 2197 dsh=9659B pi=5663B hermes=2237B openclaw=6412B
+[hb] 19:30:12Z alive: 2194 2196 2197 dsh=9659B pi=5663B hermes=2237B openclaw=6412B
+[hb] 19:30:42Z alive: 2194 2196 2197 dsh=9659B pi=5965B hermes=2237B openclaw=6412B
+[hb] 19:31:12Z alive: 2194 2196 2197 dsh=9659B pi=5965B hermes=2237B openclaw=7872B
+[hb] 19:31:43Z alive: 2194 2196 2197 dsh=9659B pi=5965B hermes=2237B openclaw=7872B
+[hb] 19:32:13Z alive: 2196 dsh=9659B pi=8258B hermes=2237B openclaw=10270B
+[hb] 19:32:43Z alive: 2196 dsh=9659B pi=8258B hermes=7231B openclaw=10270B
+[hb] 19:33:13Z alive: 2196 dsh=9659B pi=8258B hermes=7231B openclaw=10270B
+[hb] 19:33:43Z alive: 2196 dsh=9659B pi=8258B hermes=8022B openclaw=10270B
+[hb] 19:34:13Z alive: 2196 dsh=9659B pi=8258B hermes=8565B openclaw=10270B
+[hb] 19:34:43Z alive: 2196 dsh=9659B pi=8258B hermes=8565B openclaw=10270B
+[hb] 19:35:14Z alive: 2196 dsh=9659B pi=8258B hermes=8565B openclaw=10270B
+PASS dsh
+PASS pi
+PASS hermes
+PASS openclaw
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[dsh pi hermes openclaw] FAIL=[]  session=/tmp/l3-session-MKfKRF
+VERDICT: PASS
