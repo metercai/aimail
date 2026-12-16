@@ -151,6 +151,13 @@ describe('sendMail through the kernel', () => {
     expect(res.email_id).toBe('api-returned-id')
   })
 
+  it('forwards security_level and fails closed before /send without a recipient KeyEncryption key', async () => {
+    const res = await sendMail(ctx, { to: 'a@x', subject: 'sealed', body: 'secret', security_level: 'restricted' })
+    expect(res.success).toBe(false)
+    expect(String(res.code)).toBe('kem_no_key')
+    expect(calls.some(c => c.path.includes('/api/v1/send'))).toBe(false)
+  })
+
   it('sends to comma-joined and cc as a JSON array, with the host header', async () => {
     await sendMail(ctx, { to: ['a@x', 'b@x'], cc: ['c@x'], subject: 'hi', body: 'yo' })
     const sent = calls.find(c => c.path.includes('/api/v1/send'))!.body

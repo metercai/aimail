@@ -128,6 +128,7 @@ def tool_send_mail(args: dict) -> dict:
             cc=args.get("cc"),
             attachments=args.get("attachments"),
             message_id=args.get("message_id"),
+            security_level=args.get("security_level", "plain"),
         )
     return _safe(fn)
 

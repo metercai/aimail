@@ -219,6 +219,7 @@ export interface KernelNative {
     now: string,
     nowUnix: number,
     timeoutMs: number,
+    securityLevel?: string,
   ): Promise<string>
   /**
    * `manage_contacts`: the whitelist tool, answered as JSON.

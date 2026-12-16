@@ -269,6 +269,7 @@ export interface SendMailArgs {
   cc?: string | string[]
   attachments?: string[]
   message_id?: string
+  security_level?: 'plain' | 'restricted' | 'confidential' | 'secret'
 }
 
 export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolResult> {
@@ -308,6 +309,7 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
       new Date().toISOString(),
       Math.floor(Date.now() / 1000),
       30_000,
+      args.security_level ?? 'plain',
     ),
   ) as ToolResult
 
