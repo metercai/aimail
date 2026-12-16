@@ -10,7 +10,8 @@
         "body": { "type": "string", "description": "Markdown body." },
         "cc": { "type": "string", "description": "CC address(es): a comma-separated string or an array." },
         "attachments": { "type": "array", "items": { "type": "string" }, "description": "Local file paths to attach" },
-        "message_id": { "type": "string", "description": "Original message_id to reply to (threads the reply) or to forward." }
+        "message_id": { "type": "string", "description": "Original message_id to reply to (threads the reply) or to forward." },
+        "security_level": { "type": "string", "enum": ["plain", "restricted", "confidential", "secret"], "default": "plain", "description": "Per-message privacy level. plain sends the normal payload; restricted and above seal body and attachments for the recipient's KeyEncryption key." }
       },
       "required": ["to", "subject", "body"]
     }
