@@ -97,10 +97,13 @@ else:
     # and dispatched the delivery. Record the store visibility as an observation, not a red.
     print("NOTE\thost session store did not expose the plaintext body yet (lazy transcript); the SDK's accept covers the opened signed body and the host acked it")
 
-if p.get("temp_attachment_decrypted"):
-    print("OK\tthe decrypted attachment bytes exist (hash matches the sent attachment)")
+if p.get("attachment_decrypted"):
+    if p.get("temp_attachment_decrypted"):
+        print("OK\tthe decrypted attachment bytes exist (hash matches the sent attachment)")
+    else:
+        print("OK\tthe decrypted attachment canary reached the host's own store")
 else:
-    print("FAIL\tthe attachment was not decrypted/opened at the host (no plaintext temp file with the sent hash)")
+    print("FAIL\tthe attachment was not decrypted/opened at the host (no plaintext temp file with the sent hash, and no attachment canary in the host store)")
 PY
 while IFS=$'\t' read -r st msg; do
   case "$st" in

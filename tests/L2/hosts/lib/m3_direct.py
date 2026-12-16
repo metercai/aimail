@@ -54,6 +54,11 @@ def main():
         if not found:
             raise RuntimeError("no binding for %s under %s" % (args.get("email"), home))
         cfg, _path = found
+        # The host loaders stamp the binding's on-disk path as `_config_path`; send_mail derives the
+        # binding directory (and therefore the DID signing key) from it. Without this the kernel
+        # correctly refuses with "no local DID identity" even though the binding exists.
+        cfg = dict(cfg)
+        cfg.setdefault("_config_path", _path)
         _base.set_config_resolver(lambda: cfg)
         result = _tools.send_mail(
             to=args.get("to"),

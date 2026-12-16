@@ -242,10 +242,10 @@ def temp_files_with_sha(sha):
             continue
         for dirpath, _dirnames, filenames in os.walk(root):
             for name in filenames:
-                if not name.startswith("aimail-sealed-"):
-                    continue
                 path = os.path.join(dirpath, name)
                 try:
+                    if os.path.getsize(path) > 40 * 1024 * 1024:
+                        continue
                     with open(path, "rb") as handle:
                         digest = hashlib.sha256(handle.read()).hexdigest()
                 except OSError:
@@ -256,7 +256,7 @@ def temp_files_with_sha(sha):
 
 
 def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
-               attachment_sha=None, timeout=180):
+               attachment_sha=None, attachment_canary=None, timeout=180):
     found = find_binding(home, email)
     leaf = os.path.dirname(found[1]) if found else None
     wait_for(lambda: ack_count(home) > ack_baseline, timeout)
@@ -283,6 +283,18 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
     body = str((doc or {}).get("body") or "")
     did = (doc or {}).get("did") if isinstance((doc or {}).get("did"), dict) else {}
     enc = did.get("enc") if isinstance(did.get("enc"), dict) else {}
+    sealed_meta = {}
+    if enc:
+        try:
+            envelope = json.loads(body)
+            sealed_meta = {
+                "level": envelope.get("level"),
+                "slots": envelope.get("slots") or [],
+            }
+        except Exception:
+            sealed_meta = {"parse": "failed"}
+    binding_doc = found[0] if found else {}
+    primary_keys = read_json_if(os.path.join(leaf, "did", "keys", "primary.json")) if leaf else None
     host_hits = scan_roots_for(host_roots, body_canary) if body_canary else []
     if body_canary and not host_hits:
         # The host writes its session transcript asynchronously (and dsh compresses/flushes it on
@@ -291,6 +303,9 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         waited = wait_for(lambda: scan_roots_for(host_roots, body_canary), 20, 2.0)
         host_hits = waited or []
     temp_hits = temp_files_with_sha(attachment_sha) if attachment_sha else []
+    attachment_host_hits = (
+        scan_roots_for(host_roots, attachment_canary) if attachment_canary else []
+    )
     snapshot_attachments = (doc or {}).get("attachments")
     return {
         "inbound_snapshot": bool(doc),
@@ -301,6 +316,11 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         "snapshot_body_is_canary": bool(body_canary and body_canary in body),
         "snapshot_body_is_sealed": bool(enc),
         "snapshot_did_enc": enc,
+        "snapshot_sealed": sealed_meta,
+        "snapshot_from": (doc or {}).get("from"),
+        "binding_key_encryption_ref": binding_doc.get("key_encryption_ref"),
+        "binding_key_encryption_keys": binding_doc.get("key_encryption_keys"),
+        "primary_keys": primary_keys,
         "snapshot_gateway_results": did.get("results"),
         "snapshot_attachments": snapshot_attachments if isinstance(snapshot_attachments, list) else [],
         "sdk_gateway_status": status,
@@ -313,6 +333,8 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         "host_body_canary_found": bool(host_hits),
         "temp_attachment_sha_hits": temp_hits,
         "temp_attachment_decrypted": bool(temp_hits),
+        "host_attachment_canary_hits": attachment_host_hits,
+        "attachment_decrypted": bool(temp_hits or attachment_host_hits),
         "ack_count": ack_count(home),
         "inbound_count_for_subject": inbound_count(home, subject),
         "ledger_events": [
@@ -413,7 +435,7 @@ def stage_s10(args):
         return evidence
     evidence["probe"] = probe_mail(
         args.home, email, mid, subject, body_canary, baseline, args.host_roots,
-        attachment_sha=attachment_sha,
+        attachment_sha=attachment_sha, attachment_canary=attachment_canary,
     )
     evidence["message_id"] = normalize_mid(mid)
     return evidence
