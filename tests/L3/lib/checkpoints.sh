@@ -134,7 +134,13 @@ l3cp_find_trace() {
 l3cp_from_trace() {  # <trace-file> <expected-host>
   local trace="$1" want="$2" line="" got="" ver="" tool=""
   if [ ! -f "$trace" ]; then l3cp_fail C4 "no bootstrap trace at $trace (the installer never ran)"; return 1; fi
-  line="$(tail -1 "$trace")"
+  # An L3 matrix runs several hosts concurrently on one Windows user home; they append to the
+  # same bootstrap.log (host=hermes and host=openclaw lines observed in the openclaw cell).
+  # Judge the line for the expected host, not whichever host finished the install last.
+  if [ -n "$want" ]; then
+    line="$(grep -E "host=${want}([[:space:]]|$)" "$trace" 2>/dev/null | tail -1)"
+  fi
+  [ -n "$line" ] || line="$(tail -1 "$trace")"
   case "$line" in
     *status=ok*)   : ;;
     *status=fail*) l3cp_fail C4 "bootstrap reported failure: $line"; return 1 ;;
