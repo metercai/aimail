@@ -175,7 +175,7 @@ pub trait AttachmentSource: Send + Sync {
     ///
     /// `&self` on purpose: the chain fetches several attachments at once, so the source is shared across
     /// worker threads. An implementation that needs state keeps it behind its own lock.
-    fn fetch(&self, id: &str) -> Result<Vec<u8>, String>;
+    fn fetch(&self, identity: &str, id: &str) -> Result<Vec<u8>, String>;
 }
 
 /// The real source: one signed `GET /api/v1/attachments/{id}` through the kernel's client.
@@ -192,16 +192,25 @@ impl HttpAttachments {
 }
 
 impl AttachmentSource for HttpAttachments {
-    fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
+    fn fetch(&self, identity: &str, id: &str) -> Result<Vec<u8>, String> {
         let path = format!("/api/v1/attachments/{id}");
         let http =
             HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms);
+        // The pull service is one group (AgentSystemId, gateway), but a group can serve several
+        // addresses. Gateway attachment permissions are per recipient address, so a multi-address
+        // group cannot fetch every mailbox's bytes as its representative identity. Sign this leg as
+        // the delivery's address: the signer and anchor are resolved from the bindings on disk by
+        // the same helper every other DID-signed leg uses.
+        let mut config = self.config.clone();
+        config.identity = identity.to_string();
+        config.request_signer = None;
+        install_binding_request_signer(&mut config);
         let (status, bytes) = blocking::request_bytes(
             http,
             "GET",
             &path,
             None,
-            &signed_headers(&self.config, "GET", &path, b""),
+            &signed_headers(&config, "GET", &path, b""),
         )?;
         if !(200..300).contains(&status) {
             return Err(format!("HTTP {status}"));
@@ -281,7 +290,7 @@ impl ProfileSource for NoProfiles {
 pub struct NoAttachments;
 
 impl AttachmentSource for NoAttachments {
-    fn fetch(&self, _id: &str) -> Result<Vec<u8>, String> {
+    fn fetch(&self, _identity: &str, _id: &str) -> Result<Vec<u8>, String> {
         Err("attachments are not fetched by this service".to_string())
     }
 }
@@ -1170,10 +1179,18 @@ impl<L: Link> PullService<L> {
             other => json!({ "body": other }),
         };
         let subject = text(&payload, "subject");
+        // The group service has one representative identity, but a delivery belongs to a specific
+        // address. Every per-mail operation (store, payload identity, attachment permissions) must
+        // use the delivery's address; the representative is only the group's pull credential.
+        let identity = if delivery.email.trim().is_empty() {
+            self.config.identity.clone()
+        } else {
+            delivery.email.clone()
+        };
         // D-3: a new approval invalidates the in-memory agent signature. The value itself is
         // fetched lazily from whoami on the next send; nothing is parsed out of this mail.
         if subject.trim() == "[AIMail] Persona applied" {
-            aimail_host::signature_cache::invalidate(&self.config.identity);
+            aimail_host::signature_cache::invalidate(&identity);
         }
         // 1. control mail terminates here: the agent must not run for a keepalive.
         if let Some(id) = subject.trim().strip_prefix(PING_PREFIX) {
@@ -1219,9 +1236,7 @@ impl<L: Link> PullService<L> {
             // The id is normalised *here*, once: a `References` header keeps its brackets, a file name
             // cannot, and two SDKs used to disagree about which form the payload carried.
             object.insert("message_id".to_string(), json!(message_id.clone()));
-            object
-                .entry("my_aimail_addr")
-                .or_insert_with(|| json!(self.config.identity.clone()));
+            object.insert("my_aimail_addr".to_string(), json!(identity.clone()));
         }
 
         // Step 10: the batch contact lookup, before the attachment downloads — the shipped order.
@@ -1238,7 +1253,7 @@ impl<L: Link> PullService<L> {
         // same time rather than one after the other. Everything below is ordered so a mail with N
         // attachments costs one round-trip wall-clock, not N.
         let target = self.config.home.clone().map(|home| {
-            let mail_dir = self.mail_dir(&home);
+            let mail_dir = self.mail_dir(&home, &identity);
             let month = self.config.month.clone().unwrap_or_else(local_month);
             (mail_dir, month)
         });
@@ -1250,17 +1265,21 @@ impl<L: Link> PullService<L> {
         let fetched: Vec<Result<Vec<u8>, String>> = match plan.as_ref() {
             Some(plan) if !plan.items.is_empty() => std::thread::scope(|scope| {
                 let source = &*self.attachments;
+                let fetch_identity = identity.clone();
                 let items = &plan.items;
                 let workers = items.len().min(4);
                 let handles: Vec<_> = (0..workers)
                     .map(|worker| {
+                        let worker_identity = fetch_identity.clone();
                         scope.spawn(move || {
                             items
                                 .iter()
                                 .enumerate()
                                 .skip(worker)
                                 .step_by(workers)
-                                .map(|(index, item)| (index, source.fetch(&item.id)))
+                                .map(|(index, item)| {
+                                    (index, source.fetch(&worker_identity, &item.id))
+                                })
                                 .collect::<Vec<_>>()
                         })
                     })
@@ -1270,6 +1289,7 @@ impl<L: Link> PullService<L> {
                     &mut payload,
                     &headers,
                     target.as_ref().map(|(dir, _)| dir.as_path()),
+                    &identity,
                 );
                 let mut out: Vec<Result<Vec<u8>, String>> = (0..items.len())
                     .map(|_| Err("attachment was never fetched".to_string()))
@@ -1288,6 +1308,7 @@ impl<L: Link> PullService<L> {
                     &mut payload,
                     &headers,
                     target.as_ref().map(|(dir, _)| dir.as_path()),
+                    &identity,
                 );
                 Vec::new()
             }
@@ -1369,7 +1390,7 @@ impl<L: Link> PullService<L> {
         }
 
         if let Some(home) = self.config.home.clone() {
-            self.record_inbound(&home, &payload, &message_id, &thread_id);
+            self.record_inbound(&home, &identity, &payload, &message_id, &thread_id);
         }
 
         Ok(Envelope {
@@ -1401,6 +1422,7 @@ impl<L: Link> PullService<L> {
         payload: &mut Value,
         headers: &Value,
         mail_dir: Option<&std::path::Path>,
+        identity: &str,
     ) -> ChainOut {
         let text = |payload: &Value, key: &str| -> String {
             payload
@@ -1421,7 +1443,7 @@ impl<L: Link> PullService<L> {
         // Steps 4–9: the recipients in display form (the headers carry the names), the `sender` line,
         // and the two "aimed at us" facts. They land in the payload because that is the document the
         // model reads — a host that forwards only `payload` must not lose them.
-        let me = self.config.identity.clone();
+        let me = identity.to_string();
         let _ = aimail_preprocess::headers::apply(
             payload,
             headers,
@@ -1453,7 +1475,7 @@ impl<L: Link> PullService<L> {
         let mailbox = {
             let resolved = text(payload, "my_aimail_addr");
             if resolved.is_empty() {
-                self.config.identity.clone()
+                identity.to_string()
             } else {
                 resolved
             }
@@ -1502,6 +1524,7 @@ impl<L: Link> PullService<L> {
     fn record_inbound(
         &mut self,
         home: &std::path::Path,
+        identity: &str,
         payload: &Value,
         message_id: &str,
         thread_id: &str,
@@ -1509,7 +1532,7 @@ impl<L: Link> PullService<L> {
         if message_id.is_empty() {
             return;
         }
-        let mail_dir = self.mail_dir(home);
+        let mail_dir = self.mail_dir(home, identity);
         let Some(address_dir) = mail_dir.parent().map(std::path::Path::to_path_buf) else {
             return;
         };
@@ -1522,7 +1545,7 @@ impl<L: Link> PullService<L> {
             let document = aimail_store::meta::local_meta_payload(
                 message_id,
                 &references,
-                &self.config.identity,
+                identity,
                 "inbound",
                 &now,
             );
@@ -1543,7 +1566,7 @@ impl<L: Link> PullService<L> {
 
         // 2) the snapshot, then 3) its row — both gated, in that order (the index describes a file
         // that is already on disk, which is what search's scanner fallback assumes).
-        if !self.save_raw_snapshots(home) {
+        if !self.save_raw_snapshots(home, identity) {
             return;
         }
         let month = self.config.month.clone().unwrap_or_else(local_month);
@@ -1646,9 +1669,9 @@ impl<L: Link> PullService<L> {
     }
 
     /// Whether this mailbox keeps raw snapshots: the binding's own switch, default on.
-    fn save_raw_snapshots(&self, home: &std::path::Path) -> bool {
+    fn save_raw_snapshots(&self, home: &std::path::Path, identity: &str) -> bool {
         let layout = aimail_store::binding::BindingFile::at(home.to_path_buf());
-        let path = layout.path_for(&self.config.system_id, &self.config.identity);
+        let path = layout.path_for(&self.config.system_id, identity);
         let Ok(bytes) = std::fs::read(&path) else {
             return true;
         };
@@ -1693,12 +1716,10 @@ impl<L: Link> PullService<L> {
     }
 
     /// The address's mail directory inside the aimail home.
-    fn mail_dir(&self, home: &std::path::Path) -> std::path::PathBuf {
+    fn mail_dir(&self, home: &std::path::Path, identity: &str) -> std::path::PathBuf {
         home.join("systems")
             .join(&self.config.system_id)
-            .join(aimail_store::binding::BindingFile::dir_name(
-                &self.config.identity,
-            ))
+            .join(aimail_store::binding::BindingFile::dir_name(identity))
             .join("mail")
     }
 
@@ -3043,7 +3064,7 @@ mod scenarios {
     }
 
     impl AttachmentSource for ScriptedAttachments {
-        fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
+        fn fetch(&self, _identity: &str, id: &str) -> Result<Vec<u8>, String> {
             self.bytes
                 .get(id)
                 .cloned()
@@ -3574,13 +3595,66 @@ mod scenarios {
     }
 
     impl AttachmentSource for ThreadedAttachments {
-        fn fetch(&self, _id: &str) -> Result<Vec<u8>, String> {
+        fn fetch(&self, _identity: &str, _id: &str) -> Result<Vec<u8>, String> {
             self.threads
                 .lock()
                 .expect("lock")
                 .push(std::thread::current().id());
             Ok(b"x".to_vec())
         }
+    }
+
+    #[test]
+    fn multi_address_group_uses_the_delivery_identity_for_attachments_and_payload() {
+        let home = temp_home("multi-identity");
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        write_binding(&home, "rep@test.local", serde_json::json!({}));
+        let script = Script::new();
+        let mut raw = mail(52);
+        raw.body = serde_json::json!({
+            "message_id": "<m-52@test.local>",
+            "subject": "for the member",
+            "to": "a@test.local",
+            "attachments": [{"attachment_id": "a1", "filename": "note.txt"}],
+        });
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![raw],
+        });
+
+        struct Spy(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+        impl AttachmentSource for Spy {
+            fn fetch(&self, identity: &str, _id: &str) -> Result<Vec<u8>, String> {
+                self.0.lock().expect("lock").push(identity.to_string());
+                Ok(b"payload".to_vec())
+            }
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+
+        let mut config = poll_config();
+        // The group representative is a different mailbox, exactly the multi-address case.
+        config.identity = "rep@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home);
+        let mut service =
+            PullService::new(config, script).with_attachments(Box::new(Spy(seen.clone())));
+        match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, _route) = *delivery;
+                assert_eq!(envelope.delivery_email, "a@test.local");
+                assert_eq!(
+                    envelope.payload["my_aimail_addr"],
+                    serde_json::json!("a@test.local"),
+                    "the payload answers as the delivery address, not the group representative"
+                );
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        }
+        assert_eq!(
+            seen.lock().expect("lock").as_slice(),
+            ["a@test.local"],
+            "the attachment permission must be fetched as the recipient address"
+        );
     }
 
     #[test]
@@ -3607,8 +3681,8 @@ mod scenarios {
         });
         struct Shared(std::sync::Arc<ThreadedAttachments>);
         impl AttachmentSource for Shared {
-            fn fetch(&self, id: &str) -> Result<Vec<u8>, String> {
-                self.0.fetch(id)
+            fn fetch(&self, identity: &str, id: &str) -> Result<Vec<u8>, String> {
+                self.0.fetch(identity, id)
             }
         }
 
