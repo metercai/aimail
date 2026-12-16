@@ -9,6 +9,7 @@ Runs:
 
 The endpoint itself returned `{"error":{"code":"402","message":"Insufficient account balance",
 "type":"insufficient_balance"}}`. This is an external quota condition, not a host/SDK finding.
-The Windows cells remain unproven until the LLM account is topped up or a valid key is provided.
-Rerun with `cell=windows-amd64`, `agents=hermes openclaw`, `welcome_timeout=600` after restoring
-quota.
+A later direct probe on 2026-12-16 still returned HTTP 402 `Insufficient account balance`; the
+condition is unchanged. The Windows cells remain unproven until the LLM account is topped up or a
+valid key is provided. Rerun with `cell=windows-amd64`, `agents=hermes openclaw`,
+`welcome_timeout=600` after restoring quota.
