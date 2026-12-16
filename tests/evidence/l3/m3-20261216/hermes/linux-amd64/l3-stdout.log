@@ -1,0 +1,124 @@
+════ L3 matrix: linux-amd64 · agents=[hermes openclaw] · one gateway on 127.0.0.1:18123
+   session: /tmp/l3-session-f3m3P0
+   sink: 127.0.0.1:12528 → /tmp/l3-session-f3m3P0/mail.spool
+── [0/1] published gateway (shared by every agent)
+── gateway: fetching the PINNED asset (linux-amd64)
+  gateway pinned by pins.env: v1.2.0 (e060295a7740…)
+  fetching gateway: https://github.com/metercai/aimail-gateway/releases/download/v1.2.0/aimail-gateway-linux-amd64 (latest release v1.2.0)
+  gateway pinned ok: v1.2.0 sha256=e060295a7740…
+  [32m✓[0m l3.local mapped to loopback for this run (/etc/hosts)
+  starting gateway…
+  [32m✓[0m gateway up: http://127.0.0.1:18123 (system_id=system-1183)
+    system key : 5984037d… (agent-side, install -k)
+    admin  key : 4107debf… (platform, welcome/approve)
+  [32m✓[0m M3 fixture ready: chain-owner=http://127.0.0.1:18124; TXT for l3.local served on 18125
+── [1/1] hosts: hermes openclaw (concurrent)
+[hb] host openclaw starts in 60s (staggered)
+[hb] 23:20:42Z alive: 3058 3059 hermes=271B
+[hb] 23:21:12Z alive: 3058 3059 hermes=271B openclaw=0B
+[hb] 23:21:42Z alive: 3058 3059 hermes=1326B openclaw=1359B
+[hb] 23:22:12Z alive: 3058 3059 hermes=2237B openclaw=2280B
+[hb] 23:22:42Z alive: 3058 3059 hermes=2237B openclaw=2280B
+[hb] 23:23:12Z alive: 3058 3059 hermes=6848B openclaw=2280B
+[hb] 23:23:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:24:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:24:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:25:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:25:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:26:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:26:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:27:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:27:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:28:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:28:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:29:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:29:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:30:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:30:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:31:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:31:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:32:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:32:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:33:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:33:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:34:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:34:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:35:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:35:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:36:12Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:36:42Z alive: 3058 3059 hermes=7129B openclaw=2280B
+[hb] 23:37:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:37:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:38:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:38:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:39:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:39:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:40:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:40:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:41:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:41:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:42:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:42:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:43:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:43:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:44:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:44:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:45:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:45:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:46:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:46:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:47:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:47:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:48:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:48:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:49:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:49:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:50:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:50:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:51:12Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:51:42Z alive: 3059 hermes=10790B openclaw=2280B
+[hb] 23:52:12Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:52:42Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:53:12Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:53:42Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:54:12Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:54:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:55:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:55:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:56:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:56:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:57:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:57:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:58:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:58:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:59:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 23:59:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:00:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:00:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:01:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:01:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:02:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:02:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:03:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:03:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:04:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:04:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:05:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:05:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:06:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:06:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:07:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:07:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:08:13Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:08:43Z alive: 3059 hermes=10790B openclaw=2340B
+[hb] 00:09:13Z alive: 3059 hermes=10790B openclaw=4774B
+[hb] 00:09:43Z alive: 3059 hermes=10790B openclaw=4774B
+[hb] 00:10:13Z alive: 3059 hermes=10790B openclaw=4774B
+[hb] 00:10:43Z alive: 3059 hermes=10790B openclaw=4774B
+[hb] 00:11:13Z alive: 3059 hermes=10790B openclaw=4888B
+PASS hermes
+PASS openclaw
+
+──────────────────────────────────────────────────────────
+L3 matrix: PASS=[hermes openclaw] FAIL=[]  session=/tmp/l3-session-f3m3P0
+VERDICT: PASS

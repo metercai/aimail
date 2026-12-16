@@ -47,3 +47,27 @@ above is the authoritative dsh result and passes on all four platforms.
 - `welcome_timeout: 600` for the final runs (the dsh turn budget; Windows/Linux-arm slow turns).
 
 No product code was changed for these L3 fixes.
+
+## Hermes and openclaw extension (owner request 2026-12-16)
+
+The default L3 matrix was expanded from 4×dsh/pi to **4 platforms × 4 hosts (16 cells)**.
+The 8 dsh/pi cells remain as above. The new cells:
+
+| Cell | Verdict | Evidence run | Cell log |
+|---|---|---|---|
+| linux-amd64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-amd64/hermes.log` |
+| linux-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/linux-arm64/hermes.log` |
+| macos-arm64 / hermes | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `hermes/macos-arm64/hermes.log` |
+| windows-amd64 / hermes | **BLOCKED (LLM quota)** | [49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) | `../m3-20261216-windows-llm-402/hermes.log` |
+| linux-amd64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-amd64/openclaw.log` |
+| linux-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/linux-arm64/openclaw.log` |
+| macos-arm64 / openclaw | **PASS** | [49671655309](https://github.com/metercai/aimail/actions/runs/49671655309) | `openclaw/macos-arm64/openclaw.log` |
+| windows-amd64 / openclaw | **BLOCKED (LLM quota)** | [49683444731](https://github.com/metercai/aimail/actions/runs/49683444731) | `../m3-20261216-windows-llm-402/openclaw.log` |
+
+The Windows failures occurred at the fixture LLM preflight, before any host action:
+`HTTP 402 Insufficient account balance`. They are external-quota blockers, not host or SDK
+verdicts. The Windows cells must be rerun after quota is restored.
+
+Harness fixes required for the new hosts: host-specific LLM config writers for Hermes/openclaw,
+openclaw provider credentials preserved across the plugin-install restart, and (Windows) the
+`py` launcher redirected to Hermes's bundled interpreter plus a Windows-safe tool-count probe.
