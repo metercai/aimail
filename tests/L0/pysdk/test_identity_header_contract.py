@@ -187,7 +187,7 @@ def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
         })
 
     monkeypatch.setattr(T._ffi, "tool_send_mail", fake)
-    res = T.send_mail(to="bob@a1.local", subject="hi", body="there")
+    res = T.send_mail(to="bob@a1.local", subject="hi", body="there", security_level="restricted")
     assert res["success"] is True
     assert res["thread_bootstrapped"] is True
     args = seen[0]
@@ -196,6 +196,7 @@ def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
     assert args[4] is True, "configured is the kernel's to judge"
     assert args[5] == cfg["email"]
     assert args[13] == "hi" and args[14] == "there"
+    assert args[-1] == "restricted", "the per-message security level reaches the kernel"
 
 
 # ── 3. System-scope call sites must pass identity=system_id ──────────────────
