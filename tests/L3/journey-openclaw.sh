@@ -611,7 +611,8 @@ fi
 
 # Bring the Gateway back so the bind turn talks to a host that knows the plugin.
 if command -v openclaw >/dev/null 2>&1; then
-  _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
+  _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+  [ -n "$_before" ] || _before=0
   nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
   # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
   # `[agent-aimail] mail tools: 15` when its register() runs, and the bind turn only sees tools
@@ -619,7 +620,8 @@ if command -v openclaw >/dev/null 2>&1; then
   _ready=0
   for _ in $(seq 1 60); do
     sleep 2
-    _now="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null || echo 0)"
+    _now="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+    [ -n "$_now" ] || _now=0
     if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
   done
   say "  [evidence] gateway restarted for the bind turn (tools reported: $_ready)"

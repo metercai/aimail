@@ -860,7 +860,8 @@ PYCOUNT
 )"
   set -- $_counts
   _calls="${1:-0}"; _addr="${2:-0}"; _skill="${3:-0}"; _send="${4:-0}"; _calib="${5:-0}"
-  _streams=$(grep -ac 'stream start' "$WORK/dsh-host.log" 2>/dev/null || echo 0)
+  _streams=$(grep -ac 'stream start' "$WORK/dsh-host.log" 2>/dev/null | head -1 | tr -d '\r' || true)
+  [ -n "$_streams" ] || _streams=0
   bad "L3 stages: [1] aimail_address-calls=$_addr of total-calls=$_calls [2] activation-skill-loads=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=not-reached [6] role_calibrator-calls=$_calib [7] send_mail-calls=$_send [8] approval=not-reached"
   die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 fi

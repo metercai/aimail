@@ -425,6 +425,24 @@ for _d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.cargo/bin" \
   [ -d "$_u/bin" ] && PATH="$_u/bin:$PATH"
   [ -d "$_u" ] && PATH="$_u:$PATH"
 done
+# Windows Hermes: its bootstrap chooses the `py` launcher. The hosted runner may have a newer
+# default Python than the host's bundled tools/python-*, so the agent's own pip install would land
+# where Hermes never looks. Point only the `py` launcher at the bundled interpreter (fixture
+# `python3` remains the runner's).
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    if [ "$AGENT" = hermes ]; then
+      _hpy="$(ls "$HERMES_HOME"/tools/python-*/python.exe 2>/dev/null | head -1)"
+      if [ -n "$_hpy" ]; then
+        _hpy_posix="$(cygpath -u "$_hpy" 2>/dev/null || printf '%s' "$_hpy")"
+        mkdir -p "$HOME/.local/bin"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$_hpy_posix" > "$HOME/.local/bin/py"
+        chmod +x "$HOME/.local/bin/py"
+        PATH="$HOME/.local/bin:$PATH"
+      fi
+    fi
+    ;;
+esac
 export PATH
 
 # pi has no home env var: the CLI reads os.homedir(), which on Windows is C:\Users\…, while the

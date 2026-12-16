@@ -532,7 +532,8 @@ if command -v hermes >/dev/null 2>&1; then
       esac
     fi
   done
-  _rows="$(hermes plugins list 2>/dev/null | grep -ci aimail || echo 0)"
+  _rows="$(hermes plugins list 2>/dev/null | grep -ci aimail | head -1 | tr -d '\r' || true)"
+  [ -n "$_rows" ] || _rows=0
   say "  [evidence] aimail rows after enable: $_rows"
   l3cp_registered "$_rows" "$WORK/hermes-turns.log" 'agent-aimail|aimail' \
     || l3cp_skip C6 "host registry does not list aimail yet (enable+restart is the documented path)"
