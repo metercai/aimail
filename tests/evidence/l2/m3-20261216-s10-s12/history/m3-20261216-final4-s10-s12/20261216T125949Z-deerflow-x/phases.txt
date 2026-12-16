@@ -1,0 +1,2 @@
+t=1797426007 phase=turn_start bind
+t=1797426014 phase=turn_end ms=6000 how=effect

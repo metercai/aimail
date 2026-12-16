@@ -1,0 +1,88 @@
+{
+  "bind": {
+    "ok": true,
+    "result": {
+      "action": "bind",
+      "config_path": "/out/s11home/systems/system-bcc6/l2hermes11_test.local/agentmail.json",
+      "email": "l2hermes11@test.local",
+      "email_address": "l2hermes11@test.local",
+      "expires_at": "2026-12-17T12:59:54.415Z",
+      "gateway_calls": 1,
+      "manager_address": "l2-hermes-s11-10893@example.com",
+      "pointer_path": "",
+      "pointer_written": false,
+      "reason": "activated",
+      "success": true,
+      "system_id": "system-bcc6"
+    },
+    "stderr": ""
+  },
+  "binding": {
+    "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2",
+    "binding_path": "/out/s11home/systems/system-bcc6/l2hermes11_test.local/agentmail.json",
+    "binding_source": "activate-address-code",
+    "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001a",
+    "did_api": "did:key:z6MkhQLuQuu6z8CBqLiVp1LpBA6PRykqC8C9nAgqE5r2xynS",
+    "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001b",
+    "did_issuer": "did:web:gw.example.com",
+    "did_mail": "did:key:z6MksPdzTRJbv2fxGGHsGt1wEgQTtT4CzVT2Zvjqpw6YqyPu",
+    "did_mail_primary": true,
+    "email": "l2hermes11@test.local",
+    "expires_at": "2026-12-17T12:59:54.415Z",
+    "has_api_key": false,
+    "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000001c",
+    "system_id": "system-bcc6",
+    "workspace_path": "/opt/l2home"
+  },
+  "code_issued": true,
+  "did_request": {
+    "json": {
+      "headers": {
+        "Accept": "application/json",
+        "X-Aimail-Address": "l2hermes11@test.local",
+        "X-Aimail-Did": "did:key:z6MkhQLuQuu6z8CBqLiVp1LpBA6PRykqC8C9nAgqE5r2xynS",
+        "X-Aimail-Nonce": "IkFwlBsoKgiykeWSFmRoyg",
+        "X-Aimail-Signature": "<present>",
+        "X-Aimail-Timestamp": "1797426061710"
+      },
+      "ok": true,
+      "result": {
+        "agent_persona": "",
+        "agent_signature": "",
+        "category": "agent",
+        "did_auth": true,
+        "did_mode": "verified",
+        "email": "l2hermes11@test.local",
+        "key_prefix": "did",
+        "manager_address": "l2-hermes-s11-10893@example.com",
+        "scope": "agent",
+        "sealed": true,
+        "status": 200,
+        "system_id": "system-bcc6"
+      }
+    },
+    "ok": true,
+    "stderr": ""
+  },
+  "gateway_db": {
+    "api_key_row_count_for_address": 0,
+    "api_key_rows_for_address": [],
+    "available": true
+  },
+  "health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12661,
+    "status": "ok",
+    "uptime_secs": 209,
+    "version": "gateway-unknown-dirty"
+  },
+  "isolated_home": "/out/s11home",
+  "new_address": "l2hermes11@test.local",
+  "stage": "s11"
+}

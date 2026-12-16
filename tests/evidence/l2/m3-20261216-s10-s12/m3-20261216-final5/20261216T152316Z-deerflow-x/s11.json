@@ -1,0 +1,88 @@
+{
+  "bind": {
+    "ok": true,
+    "result": {
+      "action": "bind",
+      "config_path": "/out/s11home/systems/system-b8f5/l2deerflow11_test.local/agentmail.json",
+      "email": "l2deerflow11@test.local",
+      "email_address": "l2deerflow11@test.local",
+      "expires_at": "2026-12-17T15:23:18.352Z",
+      "gateway_calls": 1,
+      "manager_address": "l2-deerflow-s11-28829@example.com",
+      "pointer_path": "",
+      "pointer_written": false,
+      "reason": "activated",
+      "success": true,
+      "system_id": "system-b8f5"
+    },
+    "stderr": ""
+  },
+  "binding": {
+    "agent_system_id": "asid_8cddff22e23ba464fb4749ebac49f869",
+    "binding_path": "/out/s11home/systems/system-b8f5/l2deerflow11_test.local/agentmail.json",
+    "binding_source": "activate-address-code",
+    "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001d",
+    "did_api": "did:key:z6MknUthxHK3FVE4so5YtFPVTnxQNunC2fQWwzHCp8yY64GH",
+    "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001e",
+    "did_issuer": "did:web:gw.example.com",
+    "did_mail": "did:key:z6Mko5KLtH75gfYDfdcHxSF7PR57H5HyGfgoQ4wGdyEHtMg5",
+    "did_mail_primary": true,
+    "email": "l2deerflow11@test.local",
+    "expires_at": "2026-12-17T15:23:18.352Z",
+    "has_api_key": false,
+    "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000001f",
+    "system_id": "system-b8f5",
+    "workspace_path": "/app"
+  },
+  "code_issued": true,
+  "did_request": {
+    "json": {
+      "headers": {
+        "Accept": "application/json",
+        "X-Aimail-Address": "l2deerflow11@test.local",
+        "X-Aimail-Did": "did:key:z6MknUthxHK3FVE4so5YtFPVTnxQNunC2fQWwzHCp8yY64GH",
+        "X-Aimail-Nonce": "0ivLoPvLogU8Z9Xlf4567Q",
+        "X-Aimail-Signature": "<present>",
+        "X-Aimail-Timestamp": "1797434672098"
+      },
+      "ok": true,
+      "result": {
+        "agent_persona": "",
+        "agent_signature": "",
+        "category": "agent",
+        "did_auth": true,
+        "did_mode": "verified",
+        "email": "l2deerflow11@test.local",
+        "key_prefix": "did",
+        "manager_address": "l2-deerflow-s11-28829@example.com",
+        "scope": "agent",
+        "sealed": true,
+        "status": 200,
+        "system_id": "system-b8f5"
+      }
+    },
+    "ok": true,
+    "stderr": ""
+  },
+  "gateway_db": {
+    "api_key_row_count_for_address": 0,
+    "api_key_rows_for_address": [],
+    "available": true
+  },
+  "health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 13348,
+    "status": "ok",
+    "uptime_secs": 405,
+    "version": "gateway-unknown-dirty"
+  },
+  "isolated_home": "/out/s11home",
+  "new_address": "l2deerflow11@test.local",
+  "stage": "s11"
+}

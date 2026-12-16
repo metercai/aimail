@@ -1,0 +1,17 @@
+{
+  "agent_system_id": "asid_8cddff22e23ba464fb4749ebac49f869",
+  "binding_path": "/out/s11home/systems/system-b8f5/l2deerflow11_test.local/agentmail.json",
+  "binding_source": "activate-address-code",
+  "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001d",
+  "did_api": "did:key:z6MknUthxHK3FVE4so5YtFPVTnxQNunC2fQWwzHCp8yY64GH",
+  "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001e",
+  "did_issuer": "did:web:gw.example.com",
+  "did_mail": "did:key:z6Mko5KLtH75gfYDfdcHxSF7PR57H5HyGfgoQ4wGdyEHtMg5",
+  "did_mail_primary": true,
+  "email": "l2deerflow11@test.local",
+  "expires_at": "2026-12-17T15:23:18.352Z",
+  "has_api_key": false,
+  "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000001f",
+  "system_id": "system-b8f5",
+  "workspace_path": "/app"
+}

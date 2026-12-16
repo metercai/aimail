@@ -1,0 +1,156 @@
+{
+  "ack_baseline": 1,
+  "body_canary": "s12 base body e395f3c5",
+  "deactivate_host": {
+    "body": {
+      "agent_persona": "",
+      "agent_signature": "",
+      "created_at": "2026-12-16T13:46:15.419Z",
+      "domain": "l2dsh@test.local",
+      "id": "addr-l2dsh@test.local",
+      "is_active": false,
+      "manager_address": "l2-dsh-17538@example.com",
+      "system_id": "system-8163",
+      "webhook_url": null
+    },
+    "status": 200
+  },
+  "delete_domain_before_send": {
+    "body": {},
+    "id": "test.local",
+    "status": 204
+  },
+  "did_mode": "trusted",
+  "email": "l2dsh@test.local",
+  "entry_path": "smtp",
+  "external_smtp": true,
+  "fixture_rows": {
+    "domain": {
+      "domain_addr": "test.local",
+      "id": "test.local",
+      "is_active": 1,
+      "system_id": "system-8163"
+    },
+    "host": {
+      "domain_addr": "l2dsh@test.local",
+      "id": "addr-l2dsh@test.local",
+      "is_active": 1,
+      "system_id": "system-8163"
+    }
+  },
+  "gateway_health": {
+    "did_auth": true,
+    "did_mode": "trusted",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12873,
+    "status": "ok",
+    "uptime_secs": 102,
+    "version": "gateway-unknown-dirty"
+  },
+  "message_id": "742e01b555a3d9c1a4e7b9698846dbf9@test.local",
+  "probe": {
+    "ack_count": 2,
+    "attachment_decrypted": false,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000004": "key-encryption-d23e29322d6fcf83500e3c69f2b8a73a"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000004",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 1,
+        "event": "ack",
+        "ts": "2026-12-16T13:47:19"
+      },
+      {
+        "event": "inbound",
+        "from": "l2dsh@test.local",
+        "subject": "L2 s12 base e395f3c5",
+        "to": "",
+        "ts": "2026-12-16T13:47:23"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 2,
+        "event": "ack",
+        "ts": "2026-12-16T13:47:24"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-8fc228aff5492aa886d27b3a2562902f",
+      "key-encryption": "key-encryption-d23e29322d6fcf83500e3c69f2b8a73a",
+      "mail-signing": "mail-signing-a3e0b79fda4345c6f6a6bd0a685176fe"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "pass",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/root/.aimail/systems/system-8163/l2dsh_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": null,
+    "sdk_slots_status_path": null,
+    "snapshot_attachments": [],
+    "snapshot_body_is_canary": true,
+    "snapshot_body_is_sealed": false,
+    "snapshot_body_len": 22,
+    "snapshot_did_enc": {},
+    "snapshot_from": "l2dsh@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=pass; integrity-source=gateway; address=verified",
+    "snapshot_message_id": "742e01b555a3d9c1a4e7b9698846dbf9@test.local",
+    "snapshot_path": "/root/.aimail/systems/l2dsh_test.local/mail/202612/in-742e01b555a3d9c1a4e7b9698846dbf9@test.local.json",
+    "snapshot_sealed": {},
+    "snapshot_to": [
+      "l2dsh@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "reactivate_host": {
+    "body": {
+      "agent_persona": "",
+      "agent_signature": "",
+      "created_at": "2026-12-16T13:46:15.419Z",
+      "domain": "l2dsh@test.local",
+      "id": "addr-l2dsh@test.local",
+      "is_active": true,
+      "manager_address": "l2-dsh-17538@example.com",
+      "system_id": "system-8163",
+      "webhook_url": null
+    },
+    "status": 200
+  },
+  "recipient_binding": "off",
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "b626c02b-e1d2-4141-a946-8fe9ceab4970",
+      "in_reply_to": "",
+      "message_id": "<742e01b555a3d9c1a4e7b9698846dbf9@test.local>",
+      "references": "",
+      "sender": "l2dsh@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": ""
+  },
+  "smtp_injection": {
+    "code": 250,
+    "reply": "OK",
+    "sent": true
+  },
+  "stage": "s12",
+  "subject": "L2 s12 base e395f3c5"
+}

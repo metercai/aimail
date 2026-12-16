@@ -1,0 +1,17 @@
+{
+  "agent_system_id": "asid_068e31c6804870511d5f4adc9c9293c2",
+  "binding_path": "/out/s11home/systems/system-bcc6/l2pi11_test.local/agentmail.json",
+  "binding_source": "activate-address-code",
+  "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000b",
+  "did_api": "did:key:z6MkkGx5YRxrrK1NTsV7QRLXvNEQFZvTYeBXxWfVLsa8N3cE",
+  "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000c",
+  "did_issuer": "did:web:gw.example.com",
+  "did_mail": "did:key:z6Mkriu1qcwRSXSM9qZ9YQjMFS21DiNZ2FtBDdeTSyGiAme7",
+  "did_mail_primary": true,
+  "email": "l2pi11@test.local",
+  "expires_at": "2026-12-17T12:57:40.443Z",
+  "has_api_key": false,
+  "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000000d",
+  "system_id": "system-bcc6",
+  "workspace_path": "/root/.pi/agent"
+}

@@ -1,0 +1,14 @@
+{
+  "address": "l2dsh@test.local",
+  "aimail_commit": "761690bd",
+  "chain_owner_commit": "d86b567",
+  "did_mode": "verified",
+  "gateway_commit": "b0bc32b",
+  "gateway_source": "local-pre-release",
+  "gateway_version": "local-m3-b0bc32b",
+  "host": "dsh",
+  "recipient_binding": "off",
+  "s11_address": "l2dsh11@test.local",
+  "sdk_kind": "ts",
+  "sdk_version": "0.8.0"
+}

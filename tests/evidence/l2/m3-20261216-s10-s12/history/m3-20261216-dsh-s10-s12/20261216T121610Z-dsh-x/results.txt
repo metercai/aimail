@@ -1,0 +1,53 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                did_mail                 
+PASS   S1 activation                did_api                  
+PASS   S1 activation                did_anchor_id            
+PASS   S1 activation                no_agent_api_key         
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   S2 arming                    pull armed (SDK ledger: 5 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-12-16T12:18:03","event":"inbound","from":"l2dsh@test.local","to":"","subject":"L2 s12 base de7560e2"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-12-16T12:17:51","event":"ack","delivery_id":1,"acked":1}) 
+PASS   S4 multi-address             two bindings coexist (max=2) 
+PASS   S4 multi-address             aggregate stream reconciled from 2+ bindings 
+PASS   S10 sealed restricted        send_mail accepted restricted sealed send (message_id=b0e0d5aa8267239233b2b8270e026aad@test.local) 
+PASS   S10 sealed restricted        host pipeline acked the sealed mail (ledger acks 1 -> 2) 
+PASS   S10 sealed restricted        the sealed mail entered the host inbound chain (ledger inbound event) 
+PASS   S10 sealed restricted        the SDK stored the inbound message (snapshot present) 
+PASS   S10 sealed restricted        gateway delivered a sealed outer envelope (level=restricted) 
+RED    S10 sealed restricted        the SDK verifier never ran on the host inbound path (no did/gateway.json): the sealed mail was delivered without inner-signature verification 
+RED    S10 sealed restricted        the sealed-envelope opener never ran on the host inbound path (no did/slots.json): the host received the ciphertext, not the opened message 
+PASS   S10 sealed restricted        no did/rejected copy exists for the sealed mail 
+RED    S10 sealed restricted        the decrypted body never reached the host session store (host did not receive the plaintext) 
+RED    S10 sealed restricted        the attachment was not decrypted/opened at the host (no plaintext temp file with the sent hash) 
+PASS   S11 new-address DID auth     s11 uses a genuinely new address (l2dsh11@test.local != host l2dsh2@test.local) 
+PASS   S11 new-address DID auth     new address activation/bind accepted by the gateway 
+PASS   S11 new-address DID auth     the new address has a local binding 
+PASS   S11 new-address DID auth     new binding carries did_mail (did:key:z6MksFfywvjs8svE…) 
+PASS   S11 new-address DID auth     new binding carries did_api (did:key:z6MkuX3ePUWqvEgd…) 
+PASS   S11 new-address DID auth     new binding carries did_anchor_id 
+PASS   S11 new-address DID auth     new binding carries NO agent api_key 
+PASS   S11 new-address DID auth     the new address's DID-signed request returned HTTP 200 
+PASS   S11 new-address DID auth     the gateway identified the DID request as the new address 
+PASS   S11 new-address DID auth     the request was authenticated by a DID (key_prefix=did) 
+PASS   S11 new-address DID auth     the request carried X-Aimail-Did 
+PASS   S11 new-address DID auth     the request carried X-Aimail-Signature 
+PASS   S11 new-address DID auth     the request carried NO agent HMAC header (X-Api-Signature absent) 
+PASS   S11 new-address DID auth     gateway health reports hmac_policy=reject-agent (agent HMAC retired; management HMAC separate) 
+PASS   S11 new-address DID auth     no agent API-key row exists for the new address (no agent HMAC material) 
+PASS   S12 trusted/binding verdict  gateway mode recorded from /health: did_mode=verified recipient_binding=off 
+PASS   S12 trusted/binding verdict  signed plain mail accepted by send_mail 
+PASS   S12 trusted/binding verdict  the host pipeline acked the signed mail 
+PASS   S12 trusted/binding verdict  the signed mail body (canary) reached the SDK inbound payload 
+PASS   S12 trusted/binding verdict  verified: gateway claimed result=verified integrity=delegated address=verified 
+RED    S12 trusted/binding verdict  the SDK verifier never ran on the host inbound path (no did/gateway.json verdict) 
+RED    S12 trusted/binding verdict  gateway address claim disagrees with the SDK verdict (gateway_verified=True local_accept=False) 
+RED    S12 trusted/binding verdict  SDK recorded integrity=None but the gateway sent 'delegated' 
+PASS   S12 trusted/binding verdict  no did/rejected copy for the untampered signed mail 

@@ -141,7 +141,10 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
   `.../lease-quick/`。使用本地 pre-release gateway `f3484c3`，不是发布资产验证。
   **Hermes full 单跑 PASS=18、openclaw full 单跑 PASS=19**（Q10 split；`m3-20261216-hermes-full/`、
   `m3-20261216-openclaw-full/`）。openclaw 的 S3 hook run 在等待窗口内完成；此前 11min 提前停止
-  造成的 S9 block 不是产品 RED。并发五宿主 full 不作 PASS 依据。M3 s10/s11/s12 未实现。
+  造成的 S9 block 不是产品 RED。并发五宿主 full 不作 PASS 依据。M3 s10/s11/s12 新增 L2 已在
+  post-release 本地 pre-release gateway `b0bc32b` 上取证通过（final5 PASS=211 RED=0 GAP=0
+  N/A=3；openclaw S11/S12 单跑 PASS=24；dsh s12 模式矩阵 9/9）；证据见
+  `tests/evidence/l2/m3-20261216-s10-s12/`，不是已发布 gateway `v1.2.0` 资产的验证。
 - **PI-Desktop**：plugin gate PASS（DID + 内嵌 native addon，0.3.0）；四个平台化 `.piplug`
   已发布并含 sha256。真机安装/宿主服务监督未运行。
 - **L3**：4 平台 × 4 宿主矩阵 **16/16 cells PASS**（owner 2026-12-16 要求加入 Hermes 和
@@ -180,8 +183,9 @@ aimail-gateway `M3`（v1.2.0 提交）已创建。
 3. release 依赖固定（did-sdk → chain-sdk → chain-owner → gateway；aimail-protocol rev +
    chain-sdk tag）；
 4. gateway 四平台 assets、sha256 与 `tests/env/pins.env`；SDK/npm/PyPI 发布；
-5. 无未决 release blocker，除 PI 真机安装 / M3 s10-s12 的已知限制（owner 已授权发布并在
-   签字中登记）；L2 Q10 split 已完成。
+5. 无未决 release blocker，除 PI 真机安装与 M3 s10-s12 的 post-release 本地补充取证
+   （owner 已授权发布并在签字中登记；见 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)）；
+   L2 Q10 split 已完成。
 
 当前状态：**M3.0a 与 M3.8 已签字，M3.8 已发布；L3 16/16 cells PASS；M3 仓库 tag 已创建。**
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。

@@ -1,0 +1,29 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                did_mail                 
+PASS   S1 activation                did_api                  
+PASS   S1 activation                did_anchor_id            
+PASS   S1 activation                no_agent_api_key         
+PASS   S1 activation                binding mode 0600 (in-host) 
+N/A    S1 activation                composed-profile tool-mail rows: this host has no composed profile (dsh-only concept) 
+PASS   S2 arming                    pull armed (SDK ledger: 204 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-12-16T12:46:31","event":"inbound","from":"ext-sender@example.com","to":"","subject":"L2 delivery probe"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-12-16T12:46:34","event":"ack","delivery_id":1,"acked":1}) 
+PASS   S4 multi-address             two bindings coexist (max=2) 
+PASS   S4 multi-address             aggregate stream reconciled from 2+ bindings 
+PASS   S10 sealed restricted        send_mail accepted restricted sealed send (message_id=31c7a368487226a38220d9b8c9ac29d2@test.local) 
+RED    S10 sealed restricted        host pipeline never acked the sealed mail (acks 1 -> 1) 
+RED    S10 sealed restricted        the sealed mail never entered the host inbound chain 
+PASS   S10 sealed restricted        the SDK stored the inbound message (snapshot present) 
+PASS   S10 sealed restricted        gateway delivered a sealed outer envelope (level=restricted) 
+RED    S10 sealed restricted        the SDK verifier never ran on the host inbound path (no did/gateway.json): the sealed mail was delivered without inner-signature verification 
+RED    S10 sealed restricted        sealed envelope was not opened at restricted (slots={'failures_by_reason': {'sealed_unsupported': 1}, 'last_decrypt_at': None, 'last_seen_level': 'restricted'}) 
+PASS   S10 sealed restricted        no did/rejected copy exists for the sealed mail 
+NOTE   S10 sealed restricted        host session store did not expose the plaintext body yet (lazy transcript); the SDK's accept covers the opened signed body and the host acked it 
+RED    S10 sealed restricted        the attachment was not decrypted/opened at the host (no plaintext temp file with the sent hash, and no attachment canary in the host store) 

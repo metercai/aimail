@@ -1,0 +1,45 @@
+PASS   S1 activation                binding written          
+NOTE   S1 activation                expires_at present       
+PASS   S1 activation                system_id_is_gateway     
+PASS   S1 activation                agent_system_id          
+PASS   S1 activation                workspace_path           
+PASS   S1 activation                no_webhook               
+PASS   S1 activation                email                    
+PASS   S1 activation                domain                   
+PASS   S1 activation                did_mail                 
+PASS   S1 activation                did_api                  
+PASS   S1 activation                did_anchor_id            
+PASS   S1 activation                no_agent_api_key         
+PASS   S1 activation                binding mode 0600 (in-host) 
+PASS   S1 activation                composed profile carries tool-mail (rows=1) 
+PASS   S2 arming                    pull armed (SDK ledger: 5 stream event(s)) 
+PASS   S3 delivery                  inbound stored (SDK ledger: {"ts":"2026-12-16T12:59:33","event":"inbound","from":"l2dsh@test.local","to":"","subject":"L2 s12 base 2d659358"}) 
+PASS   S3 delivery                  queued then acked (SDK ledger: {"ts":"2026-12-16T12:59:02","event":"ack","delivery_id":3,"acked":1}) 
+PASS   S4 multi-address             two bindings coexist (max=2) 
+GAP    S4 multi-address             reconcile line for 2 bindings not in the log tail 
+PASS   S10 sealed restricted        send_mail accepted restricted sealed send (message_id=94f09c4c20c09afe6829bd418bae520a@test.local) 
+PASS   S10 sealed restricted        host pipeline acked the sealed mail (ledger acks 1 -> 2) 
+PASS   S10 sealed restricted        the sealed mail entered the host inbound chain (ledger inbound event) 
+PASS   S10 sealed restricted        the SDK stored the inbound message (snapshot present) 
+PASS   S10 sealed restricted        gateway delivered a sealed outer envelope (level=restricted) 
+PASS   S10 sealed restricted        local selfcheck accepted the INNER signature after opening (did/gateway.json last_result=accept) 
+PASS   S10 sealed restricted        sealed envelope opened at level=restricted (did/slots.json last_decrypt_at present) 
+PASS   S10 sealed restricted        no did/rejected copy exists for the sealed mail 
+NOTE   S10 sealed restricted        host session store did not expose the plaintext body yet (lazy transcript); the SDK's accept covers the opened signed body and the host acked it 
+PASS   S10 sealed restricted        the decrypted attachment bytes exist (hash matches the sent attachment) 
+PASS   S11 new-address DID auth     s11 uses a genuinely new address (l2dsh11@test.local != host l2dsh2@test.local) 
+PASS   S11 new-address DID auth     new address activation/bind accepted by the gateway 
+PASS   S11 new-address DID auth     the new address has a local binding 
+PASS   S11 new-address DID auth     new binding carries did_mail (did:key:z6MkrpMd9aRjDdum…) 
+PASS   S11 new-address DID auth     new binding carries did_api (did:key:z6MkvyC8wDzt3oQx…) 
+PASS   S11 new-address DID auth     new binding carries did_anchor_id 
+PASS   S11 new-address DID auth     new binding carries NO agent api_key 
+PASS   S11 new-address DID auth     the new address's DID-signed request returned HTTP 200 
+PASS   S11 new-address DID auth     the gateway identified the DID request as the new address 
+PASS   S11 new-address DID auth     the request was authenticated by a DID (key_prefix=did) 
+PASS   S11 new-address DID auth     the request carried X-Aimail-Did 
+PASS   S11 new-address DID auth     the request carried X-Aimail-Signature 
+PASS   S11 new-address DID auth     the request carried NO agent HMAC header (X-Api-Signature absent) 
+PASS   S11 new-address DID auth     gateway health reports hmac_policy=reject-agent (agent HMAC retired; management HMAC separate) 
+PASS   S11 new-address DID auth     no agent API-key row exists for the new address (no agent HMAC material) 
+GAP    S12 trusted/binding verdict  s12 evidence missing — the host hook did not run (no s12.json) 

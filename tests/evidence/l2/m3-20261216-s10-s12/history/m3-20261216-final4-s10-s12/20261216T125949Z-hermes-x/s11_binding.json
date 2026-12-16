@@ -1,0 +1,17 @@
+{
+  "agent_system_id": "asid_280ab1146ede4353f2d3afd6f72a2ab2",
+  "binding_path": "/out/s11home/systems/system-bcc6/l2hermes11_test.local/agentmail.json",
+  "binding_source": "activate-address-code",
+  "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001a",
+  "did_api": "did:key:z6MkhQLuQuu6z8CBqLiVp1LpBA6PRykqC8C9nAgqE5r2xynS",
+  "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000001b",
+  "did_issuer": "did:web:gw.example.com",
+  "did_mail": "did:key:z6MksPdzTRJbv2fxGGHsGt1wEgQTtT4CzVT2Zvjqpw6YqyPu",
+  "did_mail_primary": true,
+  "email": "l2hermes11@test.local",
+  "expires_at": "2026-12-17T12:59:54.415Z",
+  "has_api_key": false,
+  "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000001c",
+  "system_id": "system-bcc6",
+  "workspace_path": "/opt/l2home"
+}

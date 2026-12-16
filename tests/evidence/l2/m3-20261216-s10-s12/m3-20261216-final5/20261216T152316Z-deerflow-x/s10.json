@@ -1,0 +1,116 @@
+{
+  "ack_baseline": 1,
+  "attachment_canary": "s10-attachment-canary-26b7e5bd",
+  "attachment_path": "/out/s10_attachment_26b7e5bd.txt",
+  "attachment_sha256": "c239aeef226bdc88af37070fc2097d489326843889c65c21eb3b0cf7cb0ac746",
+  "body_canary": "s10-body-canary-26b7e5bd",
+  "email": "l2deerflow@test.local",
+  "message_id": "24dff55e6e9a72714bc3a5364ff93b76@test.local",
+  "probe": {
+    "ack_count": 2,
+    "attachment_decrypted": true,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000016": "key-encryption-502023e5bd750802440d3442e6d6d31f"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000016",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": true,
+    "host_body_canary_hits": [
+      "/app/backend/.deer-flow/data/deerflow.db-wal"
+    ],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 9,
+        "event": "ack",
+        "ts": "2026-12-16T15:24:26"
+      },
+      {
+        "event": "inbound",
+        "from": "l2deerflow@test.local",
+        "subject": "L2 s10 sealed 26b7e5bd",
+        "to": "",
+        "ts": "2026-12-16T15:24:30"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 11,
+        "event": "ack",
+        "ts": "2026-12-16T15:24:30"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-040e7905a9ee66fcc28617eae82e368a",
+      "key-encryption": "key-encryption-502023e5bd750802440d3442e6d6d31f",
+      "mail-signing": "mail-signing-5b1e4f0e1448450b2820315b3d9a09e4"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "delegated",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/app/.aimail/systems/system-b8f5/l2deerflow_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": {
+      "failures_by_reason": {},
+      "last_decrypt_at": 1797434670,
+      "last_seen_level": "restricted"
+    },
+    "sdk_slots_status_path": "/app/.aimail/systems/system-b8f5/l2deerflow_test.local/did/slots.json",
+    "snapshot_attachments": [
+      "/app/.aimail/systems/l2deerflow_test.local/mail/202612/attch/24dff55e6e9a72714bc3a5364ff93b76_test.local/s10_attachment_26b7e5bd.txt"
+    ],
+    "snapshot_body_is_canary": false,
+    "snapshot_body_is_sealed": true,
+    "snapshot_body_len": 1443,
+    "snapshot_did_enc": {
+      "alg": "x25519-xchacha20poly1305",
+      "level": "restricted",
+      "v": 1
+    },
+    "snapshot_from": "l2deerflow@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "24dff55e6e9a72714bc3a5364ff93b76@test.local",
+    "snapshot_path": "/app/.aimail/systems/l2deerflow_test.local/mail/202612/in-24dff55e6e9a72714bc3a5364ff93b76@test.local.json",
+    "snapshot_sealed": {
+      "level": "restricted",
+      "slots": [
+        {
+          "epk": "MLh8bhCOhzN9FjrjQWMrwQYUlc1uV_W7AG6pHddcQWM",
+          "kid": "0x0000000000000000000000000000000000000000000000000000000000000016",
+          "n": "jMK6AtQCLoNxZ4ObMC1sgQpQcjcmXGkZ",
+          "to": "l2deerflow@test.local",
+          "wk": "gV8YofT3pb9YKPZZiN0EaatxGgLDuLbBeqrTgXYjEYr_1xClhZcLroAt9SlFYqdyacwGRIQohzw9Dqg96CvE1sFx-50LBNutOrUlV_t_eBM"
+        }
+      ]
+    },
+    "snapshot_to": [
+      "l2deerflow@test.local"
+    ],
+    "temp_attachment_decrypted": true,
+    "temp_attachment_sha_hits": [
+      "/tmp/aimail-sealed-786-1797434670091440084-0-s10_attachment_26b7e5bd.txt"
+    ]
+  },
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "c0522e96-282f-4159-8dfa-d182ee5e355f",
+      "in_reply_to": "",
+      "message_id": "<24dff55e6e9a72714bc3a5364ff93b76@test.local>",
+      "references": "",
+      "sender": "l2deerflow@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": "",
+    "stdout": "{\"ok\": true, \"result\": {\"email_id\": \"c0522e96-282f-4159-8dfa-d182ee5e355f\", \"success\": true, \"message_id\": \"<24dff55e6e9a72714bc3a5364ff93b76@test.local>\", \"sender\": \"l2deerflow@test.local\", \"in_reply_to\": \"\", \"references\": \"\", \"cc\": [], \"thread_bootstrapped\": true}}\n"
+  },
+  "stage": "s10",
+  "subject": "L2 s10 sealed 26b7e5bd"
+}

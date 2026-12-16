@@ -1,0 +1,90 @@
+{
+  "ack_baseline": 2,
+  "body_canary": "s12 base body de7560e2",
+  "did_mode": "verified",
+  "email": "l2dsh@test.local",
+  "gateway_health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12551,
+    "status": "ok",
+    "uptime_secs": 116,
+    "version": "gateway-unknown-dirty"
+  },
+  "message_id": "4fdd3049c701477f9f11039b98130d58@test.local",
+  "probe": {
+    "ack_count": 3,
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 1,
+        "event": "ack",
+        "ts": "2026-12-16T12:17:51"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 2,
+        "event": "ack",
+        "ts": "2026-12-16T12:17:56"
+      },
+      {
+        "event": "inbound",
+        "from": "l2dsh@test.local",
+        "subject": "L2 s12 base de7560e2",
+        "to": "",
+        "ts": "2026-12-16T12:18:03"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 3,
+        "event": "ack",
+        "ts": "2026-12-16T12:18:03"
+      }
+    ],
+    "sdk_gateway_status": null,
+    "sdk_gateway_status_path": null,
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": null,
+    "sdk_slots_status_path": null,
+    "snapshot_attachments": [],
+    "snapshot_body_is_canary": true,
+    "snapshot_body_is_sealed": false,
+    "snapshot_body_len": 22,
+    "snapshot_did_enc": {},
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "4fdd3049c701477f9f11039b98130d58@test.local",
+    "snapshot_path": "/root/.aimail/systems/l2dsh_test.local/mail/202612/in-4fdd3049c701477f9f11039b98130d58@test.local.json",
+    "snapshot_to": [
+      "l2dsh@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "recipient_binding": "off",
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "b4094bc4-0087-424b-9a2f-a59afde9e1ed",
+      "in_reply_to": "",
+      "message_id": "<4fdd3049c701477f9f11039b98130d58@test.local>",
+      "references": "",
+      "sender": "l2dsh@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": ""
+  },
+  "stage": "s12",
+  "subject": "L2 s12 base de7560e2"
+}

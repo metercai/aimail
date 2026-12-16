@@ -1,0 +1,100 @@
+{
+  "ack_baseline": 1,
+  "attachment_canary": "s10-attachment-canary-2e18c4d7",
+  "attachment_path": "/out/s10_attachment_2e18c4d7.txt",
+  "attachment_sha256": "93cdacad7af5b1b0e90ce4863f91defff8094dbc84d4ae7c0a7715ece25c6b4c",
+  "body_canary": "s10-body-canary-2e18c4d7",
+  "email": "l2deerflow@test.local",
+  "message_id": "31c7a368487226a38220d9b8c9ac29d2@test.local",
+  "probe": {
+    "ack_count": 1,
+    "attachment_decrypted": false,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000004": "key-encryption-c85df50de8d9ae785b6330cc2a3f9f68"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000004",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 0,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 1,
+        "event": "ack",
+        "ts": "2026-12-16T12:46:34"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-adad8b12406251c144dc7cafca3a2233",
+      "key-encryption": "key-encryption-c85df50de8d9ae785b6330cc2a3f9f68",
+      "mail-signing": "mail-signing-c110d0d538074038e781a5711f8927aa"
+    },
+    "sdk_gateway_status": null,
+    "sdk_gateway_status_path": null,
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": {
+      "failures_by_reason": {
+        "sealed_unsupported": 1
+      },
+      "last_decrypt_at": null,
+      "last_seen_level": "restricted"
+    },
+    "sdk_slots_status_path": "/app/.aimail/systems/system-8fe3/l2deerflow_test.local/did/slots.json",
+    "snapshot_attachments": [
+      {
+        "attachment_id": "5d9a9eee-2512-43a3-9ea2-f872e0a0b253",
+        "content_type": "application/vnd.aimail.sealed-v1",
+        "filename": "s10_attachment_2e18c4d7.txt"
+      }
+    ],
+    "snapshot_body_is_canary": false,
+    "snapshot_body_is_sealed": true,
+    "snapshot_body_len": 1443,
+    "snapshot_did_enc": {
+      "alg": "x25519-xchacha20poly1305",
+      "level": "restricted",
+      "v": 1
+    },
+    "snapshot_from": "l2deerflow@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "31c7a368487226a38220d9b8c9ac29d2@test.local",
+    "snapshot_path": "/app/.aimail/systems/l2deerflow2_test.local/mail/202612/in-31c7a368487226a38220d9b8c9ac29d2@test.local.json",
+    "snapshot_sealed": {
+      "level": "restricted",
+      "slots": [
+        {
+          "epk": "KvwhRQMfEpa2g4ur-uVBP4nmVq-AZVpUBV6KlCy1fW8",
+          "kid": "0x0000000000000000000000000000000000000000000000000000000000000004",
+          "n": "mHf2rxfRPmAvMx4zJaS0mLpOck0cYoWq",
+          "to": "l2deerflow@test.local",
+          "wk": "K4HlNjr9tUsJbjzIcxdZNN10YSe5xNrqCPiT4BNa5Ozmvtkg0B_YUxMehP185nLt6rswm-smWlLSY5m2aeelhuG9OelmBYZcL7HF-3d7Jlg"
+        }
+      ]
+    },
+    "snapshot_to": [
+      "l2deerflow@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "64917152-2ecb-414f-beb4-11a0c3774309",
+      "in_reply_to": "",
+      "message_id": "<31c7a368487226a38220d9b8c9ac29d2@test.local>",
+      "references": "",
+      "sender": "l2deerflow@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": "",
+    "stdout": "{\"ok\": true, \"result\": {\"email_id\": \"64917152-2ecb-414f-beb4-11a0c3774309\", \"success\": true, \"message_id\": \"<31c7a368487226a38220d9b8c9ac29d2@test.local>\", \"sender\": \"l2deerflow@test.local\", \"in_reply_to\": \"\", \"references\": \"\", \"cc\": [], \"thread_bootstrapped\": true}}\n"
+  },
+  "stage": "s10",
+  "subject": "L2 s10 sealed 2e18c4d7"
+}

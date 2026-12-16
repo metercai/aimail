@@ -1,0 +1,17 @@
+{
+  "agent_system_id": "asid_67c946d777e5bec6bb789aedf0dc1e44",
+  "binding_path": "/out/s11home/systems/system-b8f5/l2openclaw11_test.local/agentmail.json",
+  "binding_source": "activate-address-code",
+  "did_anchor_id": "0x0000000000000000000000000000000000000000000000000000000000000011",
+  "did_api": "did:key:z6MknK5vhNMTDenm5cK1AWAyhL3gQQRPEGQYo9YcAJR9WS7C",
+  "did_api_anchor_id": "0x0000000000000000000000000000000000000000000000000000000000000012",
+  "did_issuer": "did:web:gw.example.com",
+  "did_mail": "did:key:z6MkiNYogHbgrdpsaV15yzxydBwAt9m9sYrVbE4dueNPvxF3",
+  "did_mail_primary": true,
+  "email": "l2openclaw11@test.local",
+  "expires_at": "2026-12-17T15:17:54.840Z",
+  "has_api_key": false,
+  "key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000013",
+  "system_id": "system-b8f5",
+  "workspace_path": "/app/.openclaw/workspace"
+}

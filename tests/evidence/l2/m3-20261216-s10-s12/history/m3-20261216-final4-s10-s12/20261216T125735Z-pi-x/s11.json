@@ -1,0 +1,88 @@
+{
+  "bind": {
+    "ok": true,
+    "result": {
+      "action": "bind",
+      "config_path": "/out/s11home/systems/system-bcc6/l2pi11_test.local/agentmail.json",
+      "email": "l2pi11@test.local",
+      "email_address": "l2pi11@test.local",
+      "expires_at": "2026-12-17T12:57:40.443Z",
+      "gateway_calls": 1,
+      "manager_address": "l2-pi-s11-17273@example.com",
+      "pointer_path": "",
+      "pointer_written": false,
+      "reason": "activated",
+      "success": true,
+      "system_id": "system-bcc6"
+    },
+    "stderr": ""
+  },
+  "binding": {
+    "agent_system_id": "asid_068e31c6804870511d5f4adc9c9293c2",
+    "binding_path": "/out/s11home/systems/system-bcc6/l2pi11_test.local/agentmail.json",
+    "binding_source": "activate-address-code",
+    "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000b",
+    "did_api": "did:key:z6MkkGx5YRxrrK1NTsV7QRLXvNEQFZvTYeBXxWfVLsa8N3cE",
+    "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000c",
+    "did_issuer": "did:web:gw.example.com",
+    "did_mail": "did:key:z6Mkriu1qcwRSXSM9qZ9YQjMFS21DiNZ2FtBDdeTSyGiAme7",
+    "did_mail_primary": true,
+    "email": "l2pi11@test.local",
+    "expires_at": "2026-12-17T12:57:40.443Z",
+    "has_api_key": false,
+    "key_encryption_ref": "0x000000000000000000000000000000000000000000000000000000000000000d",
+    "system_id": "system-bcc6",
+    "workspace_path": "/root/.pi/agent"
+  },
+  "code_issued": true,
+  "did_request": {
+    "json": {
+      "body": {
+        "agent_persona": "",
+        "agent_signature": "",
+        "category": "agent",
+        "did_auth": true,
+        "did_mode": "verified",
+        "email": "l2pi11@test.local",
+        "key_prefix": "did",
+        "manager_address": "l2-pi-s11-17273@example.com",
+        "scope": "agent",
+        "sealed": true,
+        "system_id": "system-bcc6"
+      },
+      "headers": {
+        "Accept": "application/json",
+        "X-Aimail-Address": "l2pi11@test.local",
+        "X-Aimail-Did": "did:key:z6MkkGx5YRxrrK1NTsV7QRLXvNEQFZvTYeBXxWfVLsa8N3cE",
+        "X-Aimail-Nonce": "HcOnTm6_wbB3UP2rN-elgA",
+        "X-Aimail-Signature": "<present>",
+        "X-Aimail-Timestamp": "1797425964654"
+      },
+      "ok": true,
+      "status": 200
+    },
+    "ok": true,
+    "stderr": ""
+  },
+  "gateway_db": {
+    "api_key_row_count_for_address": 0,
+    "api_key_rows_for_address": [],
+    "available": true
+  },
+  "health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12661,
+    "status": "ok",
+    "uptime_secs": 112,
+    "version": "gateway-unknown-dirty"
+  },
+  "isolated_home": "/out/s11home",
+  "new_address": "l2pi11@test.local",
+  "stage": "s11"
+}

@@ -1,0 +1,112 @@
+{
+  "ack_baseline": 2,
+  "body_canary": "s12 base body 543540ec",
+  "did_mode": "verified",
+  "email": "l2pi@test.local",
+  "gateway_health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12661,
+    "status": "ok",
+    "uptime_secs": 113,
+    "version": "gateway-unknown-dirty"
+  },
+  "message_id": "f6a04b477ae7c3d44b9b18d95556a896@test.local",
+  "probe": {
+    "ack_count": 3,
+    "attachment_decrypted": false,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000004": "key-encryption-4acba64b459a0b1f4d85f6ead0330e33"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000004",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 1,
+        "event": "ack",
+        "ts": "2026-12-16T12:58:51"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 2,
+        "event": "ack",
+        "ts": "2026-12-16T12:59:01"
+      },
+      {
+        "event": "inbound",
+        "from": "l2pi@test.local",
+        "subject": "L2 s12 base 543540ec",
+        "to": "",
+        "ts": "2026-12-16T12:59:25"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 5,
+        "event": "ack",
+        "ts": "2026-12-16T12:59:25"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-0efe33d1c8ce8eb48ea72f17752d9893",
+      "key-encryption": "key-encryption-4acba64b459a0b1f4d85f6ead0330e33",
+      "mail-signing": "mail-signing-51b4eed1bde9f0181d04c8ff4b7dedda"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "delegated",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/root/.aimail/systems/system-bcc6/l2pi_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": {
+      "failures_by_reason": {},
+      "last_decrypt_at": 1797425940,
+      "last_seen_level": "restricted"
+    },
+    "sdk_slots_status_path": "/root/.aimail/systems/system-bcc6/l2pi_test.local/did/slots.json",
+    "snapshot_attachments": [],
+    "snapshot_body_is_canary": true,
+    "snapshot_body_is_sealed": false,
+    "snapshot_body_len": 22,
+    "snapshot_did_enc": {},
+    "snapshot_from": "l2pi@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "f6a04b477ae7c3d44b9b18d95556a896@test.local",
+    "snapshot_path": "/root/.aimail/systems/l2pi_test.local/mail/202612/in-f6a04b477ae7c3d44b9b18d95556a896@test.local.json",
+    "snapshot_sealed": {},
+    "snapshot_to": [
+      "l2pi@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "recipient_binding": "off",
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "6312b019-fc94-4f74-b095-33e8b5dc4571",
+      "in_reply_to": "",
+      "message_id": "<f6a04b477ae7c3d44b9b18d95556a896@test.local>",
+      "references": "",
+      "sender": "l2pi@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": ""
+  },
+  "stage": "s12",
+  "subject": "L2 s12 base 543540ec"
+}

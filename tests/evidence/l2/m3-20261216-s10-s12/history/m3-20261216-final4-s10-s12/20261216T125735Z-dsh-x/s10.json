@@ -1,0 +1,114 @@
+{
+  "ack_baseline": 1,
+  "attachment_canary": "s10-attachment-canary-f84f37aa",
+  "attachment_path": "/out/s10_attachment_f84f37aa.txt",
+  "attachment_sha256": "e4e5a3a84562d5a48460bdf3cd44fce3f2d02c0c5cce90c3f5182ba37285a37e",
+  "body_canary": "s10-body-canary-f84f37aa",
+  "email": "l2dsh@test.local",
+  "message_id": "94f09c4c20c09afe6829bd418bae520a@test.local",
+  "probe": {
+    "ack_count": 2,
+    "attachment_decrypted": true,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000007": "key-encryption-d6a2ce5c01172943894e3fbfeb638a31"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000007",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 3,
+        "event": "ack",
+        "ts": "2026-12-16T12:59:02"
+      },
+      {
+        "event": "inbound",
+        "from": "l2dsh@test.local",
+        "subject": "L2 s10 sealed f84f37aa",
+        "to": "",
+        "ts": "2026-12-16T12:59:06"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 4,
+        "event": "ack",
+        "ts": "2026-12-16T12:59:07"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-74e2937780b4e3102852dc788c54946c",
+      "key-encryption": "key-encryption-d6a2ce5c01172943894e3fbfeb638a31",
+      "mail-signing": "mail-signing-3b62c2256b623cb3694081f3ae0dd35c"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "delegated",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/root/.aimail/systems/system-bcc6/l2dsh_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": {
+      "failures_by_reason": {},
+      "last_decrypt_at": 1797425946,
+      "last_seen_level": "restricted"
+    },
+    "sdk_slots_status_path": "/root/.aimail/systems/system-bcc6/l2dsh_test.local/did/slots.json",
+    "snapshot_attachments": [
+      "/root/.aimail/systems/l2dsh_test.local/mail/202612/attch/94f09c4c20c09afe6829bd418bae520a_test.local/s10_attachment_f84f37aa.txt"
+    ],
+    "snapshot_body_is_canary": false,
+    "snapshot_body_is_sealed": true,
+    "snapshot_body_len": 1438,
+    "snapshot_did_enc": {
+      "alg": "x25519-xchacha20poly1305",
+      "level": "restricted",
+      "v": 1
+    },
+    "snapshot_from": "l2dsh@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "94f09c4c20c09afe6829bd418bae520a@test.local",
+    "snapshot_path": "/root/.aimail/systems/l2dsh_test.local/mail/202612/in-94f09c4c20c09afe6829bd418bae520a@test.local.json",
+    "snapshot_sealed": {
+      "level": "restricted",
+      "slots": [
+        {
+          "epk": "_meLSZE5WiaGIviKN6MEkQBCZNHnvimyDkQOe8cr-Aw",
+          "kid": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "n": "-YyNJM84fMUu-syOKPzuEzYFnx69pvgB",
+          "to": "l2dsh@test.local",
+          "wk": "OzAI6GCMl_KJ3s3MvuCbxeoNBzGG7CqmYNtdmuxz6DtvdsRGTKa2lMEO5220w3fJqPLMPuZJDpjo5RF9nyrKm7B6zTR-FPviyQ8mRLj02RU"
+        }
+      ]
+    },
+    "snapshot_to": [
+      "l2dsh@test.local"
+    ],
+    "temp_attachment_decrypted": true,
+    "temp_attachment_sha_hits": [
+      "/tmp/aimail-sealed-265-1797425946758400426-0-s10_attachment_f84f37aa.txt"
+    ]
+  },
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "fad85910-e1e7-4e34-a326-c2a0b6f3b21e",
+      "in_reply_to": "",
+      "message_id": "<94f09c4c20c09afe6829bd418bae520a@test.local>",
+      "references": "",
+      "sender": "l2dsh@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": "",
+    "stdout": "{\"ok\":true,\"result\":{\"email_id\":\"fad85910-e1e7-4e34-a326-c2a0b6f3b21e\",\"success\":true,\"message_id\":\"<94f09c4c20c09afe6829bd418bae520a@test.local>\",\"sender\":\"l2dsh@test.local\",\"in_reply_to\":\"\",\"references\":\"\",\"cc\":[],\"thread_bootstrapped\":true}}\n"
+  },
+  "stage": "s10",
+  "subject": "L2 s10 sealed f84f37aa"
+}

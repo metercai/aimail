@@ -1,0 +1,114 @@
+{
+  "ack_baseline": 2,
+  "body_canary": "s12 base body 4a1254c7",
+  "did_mode": "verified",
+  "email": "l2deerflow@test.local",
+  "gateway_health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 12661,
+    "status": "ok",
+    "uptime_secs": 222,
+    "version": "gateway-unknown-dirty"
+  },
+  "message_id": "89783af5ebd73f5fae9b248b6c75b29f@test.local",
+  "probe": {
+    "ack_count": 3,
+    "attachment_decrypted": false,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000013": "key-encryption-2278fe559b6d524b17f833645a959a7b"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000013",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": true,
+    "host_body_canary_hits": [
+      "/app/backend/.deer-flow/data/deerflow.db-wal"
+    ],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "acked": 1,
+        "delivery_id": 8,
+        "event": "ack",
+        "ts": "2026-12-16T13:01:07"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 11,
+        "event": "ack",
+        "ts": "2026-12-16T13:01:12"
+      },
+      {
+        "event": "inbound",
+        "from": "l2deerflow@test.local",
+        "subject": "L2 s12 base 4a1254c7",
+        "to": "",
+        "ts": "2026-12-16T13:01:15"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 12,
+        "event": "ack",
+        "ts": "2026-12-16T13:01:15"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-6f9d4692e0d07541ddb38337ecbb1bdc",
+      "key-encryption": "key-encryption-2278fe559b6d524b17f833645a959a7b",
+      "mail-signing": "mail-signing-13cf2a491ab829b5d21883d98ad6ce9c"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "delegated",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/app/.aimail/systems/system-bcc6/l2deerflow_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": {
+      "failures_by_reason": {},
+      "last_decrypt_at": 1797426071,
+      "last_seen_level": "restricted"
+    },
+    "sdk_slots_status_path": "/app/.aimail/systems/system-bcc6/l2deerflow_test.local/did/slots.json",
+    "snapshot_attachments": [],
+    "snapshot_body_is_canary": true,
+    "snapshot_body_is_sealed": false,
+    "snapshot_body_len": 22,
+    "snapshot_did_enc": {},
+    "snapshot_from": "l2deerflow@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "89783af5ebd73f5fae9b248b6c75b29f@test.local",
+    "snapshot_path": "/app/.aimail/systems/l2deerflow_test.local/mail/202612/in-89783af5ebd73f5fae9b248b6c75b29f@test.local.json",
+    "snapshot_sealed": {},
+    "snapshot_to": [
+      "l2deerflow@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "recipient_binding": "off",
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "53a33f6d-b097-4b6b-ba83-70763074a4ff",
+      "in_reply_to": "",
+      "message_id": "<89783af5ebd73f5fae9b248b6c75b29f@test.local>",
+      "references": "",
+      "sender": "l2deerflow@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": ""
+  },
+  "stage": "s12",
+  "subject": "L2 s12 base 4a1254c7"
+}

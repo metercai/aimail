@@ -1,0 +1,96 @@
+{
+  "ack_baseline": 0,
+  "body_canary": "s12 base body e4d28e34",
+  "did_mode": "verified",
+  "email": "l2openclaw@test.local",
+  "gateway_health": {
+    "did_auth": true,
+    "did_mode": "verified",
+    "hmac_policy": "reject-agent",
+    "owner_email": "admin@test.local",
+    "recipient_binding": "off",
+    "reject_on_integrity_fail": false,
+    "sealed": true,
+    "smtp_port": 13358,
+    "status": "ok",
+    "uptime_secs": 295,
+    "version": "gateway-unknown-dirty"
+  },
+  "message_id": "253d74994c47a65cdf9031c365fd3e11@test.local",
+  "probe": {
+    "ack_count": 1,
+    "attachment_decrypted": false,
+    "binding_key_encryption_keys": {
+      "0x0000000000000000000000000000000000000000000000000000000000000004": "key-encryption-4054b97a3b61cf729fafae715ce8f7ab"
+    },
+    "binding_key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000004",
+    "host_attachment_canary_hits": [],
+    "host_body_canary_found": false,
+    "host_body_canary_hits": [],
+    "inbound_count_for_subject": 1,
+    "inbound_snapshot": true,
+    "ledger_events": [
+      {
+        "event": "inbound",
+        "from": "l2openclaw@test.local",
+        "subject": "L2 s12 base e4d28e34",
+        "to": "",
+        "ts": "2026-12-16T15:30:27"
+      },
+      {
+        "acked": 1,
+        "delivery_id": 1,
+        "event": "ack",
+        "ts": "2026-12-16T15:30:31"
+      }
+    ],
+    "primary_keys": {
+      "api-access": "api-access-59193144206d062707c3df87fbab8867",
+      "key-encryption": "key-encryption-4054b97a3b61cf729fafae715ce8f7ab",
+      "mail-signing": "mail-signing-37f71907e6c5a7831ba92a580a3903ec"
+    },
+    "sdk_gateway_status": {
+      "last_integrity": "delegated",
+      "last_result": "accept",
+      "mode": "unknown",
+      "recipient_binding": "unknown"
+    },
+    "sdk_gateway_status_path": "/app/.aimail/systems/system-dc02/l2openclaw_test.local/did/gateway.json",
+    "sdk_rejected_copy": false,
+    "sdk_rejected_path": null,
+    "sdk_slots_status": null,
+    "sdk_slots_status_path": null,
+    "snapshot_attachments": [],
+    "snapshot_body_is_canary": true,
+    "snapshot_body_is_sealed": false,
+    "snapshot_body_len": 22,
+    "snapshot_did_enc": {},
+    "snapshot_from": "l2openclaw@test.local",
+    "snapshot_gateway_results": "result=verified; integrity=delegated; address=verified",
+    "snapshot_message_id": "253d74994c47a65cdf9031c365fd3e11@test.local",
+    "snapshot_path": "/app/.aimail/systems/l2openclaw_test.local/mail/202612/in-253d74994c47a65cdf9031c365fd3e11@test.local.json",
+    "snapshot_sealed": {},
+    "snapshot_to": [
+      "l2openclaw@test.local"
+    ],
+    "temp_attachment_decrypted": false,
+    "temp_attachment_sha_hits": []
+  },
+  "recipient_binding": "off",
+  "send": {
+    "ok": true,
+    "result": {
+      "cc": [],
+      "email_id": "dc66e579-ccea-4e1c-8b0b-2764175c8200",
+      "in_reply_to": "",
+      "message_id": "<253d74994c47a65cdf9031c365fd3e11@test.local>",
+      "references": "",
+      "sender": "l2openclaw@test.local",
+      "success": true,
+      "thread_bootstrapped": true
+    },
+    "stderr": ""
+  },
+  "stage": "s12",
+  "subject": "L2 s12 base e4d28e34"
+}

@@ -1,0 +1,17 @@
+{
+  "agent_system_id": "asid_f7c9743be21fae11710bad7d4a0bccff",
+  "binding_path": "/out/s11home/systems/system-b8f5/l2dsh11_test.local/agentmail.json",
+  "binding_source": "activate-address-code",
+  "did_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000e",
+  "did_api": "did:key:z6MkmmxZmZwMbm6BZ5bQFq6cPzazZvBct8ANrnSEzusw3PsT",
+  "did_api_anchor_id": "0x000000000000000000000000000000000000000000000000000000000000000f",
+  "did_issuer": "did:web:gw.example.com",
+  "did_mail": "did:key:z6MkvX2fc2nuzQs7eKPvSBPwwPvr3QobzGJSdpxQQRRVcYG3",
+  "did_mail_primary": true,
+  "email": "l2dsh11@test.local",
+  "expires_at": "2026-12-17T15:17:52.551Z",
+  "has_api_key": false,
+  "key_encryption_ref": "0x0000000000000000000000000000000000000000000000000000000000000010",
+  "system_id": "system-b8f5",
+  "workspace_path": "/root/ws"
+}
