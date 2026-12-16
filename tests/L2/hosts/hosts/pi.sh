@@ -236,6 +236,7 @@ _pi_live_start() {  # _pi_live_start <out>
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
+    -v "${GW_WORK}:/gw:ro" \
     -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
@@ -368,6 +369,7 @@ host_journey() {
     *" s7 "*) _pi_threading_seq "$out" "$addr" s7 ;;
   esac
   # s6/s7 run inside the live container that s3 already started (see _pi_threading_seq)
+  m3_pi_host_stages "$out" "$addr"
 
   local final; final="$(cat "$out/bindings_seen" 2>/dev/null || echo "$maxb")"
   printf 'max_bindings=%s paused_seen=%s final_bindings=%s turns=na\n' "$maxb" "$paused" "$final" > "$out/journey_state"
@@ -475,6 +477,22 @@ PYJ
 }
 
 host_s1_activate() { host_journey "$@"; }
+m3_pi_host_stages() {
+  local out="$1" addr="$2" stages="" _s c
+  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  [ -n "$stages" ] || return 0
+  stages="${stages# }"
+  m3_whitelist_host "$addr"
+  _pi_live_start "$out"
+  c="$(cat "$out/pi-live.name" 2>/dev/null)"
+  if [ -n "$c" ]; then
+    m3_run_ts "$c" "/root/.aimail" "/root/pkg/package/dist" "$addr" "$stages" "/root/.pi" >> "$out/m3_stage.log" 2>&1 || true
+  else
+    echo "m3: pi live session did not record a container name" > "$out/m3_error.log"
+  fi
+  _pi_live_stop "$out"
+  return 0
+}
 host_s3_delivery() { :; }
 host_stop() { :; }
 

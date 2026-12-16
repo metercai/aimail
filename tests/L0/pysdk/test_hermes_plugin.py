@@ -378,11 +378,13 @@ def test_reply_answers_as_the_mailbox_that_received(home, monkeypatch):
         return {"success": True}
 
     monkeypatch.setattr(aimail_tools, "send_mail", fake_send_mail)
-    res = asyncio.run(adapter.send("aimail:abc", "the answer", to="ext@example.com"))
+    res = asyncio.run(adapter.send("aimail:abc", "the answer", to="ext@example.com",
+                                   security_level="confidential"))
     assert getattr(res, "ok", False) is True, getattr(res, "detail", "")
     assert (seen["cfg"] or {}).get("email") == "owner@test.local", seen["cfg"]
     # §6.6: the reply is still threaded onto the mail it answers.
     assert seen["message_id"] == "<m1@ext>"
+    assert seen["security_level"] == "confidential", "the host adapter forwards per-message security_level"
     # The pin is context-local and dies with the call: a second call cannot see the first one's.
 
     with base.config_scope({"email": "other@test.local"}):

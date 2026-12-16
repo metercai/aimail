@@ -20,6 +20,7 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
   M3_CHAIN_PORT="${M3_CHAIN_PORT:-18081}"
   M3_DNS_PORT="${M3_DNS_PORT:-15353}"
   M3_DID_MODE="${M3_DID_MODE:-verified}"
+  M3_RECIPIENT_BINDING="${M3_RECIPIENT_BINDING:-off}"
   M3_ROOT_CONTROLLER="${M3_ROOT_CONTROLLER:-5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY}"
 
   local chain="$root/chain-owner/target/release/centralized-state-service"
@@ -150,7 +151,7 @@ TOML
   M3_RELAY_DNS="dns_server = \"127.0.0.1:$M3_DNS_PORT\""
   export M3_CHAIN_PID M3_CHAIN_ENDPOINT M3_ATTESTATION_TRUST_ROOT M3_CHAIN_KEY_VAULT \
     M3_CHAIN_OPERATOR_KEY M3_CHAIN_PARTICIPANT_KEY M3_CHAIN_PASSWORD_FILE M3_RELAY_DNS \
-    M3_DNS_PORT M3_DID_MODE
+    M3_DNS_PORT M3_DID_MODE M3_RECIPIENT_BINDING
   return 0
 }
 
@@ -163,6 +164,7 @@ fresh_install = true
 
 [did]
 mode = "$M3_DID_MODE"
+recipient_binding = "$M3_RECIPIENT_BINDING"
 
 [chain_anchor]
 enabled = true

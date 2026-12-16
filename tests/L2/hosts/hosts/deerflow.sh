@@ -549,6 +549,7 @@ PY7
     ;;
   esac
 
+  m3_deerflow_host_stages "$out" "$addr"
   docker exec "$name" bash -lc 'find /app/.aimail /root/.aimail -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true; cat /tmp/df.log /tmp/df2.log > /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
 
@@ -569,6 +570,15 @@ PY7
 }
 
 host_s1_activate() { host_journey "$1" "$2" "$3" "${4:-NONE}"; }
+m3_deerflow_host_stages() {
+  local out="$1" addr="$2" stages="" _s
+  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  [ -n "$stages" ] || return 0
+  stages="${stages# }"
+  m3_whitelist_host "$addr"
+  m3_run_py "l2df-$$" "/app/.aimail" "/app/backend/.venv/bin/python" "$addr" "$stages" "/app/backend/.deer-flow" >> "$out/m3_stage.log" 2>&1 || true
+  return 0
+}
 host_s3_delivery() { :; }
 host_s6_threading() { :; }   # evidence is produced inside the s1 journey (same container ⇒ binding survives)
 host_stop() { docker rm -f "l2df-$$" >/dev/null 2>&1 || true; }

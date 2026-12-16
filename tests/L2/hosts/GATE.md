@@ -25,6 +25,27 @@ bash tests/L3/run-v2.sh                     # all dsh + pi cells across the 4 pl
 bash tests/L3/run-v2.sh --cell linux-amd64/dsh   # one cell, local
 ```
 
+### M3 stage configuration
+
+The M3 gateway mode is fixture configuration and is recorded in each host's `run.json`
+(`did_mode`, `recipient_binding`):
+
+```bash
+# default full run: did.mode=verified, did.recipient_binding=off
+L2_M3=1 bash tests/L2/hosts/run-matrix.sh --host all --sdk all \
+     --stages "s1 s2 s3 s4 s10 s11 s12"
+
+# controlled same-mail matrix: transparent/verified/trusted × off/signal/strict
+L2_M3=1 M3_DID_MODE=trusted M3_RECIPIENT_BINDING=signal \
+     bash tests/L2/hosts/run-matrix.sh --host dsh --stages "s1 s2 s3 s10 s11 s12"
+
+# the sweep wrapper (one real gateway per combination, same fixture)
+bash tests/L2/hosts/run-m3-s12-matrix.sh --host dsh
+```
+
+`s10`/`s11`/`s12` are deterministic SDK drivers inside the host container (no model turn): the case
+scripts judge the product's own ledger/status/session artefacts written under `$out`.
+
 ## Result vocabulary
 
 | token | meaning | affects verdict |
@@ -51,6 +72,9 @@ and must be fixed, so a green run is a run where every cell actually executed.
 | `s7` | contract C17/§9.3: after the target session is deleted, a reply is redirected to a new session, acked, and recorded as `session-gone`。按 `HOST_DELIVERY_CONFIRMATION` 分支：`no-session-model`（pi）记 `N/A`；`probe` / `unconfirmed` 都**受判**——缺 `s7_gone.json` 记 GAP，有证据则按 `used`/`reason` 判 RED（`unconfirmed` 不得用 N/A 掩盖实测丢信） |
 | `s8` | contract C16/§9.2 I2（锚点隔离）：把 thread 指针指向**另一个锚点**的会话（该会话仍然存活），回信必须被 ack、**落在当前锚点**、并在 dispatch 行记 `anchor: anchor-moved`（带被弃边与外来锚点）。`HOST_CAN_ALLOCATE_SESSION=0` 的宿主记 `N/A`（没有第二个锚点可跨）；缺 `s8_anchor.json` 记 GAP，`rewritten=0`（场景没搭起来）同样 GAP，绝不记绿 |
 | `s9` | contract C15/§8 单槽：**网关级** `lease-conformance.sh` 判 C1.1/C1.3/C1.4/C1.5/C1.7（自建网关 + 自建地址，两个客户端都由 harness 掌握）。**宿主旅程内**只判“持有者持续收信”：`_armed` 先证明 pull 已武装（live 日志 / `pull-armed` / 账本 `event:stream`），注入一封邮件后必须在窗口内 ack。默认 `L2_SLOT_SECOND=0`——注意第二个客户端**不能**由宿主旅程出示：真实第二进程会抢槽，sentinel 探测会自己赢得槽位再以 409 指向自己（两者都曾把“检查”变成“制造故障”，2026-12-01 / 2026-12-05）。`L2_SLOT_SECOND=1` 才让宿主用真实第二进程复现 409，结果写 `s9_second.json`，只作观察、不改判据 |
+| `s10` | M3 sealed：宿主地址用 shipped SDK `send_mail(security_level=restricted)` 自寄一封带 1 个附件的 sealed 邮件；宿主在跑的真实 inbound pipeline 必须打开封套、通过**内签**本地 selfcheck，并把明文正文/解密附件交给宿主消费端。判据读 `s10.json`：发送成功、宿主 ledger inbound+ack、SDK `did/gateway.json` last_result=accept、`did/slots.json` last_seen_level=restricted 且 last_decrypt_at 存在、宿主会话存储出现正文 canary、明文附件 hash 与发送附件一致。**send-only 不算通过** |
+| `s11` | M3 新地址 DID 鉴权：fixture 为每次运行申请一个真正的新地址（`/out/s11_addr` + 激活码），宿主 SDK 在隔离 home 里 `aimail_address(bind)` 激活；判据：binding 有 `did_mail/did_api/did_anchor_id` 且**无** `api_key`；新地址直接发 DID-signed `GET /api/v1/whoami` 返回 200 且 `key_prefix=did`；请求头含 `X-Aimail-Did`/`X-Aimail-Signature`、无 `X-Api-Signature`；网关 `/health.hmac_policy=reject-agent`；gateway DB 该地址没有 agent API-key 行。管理面 API-key HMAC 是独立管理鉴权，不在本断言内 |
+| `s12` | M3 trusted/recipient_binding 入站结果一致：同一封 plain signed mail 在各配置下发送；判据读 `s12.json` 与网关 `/health` 的 `did_mode`/`recipient_binding`：`transparent` 不得投递 DID-Auth-Results；`verified` 为 `integrity=delegated,address=verified`；`trusted` 必须为 `integrity=pass, integrity-source=gateway`；SDK 本地 selfcheck 在未篡改邮件上必须 accept，且 SDK 记录的 gateway `integrity` 与网关声明一致。`recipient_binding` 开启时用网关出站 MIME（To/Cc 保留、SMTP envelope 只带宿主地址）重注入制造 mismatch：`signal` 必须接受且 gateway 日志有 `envelope_mismatch`，并要求投递给 SDK 的 `DID-Auth-Results` 也带 `envelope=mismatch`；`strict` 必须 550。模式矩阵用 `run-m3-s12-matrix.sh`，默认 full 跑 `verified/off` |
 | `[gw]` | `lease-conformance.sh`：自建网关 + 自建地址，自己抢槽，判 C1.1/C1.3/C1.4/C1.5/C1.7。行带 `[gw]` 前缀并入 `matrix.log`，因此进判决表与 triage；`TOTAL (hosts + gateway)` 按表内求和。`--quick` 用 `--skip-ttl`，C1.7 记 `N/A`（写明本轮未验证），verdict 记 `PARTIAL` 而不是 PASS |
 | `neg` | an invalid activation code writes no binding and does not arm |
 

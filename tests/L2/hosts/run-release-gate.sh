@@ -56,7 +56,8 @@ else
   # s6/s7/s8 are gone (owner ruling 2026-12-04): the session mapping is defined by the SDK decision
   # model plus the host's own callbacks, so a check that counts host-internal sessions re-judges a
   # rule the contract no longer states. S1-S4, S9 and neg stay: they are the product surface.
-  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s9;pi:s1 s2 s3 s4 neg s9;openclaw:s1 s2 s3 s4 neg s9;hermes:s1 s2 s3 s4 neg s9;deerflow:s1 s2 s3 s4 neg s9"
+  # M3 s10/s11/s12 join the full map (Q9: all five hosts); quick stays s1–s4+neg.
+  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s9 s10 s11 s12;pi:s1 s2 s3 s4 neg s9 s10 s11 s12;openclaw:s1 s2 s3 s4 neg s9 s10 s11 s12;hermes:s1 s2 s3 s4 neg s9 s10 s11 s12;deerflow:s1 s2 s3 s4 neg s9 s10 s11 s12"
 fi
 
 _hosts_for_run() {

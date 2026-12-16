@@ -21,6 +21,7 @@ AIMAIL_ROOT="$(cd "$V2/../.." && pwd)"
 . "$V2/lib/ledger.sh"
 . "$V2/lib/slot.sh"
 . "$V2/lib/gw.sh"
+. "$V2/lib/m3_stages.sh"
 
 HOSTS="all"; STAGES="${STAGES:-s1 s2 s3}"; SDK_KIND="${SDK_KIND:-ts}"
 # Per-host stage selection. One gateway must serve every host at once, but the obligations differ
@@ -162,7 +163,7 @@ run_host() {  # run_host <host>
     STAGES="${STAGES_HOST[$h]}"
     export STAGES
   fi
-  S4_ADDR=""; S4_CODE=""; LIFECYCLE=0
+  S4_ADDR=""; S4_CODE=""; S11_ADDR=""; S11_CODE=""; LIFECYCLE=0
   case " $STAGES " in *" s4 "*)
     # EVERY host gets a second code, including the single-address ones: C1 is exactly
     # "refuse the second address WITHOUT consuming the code", and a host that is never asked cannot
@@ -176,6 +177,22 @@ run_host() {  # run_host <host>
       S4_CODE="$(printf '%s' "$a2" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
     fi ;;
   esac
+  # M3 s11 needs a genuinely NEW address (fixture apply + activation code); the host adapter's
+  # deterministic driver redeems and binds it in an isolated home, so single-address hosts are not
+  # asked to hold a second binding (s4 keeps asserting that refusal).
+  case " $STAGES " in *" s11 "*)
+    local a11
+    a11="$(python3 "$V2/lib/gw.py" apply --gateway "$GW_URL" --email "l2-$h-s11-$RANDOM@example.com" \
+          --name "L2 $h s11" --agentname "l2${h}11" --domain test.local --spool "$WORK/gw/mail.spool")"
+    if printf '%s' "$a11" | grep -q '"ok": true'; then
+      S11_ADDR="$(printf '%s' "$a11" | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')"
+      S11_CODE="$(printf '%s' "$a11" | python3 -c 'import json,sys;print(json.load(sys.stdin)["activation_code"])')"
+    else
+      echo "   (S11 new-address claim failed: $a11)" >&2
+    fi ;;
+  esac
+  printf '%s' "$S11_ADDR" > "$out/s11_addr"
+  printf '%s' "$S11_CODE" > "$out/s11_code"
   case " $STAGES " in *" s5 "*) LIFECYCLE=1 ;; esac
   # LIFECYCLE=1 is a JOURNEY VARIANT: the adapters then skip the whitelist, the S3 injection and the
   # gateway boot (they only run the pause/unbind turns). Asking for s5 together with any stage that
@@ -189,11 +206,13 @@ run_host() {  # run_host <host>
         exit 2 ;;
     esac
   fi
-  export S4_ADDR S4_CODE LIFECYCLE STAGES
+  export S4_ADDR S4_CODE S11_ADDR S11_CODE LIFECYCLE STAGES
   local sdk_kind sdk_ver
   case " $PY_HOSTS " in *" $h "*) sdk_kind=py; sdk_ver="${PY_SDK_VER:-}"; export SDK_TARBALL_DIR="$PY_SDK_DIR" SDK_FILE="$PY_SDK_FILE" ;; *) sdk_kind=ts; sdk_ver="${TS_SDK_VER:-}"; export SDK_TARBALL_DIR="$TS_SDK_DIR" ;; esac
   ev_init; ev_meta host "$h"; ev_meta sdk_version "$sdk_ver"; ev_meta sdk_kind "$sdk_kind"
   ev_meta gateway_version "$GATEWAY_VERSION"; ev_meta address "$addr"
+  ev_meta did_mode "${M3_DID_MODE:-verified}"; ev_meta recipient_binding "${M3_RECIPIENT_BINDING:-off}"
+  [ -n "${S11_ADDR:-}" ] && ev_meta s11_address "$S11_ADDR"
   ev_meta gateway_commit "${M3_GATEWAY_SHA:-}"; ev_meta chain_owner_commit "${M3_CHAIN_OWNER_SHA:-}"
   ev_meta aimail_commit "${M3_AIMAIL_SHA:-}"; ev_meta gateway_source "$([ -n "${GW_BIN:-}" ] && echo local-pre-release || echo published)"
   echo "── $h → $addr"
@@ -243,6 +262,9 @@ except Exception: print("")' 2>/dev/null)"
       s7) _wait_ev "$out/s7_gone.json" 420; . "$V2/cases/s7_session_gone.sh" "$out" ;;
       s8) _wait_ev "$out/s8_anchor.json" 420; . "$V2/cases/s8_anchor_isolation.sh" "$out" ;;
       s9) . "$V2/cases/s9_single_slot.sh" "$out" ;;
+      s10) . "$V2/cases/s10_sealed.sh" "$out" ;;
+      s11) . "$V2/cases/s11_newaddr.sh" "$out" ;;
+      s12) . "$V2/cases/s12_trusted.sh" "$out" ;;
       neg) host_negative "$out" "$addr"; . "$V2/cases/negatives.sh" "$out" "$addr" ;;
     esac
   done
@@ -263,7 +285,7 @@ except Exception: print("")' 2>/dev/null)"
   [ -f "$out/agentmail.log" ] && cp "$out/agentmail.log" "$EV_DIR/agentmail.log" 2>/dev/null
   # The scenario evidence is what makes a RED reviewable afterwards: without it "no anchor-moved
   # marker" is untraceable once the container is gone (measured 2026-12-04).
-  for _f in s8_anchor.json s8_drive.log s7_gone.json s6.json; do
+  for _f in s8_anchor.json s8_drive.log s7_gone.json s6.json s10.json s11.json s11_binding.json s12.json; do
     [ -f "$out/$_f" ] && cp "$out/$_f" "$EV_DIR/$_f" 2>/dev/null
   done
   ev_binding "$out/binding.json"

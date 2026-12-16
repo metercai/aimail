@@ -167,6 +167,23 @@ def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
     assert seen["identity"] == cfg["email"]
 
 
+def test_mcp_send_mail_forwards_security_level(monkeypatch):
+    """The MCP surface is a second entry to the same tool; it must not drop security_level."""
+    from aimail.tools import aimail_mcp_server as mcp
+
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return {"success": True, "message_id": "<m-mcp@a1.local>"}
+
+    monkeypatch.setattr(mcp._tools, "send_mail", fake)
+    out = mcp.tool_send_mail({"to": "bob@a1.local", "subject": "hi", "body": "there",
+                              "security_level": "secret"})
+    assert out.get("ok") is True, out
+    assert seen["security_level"] == "secret"
+
+
 def test_send_mail_passes_identity_email(monkeypatch, tmp_path):
     """The address-scoped identity still rides on the send — now as an FFI argument.
 

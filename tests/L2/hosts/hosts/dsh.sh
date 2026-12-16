@@ -47,11 +47,12 @@ slot_second_turn() {  # slot_second_turn <out>
 host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
-  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0
+  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0; M3FLAG=0
   case " ${STAGES:-} " in *" s9 "*) S9FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s6 "*) S6FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s7 "*) S7FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s8 "*) S8FLAG=1 ;; esac
+  for _m3st in s10 s11 s12; do m3_wanted "$_m3st" && M3FLAG=1; done
   # Record the container name: `$$` is not stable across the subshell levels this adapter runs in
   # (measured 2026-12-01: the hooks looked for l2dsh-<pid> and docker answered "No such container"
   # while the container was demonstrably alive and waiting on the s9 flag).
@@ -62,7 +63,7 @@ host_journey() {
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-stream}" \
     -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
-    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" \
+    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "M3=$M3FLAG" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$DSH_IMAGE" -lc '
@@ -206,6 +207,9 @@ PY
         # without closing the live stream (the restart was a workaround; it cost ~60-90 s and left
         # the old dsh web killed while the new one booted).
         date +%s > /out/ready
+        # M3 observes delivery itself (ledger + host probe); the legacy 240 s pending-row poll is
+        # only a keep-alive for S3 and would stall every M3 run for four minutes.
+        if [ "${M3:-0}" != "1" ]; then
         python3 - <<PY
 import sqlite3, os, time
 db="/gw/storage/aimail.db"; addr=os.environ["AH"]; seen=0
@@ -222,6 +226,7 @@ for i in range(120):
 else:
     print("not_acked seen=%d" % seen)
 PY
+        fi
       else
         date +%s > /out/ready
       fi
@@ -267,6 +272,12 @@ PY
           --session-root /root/.dsh/sessions --depth 2 --settle 20 --aimail-home /root/.aimail \
           >> /out/s8_drive.log 2>&1 || true
       fi
+      # M3 s10/s11/s12: keep the live dsh web process (and its pull) alive while the harness runs
+      # the deterministic SDK drivers and the host-side probes.
+      if [ "${M3:-0}" = "1" ]; then
+        i=0; while [ ! -f /out/m3_stages_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
+        tar -cf /out/dsh-session-evidence.tar -C /root/.dsh sessions storages 2>/dev/null || true
+      fi
       tar -cf /out/aimail-logs.tar -C /root/.aimail systems 2>/dev/null || true
       # Audit extract: the per-address SDK ledger, flattened so the cases can judge events
       # (ack/stream) from product logs instead of polling the gateway database.
@@ -305,7 +316,7 @@ PY
     # with 550 "Sender not whitelisted" (measured 2026-11-27), and repeating the flags in
     # ONE invocation does not help: argparse keeps only the last. Loop instead.
     : >"$out/whitelist.json"
-    for _snd in ext-sender@example.com s6-a@example.com s6-b@example.com s6-reply@example.com s7-a@example.com s7-reply@example.com s8-a@example.com s8-reply@example.com; do
+    for _snd in ext-sender@example.com s6-a@example.com s6-b@example.com s6-reply@example.com s7-a@example.com s7-reply@example.com s8-a@example.com s8-reply@example.com "$addr" l2-s12-sink@example.com; do
       python3 "$V2_ROOT/lib/gw.py" wl --gateway "$GW_URL" --key "$GW_ADMIN" \
         --identity "$GW_SID" --system "$GW_SID" --addr "$addr" --sender "$_snd" \
         >>"$out/whitelist.json" 2>&1 || true
@@ -349,6 +360,7 @@ PY
     [ -f "$out/s6.json" ] || echo "s6 driver produced no evidence (see s6_drive.log)" > "$out/s6_missing"
     ;;
   esac
+  m3_dsh_host_stages "$out" "$addr"
   wait "$pid"
   ledger_watch_stop "$out"
   ledger_dedupe "$out"
@@ -356,6 +368,24 @@ PY
 }
 
 host_s1_activate() { host_journey "$1" "$2" "$3" "${4:-NONE}"; }
+# Deterministic M3 stages: the container stays alive on /out/m3_stages_done (M3 wait block).
+m3_dsh_host_stages() {
+  local out="$1" addr="$2" stages="" _s dist
+  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  [ -n "$stages" ] || return 0
+  stages="${stages# }"
+  M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
+  dist="$(docker exec "l2dsh-$$" bash -lc 'dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")"' 2>/dev/null)"
+  if [ -z "$dist" ]; then
+    echo "m3: no SDK dist found under /root/.dsh" > "$out/m3_error.log"
+  else
+    # /root/.dsh (not just sessions/): dsh keeps a session projection cache too, and the transcript
+    # is zstd-encoded; m3_inside handles compression and skips node_modules.
+    m3_run_ts "l2dsh-$$" "/root/.aimail" "$dist" "$addr" "$stages" "/root/.dsh" >> "$out/m3_stage.log" 2>&1 || true
+  fi
+  : > "$out/m3_stages_done"
+  return 0
+}
 host_s6_threading() { :; }   # evidence is produced inside host_journey (same container)
 host_s3_delivery() { :; }
 host_stop() { docker rm -f "l2dsh-$$" >/dev/null 2>&1 || true; }

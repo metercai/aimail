@@ -766,6 +766,7 @@ PY7
   esac
 
   # collect logs from the still-running container, then drop it
+  m3_hermes_host_stages "$out" "$addr"
   # AIMAIL_HOME is /opt/data/.aimail on this host (see :91/:419), plus the two defaults other images
   # use: the ledger lives under the product home, and a wrong guess silently yields an empty file.
   docker exec "$name" bash -lc 'find /opt/data/.aimail /opt/l2home/.aimail /app/.aimail /root/.aimail -name agentmail.log -exec cat {} + > /out/audit.log 2>/dev/null || true; cp /opt/l2home/logs/agent.log /out/agent.log 2>/dev/null || true; cp /opt/l2home/logs/gateway.log /out/gateway.log 2>/dev/null || true; tail -n 200 /tmp/gw.log >> /out/host.log 2>/dev/null || true; tail -n 300 /out/agent.log >> /out/host.log 2>/dev/null || true; for f in /out/turn_*.log; do [ -f "$f" ] && cat "$f" >> /out/host.log; done; true' >/dev/null 2>&1 || true
@@ -790,6 +791,15 @@ PY7
 }
 
 host_s1_activate() { host_journey "$1" "$2" "$3" "${4:-NONE}"; }
+m3_hermes_host_stages() {
+  local out="$1" addr="$2" stages="" _s
+  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  [ -n "$stages" ] || return 0
+  stages="${stages# }"
+  m3_whitelist_host "$addr"
+  m3_run_py "l2hermes-$$" "/opt/data/.aimail" "/opt/hermes/.venv/bin/python" "$addr" "$stages" "/opt/l2home:/opt/data" >> "$out/m3_stage.log" 2>&1 || true
+  return 0
+}
 host_s3_delivery() { :; }
 host_s6_threading() { :; }   # evidence is produced inside the s1 journey (same container ⇒ binding survives)
 host_stop() { docker rm -f "l2hermes-$$" >/dev/null 2>&1 || true; }

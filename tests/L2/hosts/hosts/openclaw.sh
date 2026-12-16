@@ -29,11 +29,12 @@ host_journey() {
   mkdir -p "$out"
   local second="" lifecycle="${LIFECYCLE:-0}"
   if [ -n "${S4_ADDR:-}" ] && [ -n "${S4_CODE:-}" ]; then second="${S4_ADDR}|${S4_CODE}"; fi
-  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0
+  S6FLAG=0; S7FLAG=0; S8FLAG=0; S9FLAG=0; M3FLAG=0
   case " ${STAGES:-} " in *" s9 "*) S9FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s7 "*) S7FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s8 "*) S8FLAG=1 ;; esac
   case " ${STAGES:-} " in *" s6 "*) S6FLAG=1 ;; esac
+  for _m3st in s10 s11 s12; do m3_wanted "$_m3st" && M3FLAG=1; done
   # The image's default user is not the host runner's uid, and /out is a host directory: every
   # write inside the container failed with "Permission denied" (phases/binding/audit all lost,
   # which read as "no binding written and no environment error" — measured 2026-12-13).
@@ -41,7 +42,7 @@ host_journey() {
   docker run --rm --network host --name "l2oc-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
-    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "OPENCLAW_SKIP_CRON=1" \
+    -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "M3=$M3FLAG" -e "OPENCLAW_SKIP_CRON=1" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
@@ -399,6 +400,11 @@ PY
           --session-root /app --settle 25 --aimail-home /app/.aimail \
           >> /out/s8_drive.log 2>&1 || true
       fi
+      # M3 s10/s11/s12: keep the host gateway pull alive while the harness drives the SDK and
+      # reads the host session stores.
+      if [ "${M3:-0}" = "1" ]; then
+        i=0; while [ ! -f /out/m3_stages_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
+      fi
     ' >"$out/rc" 2>&1 &
   local pid=$!
   # Product log feed: the cases judge the SDK ledger, and the adapter needs the ack while the
@@ -414,7 +420,7 @@ PY
     # with 550 "Sender not whitelisted" (measured 2026-11-27), and repeating the flags in
     # ONE invocation does not help: argparse keeps only the last. Loop instead.
     : >"$out/whitelist.json"
-    for _snd in ext-sender@example.com s6-a@example.com s6-b@example.com s6-reply@example.com s7-a@example.com s7-reply@example.com s8-a@example.com s8-reply@example.com; do
+    for _snd in ext-sender@example.com s6-a@example.com s6-b@example.com s6-reply@example.com s7-a@example.com s7-reply@example.com s8-a@example.com s8-reply@example.com "$addr" l2-s12-sink@example.com; do
       python3 "$V2_ROOT/lib/gw.py" wl --gateway "$GW_URL" --key "$GW_ADMIN" \
         --identity "$GW_SID" --system "$GW_SID" --addr "$addr" --sender "$_snd" \
         >>"$out/whitelist.json" 2>&1 || true
@@ -463,6 +469,7 @@ PY
     fi
     ;;
   esac
+  m3_openclaw_host_stages "$out" "$addr"
   wait "$pid"
   ledger_watch_stop "$out"
   ledger_dedupe "$out"
@@ -476,6 +483,21 @@ PY
 }
 
 host_s1_activate() { host_journey "$@"; }
+m3_openclaw_host_stages() {
+  local out="$1" addr="$2" stages="" _s dist
+  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  [ -n "$stages" ] || return 0
+  stages="${stages# }"
+  M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
+  dist="$(docker exec "l2oc-$$" bash -lc 'dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")"' 2>/dev/null)"
+  if [ -z "$dist" ] || [ "$dist" = "." ]; then
+    echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
+  else
+    m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "$stages" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+  fi
+  : > "$out/m3_stages_done"
+  return 0
+}
 host_s6_threading() { :; }   # evidence is produced inside host_journey (same container)
 host_s3_delivery() { :; }
 host_stop() { docker rm -f "l2oc-$$" >/dev/null 2>&1 || true; }
