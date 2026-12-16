@@ -21,6 +21,7 @@ The case scripts read the JSON this writes; this file makes no PASS/RED decision
 import argparse
 import glob
 import hashlib
+import hmac
 import json
 import os
 import random
@@ -31,6 +32,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 
@@ -542,7 +544,253 @@ def spool_record_count(spool):
         return 0
 
 
+def gw_admin_call(gateway, method, path, body=None):
+    key = os.environ.get("M3_GW_ADMIN", "")
+    identity = os.environ.get("M3_GW_SID", "")
+    if not key:
+        return 0, {"error": "M3_GW_ADMIN not set"}
+    data = b"" if body is None else json.dumps(body).encode()
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    ts = str(int(time.time() * 1000))
+    base = "%s\n%s\n%s\n%s" % (method.upper(), path, ts, hashlib.sha256(data).hexdigest())
+    sig = hmac.new(key_hash.encode(), base.encode(), hashlib.sha256).hexdigest()
+    headers = {
+        "content-type": "application/json",
+        "X-Api-Timestamp": ts,
+        "X-Api-Signature": sig,
+    }
+    if identity:
+        headers["X-Api-Identity"] = identity
+    req = urllib.request.Request(
+        gateway.rstrip("/") + path,
+        data=data if method.upper() != "GET" else None,
+        headers=headers,
+        method=method.upper(),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            raw = response.read()
+            return response.status, (json.loads(raw) if raw else {})
+    except Exception as exc:  # noqa: BLE001 - evidence records the failure
+        return 0, {"error": "%s: %s" % (type(exc).__name__, exc)}
+
+
+def gw_system_domain_rows(db_path):
+    rows = []
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True)
+        try:
+            for row in con.execute("SELECT id, system_id, domain_addr, is_active FROM system_domains"):
+                rows.append({"id": row[0], "system_id": row[1], "domain_addr": row[2], "is_active": row[3]})
+        finally:
+            con.close()
+    except Exception:
+        pass
+    return rows
+
+
+def smtp_raw_exchange(email, smtp_port, mail_from, rcpt_to, message_text, timeout=60):
+    """Drive one SMTP transaction and record every server reply (fixture diagnostics)."""
+    import socket
+    transcript = []
+    code = 0
+    reply = ""
+    try:
+        with socket.create_connection(("127.0.0.1", int(smtp_port)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            reader = sock.makefile("rb")
+
+            def read_reply():
+                first = reader.readline()
+                if not first:
+                    return "", 0
+                lines = [first]
+                if len(first) >= 4 and first[3:4] == b"-":
+                    while True:
+                        nxt = reader.readline()
+                        if not nxt:
+                            break
+                        lines.append(nxt)
+                        if len(nxt) >= 4 and nxt[3:4] == b" ":
+                            break
+                text = b"".join(lines).decode("utf-8", "replace")
+                digits = "".join(ch for ch in text[:3] if ch.isdigit())
+                return text, int(digits) if len(digits) == 3 else 0
+
+            def send(command, expect_code=None):
+                nonlocal code, reply
+                if isinstance(command, str):
+                    command = command.encode()
+                sock.sendall(command)
+                text, code = read_reply()
+                transcript.append({"command": command[:120].decode("utf-8", "replace").splitlines()[0] if command else "", "reply": text, "code": code})
+                return code, text
+
+            send("", None)  # greeting
+            send("EHLO l2-fixture.local\r\n")
+            send("MAIL FROM:<%s>\r\n" % mail_from)
+            send("RCPT TO:<%s>\r\n" % rcpt_to)
+            send("DATA\r\n")
+            normalized = message_text.replace("\r\n", "\n").replace("\n", "\r\n")
+            if not normalized.endswith("\r\n"):
+                normalized += "\r\n"
+            data = b""
+            for line in normalized.encode("utf-8", "replace").splitlines(keepends=True):
+                if line.startswith(b"."):
+                    line = b"." + line
+                data += line
+            data += b".\r\n"
+            data_code, data_reply = send(data)
+            # The data_end error response leaves the mailin FSM in the DATA state (an error response
+            # keeps the current state), so a following QUIT is read as more message data and never
+            # answered. Only QUIT after a 2xx DATA; never overwrite the DATA verdict with QUIT.
+            if data_code < 400:
+                send("QUIT\r\n")
+            code, reply = data_code, data_reply
+    except Exception as exc:  # noqa: BLE001
+        transcript.append({"error": "%s: %s" % (type(exc).__name__, exc)})
+        reply = "%s: %s" % (type(exc).__name__, exc)
+        code = 0
+    return {"code": code, "reply": reply, "transcript": transcript}
+
+
+def s12_recipient_binding_check(args, email, evidence):
+    binding_mode = str((evidence.get("gateway_health") or {}).get("recipient_binding") or "off")
+    if binding_mode == "off":
+        return
+    # A valid DID-signed sender on THIS single gateway is an internal domain; the SMTP inbound
+    # anti-loop rule rejects it. The envelope-vs-header mismatch is therefore exercised with an
+    # external SMTP sender (unsigned) so recipient_binding itself is observable; the signed
+    # same-mail verdict matrix is the part tied to the SDK verdict. Recorded, not hidden.
+    mismatch_token = "%08x" % random.getrandbits(32)
+    mismatch_subject = "L2 s12 mismatch %s" % mismatch_token
+    mismatch_body = "s12 mismatch body %s" % mismatch_token
+    sink = args.sink or "l2-s12-sink@example.com"
+    message = EmailMessage()
+    message["From"] = "ext-sender@example.com"
+    message["To"] = email
+    message["Cc"] = sink
+    message["Subject"] = mismatch_subject
+    message["Message-ID"] = "<%s@example.com>" % mismatch_token
+    message.set_content(mismatch_body)
+    smtp = smtp_raw_exchange(email, args.smtp_port, "ext-sender@example.com", email, message.as_string(), timeout=120) if args.smtp_port else {"code": 0, "reply": "", "transcript": []}
+    time.sleep(3)
+    gateway_log = ""
+    try:
+        gateway_log = open("/gw/gateway.log", encoding="utf-8", errors="replace").read()
+    except OSError:
+        pass
+    evidence["recipient_binding_check"] = {
+        "sender": "ext-sender@example.com",
+        "signed": False,
+        "expected_header": {"to": [email], "cc": [sink]},
+        "expected_envelope": [email],
+        "mismatch_subject": mismatch_subject,
+        "smtp": smtp,
+        "gateway_log_envelope_mismatch": "envelope_mismatch" in gateway_log,
+        "note": "single-gateway L2 cannot re-inject a valid internal DID-signed sender (SMTP anti-loop); recipient_binding is exercised with an external unsigned SMTP sender",
+    }
+
+
+def stage_s12_external(args, email, health):
+    token = "%08x" % random.getrandbits(32)
+    subject = "L2 s12 base %s" % token
+    body = "s12 base body %s" % token
+    evidence = {
+        "stage": "s12",
+        "email": email,
+        "subject": subject,
+        "body_canary": body,
+        "gateway_health": health,
+        "did_mode": health.get("did_mode"),
+        "recipient_binding": health.get("recipient_binding"),
+        "entry_path": "smtp",
+        "external_smtp": True,
+    }
+    rows = gw_system_domain_rows("/gw/storage/aimail.db")
+    host_row = next((row for row in rows if str(row.get("domain_addr", "")).lower() == email.lower()), None)
+    domain = email.rsplit("@", 1)[-1].lower()
+    domain_row = next((row for row in rows if str(row.get("domain_addr", "")).lower() == domain), None)
+    evidence["fixture_rows"] = {"host": host_row, "domain": domain_row}
+    if not host_row or not domain_row:
+        evidence["error"] = "system_domains fixture rows not found"
+        return evidence
+    qhost = urllib.parse.quote(host_row["id"], safe="")
+    qdomain = urllib.parse.quote(domain_row["id"], safe="")
+    # Make the host address and its bare domain non-internal for the SDK send: the outbound copy
+    # then goes to the external SMTP sink with its real To header and signed body, instead of an
+    # internal API copy.
+    st, resp = gw_admin_call(args.gateway, "PUT", "/api/v1/admin/system-domains/" + qhost, {"is_active": False})
+    evidence["deactivate_host"] = {"status": st, "body": resp}
+    # The outbound SMTP sender also skips recipients whose *bare domain* row exists
+    # (loopback prevention), independent of is_active, so remove that row for the send.
+    sd0, dr0 = gw_admin_call(args.gateway, "DELETE", "/api/v1/admin/system-domains/" + qdomain)
+    evidence["delete_domain_before_send"] = {"status": sd0, "body": dr0, "id": domain_row["id"]}
+    send = {}
+    raw = None
+    mid = None
+    try:
+        send = call_driver(args, "send", {
+            "home": args.home,
+            "dist": args.dist,
+            "email": email,
+            "to": email,
+            "subject": subject,
+            "body": body,
+            "security_level": "plain",
+        })
+        result = (send.get("json") or {}).get("result") or {}
+        mid = result.get("message_id")
+        if mid:
+            raw = spool_raw_for("/gw/mail.spool", subject, timeout=120)
+    finally:
+        st2, resp2 = gw_admin_call(args.gateway, "PUT", "/api/v1/admin/system-domains/" + qhost, {"is_active": True})
+        evidence["reactivate_host"] = {"status": st2, "body": resp2}
+    evidence["send"] = {"ok": send.get("ok"), "result": (send.get("json") or {}).get("result") or {}, "stderr": send.get("stderr")}
+    if not mid or not raw:
+        evidence["error"] = "no signed outbound MIME captured for SMTP injection"
+        evidence["probe"] = None
+        return evidence
+    baseline = ack_count(args.home)
+    smtp = {"code": 0, "reply": "", "sent": False}
+    if args.smtp_port:
+        try:
+            client = smtplib.SMTP("127.0.0.1", int(args.smtp_port), timeout=120)
+            client.ehlo()
+            code, reply = client.mail(email)
+            if code >= 400:
+                raise RuntimeError("MAIL FROM refused: %s" % reply)
+            code, reply = client.rcpt(email)
+            if code >= 400:
+                raise RuntimeError("RCPT TO refused: %s" % reply)
+            code, reply = client.data(raw)
+            client.quit()
+            smtp = {"code": int(code), "reply": reply.decode("utf-8", "replace") if isinstance(reply, bytes) else str(reply), "sent": True}
+        except Exception as exc:  # noqa: BLE001
+            smtp = {"code": 0, "reply": "%s: %s" % (type(exc).__name__, exc), "sent": False}
+    evidence["smtp_injection"] = smtp
+    evidence["ack_baseline"] = baseline
+    evidence["message_id"] = normalize_mid(mid)
+    if smtp.get("code") == 250:
+        evidence["probe"] = probe_mail(
+            args.home, email, mid, subject, body, baseline, args.host_roots, scan_host=False
+        )
+    else:
+        evidence["probe"] = None
+    return evidence
+
+
 def stage_s12(args):
+    email = args.email
+    health = gateway_health(args.gateway)
+    if os.environ.get("M3_S12_EXTERNAL", "0") == "1" and os.environ.get("M3_GW_ADMIN"):
+        evidence = stage_s12_external(args, email, health)
+    else:
+        evidence = stage_s12_internal(args, email, health)
+    s12_recipient_binding_check(args, email, evidence)
+    return evidence
+
+def stage_s12_internal(args, email, health):
     email = args.email
     token = "%08x" % random.getrandbits(32)
     subject = "L2 s12 base %s" % token
@@ -559,7 +807,6 @@ def stage_s12(args):
     })
     result = (send.get("json") or {}).get("result") or {}
     mid = result.get("message_id")
-    health = gateway_health(args.gateway)
     evidence = {
         "stage": "s12",
         "email": email,
@@ -581,57 +828,6 @@ def stage_s12(args):
         args.home, email, mid, subject, body, baseline, args.host_roots, scan_host=False
     )
 
-    binding_mode = str(health.get("recipient_binding") or "off")
-    if binding_mode != "off":
-        # A valid DID-signed sender on THIS single gateway is an internal domain; the SMTP inbound
-        # anti-loop rule rejects it (verified: "Internal sender address rejected on inbound path").
-        # The envelope-vs-header mismatch is therefore exercised with an external SMTP sender
-        # (unsigned) so recipient_binding itself is observable; the signed same-mail verdict matrix
-        # above is the part tied to the SDK verdict. This limitation is recorded, not hidden.
-        mismatch_token = "%08x" % random.getrandbits(32)
-        mismatch_subject = "L2 s12 mismatch %s" % mismatch_token
-        mismatch_body = "s12 mismatch body %s" % mismatch_token
-        sink = args.sink or "l2-s12-sink@example.com"
-        smtp = {"code": 0, "reply": "", "sent": False}
-        if args.smtp_port:
-            try:
-                message = EmailMessage()
-                message["From"] = "ext-sender@example.com"
-                message["To"] = email
-                message["Cc"] = sink
-                message["Subject"] = mismatch_subject
-                message["Message-ID"] = "<%s@example.com>" % mismatch_token
-                message.set_content(mismatch_body)
-                client = smtplib.SMTP("127.0.0.1", int(args.smtp_port), timeout=30)
-                client.ehlo()
-                code, reply = client.mail("ext-sender@example.com")
-                if code >= 400:
-                    raise RuntimeError("MAIL FROM refused: %s" % reply)
-                code, reply = client.rcpt(email)
-                if code >= 400:
-                    raise RuntimeError("RCPT TO refused: %s" % reply)
-                code, reply = client.data(message.as_string())
-                client.quit()
-                smtp = {"code": int(code), "reply": reply.decode("utf-8", "replace") if isinstance(reply, bytes) else str(reply), "sent": True}
-            except Exception as exc:  # noqa: BLE001
-                smtp = {"code": 0, "reply": "%s: %s" % (type(exc).__name__, exc), "sent": False}
-        time.sleep(3)
-        gateway_log = ""
-        try:
-            gateway_log = open("/gw/gateway.log", encoding="utf-8", errors="replace").read()
-        except OSError:
-            pass
-        evidence["recipient_binding_check"] = {
-            "sender": "ext-sender@example.com",
-            "signed": False,
-            "expected_header": {"to": [email], "cc": [sink]},
-            "expected_envelope": [email],
-            "mismatch_subject": mismatch_subject,
-            "smtp": smtp,
-            "gateway_log_envelope_mismatch": "envelope_mismatch" in gateway_log,
-            "note": "single-gateway L2 cannot re-inject a valid internal DID-signed sender (SMTP anti-loop); recipient_binding is exercised with an external unsigned SMTP sender",
-        }
-    return evidence
 
 
 def main():
