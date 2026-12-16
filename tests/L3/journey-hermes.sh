@@ -24,6 +24,20 @@ ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
 
+
+run_timeout() {
+  local secs="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+  else
+    "$@" &
+    local pid=$!
+    for _ in $(seq 1 "$secs"); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; fi
+    wait "$pid"
+  fi
+}
+
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
@@ -78,8 +92,7 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   # the working directory — reusing $WORK/ws kept resuming the stale one.
   local ws="${HERMES_TURN_WS:-$WORK/ws}"
   mkdir -p "$ws"
-    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 900"
-  ( cd "$ws" && $_to hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
+  ( cd "$ws" && run_timeout 900 hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence

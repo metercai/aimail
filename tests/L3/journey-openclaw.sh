@@ -25,6 +25,20 @@ bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
+
+run_timeout() {
+  local secs="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+  else
+    "$@" &
+    local pid=$!
+    for _ in $(seq 1 "$secs"); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; fi
+    wait "$pid"
+  fi
+}
+
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
@@ -80,10 +94,9 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
   # ignores the user config, falling back to its built-in openai default (reproduced standalone:
   # same command + that one env var → "requested=openai/gpt-6-astra"). The fixture keeps the
   # variable for its own file lookups; the child gets it removed.
-    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 1800"
-  # macOS runners have no GNU `timeout` (measured: every turn exited non-zero immediately and
-  # the cell read it as "the agent never installed"). Fall back to running without it.
-  ( cd "$HOME/ws" && $_to env -u OPENCLAW_HOME openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
+  # Use the same portable timeout as the pi journey (Windows Git Bash may not have GNU
+  # timeout; running without one left the host process alive until the 150-minute job timeout).
+  ( cd "$HOME/ws" && run_timeout 1800 env -u OPENCLAW_HOME openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # openclaw exposes no llmMs counter; the turn output is the evidence
