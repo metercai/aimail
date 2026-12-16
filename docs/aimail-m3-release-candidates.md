@@ -1,6 +1,6 @@
 # AIMail M3 Release Record
 
-状态：**M3.8 已发布（2026-12-15）；L3 4×4 矩阵 16/16 cells PASS；最终 M3 tag 与 owner 签字待完成。**
+状态：**M3.0a/M3.8 已签字（2026-12-16），M3.8 已发布；L3 16/16 cells PASS；最终 M3 tags 已创建。**
 上游、网关、SDK 与 PI-Desktop 最终 tag 已创建并推送；本文件保留“release candidates”文件名，
 内容已更新为最终发布记录。候选 `-rc.1` tag 只是评估点，不是发布点。
 
@@ -52,11 +52,11 @@ gateway 固定 chain-sdk v0.2.0 / chain-owner v0.2.0 / aimail-protocol rev `0a1f
    （PASS=19）；并发五宿主 full 不作为 PASS 依据。openclaw 的 S9 等待窗口为 15min。
 2. PI-Desktop 真机安装/宿主服务监督未运行；已完成 plugin gate 与四平台产物。
 3. M3 新增 s10/s11/s12 未实现/未运行。
-4. L3 是 owner 认可的 M3 最小矩阵（4 平台 × dsh/pi = 8 cells），不覆盖全部宿主组合。
+4. L3 是 owner 认可的 M3 矩阵（2026-12-16 扩为 4 平台 × 4 宿主 = 16 cells），覆盖 dsh/pi/hermes/openclaw。
 5. 管理面 API-key HMAC 作为独立管理认证保留（owner 2026-12-15 确认）；agent 侧 DID-only。
-6. 最终 M3 仓库 tag 与 owner 最终签字在 L3 结果后完成；不得把未完成项写成通过。
+6. 最终 M3 tags（aimail `M3`、aimail-gateway `M3`）与 owner M3.0a/M3.8 签字已完成（2026-12-16）。
 
 ## Completion status
 
 已完成：最终上游/SDK/plugin tag、网关四平台 asset 与 pins、PyPI/npm 发布、L2 矩阵与 PI-Desktop
-gate、V1–V6/L0 最终证据、owner 发布授权（2026-12-15）。待完成：M3 tag、owner 最终 M3.0a/M3.8 签字。详见 [签字记录](aimail-m3-signoff.md)。
+gate、V1–V6/L0 最终证据、owner 发布授权（2026-12-15）。已完成：owner M3.0a/M3.8 签字、aimail `M3` 与 aimail-gateway `M3` tags。详见 [签字记录](aimail-m3-signoff.md)。

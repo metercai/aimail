@@ -1,8 +1,8 @@
 # M3.0a spec-freeze evidence (2026-12-15)
 
 Scope: did-sdk 0.3.0, chain-sdk v0.2.0, chain-owner v0.2.0. This directory records the
-V1–V6 validation evidence for the published M3.8 release. The evidence is complete; the final
-owner M3.0a/M3.8 sign-off remains pending (see `docs/aimail-m3-signoff.md`).
+V1–V6 validation evidence for the published M3.8 release. The evidence is complete and the owner
+M3.0a/M3.8 sign-off was recorded on 2026-12-16 (see `docs/aimail-m3-signoff.md`).
 
 ## V1 dependency/version
 
@@ -127,6 +127,5 @@ Implemented on the current working trees:
   harness-only cleanup/C0/lock/timeout issues, fixed before the final cells; no product code
   changes were needed for L3.
 - V1–V4 and V6 have runnable evidence; V5 is satisfied for the agent path, with the management
-  API-key HMAC retained by owner decision. **The final M3.0a/M3.8 signature is not yet recorded**
-  and the final M3 repository tags have not been created. See `docs/aimail-m3-signoff.md`. Do not
-  treat the evidence index as an owner signature.
+  API-key HMAC retained by owner decision. **The final M3.0a/M3.8 signature is recorded** and the final M3 repository tags have been created
+  (aimail `M3`, aimail-gateway `M3`). See `docs/aimail-m3-signoff.md`.

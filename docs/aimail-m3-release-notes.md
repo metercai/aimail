@@ -1,6 +1,6 @@
 # AIMail M3 发布说明（M3.8）
 
-状态：**M3.8 已发布（2026-12-15）；L3 4×4 矩阵 16/16 cells PASS；最终 M3 签字待 owner 完成。**
+状态：**M3.0a 与 M3.8 已由 owner 于 2026-12-16 签字并发布；L3 4×4 矩阵 16/16 cells PASS。**
 owner 已授权创建最终 tag 并发布（2026-12-15）；L3 在发布后于 GitHub runners 运行，最终
 sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-plan.md) 和
 [规范验证门](aimail-m3-sdk-spec-validation.md) 为准。
@@ -20,7 +20,8 @@ sign-off 在 L3 后完成。范围以 [M3 执行计划 v8](aimail-m3-execution-p
 依赖线：`did-sdk 0.3.0 → chain-sdk 0.2.0 → chain-owner 0.2.0 → aimail-gateway 1.2.0`。
 M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端；M4 才做链升级。
 网关 v1.2.0 的四个 release asset、sha256 与 `tests/env/pins.env` 已固定；插件 0.3.0 的四个
-平台化 `.piplug`（内嵌 native addon）已发布。最终 M3 仓库 tag 在 owner 最终签字后建立。
+平台化 `.piplug`（内嵌 native addon）已发布。最终 M3 tags：aimail `M3`（签字提交）与
+aimail-gateway `M3`（v1.2.0 提交）已创建。
 
 ## 2. M3 新增能力
 
@@ -169,7 +170,8 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 
 最终 tag：did-sdk `v0.3.0`、chain-sdk `v0.2.0`、chain-owner `v0.2.0`、aimail-gateway
 `v1.2.0`、AIMail Python `pysdk-v0.6.0`（npm `agent-aimail@0.8.0`）、PI-Desktop
-`plugin-v0.3.0` 已创建并推送。M3 仓库 tag 在 owner 最终签字后建立。
+`plugin-v0.3.0` 已创建并推送；aimail `M3`（签字提交）与 aimail-gateway `M3`（v1.2.0 提交）
+也已创建。
 
 发布前已关闭：
 
@@ -181,5 +183,5 @@ M3 不支持 did-sdk 0.2.x/0.3.0 混用，不运行 chain-sdk 的 Chain 后端�
 5. 无未决 release blocker，除 PI 真机安装 / M3 s10-s12 的已知限制（owner 已授权发布并在
    签字中登记）；L2 Q10 split 已完成。
 
-当前状态：**最终 M3 签字待 owner 完成**；L3 16/16 cells 已通过，最终 M3 仓库 tag 在签字后建立。
+当前状态：**M3.0a 与 M3.8 已签字，M3.8 已发布；L3 16/16 cells PASS；M3 仓库 tag 已创建。**
 逐 cell 链接与证据见 [签字记录](aimail-m3-signoff.md) 和 [L2/L3 矩阵](aimail-m3-l2l3-matrix.md)。
