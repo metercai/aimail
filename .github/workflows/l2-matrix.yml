@@ -98,7 +98,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: bytedance/deer-flow
-          ref: fc26204deb
+          ref: fc26204debe2808fa1b4064f8fddfea6db2c71f8
           path: deer-flow
 
       - name: Build deer-flow base image
