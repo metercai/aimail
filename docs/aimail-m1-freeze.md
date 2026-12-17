@@ -75,7 +75,7 @@ Python 侧唯一入口是 `pysdk/aimail/_ffi.py`（ABI 不匹配在 **import** �
 
 | 线 | 值 / 位置 | 判据 |
 |---|---|---|
-| abi | `1.23`（`aimail-contract`；M1 时为 1.19） | 冻结检查比对 major=1/minor=23；M2.5 新增 `bind_address`、M3.7 新增 `did_status`、M3.3b 新增 rotate/revoke/rotate_api_access 导出；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行 |
+| abi | `1.24`（`aimail-contract`；M1 时为 1.19） | 冻结检查比对 major=1/minor=24；M2.5 新增 `bind_address`、M3.7 新增 `did_status`、M3.3b 新增 rotate/revoke/rotate_api_access 导出、M3 self-identity supplement 新增 `ensure_client_identity` / `leave_client_member` / `rebind_client`；每次加法导出抬 minor 并在 `xtask/src/freeze.rs` 显式改这一行 |
 | 产品版本 | `pyproject.toml` 与 `pysdk/aimail/__init__.py` 一致；四前端一致性由 `check-version-consistency.sh` | 冻结检查比对两处；脚本在 L1 |
 | 协议版本 | **M2.0 已补**：`MAIL_PROTOCOL_VERSION=0.1`、`ANCHOR_PROTOCOL_VERSION=0.1`（`aimail-contract`）；`httpsigproto`/`sealed` 仍留给 M3 | `cargo xtask freeze` 读取两个常量并比对 `0.1`，同时要求 `aimail-protocol/src/{mail,anchor}.rs` 存在 |
 
