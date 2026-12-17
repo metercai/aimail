@@ -465,7 +465,6 @@ def stage_s11(args):
     os.makedirs(iso, exist_ok=True)
     host_cfg = (find_binding(args.home, args.email) or ({}, None))[0]
     workspace = host_cfg.get("workspace_path") or "/root/ws"
-    asid = host_cfg.get("agent_system_id") or ""
     bind = call_driver(args, "bind", {
         "home": iso,
         "dist": args.dist,
@@ -473,9 +472,8 @@ def stage_s11(args):
         "email": addr,
         "gateway": args.gateway,
         "workspace": workspace,
-        "agent_system_id": asid,
         "address_model": "single",
-    }, home=iso, extra_env={"AIMAIL_AGENT_SYSTEM_ID": asid})
+    }, home=iso)
     evidence["bind"] = {
         "ok": bind.get("ok"),
         "result": (bind.get("json") or {}).get("result"),

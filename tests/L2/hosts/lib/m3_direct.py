@@ -77,9 +77,14 @@ def main():
                 break
             except Exception:
                 continue
+        asid = str(args.get("agent_system_id") or cfg.get("agent_system_id") or "")
+        if not asid:
+            from aimail.com import agent_system_id as _asid
+            asid = _asid.get_agent_system_id()
+            os.environ["AIMAIL_AGENT_SYSTEM_ID"] = asid
         _base.set_binding_context_provider(lambda: {
             "address_model": args.get("address_model") or "single",
-            "agent_system_id": str(args.get("agent_system_id") or cfg.get("agent_system_id") or ""),
+            "agent_system_id": asid,
             "workspace_path": str(args.get("workspace") or cfg.get("workspace_path") or ""),
         })
         result = _tools.aimail_address(
