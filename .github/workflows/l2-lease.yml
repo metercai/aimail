@@ -1,0 +1,85 @@
+name: l2-lease
+
+# M3 C15 lease conformance: the holder-side clauses that a host journey cannot judge.
+# Run with the published gateway and the M3 chain fixture, on a released aimail commit.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Rust toolchain (pinned)
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            rustup toolchain install 1.98.1 --profile minimal && break
+            echo "toolchain install attempt $attempt failed — retrying"; sleep 10
+          done
+          rustup default 1.98.1
+          rustc -V
+
+      - name: Checkout M3 fixture repositories
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-owner
+          ref: v0.3.2
+          path: chain-owner
+
+      - name: Checkout chain-sdk fixture
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-sdk
+          ref: v0.3.2
+          path: chain-sdk
+
+      - name: Build M3 fixture binaries
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dnsmasq
+          cargo build --release --locked --manifest-path chain-sdk/Cargo.toml --example mini_cli
+          cargo build --release --locked --manifest-path chain-owner/Cargo.toml -p centralized-chain-service
+          python3 -m pip install --quiet "maturin==1.16.0"
+
+      - name: C15 lease conformance
+        env:
+          L2_M3: "1"
+          M3_ROOT: ${{ github.workspace }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/l2-lease
+          bash tests/L2/hosts/lease-conformance.sh --out /tmp/l2-lease 2>&1 | tee /tmp/l2-lease/lease.log
+          if grep -qE '^(RED|GAP) ' /tmp/l2-lease/lease.log; then
+            echo "C15 lease gate is not green"
+            exit 1
+          fi
+
+      - name: Make evidence readable
+        if: always()
+        run: sudo chmod -R a+rX /tmp/l2-lease 2>/dev/null || true
+
+      - name: Upload lease evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-lease-evidence
+          path: /tmp/l2-lease
+          if-no-files-found: warn
+          retention-days: 7
