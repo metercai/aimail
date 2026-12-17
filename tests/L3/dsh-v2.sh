@@ -914,14 +914,14 @@ OWNERSHIP="$(python3 - "$GW_HOME/data/aimail.db" "$SYSTEM_ID" <<'PY'
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 try:
-    n = con.execute("SELECT count(*) FROM agent_system_addresses WHERE system_id=?", (sys.argv[2],)).fetchone()[0]
+    n = con.execute("SELECT count(*) FROM aimail_client_addresses WHERE system_id=?", (sys.argv[2],)).fetchone()[0]
     print(n)
 except Exception:
     print(-1)
 PY
 )"
-[ "${OWNERSHIP:-0}" -ge 1 ] || die "no agent_system_addresses ownership row (system_id=$SYSTEM_ID) — the bind did not complete the V2 path"
-ok "ownership row present (agent_system_addresses: $OWNERSHIP)"
+[ "${OWNERSHIP:-0}" -ge 1 ] || die "no aimail_client_addresses ownership row (system_id=$SYSTEM_ID) — the bind did not complete the V2 path"
+ok "ownership row present (aimail_client_addresses: $OWNERSHIP)"
 # the bind turn must have been a REAL LLM call (session stats delta evidence).
 # The session stats flush with the turn, so the total can lag a few seconds behind the
 # binding. Poll for it; if it never moves, the skill-load assertion above is already the
