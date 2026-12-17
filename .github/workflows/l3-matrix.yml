@@ -205,7 +205,7 @@ jobs:
         shell: bash
         run: |
           set +u
-          . tests/env/pins.env
+          . aimail/tests/env/pins.env
           set -u
           echo "image: ${BASE_OPENCLAW}"
           docker info --format '{{.ServerVersion}}' || true
