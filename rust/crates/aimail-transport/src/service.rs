@@ -1911,9 +1911,26 @@ pub fn signed_headers_json(
     body: &[u8],
     extra: &str,
 ) -> String {
-    let mut headers = signed_headers_for(base_url, identity, anchor, method, path, body);
-    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str::<serde_json::Value>(extra)
-    {
+    let extra_value: Option<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_str::<serde_json::Value>(extra)
+            .ok()
+            .and_then(|value| value.as_object().cloned());
+    let client_id = extra_value.as_ref().and_then(|fields| {
+        fields
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("X-Aimail-Client-Id"))
+            .and_then(|(_, value)| value.as_str().map(str::to_string))
+    });
+    let mut headers = signed_headers_for_with_client(
+        base_url,
+        identity,
+        anchor,
+        method,
+        path,
+        body,
+        client_id.as_deref(),
+    );
+    if let Some(fields) = extra_value {
         for (name, value) in fields {
             if let Some(text) = value.as_str() {
                 headers.retain(|(existing, _)| existing != &name);
@@ -1955,6 +1972,38 @@ pub fn signed_headers_for(
     )
 }
 
+/// Same as [`signed_headers_for`], but with the binding's client id so client-surface legs get
+/// the `AIMail-ClientSig-v1` headers. The client id may arrive in the caller's extra headers
+/// (`X-Aimail-Client-Id`); it is a signing input, not just a passive header.
+fn signed_headers_for_with_client(
+    base_url: &str,
+    identity: &str,
+    anchor: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    client_id: Option<&str>,
+) -> Vec<(String, String)> {
+    let home = std::env::var_os("AIMAIL_HOME")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|value| std::path::PathBuf::from(value).join(".aimail"))
+        });
+    signed_headers_for_home_with_client(
+        base_url,
+        identity,
+        anchor,
+        home.as_deref(),
+        method,
+        path,
+        body,
+        client_id,
+    )
+}
+
 /// Same as [`signed_headers_for`], with an explicit home for the M3.5 DID signer.
 pub fn signed_headers_for_home(
     base_url: &str,
@@ -1965,10 +2014,25 @@ pub fn signed_headers_for_home(
     path: &str,
     body: &[u8],
 ) -> Vec<(String, String)> {
+    signed_headers_for_home_with_client(base_url, identity, anchor, home, method, path, body, None)
+}
+
+/// Client-aware variant used by the JSON header-helper seam.
+pub fn signed_headers_for_home_with_client(
+    base_url: &str,
+    identity: &str,
+    anchor: &str,
+    home: Option<&std::path::Path>,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    client_id: Option<&str>,
+) -> Vec<(String, String)> {
     let config = ServiceConfig::new(base_url.to_string());
     let mut config = ServiceConfig {
         identity: identity.to_string(),
         anchor: anchor.to_string(),
+        agent_system_id: client_id.unwrap_or("").to_string(),
         ..config
     };
     config.home = home.map(std::path::Path::to_path_buf);
@@ -4370,6 +4434,25 @@ mod scenarios {
         assert!(
             !has("X-Aimail-Signature"),
             "client pull must not use address HttpSig"
+        );
+        // The JSON seam used by hosts/probes may carry the client id in its extra headers; it is
+        // a signing input, not just a decorative header. Signing only after merging extras would
+        // produce a request the client-auth layer rejects with 401.
+        let via_extra = signed_headers_for_home_with_client(
+            "http://gw.test",
+            email,
+            "",
+            Some(&home),
+            "POST",
+            config.pending_path(),
+            b"{}",
+            Some(&client_id),
+        );
+        assert!(
+            via_extra
+                .iter()
+                .any(|(key, _)| key == "X-Aimail-Client-Signature"),
+            "client id from extra headers must be signed: {via_extra:?}"
         );
         let _ = std::fs::remove_dir_all(&home);
     }

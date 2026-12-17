@@ -75,7 +75,8 @@ def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, bod
             sys.path.insert(0, site)
         from aimail.com import _ffi
         extra = {k: v for k, v in h.items() if not k.lower().startswith("x-api-")}
-        h.update(json.loads(_ffi.signed_headers_json(email, "", method, path, body, json.dumps(extra))))
+        h.update(json.loads(_ffi.signed_headers_json(
+            email, claim, method, path, body, json.dumps(extra))))
         return h
     from aimail.com import _ffi  # the harness calls the legacy signer through the native core
     h["X-Api-Identity"] = email
