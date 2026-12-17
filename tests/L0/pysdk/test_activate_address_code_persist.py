@@ -65,6 +65,9 @@ class _FakeGateway(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8") or "{}")
         except ValueError:
             body = {"_unparsed": raw.decode("utf-8", "replace")}
+        if self.path.endswith("/public/activation-code/preflight"):
+            self._reply({"valid": True, "system_id": AGENT_SCOPE_SID})
+            return
         _FakeGateway.seen.append({"path": self.path, "body": body})
         payload = json.dumps(_FakeGateway.response).encode("utf-8")
         self.send_response(_FakeGateway.status)
