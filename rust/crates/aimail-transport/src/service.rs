@@ -2029,7 +2029,13 @@ pub fn signed_headers_for_home_with_client(
     body: &[u8],
     client_id: Option<&str>,
 ) -> Vec<(String, String)> {
-    let config = ServiceConfig::new(base_url.to_string());
+    let mut effective_base_url = base_url.to_string();
+    if effective_base_url.trim().is_empty() {
+        if let Some(home) = home {
+            effective_base_url = gateway_url_for_identity(home, identity).unwrap_or_default();
+        }
+    }
+    let config = ServiceConfig::new(effective_base_url);
     let mut config = ServiceConfig {
         identity: identity.to_string(),
         anchor: anchor.to_string(),
@@ -2039,6 +2045,32 @@ pub fn signed_headers_for_home_with_client(
     config.home = home.map(std::path::Path::to_path_buf);
     install_binding_request_signer(&mut config);
     signed_headers(&config, method, path, body)
+}
+
+/// The `signed_headers_json` FFI carries no base URL; use the address's own binding so client
+/// membership rows still resolve for `/api/v1/aimail-client/*` legs.
+fn gateway_url_for_identity(home: &std::path::Path, identity: &str) -> Option<String> {
+    let wanted = identity.trim().to_lowercase();
+    let systems = std::fs::read_dir(home.join("systems")).ok()?;
+    for system in systems.flatten() {
+        let addresses = std::fs::read_dir(system.path()).ok()?;
+        for address in addresses.flatten() {
+            let binding = address.path().join(aimail_contract::naming::BINDING_FILE);
+            let Ok(bytes) = std::fs::read(&binding) else {
+                continue;
+            };
+            let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
+                continue;
+            };
+            if document.text("email").trim().to_lowercase() == wanted {
+                let url = document.text("gateway_url").trim().to_string();
+                if !url.is_empty() {
+                    return Some(url);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn client_endpoint(path: &str) -> bool {
@@ -4440,7 +4472,7 @@ mod scenarios {
         // a signing input, not just a decorative header. Signing only after merging extras would
         // produce a request the client-auth layer rejects with 401.
         let via_extra = signed_headers_for_home_with_client(
-            "http://gw.test",
+            "",
             email,
             "",
             Some(&home),
