@@ -211,7 +211,7 @@ export function gatewayPort(): number {
 }
 
 // No receive endpoint: the in-gateway push route was retired 2026-11-25 (SSE/pull only), so a
-// binding carries no webhook_url and there is no port to report.
+// binding carries no local endpoint and there is no port to report.
 
 // No auto-bind: a binding is created by an ACTIVATION CODE (aimail_address bind), never by the
 // plugin starting up (owner 2026-11-25). The former once-guard + `tryAutoBindOnce` wrapper were

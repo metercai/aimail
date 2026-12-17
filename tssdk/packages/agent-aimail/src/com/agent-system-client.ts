@@ -1,7 +1,7 @@
 /**
  * agent-system-client.ts — the ONE constructor for the AgentSystemId aggregate client.
  *
- * Every leg (SSE stream, long-poll, ack) carries BOTH headers: `X-Agent-System-Id` (which group) and
+ * Every leg (SSE stream, long-poll, ack) carries BOTH headers: `X-Aimail-Client-Id` (which group) and
  * `X-Aimail-Anchor` (`email;sha256(anchor)` for every address of it, contract §7.1). Hand-built
  * second clients are how dsh reached zero delivery while its anchor was recorded (403 mismatch,
  * silent backoff), so this constructor also resolves the group's members itself.
@@ -24,7 +24,7 @@ export function isV2AgentScopeBinding(cfg: AgentConfig | undefined | null): bool
 
 /**
  * ONE constructor for the AgentSystemId aggregate client (V2 fix, B2): the aggregate
- * SSE/pending/ack paths, the `X-Agent-System-Id` header and the `X-Aimail-Anchor` claims.
+ * SSE/pending/ack paths, the `X-Aimail-Client-Id` header and the `X-Aimail-Anchor` claims.
  * Every aggregate pull entry (tier-2, no-pointer grouping, host pull entries) must build its
  * client through here — B2 was "a second entry built a plain client and hit the per-address
  * endpoint without the header"; defect 1 was the same mistake one layer down (the header existed
@@ -58,11 +58,11 @@ export function buildAgentSystemClient(
   }
   return new GatewayClient(gatewayUrl, PULL_HTTP_TIMEOUT_MS, identity, {
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-    streamPath: '/api/v1/agent-system/pending/stream',
-    pendingPath: '/api/v1/agent-system/pending',
-    ackPath: '/api/v1/agent-system/pending/ack',
+    streamPath: '/api/v1/aimail-client/pending/stream',
+    pendingPath: '/api/v1/aimail-client/pending',
+    ackPath: '/api/v1/aimail-client/pending/ack',
     extraHeaders: {
-      'X-Agent-System-Id': agentSystemId,
+      'X-Aimail-Client-Id': agentSystemId,
       // The anchor identifier the gateway recorded at activation: `email;sha256`, comma separated.
       // It is not a secret (the anchor is the agent's own workspace) — it is the claim the gateway
       // checks, which is what stops a locally edited binding from moving a mailbox.

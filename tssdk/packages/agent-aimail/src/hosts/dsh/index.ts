@@ -6,7 +6,7 @@
  *   dsh-aimail/tools         → shared 15 AIMail tools (dsh `aimail_address` override)
  *   dsh-aimail/mail-hub      → SSE pull hub (one AgentSystemId aggregate stream)
  *
- * No HTTP inbound listener / webhook / HMAC in the dsh path.
+ * No HTTP inbound listener or push endpoint in the dsh path.
  */
 export * from '../../com/index.js'
 export * from '../../tools/mail/index.js'

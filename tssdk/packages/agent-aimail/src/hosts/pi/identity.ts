@@ -117,7 +117,7 @@ export function writePointer(ptr: SystemPointer): void {
 }
 
 // No inbound endpoint: pi has no listener any more (retired 2026-11-25). Mail arrives by pulling
-// the gateway stream, so a binding carries no webhook_url and no port to report.
+// the gateway stream, so a binding carries no local endpoint and no port to report.
 
 // No auto-bind: a binding is created by an ACTIVATION CODE (aimail_address bind), never by the
 // plugin starting up (owner 2026-11-25). The former once-guard + `tryAutoBindOnce` wrapper were

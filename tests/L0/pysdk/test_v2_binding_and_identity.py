@@ -40,27 +40,35 @@ def test_derive_refuses_blank_inputs(home, fp):
         asid_mod.derive_agent_system_id(home, fp)
 
 
-def test_env_override_and_reset(monkeypatch):
+def test_env_override_and_reset(monkeypatch, tmp_path):
     monkeypatch.setenv(asid_mod.ENV_AGENT_SYSTEM_ID, "asid_fixed_for_test")
     assert asid_mod.get_agent_system_id("/tmp/whatever") == "asid_fixed_for_test"
     monkeypatch.delenv(asid_mod.ENV_AGENT_SYSTEM_ID)
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     asid_mod.reset_for_tests()
     monkeypatch.setenv(asid_mod.ENV_HARDWARE_FINGERPRINT, "fp-fixed")
     one = asid_mod.get_agent_system_id("/tmp/home-a")
     asid_mod.reset_for_tests()
     two = asid_mod.get_agent_system_id("/tmp/home-a")
-    assert one == two  # deterministic across cache resets
-    assert one == asid_mod.derive_agent_system_id("/tmp/home-a", "fp-fixed")
+    assert one == two  # stable client identity across cache resets
+    assert one.startswith("z6Mk")
+    assert one != asid_mod.derive_agent_system_id("/tmp/home-a", "fp-fixed")
 
 
-def test_home_resolver_is_the_host_seam(monkeypatch):
-    """Hosts derive from THEIR home (profile/instance), not the OS user's home."""
+def test_home_resolver_is_the_host_seam(monkeypatch, tmp_path):
+    """Hosts select a separate client identity from THEIR home/profile."""
     monkeypatch.delenv(asid_mod.ENV_AGENT_SYSTEM_ID, raising=False)
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     monkeypatch.setenv(asid_mod.ENV_HARDWARE_FINGERPRINT, "fp-fixed")
     asid_mod.set_agent_home_resolver(lambda: "/tmp/profile-home")
     try:
         got = asid_mod.get_agent_system_id()
-        assert got == asid_mod.derive_agent_system_id("/tmp/profile-home", "fp-fixed")
+        assert got.startswith("z6Mk")
+        asid_mod.reset_for_tests()
+        asid_mod.set_agent_home_resolver(lambda: "/tmp/other-profile")
+        other = asid_mod.get_agent_system_id()
+        assert other.startswith("z6Mk")
+        assert other != got
     finally:
         asid_mod.set_agent_home_resolver(None)
         asid_mod.reset_for_tests()

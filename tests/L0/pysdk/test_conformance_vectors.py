@@ -45,7 +45,6 @@ _VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
 
 #: Vector files this suite recomputes with the shipped Python.
 COVERED = {
-    "hmac_v1.json": "v1 API signature (aimail_base.compute_api_signature)",
     "ident.json": "anchor/thread identity (com/anchor.py, com/thread.py, com/agent_system_id.py)",
     "did_constants.json": "mail-layer wire constants (_contract_generated.py from aimail-contract)",
     "preprocess_enrich.json": (
@@ -57,6 +56,10 @@ COVERED = {
 #: Vector files NOT recomputed here yet — reason + the layer that will cover them.
 #: Printed on every run so the gap stays visible; never silently dropped.
 DECLARED_GAPS = {
+    "hmac_v1.json": (
+        "retired with M3 DID-only auth: the Python SDK no longer computes v1 HMAC signatures "
+        "(the kernel's Rust vectors still cover the gateway/admin signing crate)"
+    ),
     "tools.json": (
         "L5: the 15 tool semantics still live in pysdk/aimail/tools/aimail_tools.py; the Python side "
         "recomputes them here once R5-L5 moves the semantics behind the kernel"
@@ -123,29 +126,6 @@ def test_declared_gaps_are_printed() -> None:
     """A gap that only exists in a document is a gap nobody budgeted for."""
     for name, why in sorted(DECLARED_GAPS.items()):
         print(f"[I5-py] GAP {name}: {why}")
-
-
-def test_hmac_v1_vectors() -> None:
-    data = _load("hmac_v1.json")
-    cases = data.get("cases") or []
-    assert cases, "hmac_v1.json has no cases"
-    for i, case in enumerate(cases):
-        key = case.get("key", "")
-        body = case.get("body_utf8", "").encode("utf-8")
-        got = aimail_base.compute_api_signature(
-            key,
-            case["method"],
-            case["path"],
-            body,
-            int(case["timestamp_ms"]),
-        )
-        want = case.get("expected") or {}
-        actual = {
-            "timestamp": (got or {}).get("X-Api-Timestamp"),
-            "signature": (got or {}).get("X-Api-Signature"),
-        }
-        if actual != {"timestamp": want.get("timestamp"), "signature": want.get("signature")}:
-            _fail("hmac_v1.json", i, case, want, actual)
 
 
 def test_ident_vectors() -> None:

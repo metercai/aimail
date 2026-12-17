@@ -1,0 +1,24 @@
+[http]
+bind = "127.0.0.1:18590"
+hostname = "test.local"
+
+[smtp]
+bind = "127.0.0.1:12591"
+hostname = "test.local"
+
+[storage]
+path = "/tmp/l2-m2-oc10/lease/gw/storage"
+
+[relay]
+smtp_server = "127.0.0.1:12590"
+
+[admin]
+email = "admin@test.local"
+manager_default = "admin@test.local"
+
+[webhook]
+allow_private_targets = true
+
+[retry]
+poll_interval_secs = 1
+initial_backoff_secs = 1

@@ -67,11 +67,12 @@ def _deliver(rt, address, message_id="<m1@ext>", **route):
     return rt.deliver({"email": address, "gateway_url": "http://gw"}, mail)
 
 
-def test_asid_is_the_machines_not_the_profiles(machine):
+def test_asid_is_the_machines_not_the_profiles(machine, monkeypatch, tmp_path):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     a = identity.agent_system_id(None, str(machine))
     b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
-    assert a == b, "one gateway ⇒ one agent system; a per-profile id forces a stream per profile"
-    assert a.startswith("asid_")
+    assert a == b, "one gateway ⇒ one client key; a per-profile id forces a stream per profile"
+    assert a.startswith("z6Mk")
 
 
 def test_routes_are_read_from_the_owner_config(machine):

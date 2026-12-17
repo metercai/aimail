@@ -30,7 +30,7 @@ publish = false
 
 [workspace.dependencies]
 # M3/S3: user-side crates consume did-sdk's crypto facade; no direct keyvault-core.
-did-sdk = { git = "https://github.com/metercai/did-sdk", tag = "v0.3.0" }
+did-sdk = { git = "https://github.com/metercai/did-sdk", tag = "v0.4.0" }
 aimail-contract = { path = "crates/aimail-contract" }
 aimail-types = { path = "crates/aimail-types" }
 aimail-host = { path = "crates/aimail-host" }

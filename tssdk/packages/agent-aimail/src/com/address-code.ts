@@ -47,7 +47,7 @@ export interface RequestClient {
   readonly baseUrl: string
   /** Reused wholesale: `X-Aimail-Anchor` and any other mailbox header the gateway requires. */
   readonly extraHeaders?: Record<string, string>
-  /** `X-Api-Identity`: the key's email or its system id. */
+  /** The address identity the kernel signs for (`X-Aimail-Did`). */
   readonly identity?: string
   request(
     method: string,
@@ -154,7 +154,7 @@ function activateFailureEnvelope(
 
 /**
  * Activate an address code. A V2 activation passes `agentSystemId` (sent as
- * `X-Agent-System-Id`); a V1 code resolves under its `shared_addr_*` host
+ * `X-Aimail-Client-Id`); a V1 code resolves under its `shared_addr_*` host
  * system. The email is lowercased before
  * sending: the gateway stores the key's address lowercased and agent-scope
  * pull matches on exact-email SQL — a case mismatch would silently orphan
@@ -174,7 +174,7 @@ export async function activateAddressCode(
     // Registered with the gateway so every later pull can be checked against it (contract §7.1):
     // sha256(email + anchor). The gateway never sees the anchor itself.
     ...(anchor ? { anchor_id: anchor } : {}),
-  }, systemId ? { 'X-Agent-System-Id': systemId } : undefined)
+  }, systemId ? { 'X-Aimail-Client-Id': systemId } : undefined)
   const status = Number(res.status ?? 0)
   if (status < 200 || status >= 300) {
     return activateFailureEnvelope(res)
@@ -302,12 +302,10 @@ export async function activateAddressCodePersist(
   await fireBindingCreated(cfg)
 
   // 2. Gateway connection file — create-if-absent only, **agent scope**.
-  //    Audit D3: this used to write the agent's raw key into a field named
-  //    `admin_key` — a semantic mismatch (it is not a management key) and a
-  //    second copy of the key. It now holds connection facts + the scope
-  //    marker only; the agent key lives in the binding alone
-  //    (`aimail_base._load_gateway_config` accepts a scope=agent file, and
-  //    the pull loop reads gateway_url from the binding).
+  //    It holds connection facts + the scope marker only; the address's
+  //    DID binding lives in the binding file alone (the gateway config
+  //    reader accepts a scope=agent file, and the pull loop reads
+  //    gateway_url from the binding).
   const gwPath = gatewayConfigPath(sid)
   try {
     await fs.access(gwPath)
@@ -614,7 +612,7 @@ export function serviceConfigForClient(
     base_url: client.baseUrl,
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
-    agent_system_id: client.extraHeaders?.['X-Agent-System-Id'] ?? '',
+    agent_system_id: client.extraHeaders?.['X-Aimail-Client-Id'] ?? '',
     // The kernel resolves the binding, ledger and thread edge under `home`; the per-profile dir has no
     // `systems/`, which made every delivery skip (measured 2026-12-04: zero inbound, zero ack).
     home: AIMAIL_HOME(),

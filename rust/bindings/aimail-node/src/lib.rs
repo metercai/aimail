@@ -162,6 +162,68 @@ pub fn derive_agent_system_id(
         .map_err(|error| napi::Error::from_reason(format!("agent system id: {error}")))
 }
 
+/// Ensure the host's AIMail Client key exists and return its `did:key` id.
+#[napi]
+pub fn ensure_client_identity(
+    home: Option<String>,
+    selector: Option<String>,
+) -> napi::Result<String> {
+    let home = default_aimail_home(home);
+    let result = match selector
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(selector) => aimail_store::client::ensure_client_identity_for(&home, selector),
+        None => aimail_store::client::ensure_client_identity(&home),
+    };
+    result
+        .map(|(id, _key)| id)
+        .map_err(|error| napi::Error::from_reason(error.detail))
+}
+
+/// Host-driven single-system Client Rebind. Returns the kernel JSON result.
+#[napi]
+pub fn rebind_client(
+    gateway_url: String,
+    home: Option<String>,
+    selector: Option<String>,
+    timeout_ms: Option<u32>,
+) -> String {
+    let home = default_aimail_home(home);
+    let request = aimail_client::client_rebind::ClientRebindRequest {
+        gateway_url: &gateway_url,
+        home: &home,
+        selector: selector.as_deref().unwrap_or(""),
+        timeout_ms: u64::from(timeout_ms.unwrap_or(30_000)),
+    };
+    serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
+        .unwrap_or_else(|_| r#"{"success":false,"error":"rebind_encode_failed"}"#.to_string())
+}
+
+/// Host-driven Client member leave. Returns the kernel JSON result.
+#[napi]
+pub fn leave_client_member(
+    gateway_url: String,
+    address: String,
+    system_id: String,
+    home: Option<String>,
+    selector: Option<String>,
+    timeout_ms: Option<u32>,
+) -> String {
+    let home = default_aimail_home(home);
+    let request = aimail_client::client_leave::ClientLeaveRequest {
+        gateway_url: &gateway_url,
+        home: &home,
+        selector: selector.as_deref().unwrap_or(""),
+        address: &address,
+        system_id: &system_id,
+        timeout_ms: u64::from(timeout_ms.unwrap_or(30_000)),
+    };
+    serde_json::to_string(&aimail_client::client_leave::leave_client_member(&request))
+        .unwrap_or_else(|_| r#"{"success":false,"error":"leave_encode_failed"}"#.to_string())
+}
+
 /// The deterministic hermes `chat_id` for a thread root.
 #[napi]
 pub fn chat_id(root: String, anchor: String) -> String {

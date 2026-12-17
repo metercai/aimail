@@ -213,3 +213,4 @@ export { onBindingCreated, fireBindingCreated, onBindingRemoved, fireBindingRemo
 export { packageResourcesRoot } from './resources-root.js'
 
 export { getAgentSystemId, deriveAgentSystemId, setAgentHomeResolver, resetAgentSystemIdForTests } from './agent-system-id.js'
+export { rebindClient, leaveClientMember } from './client-control.js'

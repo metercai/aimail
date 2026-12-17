@@ -1,0 +1,143 @@
+From: <noreply@test.local>
+To: <l2lease-29198@example.com>
+From: noreply@test.local
+Subject: AIMail verification code
+To: l2lease-29198@example.com
+MIME-Version: 1.0
+Date: Mon, 14 Dec 2026 14:25:53 +0000
+Content-Type: multipart/alternative;
+ boundary="70jx0xkd1Bo0hzqgpFnaUJjYves02tjn5eJUHZt9"
+
+--70jx0xkd1Bo0hzqgpFnaUJjYves02tjn5eJUHZt9
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+Your AIMail verification code is:
+
+  696950
+
+It expires in 10 minutes. If you did not request this mail, please ignore i=
+t.
+
+Best regards,
+AIMail Team
+
+--70jx0xkd1Bo0hzqgpFnaUJjYves02tjn5eJUHZt9
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Hello,</p>
+
+<p>Your AIMail verification code is:</p>
+
+<p>  696950</p>
+
+<p>It expires in 10 minutes. If you did not request this mail, please ignor=
+e it.</p>
+
+<p>Best regards,</p>
+<p>AIMail Team</p>
+--70jx0xkd1Bo0hzqgpFnaUJjYves02tjn5eJUHZt9--
+
+
+---AIMAIL-MESSAGE---
+From: <noreply@test.local>
+To: <l2lease-29198@example.com>
+From: noreply@test.local
+Subject: AIMail address activation code for l2lease@test.local
+To: l2lease-29198@example.com
+MIME-Version: 1.0
+Date: Mon, 14 Dec 2026 14:25:54 +0000
+Content-Type: multipart/alternative;
+ boundary="RqqIfK9hkPFGLYgV6W6dPkwP9892lVxcJ3MDVMpc"
+
+--RqqIfK9hkPFGLYgV6W6dPkwP9892lVxcJ3MDVMpc
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello L2 lease,
+
+An AIMail mailbox is ready for your agent:
+
+  address: l2lease@test.local
+
+Please activate it within 24 hours.
+
+If your agent does not have aimail_address, install or enable the AIMail pl=
+ugin through your host's normal plugin/extension mechanism (not the aimail =
+install CLI).
+
+Copy the message below into your agent's conversation and let the agent bin=
+d the address:
+
+Use `aimail_address` to activate and bind the dedicated AIMail mailbox l2le=
+ase@test.local for this agent (gateway: http://test.local:18590; activation=
+ code: addr-625b-afe6-ce57-c616-f698-38ad).
+
+If the tool is not available, install it first. If `uname -s` can be execut=
+ed in your shell:
+  curl -fsSL 'http://test.local:18590/api/v1/agent-setup/bootstrap?shell=3D=
+sh' | sh
+otherwise:
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri 'http://=
+test.local:18590/api/v1/agent-setup/bootstrap?shell=3Dps1' -UseBasicParsing=
+ | iex"
+
+Load the `agentmail-activation` skill and call `aimail_address` again with =
+the same values. If it is still unavailable, stop and tell the user that th=
+e host needs one restart before this request is run again.
+
+This code is sent only once - please keep this email.
+Please do not reply to this email - it is sent automatically.
+
+Best regards,
+AIMail Team
+
+--RqqIfK9hkPFGLYgV6W6dPkwP9892lVxcJ3MDVMpc
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Hello L2 lease,</p>
+
+<p>An AIMail mailbox is ready for your agent:</p>
+
+<p>  address: l2lease@test.local</p>
+
+<p>Please activate it within 24 hours.</p>
+
+<p>If your agent does not have aimail_address, install or enable the AIMail=
+ plugin through your host's normal plugin/extension mechanism (not the aima=
+il install CLI).</p>
+
+<p>Copy the message below into your agent's conversation and let the agent =
+bind the address:</p>
+
+<p>Use <code>aimail_address</code> to activate and bind the dedicated AIMai=
+l mailbox l2lease@test.local for this agent (gateway: http://test.local:185=
+90; activation code: addr-625b-afe6-ce57-c616-f698-38ad).</p>
+
+<p>If the tool is not available, install it first. If <code>uname -s</code>=
+ can be executed in your shell:</p>
+<p>  curl -fsSL 'http://test.local:18590/api/v1/agent-setup/bootstrap?shell=
+=3Dsh' | sh</p>
+<p>otherwise:</p>
+<p>  powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri 'http=
+://test.local:18590/api/v1/agent-setup/bootstrap?shell=3Dps1' -UseBasicPars=
+ing | iex"</p>
+
+<p>Load the <code>agentmail-activation</code> skill and call <code>aimail_a=
+ddress</code> again with the same values. If it is still unavailable, stop =
+and tell the user that the host needs one restart before this request is ru=
+n again.</p>
+
+<p>This code is sent only once - please keep this email.</p>
+<p>Please do not reply to this email - it is sent automatically.</p>
+
+<p>Best regards,</p>
+<p>AIMail Team</p>
+--RqqIfK9hkPFGLYgV6W6dPkwP9892lVxcJ3MDVMpc--
+
+
+---AIMAIL-MESSAGE---

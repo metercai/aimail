@@ -450,7 +450,10 @@ web_start_host() {
   DSH_HOME="$DSH_HOME" AIMAIL_HOME="$AIMAIL_HOME" \
     DSH_PERMISSION_MODE=danger-full-access \
     LLM_API_KEY="${LLM_API_KEY:-}" DEEPSEEK_API_KEY="${LLM_API_KEY:-}" \
-    nohup dsh web --port "$DSH_WEB_PORT" --no-open \
+    env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+      -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+      nohup dsh web --port "$DSH_WEB_PORT" --no-open \
     > "$WORK/dsh-host.log" 2>&1 &
   HOST_PID=$!
   WEB_BASE="http://127.0.0.1:$DSH_WEB_PORT"

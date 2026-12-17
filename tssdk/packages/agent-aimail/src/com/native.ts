@@ -87,6 +87,9 @@ export interface KernelNative {
   chatId(root: string, anchor: string): string
   /** `asid_<32 hex>` from the agent home and the machine fingerprint. */
   deriveAgentSystemId(agentHome: string, hardwareFingerprint: string): string
+  ensureClientIdentity(home?: string, selector?: string): string
+  rebindClient(gatewayUrl: string, home?: string, selector?: string, timeoutMs?: number): string
+  leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, selector?: string, timeoutMs?: number): string
   /** The binding file path for one address, as the layout decides it. */
   bindingPath(home: string, systemId: string, address: string): string
   /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */

@@ -42,8 +42,8 @@ def main() -> int:
         problems.append("webhook_url is present")
     if str(b.get("agent_system_id") or "").strip() and not str(
         b["agent_system_id"]
-    ).startswith("asid_"):
-        problems.append("agent_system_id does not start with asid_")
+    ).startswith("z6Mk"):
+        problems.append("agent_system_id is not a bare client did:key")
     for key in ("did_mail", "did_api"):
         value = str(b.get(key) or "").strip()
         if value and not value.startswith("did:key:"):

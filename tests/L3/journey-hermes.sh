@@ -92,7 +92,11 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   # the working directory — reusing $WORK/ws kept resuming the stale one.
   local ws="${HERMES_TURN_WS:-$WORK/ws}"
   mkdir -p "$ws"
-  ( cd "$ws" && run_timeout 900 hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
+  ( cd "$ws" && run_timeout 900 \
+    env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+      -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+    hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # pi exposes no llmMs counter; the turn output is the evidence
@@ -420,7 +424,11 @@ l3cp_pass C1 "address $ADDR; activation prompt captured"
 case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*)
     say "  [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)"
-    HERMES_HOME="$HERMES_HOME" nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
+    HERMES_HOME="$HERMES_HOME" \
+      env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+        -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+        -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+      nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
     for _w in $(seq 1 30); do
       sleep 2
       hermes gateway status >>"$WORK/hermes-gateway.log" 2>&1 || true

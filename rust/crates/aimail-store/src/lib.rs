@@ -16,10 +16,13 @@
 #![forbid(unsafe_code)]
 
 pub mod alias;
+pub mod client;
+pub mod client_backup;
 pub mod keystore;
 mod keyvault;
 
 pub use keystore::FileKeystore;
+pub use keyvault::AimailClientKeyVault;
 pub use keyvault::AimailDid;
 pub use keyvault::AimailKeyVault;
 pub mod attachments;

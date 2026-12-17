@@ -172,7 +172,7 @@ function currentConversationId(pi: ExtensionAPI): string {
 /**
  * Pull entry (agent-scope bindings only) — the missing production wire for the
  * address-code flow: an address activated by an activation CODE has no push
- * path (the gateway stores webhook_url=NULL for it), so this long-lived session
+ * path (the gateway stores no push endpoint for it), so this long-lived session
  * fetches its own mail on a timer. Pulled mail enters `deliverPiInbound`: the
  * same inbound chain every delivery takes. Only agent-scope bindings are
  * armed — the decision lives in mail-core (`startAgentPull`).
@@ -486,4 +486,3 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
 
   log.info('[agent-aimail] registered 14 mail tools + SSE pull (no inbound listener)')
 }
-

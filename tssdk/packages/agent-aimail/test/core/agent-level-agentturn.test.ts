@@ -52,13 +52,13 @@ function fakeClient() {
   return {
     // Aggregate transport surface: no stream in this fake ⇒ the loop long-polls.
     baseUrl: 'http://127.0.0.1:1',
-    streamPath: '/api/v1/agent-system/pending/stream',
-    pendingPath: '/api/v1/agent-system/pending',
-    ackPath: '/api/v1/agent-system/pending/ack',
+    streamPath: '/api/v1/aimail-client/pending/stream',
+    pendingPath: '/api/v1/aimail-client/pending',
+    ackPath: '/api/v1/aimail-client/pending/ack',
     streamRound: async () => 'drop',
     streamProbe: async () => false,
     request: async (method: string, path: string, body?: Record<string, unknown>) => {
-      if (path === '/api/v1/agent-system/pending') {
+      if (path === '/api/v1/aimail-client/pending') {
         round += 1
         if (round > 1) return { status: 200, batches: [] }
         return {
@@ -69,7 +69,7 @@ function fakeClient() {
           }],
         }
       }
-      if (path === '/api/v1/agent-system/pending/ack') {
+      if (path === '/api/v1/aimail-client/pending/ack') {
         return { status: 200, acked: (body?.ids as number[] | undefined)?.length ?? 0 }
       }
       return { status: 404, error: 'unexpected ' + method + ' ' + path }

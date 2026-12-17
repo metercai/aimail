@@ -28,8 +28,8 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))  # tests/L2/h
 sys.path.insert(0, os.path.join(REPO, "pysdk", "aimail"))
 
 # Current transport (the per-address/system-scope endpoints answer 410 `pull_scope_retired`):
-# agent-system stream, with an agent-scope key plus X-Agent-System-Id and X-Aimail-Anchor.
-STREAM_PATH = "/api/v1/agent-system/pending/stream"
+# agent-system stream, with an agent-scope key plus X-Aimail-Client-Id and X-Aimail-Anchor.
+STREAM_PATH = "/api/v1/aimail-client/pending/stream"
 
 
 def main() -> int:
@@ -72,7 +72,7 @@ def main() -> int:
         # AgentSystemId and the anchor claims per request, so the probe presents the same ones the host
         # does. The anchor claim is `email;sha256(anchor)` (contract §7.1) — without it the request is
         # rejected for the wrong reason and the probe would "prove" nothing about the slot.
-        headers["X-Agent-System-Id"] = asid
+        headers["X-Aimail-Client-Id"] = asid
         # The claim is `email;sha256(addr + "\x00" + anchor)` for EVERY address of the group
         # (contract §7.1). A multi-address host registers an anchor per address, and the gateway
         # refuses a partial claim with 403 `anchor_mismatch` naming the missing one (measured on
@@ -109,9 +109,10 @@ def main() -> int:
                 email, "", "GET", STREAM_PATH, b"", json.dumps(extra))))
         else:
             sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "pysdk"))
-            from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
+            from aimail.com import _ffi  # the harness calls the legacy signer through the native core
 
-            headers.update(compute_api_signature(api_key, "GET", STREAM_PATH, b"") or {})
+            headers.update(_ffi.core_module().compute_api_signature(
+                api_key, "GET", STREAM_PATH, b"") or {})
     except Exception as e:  # noqa: BLE001
         print(json.dumps({"status": 0, "body": "", "error": "cannot sign: %s" % e}))
         return 0

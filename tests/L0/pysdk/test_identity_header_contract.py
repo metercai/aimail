@@ -1,17 +1,16 @@
-"""X-Api-Identity header contract — every signed (non-empty-key) gateway client
-must name its identity (D1, gateway >= 1.0.1 strict mode returns
-401 identity_required on empty identity).
+"""DID identity header contract — every signed gateway client must name its identity
+(D1: the gateway returns 401 identity_required on empty identity).
 
 Two invariants are pinned here:
 
-1. Client-level: a signed key WITH identity puts X-Api-Identity on the
-   request; a signed key without identity is NOT refused client-side —
+1. Client-level: a signed client WITH identity puts X-Aimail-Did (and its
+   signature headers) on the request; a client without identity is NOT refused client-side —
    the request still goes out (header omitted) and the gateway decides.
    Since the empty-identity full-table-scan fallback was removed for
    security, the gateway now ALWAYS answers empty identity with
    401 identity_required (there is no degraded mode).
 2. Construction-level: every agent-scope call site passes identity=email,
-   every system-scope (admin_key) call site passes identity=system_id —
+   other address-scoped call sites pass their current address identity —
    the L3 hermes S1-11/12/13/14/19 failure class (agent replies went out
    unsigned-identity and were 401'd by the gateway).
 
@@ -19,7 +18,6 @@ Public-endpoint call sites (activate-address / activate-address-code) carry
 an EMPTY key and are intentionally excluded: no key => no signature => D1
 does not apply.
 """
-import re
 import sys
 import json
 from pathlib import Path

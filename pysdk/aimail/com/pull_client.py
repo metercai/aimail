@@ -8,10 +8,10 @@ same hazard if any module hand-builds a client, so aggregate callers use this fu
 and nothing else.
 
 Endpoints (contract §6.1/§8.1):
-    GET  /api/v1/agent-system/pending/stream
-    POST /api/v1/agent-system/pending
-    POST /api/v1/agent-system/pending/ack
-Header: ``X-Agent-System-Id: <asid>`` on all three legs.
+    GET  /api/v1/aimail-client/pending/stream
+    POST /api/v1/aimail-client/pending
+    POST /api/v1/aimail-client/pending/ack
+Header: ``X-Aimail-Client-Id: <asid>`` on all three legs.
 """
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ from typing import Optional
 from aimail.com.aimail_base import PULL_HTTP_TIMEOUT_S
 
 #: Aggregate endpoint paths — identical to tssdk ``pull-contract.ts`` / ``system-pull.ts``.
-AGENT_SYSTEM_STREAM_PATH = "/api/v1/agent-system/pending/stream"
-AGENT_SYSTEM_PENDING_PATH = "/api/v1/agent-system/pending"
-AGENT_SYSTEM_ACK_PATH = "/api/v1/agent-system/pending/ack"
+AGENT_SYSTEM_STREAM_PATH = "/api/v1/aimail-client/pending/stream"
+AGENT_SYSTEM_PENDING_PATH = "/api/v1/aimail-client/pending"
+AGENT_SYSTEM_ACK_PATH = "/api/v1/aimail-client/pending/ack"
 
 #: Header the gateway authorizes the aggregate scope with.
-AGENT_SYSTEM_HEADER = "X-Agent-System-Id"
+AGENT_SYSTEM_HEADER = "X-Aimail-Client-Id"
 
 
 def build_agent_system_client(gateway_url: str, agent_system_id: str,

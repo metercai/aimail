@@ -120,7 +120,7 @@ def test_tool_handlers_await_the_shared_dict_handler(home):
 
 def test_identity_is_instance_scoped_and_multi_address(home):
     asid = identity_mod.agent_system_id({"home": str(home)})
-    assert asid.startswith("asid_")
+    assert asid.startswith("z6Mk")
     assert identity_mod.address_model() == "multi"
     assert identity_mod.workspace_path({"home": str(home)}) == str(home)
 

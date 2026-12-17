@@ -2,8 +2,8 @@
 """Fixture-side gateway client for the L2/L3 harness.
 
 Independent of the SDK under test on purpose: provisioning/asserting the fixture
-must not go through the code being gated. Implements the v1 API signature
-(same canonical algorithm as pysdk.aimail_base.compute_api_signature).
+must not go through the code being gated. Implements the gateway management
+credential signature used by the harness itself.
 
 subcommands
   apply   --gateway URL --email E --name N --agentname A --domain D

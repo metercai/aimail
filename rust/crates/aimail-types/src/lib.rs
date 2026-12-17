@@ -546,7 +546,7 @@ impl SecurityLevel {
     }
 }
 
-/// What a key is for (spec §2.1). Three values, mutually non-substitutable (N30).
+/// What a key is for (spec §2.1). Four values, mutually non-substitutable (N30).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeyPurpose {
@@ -556,11 +556,18 @@ pub enum KeyPurpose {
     ApiAccess,
     /// Decrypts sealed mail.
     KeyEncryption,
+    /// AIMail Client 身份、成员管理与客户端拉取。
+    Client,
 }
 
 impl KeyPurpose {
     /// Every purpose, for exhaustive checks in the binding gates.
-    pub const ALL: [Self; 3] = [Self::MailSigning, Self::ApiAccess, Self::KeyEncryption];
+    pub const ALL: [Self; 4] = [
+        Self::MailSigning,
+        Self::ApiAccess,
+        Self::KeyEncryption,
+        Self::Client,
+    ];
 }
 
 /// A reference to a key held by the host's keystore. Never the key itself (N29).

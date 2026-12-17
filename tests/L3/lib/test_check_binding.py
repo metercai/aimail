@@ -13,7 +13,7 @@ HELPER = Path(__file__).with_name("check_binding.py")
 GOOD = {
     "email": "a@test.local",
     "gateway_url": "http://gw.test",
-    "agent_system_id": "asid_test",
+    "agent_system_id": "z6MkClient",
     "did_mail": "did:key:z6MkMail",
     "did_api": "did:key:z6MkApi",
     "did_anchor_id": "anchor-mail",

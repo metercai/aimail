@@ -43,9 +43,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "pysdk", "aimail"))
 
-STREAM_PATH = "/api/v1/agent-system/pending/stream"
-POLL_PATH = "/api/v1/agent-system/pending"
-ACK_PATH = "/api/v1/agent-system/pending/ack"
+STREAM_PATH = "/api/v1/aimail-client/pending/stream"
+POLL_PATH = "/api/v1/aimail-client/pending"
+ACK_PATH = "/api/v1/aimail-client/pending/ack"
 
 
 def _anchor(cfg: dict) -> str:
@@ -60,7 +60,7 @@ def _anchor(cfg: dict) -> str:
 def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, body: bytes) -> dict:
     m3 = os.environ.get("L2_M3") == "1"
     h = {"Accept": accept, "X-Aimail-Client": client_id,
-         "X-Agent-System-Id": str(cfg.get("agent_system_id") or ""),
+         "X-Aimail-Client-Id": str(cfg.get("agent_system_id") or ""),
          "X-Aimail-Client": client_id}
     claim = _anchor(cfg)
     if claim:
@@ -77,9 +77,10 @@ def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, bod
         extra = {k: v for k, v in h.items() if not k.lower().startswith("x-api-")}
         h.update(json.loads(_ffi.signed_headers_json(email, "", method, path, body, json.dumps(extra))))
         return h
-    from aimail.com.aimail_base import compute_api_signature  # the same signer the SDK uses
+    from aimail.com import _ffi  # the harness calls the legacy signer through the native core
     h["X-Api-Identity"] = email
-    h.update(compute_api_signature(str(cfg.get("api_key") or ""), method, path, body) or {})
+    h.update(_ffi.core_module().compute_api_signature(
+        str(cfg.get("api_key") or ""), method, path, body) or {})
     return h
 
 

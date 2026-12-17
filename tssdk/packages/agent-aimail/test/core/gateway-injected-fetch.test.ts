@@ -33,19 +33,19 @@ describe('GatewayClient with an injected transport', () => {
     })
     const client = new GatewayClient('https://gw.example/', 30_000, 'agent@example.com', {
       fetchImpl,
-      pendingPath: '/api/v1/agent-system/pending',
-      extraHeaders: { 'X-Agent-System-Id': 'as-1' },
+      pendingPath: '/api/v1/aimail-client/pending',
+      extraHeaders: { 'X-Aimail-Client-Id': 'as-1' },
     })
 
-    const res = await client.request('POST', '/api/v1/agent-system/pending/ack', { ids: [1] })
+    const res = await client.request('POST', '/api/v1/aimail-client/pending/ack', { ids: [1] })
 
     expect(res).toEqual({ status: 200, items: [] })
     const [url, init] = fetchImpl.mock.calls[0]!
-    expect(url).toBe('https://gw.example/api/v1/agent-system/pending/ack')
+    expect(url).toBe('https://gw.example/api/v1/aimail-client/pending/ack')
     expect(init.method).toBe('POST')
     expect(new TextDecoder().decode(init.body)).toBe('{"ids":[1]}')
     expect(init.headers['Content-Type']).toBe('application/json')
-    expect(init.headers['X-Agent-System-Id']).toBe('as-1')
+    expect(init.headers['X-Aimail-Client-Id']).toBe('as-1')
     expect(init.headers['X-Aimail-Did']).toBe('did:key:test')
     expect(init.headers['X-Aimail-Signature']).toBe('sig')
     setKernelForTests(undefined)

@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use aimail_store::binding::BindingFile;
+use aimail_store::client;
 use aimail_store::keystore::{
     adopt_pending, pending_encryption_identity, pending_identity, pending_identity_for,
     pending_root, pending_sign, pending_sign_for, FileKeystore,
@@ -16,6 +17,7 @@ use aimail_store::AimailDid;
 use aimail_store::Store;
 use aimail_types::{Binding, KeyPurpose, KeyRef};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use aimail_transport::http::HttpConfig;
 
@@ -178,13 +180,90 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "enc_pub_ts": ts,
     });
     if !anchor.is_empty() {
-        body["anchor_id"] = Value::String(anchor);
+        body["anchor_id"] = Value::String(anchor.clone());
+    }
+    let client_id = request.agent_system_id.trim();
+    if client::is_client_id(client_id) {
+        if client::client_identity_for(request.home, client_id).is_none() {
+            return json!({
+                "success": false,
+                "error": "client key is not available",
+                "code": "client_key_unavailable",
+                "retryable": false,
+            });
+        }
+        let preflight = aimail_transport::blocking::request(
+            HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
+            "POST",
+            "/api/v1/public/activation-code/preflight",
+            Some(json!({"code": request.code}).to_string().as_bytes()),
+            &[("Content-Type".to_string(), "application/json".to_string())],
+        );
+        let system_id = preflight
+            .fields
+            .get("system_id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if preflight.status != 200
+            || !preflight
+                .fields
+                .get("valid")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            || system_id.is_empty()
+        {
+            return json!({
+                "success": false,
+                "error": "activation preflight failed; the bind was not attempted",
+                "detail": preflight.error.clone().or_else(|| preflight.fields.get("error").and_then(|value| value.as_str()).map(str::to_string)),
+                "status": preflight.status,
+                "retryable": preflight.status == 0,
+            });
+        }
+        let nonce = match aimail_protocol::httpsig::fresh_nonce() {
+            Some(value) => value,
+            None => {
+                return json!({
+                    "success": false,
+                    "error": "client join nonce generation failed",
+                    "code": "client_key_unavailable",
+                    "retryable": false,
+                });
+            }
+        };
+        let code_hash = format!("{:x}", Sha256::digest(request.code.as_bytes()));
+        let join_proof = match client::client_join_proof(
+            request.home,
+            client_id,
+            &system_id,
+            &email,
+            &did_api,
+            &code_hash,
+            &anchor,
+            &nonce,
+            ts,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                return json!({
+                    "success": false,
+                    "error": "client membership proof failed; the bind was not attempted",
+                    "code": "client_key_unavailable",
+                    "detail": error.detail,
+                });
+            }
+        };
+        body["client_proof_signature"] = Value::String(join_proof);
+        body["client_proof_ts"] = Value::Number(ts.into());
+        body["client_proof_nonce"] = Value::String(nonce);
     }
 
     let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
     if !request.agent_system_id.trim().is_empty() {
         headers.push((
-            "X-Agent-System-Id".to_string(),
+            "X-Aimail-Client-Id".to_string(),
             request.agent_system_id.trim().to_string(),
         ));
     }

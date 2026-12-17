@@ -24,22 +24,6 @@ logger = logging.getLogger(__name__)
 _TOOLSET = "agentmail"
 
 
-# ═══════════════════════════════════════════════════════════════
-# v1 API signature — canonical helper (single source of truth)
-# Contract: aimail-gateway docs/API-SIGNATURE-PROTOCOL.md
-# ═══════════════════════════════════════════════════════════════
-
-# S7-L1: the v1 signature is the kernel's (`aimail-auth::sign_v1`), not this module's. The name stays
-# so ~40 call sites do not change; what goes away is the only implementation — no `hmac` import is
-# left here at all, which is exactly what the carrier gate's `hmac-sign` family checks. (`hashlib`
-# stays for the board-id derivation, which is a hash the contract names, not a signature.)
-#
-# Shape note: the kernel returns the header dict verbatim (`{"X-Api-Timestamp": …, "X-Api-Signature":
-# …}`), so nothing is rebuilt on this side. `None` for an empty key is the shipped behaviour: a caller
-# with no key sends no signature headers and the gateway decides what that means.
-compute_api_signature = _ffi.compute_api_signature
-
-
 # ── persona capability switches (shared across agent systems, set by capability when integrating new systems) ────
 # True  = supports persona: derived address {role}.{profile}@{domain} preserved + config validation +
 #         LLM session pre persona switch (Hermes full capabilities, default value)
@@ -325,9 +309,8 @@ def aimail_home() -> Path:
     Resolves env AIMAIL_HOME to a home-root dir,
     falling back to ~/.aimail. All path constructors (three-layer convergence 2026-09-23:
     systems/{sid}/{addr}/agentmail.log, systems/{sid}/{addr}/mail,
-    systems/{sid}/.system_raw_key.key, bridge/) derive from this so the env var relocates the whole
-    tree consistently on Python and TS sides (mirrors TS config.ts
-    AIMAIL_HOME()).
+    systems/{sid}/aimail_gateway.json) derive from this so the env var relocates the whole
+    tree consistently on Python and TS sides (mirrors TS config.ts AIMAIL_HOME()).
     """
     env = os.environ.get("AIMAIL_HOME", "")
     return Path(env).expanduser() if env else Path.home() / ".aimail"
@@ -352,12 +335,29 @@ def _gateway_config_path(system_id: str = "") -> Path:
     return _aimail_system_dir(system_id) / "aimail_gateway.json"
 
 
+#: Retired credential/endpoint fields that older `aimail_gateway.json` files may still carry.
+#: They are ignored on load (and never returned to callers); current DID/binding data is kept.
+_LEGACY_GATEWAY_CONFIG_FIELDS = frozenset({
+    "admin_key",
+    "api_key",
+    "product_code",
+    "system_key",
+    "webhook_host",
+    "webhook_url",
+    "webhook_secret",
+})
+
+
 def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     """load gateway connection config
 
     Reads from (in priority order):
-    1. Environment variables (AIMAIL_GATEWAY_URL + AIMAIL_ADMIN_KEY/AIMAIL_PRODUCT_CODE)
+    1. Environment variables (AIMAIL_GATEWAY_URL + AIMAIL_DOMAIN/AIMAIL_MANAGER_ADDRESS)
     2. ~/.aimail/systems/{system_id}/aimail_gateway.json (direct, or via the platform adapter's profile-dir resolver -> .agentmail pointer)
+
+    Availability is decided by the current connection facts only (a gateway URL / system config).
+    Legacy credential fields in old files are stripped from the returned dict and never influence
+    availability or authentication.
 
     Returns None when nothing is resolvable (unknown system_id and no pointer, or
     an unusable config file) — callers degrade instead of aborting: inbound mail
@@ -367,25 +367,13 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     """
     # Try environment variables first
     gateway_url = os.environ.get("AIMAIL_GATEWAY_URL", "")
-    admin_key = os.environ.get("AIMAIL_ADMIN_KEY", "")
-    product_code = os.environ.get("AIMAIL_PRODUCT_CODE", "")
     domain = os.environ.get("AIMAIL_DOMAIN", "")
-    # Legacy: map AIMAIL_BRIDGE_URL → webhook_host. The v1 webhook registration path is retired;
-    # no in-tree consumer reads this key any more, it stays in the returned dict only for config
-    # compatibility with older deployments.
-    raw_webhook = os.environ.get("AIMAIL_BRIDGE_URL", "")
-    if raw_webhook:
-        # Strip protocol and /path to get host:port
-        raw_webhook = raw_webhook.replace("http://", "").replace("https://", "").split("/")[0]
-    if gateway_url and (admin_key or product_code):
+    if gateway_url:
         return {
             "gateway_url": gateway_url,
-            "admin_key": admin_key,
-            "product_code": product_code,
             "system_id": system_id,
             "domain": domain,
             "manager_address": os.environ.get("AIMAIL_MANAGER_ADDRESS", ""),
-            "webhook_host": raw_webhook,
         }
 
     # Try ~/.aimail/systems/{system_id}/aimail_gateway.json
@@ -415,12 +403,17 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     if gw_path.is_file():
         try:
             cfg = json.loads(gw_path.read_text())
-            # Audit D3: the gateway file written by agent self-activation is agent-scoped (scope=agent,
-            # without admin key) —— it is also "available", the determination cannot only look at admin_key/product_code.
-            if cfg.get("gateway_url") and (
-                cfg.get("admin_key") or cfg.get("product_code") or cfg.get("scope") == "agent"
-            ):
-                return cfg
+            if isinstance(cfg, dict):
+                cfg = {
+                    key: value
+                    for key, value in cfg.items()
+                    if key not in _LEGACY_GATEWAY_CONFIG_FIELDS
+                }
+                # Connection facts alone decide availability: a gateway URL (plus the separate
+                # DID binding for the address) is the current configuration, never a legacy
+                # management credential.
+                if cfg.get("gateway_url"):
+                    return cfg
         except Exception:
             pass
 
@@ -1080,7 +1073,7 @@ def parse_pull_mode(raw) -> str:
 
 
 def pull_stream_backoff_secs(streak: int) -> int:
-    """Stream re-backoff: 1,2,4,8,16,30 (s). Parity with bridge/ts."""
+    """Stream re-backoff: 1,2,4,8,16,30 (s). Parity with the TS SDK."""
     if streak <= 0:
         return 0
     return min(1 << min(streak - 1, 5), 30)

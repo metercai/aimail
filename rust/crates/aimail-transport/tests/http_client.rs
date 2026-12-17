@@ -142,7 +142,7 @@ async fn an_event_stream_is_recognised_and_read_chunk_by_chunk() {
     .await;
     let mut stream = client(port, POLL_TIMEOUT_MS)
         .open_stream(
-            "/api/v1/agent-system/pending/stream",
+            "/api/v1/aimail-client/pending/stream",
             &[("X-Aimail-Anchor", "a;b")],
         )
         .await

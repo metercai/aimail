@@ -37,6 +37,8 @@ use serde_json::{json, Value};
 
 use crate::blocking::{self, Chunk};
 use crate::http::{HttpConfig, StreamResponse};
+use sha2::{Digest, Sha256};
+
 use crate::pull_machine::{Effect, Event, Mode, PullMachine};
 use crate::pull_run::{Frame, Link, PollAnswer, ProbeAnswer, RawDelivery, StreamAnswer};
 use crate::sse::{SseEvent, SseReader};
@@ -50,11 +52,11 @@ pub const SEND_PATH: &str = "/api/v1/send";
 /// (410 `pull_scope_retired`, owner ruling 2026-11-26) and is gone from here too: a binding without an
 /// `AgentSystemId` has no pull surface, so the SDKs refuse it and tell the operator to re-activate
 /// instead of arming a stream that would 410.
-pub const AGENT_SYSTEM_PENDING_PATH: &str = "/api/v1/agent-system/pending";
+pub const AGENT_SYSTEM_PENDING_PATH: &str = "/api/v1/aimail-client/pending";
 /// The aggregate ack endpoint.
-pub const AGENT_SYSTEM_ACK_PATH: &str = "/api/v1/agent-system/pending/ack";
+pub const AGENT_SYSTEM_ACK_PATH: &str = "/api/v1/aimail-client/pending/ack";
 /// The aggregate event-stream endpoint.
-pub const AGENT_SYSTEM_STREAM_PATH: &str = "/api/v1/agent-system/pending/stream";
+pub const AGENT_SYSTEM_STREAM_PATH: &str = "/api/v1/aimail-client/pending/stream";
 /// How long the gateway may hold an empty long-poll (it answers earlier when mail arrives).
 pub const PULL_HOLD_MAX_MS: u64 = 50_000;
 
@@ -102,7 +104,7 @@ pub struct ServiceConfig {
     pub identity: String,
     /// `X-Aimail-Anchor` value, when the binding has an anchor.
     pub anchor: String,
-    /// `X-Agent-System-Id`, when the binding is agent-scope. Non-empty selects the aggregate
+    /// `X-Aimail-Client-Id`, when the binding is agent-scope. Non-empty selects the aggregate
     /// endpoints (the gateway's only pull surface since the retirement) and rides on every leg.
     pub agent_system_id: String,
     /// Batch limit per round.
@@ -1894,7 +1896,7 @@ impl HttpLink {
 /// The rule is one rule: a leg that assembles its own headers would drift from this one, and a
 /// signature that disagrees with the gateway's is a 401 nobody can debug. Exposed so the bindings
 /// can compose a tool call (the welcome mail, a send) without re-deriving it.
-/// The same headers, with the caller's own additions merged last (a host's `X-Agent-System-Id`).
+/// The same headers, with the caller's own additions merged last (a host's `X-Aimail-Client-Id`).
 ///
 /// `extra` is a JSON object of strings; a non-object is ignored rather than fatal — the headers are
 /// a convenience over a request that is already signed by the key.
@@ -1974,6 +1976,131 @@ pub fn signed_headers_for_home(
     signed_headers(&config, method, path, body)
 }
 
+fn client_endpoint(path: &str) -> bool {
+    path.starts_with("/api/v1/aimail-client/")
+}
+
+fn resolved_memberships(config: &ServiceConfig) -> Vec<(String, String)> {
+    let Some(home) = config.home.as_ref() else {
+        return Vec::new();
+    };
+    let client_id = config.agent_system_id.trim();
+    if client_id.is_empty() {
+        return Vec::new();
+    }
+    let Some(client_id) = aimail_store::client::normalize_client_id(client_id) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(home.join("systems")) else {
+        return Vec::new();
+    };
+    let mut rows: Vec<(String, String)> = Vec::new();
+    for system in entries.flatten() {
+        let Ok(addresses) = std::fs::read_dir(system.path()) else {
+            continue;
+        };
+        for address in addresses.flatten() {
+            let binding = address.path().join(aimail_contract::naming::BINDING_FILE);
+            let Ok(bytes) = std::fs::read(&binding) else {
+                continue;
+            };
+            let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
+                continue;
+            };
+            if document.text("agent_system_id").trim() != client_id {
+                continue;
+            }
+            if document.text("gateway_url").trim_end_matches('/')
+                != config.base_url.trim_end_matches('/')
+            {
+                continue;
+            }
+            let email = document.text("email").trim().to_lowercase();
+            let system_id = document.text("system_id").trim().to_string();
+            if email.is_empty() || system_id.is_empty() {
+                continue;
+            }
+            rows.push((email, system_id));
+        }
+    }
+    rows.sort();
+    rows.dedup();
+    rows
+}
+
+fn anchor_claims(claim: &str) -> Vec<(String, String)> {
+    let mut pairs: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for part in claim.split(',') {
+        let mut it = part.splitn(2, ';');
+        let address = it.next().unwrap_or("").trim().to_lowercase();
+        let hash = it.next().unwrap_or("").trim().to_lowercase();
+        if address.contains('@') && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            pairs.insert(address, hash);
+        }
+    }
+    pairs.into_iter().collect()
+}
+
+fn canonical_hash(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return format!("{:x}", Sha256::digest(b""));
+    }
+    format!(
+        "{:x}",
+        Sha256::digest(format!("{}\n", lines.join("\n")).as_bytes())
+    )
+}
+
+/// `AIMail-ClientSig-v1` headers for the client pull surface. Address API legs still use the
+/// `AIMail-HttpSig-v1` address signer below.
+fn client_signature_headers(
+    config: &ServiceConfig,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    claim: Option<&str>,
+) -> Option<Vec<(String, String)>> {
+    if !client_endpoint(path) {
+        return None;
+    }
+    let client_id = aimail_store::client::normalize_client_id(config.agent_system_id.trim())?;
+    let client_id = client_id.as_str();
+    let home = config.home.as_ref()?;
+    aimail_store::client::client_identity_for(home, client_id)?;
+    let rows = resolved_memberships(config);
+    if rows.is_empty() {
+        return None;
+    }
+    let membership_lines: Vec<String> = rows
+        .iter()
+        .map(|(address, system_id)| format!("{address}|{system_id}"))
+        .collect();
+    let membership_hash = canonical_hash(&membership_lines);
+    let claims = anchor_claims(claim.unwrap_or(""));
+    let anchor_lines: Vec<String> = claims
+        .iter()
+        .map(|(address, hash)| format!("{address};{hash}"))
+        .collect();
+    let anchor_hash = canonical_hash(&anchor_lines);
+    let timestamp = wall_clock_ms();
+    let nonce = aimail_protocol::httpsig::fresh_nonce()?;
+    let body_hash = format!("{:x}", Sha256::digest(body));
+    let input = format!(
+        "AIMail-ClientSig-v1\n{}\n{path}\n{timestamp}\n{nonce}\n{body_hash}\n{client_id}\n{membership_hash}\n{anchor_hash}\n",
+        method.to_ascii_uppercase()
+    );
+    let signature = aimail_store::client::client_sign(home, client_id, input.as_bytes()).ok()?;
+    Some(vec![
+        (
+            "X-Aimail-Client-Signature".to_string(),
+            aimail_protocol::mail::base64url_encode(&signature),
+        ),
+        ("X-Aimail-Timestamp".to_string(), timestamp.to_string()),
+        ("X-Aimail-Nonce".to_string(), nonce),
+    ])
+}
+
 /// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
 fn signed_headers(
     config: &ServiceConfig,
@@ -1984,29 +2111,32 @@ fn signed_headers(
     let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
     // M3.5: agent traffic is DID-signed only. There is no API-key/HMAC fallback; a binding without
     // did_api simply sends no authentication and the gateway refuses it.
-    if let Some(signer) = &config.request_signer {
-        let timestamp = wall_clock_ms();
-        let nonce = aimail_protocol::httpsig::fresh_nonce().unwrap_or_default();
-        let address = config.identity.to_ascii_lowercase();
-        let parts = aimail_protocol::httpsig::HttpSigParts {
-            method,
-            path_and_query: path,
-            timestamp_ms: timestamp,
-            nonce: &nonce,
-            body,
-            did: signer.0.did(),
-            address: &address,
-        };
-        let input = aimail_protocol::httpsig::signing_input(&parts);
-        if let Ok(signature) = signer.0.sign(&input) {
-            headers.push(("X-Aimail-Did".to_string(), signer.0.did().to_string()));
-            headers.push(("X-Aimail-Address".to_string(), address));
-            headers.push(("X-Aimail-Timestamp".to_string(), timestamp.to_string()));
-            headers.push(("X-Aimail-Nonce".to_string(), nonce));
-            headers.push((
-                "X-Aimail-Signature".to_string(),
-                aimail_protocol::mail::base64url_encode(&signature),
-            ));
+    let address_client_path = client_endpoint(path);
+    if !address_client_path {
+        if let Some(signer) = &config.request_signer {
+            let timestamp = wall_clock_ms();
+            let nonce = aimail_protocol::httpsig::fresh_nonce().unwrap_or_default();
+            let address = config.identity.to_ascii_lowercase();
+            let parts = aimail_protocol::httpsig::HttpSigParts {
+                method,
+                path_and_query: path,
+                timestamp_ms: timestamp,
+                nonce: &nonce,
+                body,
+                did: signer.0.did(),
+                address: &address,
+            };
+            let input = aimail_protocol::httpsig::signing_input(&parts);
+            if let Ok(signature) = signer.0.sign(&input) {
+                headers.push(("X-Aimail-Did".to_string(), signer.0.did().to_string()));
+                headers.push(("X-Aimail-Address".to_string(), address));
+                headers.push(("X-Aimail-Timestamp".to_string(), timestamp.to_string()));
+                headers.push(("X-Aimail-Nonce".to_string(), nonce));
+                headers.push((
+                    "X-Aimail-Signature".to_string(),
+                    aimail_protocol::mail::base64url_encode(&signature),
+                ));
+            }
         }
     }
     // The claim is resolved HERE, per request, from the bindings on disk — not frozen at arm time.
@@ -2015,18 +2145,41 @@ fn signed_headers(
     // stream: the refusal was indistinguishable from a dead key and the group stayed dead until a
     // restart (measured: pending=1, zero acks, nothing written). Re-resolving costs one directory
     // read per request and makes a stale claim impossible.
-    if let Some(claim) = resolved_claim(config) {
-        headers.push(("X-Aimail-Anchor".to_string(), claim));
+    let claim = resolved_claim(config);
+    if let Some(claim) = &claim {
+        headers.push(("X-Aimail-Anchor".to_string(), claim.clone()));
     }
-    if !config.agent_system_id.is_empty() {
-        // The gateway authorizes the AgentSystemId per request; a leg without it is refused, so it is
+    if let Some(client_id) =
+        aimail_store::client::normalize_client_id(config.agent_system_id.trim())
+    {
+        // The gateway authorizes the client per request; a leg without it is refused, so it is
         // added here rather than at each call site (the shipped bug was one endpoint missing it).
-        headers.push((
-            "X-Agent-System-Id".to_string(),
-            config.agent_system_id.clone(),
-        ));
+        headers.push(("X-Aimail-Client-Id".to_string(), client_id));
+    }
+    if address_client_path {
+        if let Some(extra) = client_signature_headers(config, method, path, body, claim.as_deref())
+        {
+            headers.extend(extra);
+        }
     }
     headers
+}
+
+/// Build client-key request headers for an arbitrary `/api/v1/aimail-client/*` request (Client
+/// Rebind uses this without going through the pull loop).
+#[must_use]
+pub fn client_request_headers(
+    base_url: &str,
+    home: &std::path::Path,
+    client_id: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Vec<(String, String)> {
+    let mut config = ServiceConfig::new(base_url.to_string());
+    config.home = Some(home.to_path_buf());
+    config.agent_system_id = client_id.to_string();
+    signed_headers(&config, method, path, body)
 }
 
 impl ServiceConfig {
@@ -2828,10 +2981,11 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
     let Some(home) = config.home.as_ref() else {
         return fallback();
     };
-    let asid = config.agent_system_id.trim();
-    if asid.is_empty() {
+    let Some(asid) = aimail_store::client::normalize_client_id(config.agent_system_id.trim())
+    else {
         return fallback();
-    }
+    };
+    let asid = asid.as_str();
     let Ok(entries) = std::fs::read_dir(home.join("systems")) else {
         return fallback();
     };
@@ -2849,6 +3003,11 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
                 continue;
             };
             if document.text("agent_system_id").trim() != asid {
+                continue;
+            }
+            if document.text("gateway_url").trim_end_matches('/')
+                != config.base_url.trim_end_matches('/')
+            {
                 continue;
             }
             let email = document.text("email").trim().to_lowercase();
@@ -4109,7 +4268,7 @@ mod scenarios {
                 "base_url": "http://gw.test",
                 "identity": "a@test.local",
                 "anchor": "a@test.local;abc",
-                "agent_system_id": "asid_1",
+                "agent_system_id": "z6MkTestClient",
             })
             .to_string(),
         )
@@ -4124,7 +4283,10 @@ mod scenarios {
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.clone())
         };
-        assert_eq!(named("X-Agent-System-Id"), Some("asid_1".to_string()));
+        assert_eq!(
+            named("X-Aimail-Client-Id"),
+            Some("z6MkTestClient".to_string())
+        );
         assert_eq!(
             named("X-Aimail-Anchor"),
             Some("a@test.local;abc".to_string())
@@ -4143,7 +4305,88 @@ mod scenarios {
         assert_eq!(config.ack_path(), AGENT_SYSTEM_ACK_PATH);
         assert_eq!(config.stream_path(), AGENT_SYSTEM_STREAM_PATH);
         let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
-        assert!(!headers.iter().any(|(key, _)| key == "X-Agent-System-Id"));
+        assert!(!headers.iter().any(|(key, _)| key == "X-Aimail-Client-Id"));
+    }
+
+    #[test]
+    fn client_pull_headers_are_client_signed_without_address_did() {
+        use aimail_host::Keystore as _;
+
+        let home = std::env::temp_dir().join(format!(
+            "aimail-client-pull-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (client_id, _) =
+            aimail_store::client::ensure_client_identity_for(&home, "profile-a").unwrap();
+        let email = "alice@test.local";
+        let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
+        std::fs::create_dir_all(&leaf).unwrap();
+        let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
+        let key = keystore
+            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let doc = aimail_store::binding::BindingDoc::parse(
+            serde_json::json!({
+                "email": email,
+                "gateway_url": "http://gw.test",
+                "system_id": "sys1",
+                "did_api": did,
+                "agent_system_id": client_id,
+                "workspace_path": "/work/alice",
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+        aimail_store::binding::BindingFile::at(&home)
+            .write("sys1", email, &doc)
+            .unwrap();
+        let config = config_from_json(
+            &serde_json::json!({
+                "base_url": "http://gw.test",
+                "identity": email,
+                "home": home,
+                "agent_system_id": client_id,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let headers = signed_headers(&config, "POST", config.pending_path(), b"{}");
+        let has = |name: &str| headers.iter().any(|(key, _)| key == name);
+        assert!(has("X-Aimail-Client-Signature"));
+        assert!(has("X-Aimail-Client-Id"));
+        assert!(has("X-Aimail-Anchor"));
+        assert!(has("X-Aimail-Timestamp"));
+        assert!(has("X-Aimail-Nonce"));
+        assert!(
+            !has("X-Aimail-Did"),
+            "client pull must not use the address DID"
+        );
+        assert!(
+            !has("X-Aimail-Signature"),
+            "client pull must not use address HttpSig"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn client_pull_canonical_hashes_are_pinned() {
+        assert_eq!(
+            canonical_hash(&[
+                "a@test.local|sys1".to_string(),
+                "b@test.local|sys2".to_string(),
+            ]),
+            "141b1ec9c33cf1a417827e3a97fe7204a5df9604f815723eab73db845b137d99"
+        );
+        assert_eq!(
+            canonical_hash(&[format!("a@test.local;{}", "a".repeat(64))]),
+            "48901f70fb516863c450b34b848bd3d9261258d34b7056846371c95f9ff0d142"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
  * poll-entry.ts — agent-scope scheduled polling entry (auto-pull wiring, slice 8).
  *
  * A key obtained from address-level activation has no push path (the gateway stores
- * `webhook_url = NULL` for that address at redemption time), so it can only pull on a
+ * no push endpoint for that address at redemption time), so it can only pull on a
  * schedule. Before this module `startPolling` had libraries and unit tests but no host caller;
  * the host-visible entry is now `startAgentPull`, with `startSystemPull`
  * and `startPolling` as the transport primitives underneath.

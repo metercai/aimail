@@ -8,6 +8,10 @@
 > [规范验证门](aimail-m3-sdk-spec-validation.md)、[S3 需求](aimail-m3-did-sdk-s3-requirements.md)、
 > [决策登记](aimail-m3-decision-register.md)。
 > 目标版本线：**did-sdk 0.3.0（单一基础 SDK；tag 待打）→ chain-sdk v0.2.0（服务侧超集）→ chain-owner v0.2.0**。
+> M3 里程碑补充（2026-12-17）：将 **Self Identity / Service Identity（方案 B+）**纳入 M3 范围，
+> 在 did-sdk、chain-sdk、chain-owner-sdk、chain-owner、Gateway/Advanced 和 AIMail client
+> 上落地；见 [`aimail-self-identity-implementation-plan.md`](aimail-self-identity-implementation-plan.md)。
+> 不新增独立契约文档，只升级现有 SDK 契约。
 
 ## 0. 摘要
 
@@ -60,6 +64,29 @@ M3 完成时同时满足：
   单人推进约 **23–24 周**。
 - 关键路径：`M3.0a 验证 → M3.0c did-sdk + M3.0d chain-sdk 超集 → M3.2/M3.4/M3.5 → M3.8`；
   另一条：`M3.0a → M3.0b 锚服务 → M3.1 → M3.1b → M3.8`。详见 §4。
+
+### 0.5 M3 里程碑补充：Self Identity / Service Identity（B+）
+
+本次 M3 增补将服务/客户端进程自举 DID 的生命周期管理和绑定管理纳入交付范围：
+
+- did-sdk：`SelfIdentityManager`（ID=DID lifecycle）迁移和扩展接口；
+- chain-sdk：`ServiceIdentityManager`（稳定 ServiceID + ServiceDID/IssuerDID、authority、
+  participant/issuer、leader/issuer）；
+- chain-owner-sdk/chain-owner：service registry/authority、did:key participant、G8 独立
+  did:key attestation identity；
+- Gateway/Advanced：ServiceID/ServiceDID/IssuerDID 注入和锚签发；
+- AIMail client：生命周期收敛到 did-sdk，`AimailClientId = did` 不变；
+- HA 多 active ServiceDID、客户端服务绑定只预留接口/数据结构，本次不实现、不交付。
+
+实施边界、契约升级清单、阶段和决策点见
+[`aimail-self-identity-implementation-plan.md`](aimail-self-identity-implementation-plan.md)；
+阶段 0 已冻结（2026-12-17）；实现和本地验证证据见
+[`aimail-self-identity-m3-evidence.md`](aimail-self-identity-m3-evidence.md)，冻结记录见
+[`aimail-self-identity-phase0-freeze.md`](aimail-self-identity-phase0-freeze.md)。
+本补充不创建新契约文档，升级现有 did-sdk / chain-sdk / chain-owner-sdk / chain-owner
+service 契约；阶段 0 契约与决策已冻结，实现与本地验证已完成，最终 release/CI 门禁复跑。
+
+---
 
 ## 1. 目标、边界与信任声明
 
@@ -219,6 +246,7 @@ nonce：SDK fresh 生成，经网关原样透传；SDK 固定 attestation trust 
 | **M3.0b chain-owner/chain-sdk 锚服务接入（G8/G9、KeyEncryption、public_payload、onboarding）** | **15** | 四仓 | M3.0a |
 | **M3.0c D3/D4：did-sdk 统一基础 SDK + AIMail SDK 切换** | **12** | did-sdk + aimail | M3.0a |
 | **M3.0d chain-sdk 服务侧超集（did:web、participant/service、服务 VC 组装/校验）** | **5** | chain-sdk | M3.0a |
+| **M3.0e Self Identity / Service Identity（方案 B+）** | 待排期（阶段 0 契约已冻结） | did-sdk、chain-sdk、chain-owner、Gateway/Advanced、aimail | M3.0a |
 | M3.1 网关 verified + results | 6 | gateway | M3.0b、M3.0d |
 | M3.1b 网关 trusted + recipient_binding | 6 | gateway | M3.1、M3.4.0 |
 | M3.2 SDK 交叉校验 + Enforce 默认/覆盖 | 4 | aimail | M3.0c、M3.1 |

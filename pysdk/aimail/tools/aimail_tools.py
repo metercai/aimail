@@ -144,7 +144,7 @@ class _GatewayClient:
         self.gateway_url = gateway_url.rstrip("/")
         self.timeout = timeout
         # The address the kernel signs for with its local DID. The retired per-address pull paths
-        # are gone: the kernel owns the only pull surface, and `X-Agent-System-Id` in extra_headers
+        # are gone: the kernel owns the only pull surface, and `X-Aimail-Client-Id` in extra_headers
         # selects it.
         self.identity = identity
         self.extra_headers: Dict[str, str] = dict(extra_headers or {})
@@ -312,7 +312,7 @@ class _GatewayClient:
             "POST",
             "/api/v1/activate-address-code",
             body=body,
-            headers=({"X-Agent-System-Id": agent_system_id}
+            headers=({"X-Aimail-Client-Id": agent_system_id}
                      if str(agent_system_id or "").strip() else None),
         )
         if not result.get("success"):
@@ -346,16 +346,16 @@ class _GatewayClient:
         1. ``~/.aimail/systems/{system_id}/{cleaned_addr}/agentmail.json``
            — fields isomorphic to the register chain (agent_id, email,
            gateway_url, domain, system_id, did_mail, did_api, expires_at). No
-           ``webhook_url``/``webhook_secret``: the binding carries no local
-           inbound endpoint any more (the gateway does not push, and the
-           kernel's pull service hands mail to the host's own callback).
+           local inbound endpoint fields: the binding carries no push endpoint
+           any more (the gateway does not push, and the kernel's pull service
+           hands mail to the host's own callback).
            Landing goes through the shared atomic writer
            ``aimail_base.save_agent_config`` (the kernel's atomic 0600/0700
            write, parity with TS mail-core saveBinding). ``domain`` is derived
            from the address's @-part.
         2. ``~/.aimail/systems/{system_id}/aimail_gateway.json`` — the
            gateway connection file (gateway_url + system_id), only if
-           absent (never overwrites an existing system's admin_key).
+           absent (never overwrites an existing system connection file).
         3. Pointer ``{profile_dir}/{POINTER_FILE}`` (system_id + email) when
            ``profile_dir`` is given (the agent's platform home; discovery
            + log naming read it). The filename is taken from
@@ -464,7 +464,7 @@ class _GatewayClient:
             lowered = str(name).lower()
             if lowered == "x-aimail-anchor":
                 anchor = str(value)
-            elif lowered == "x-agent-system-id":
+            elif lowered == "x-aimail-client-id":
                 agent_system_id = str(value)
         chosen = mode
         if chosen is None:

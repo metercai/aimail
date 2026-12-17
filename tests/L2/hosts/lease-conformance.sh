@@ -104,11 +104,13 @@ if site:
 else:
     sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
 from aimail.tools.aimail_tools import _GatewayClient
+from aimail.com import _ffi
 
 gw, code, addr, home, dst = sys.argv[1:6]
+client_id = _ffi.ensure_client_identity(home, "l2-lease")
 res = _GatewayClient(gw, "").activate_address_code_persist(
     code, addr, agent_id="l2lease", profile_dir=home,
-    agent_system_id="asid_leaseconformance01", workspace_path="/tmp/l2-lease-ws")
+    agent_system_id=client_id, workspace_path="/tmp/l2-lease-ws")
 if not res.get("success"):
     print(json.dumps(res, ensure_ascii=False))
     raise SystemExit(1)

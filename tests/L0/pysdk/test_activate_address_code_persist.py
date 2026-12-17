@@ -237,11 +237,15 @@ def test_gateway_connection_file_is_agent_scope_and_never_clobbers(
     # the agent key lives in ONE place only — never in this connection file
     assert "api_key" not in got and "admin_key" not in got
 
-    # create-if-absent: an existing system file (e.g. a real admin key) stays
-    gp.write_text('{"gateway_url": "http://old", "admin_key": "keep-me"}')
+    # create-if-absent: an existing system file stays; legacy credential fields are ignored on load
+    gp.write_text('{"gateway_url": "http://old", "system_name": "keep-me", "admin_key": "legacy"}')
     activate_address_code("c2", ADDR, gateway_url=url)
-    assert json.loads(gp.read_text()) == {"gateway_url": "http://old",
-                                          "admin_key": "keep-me"}
+    kept = json.loads(gp.read_text())
+    assert kept["gateway_url"] == "http://old"
+    assert kept["system_name"] == "keep-me"
+    loaded = base._load_gateway_config(AGENT_SCOPE_SID)
+    assert loaded["gateway_url"] == "http://old"
+    assert "admin_key" not in loaded
 
 
 # ── 2. the pointer really lands at profile_home/POINTER_FILE ───────────────

@@ -38,8 +38,8 @@ def test_aggregate_client_carries_paths_and_header():
     client = pull_client_mod.build_agent_system_client("http://gw", ASID, identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is True
     # The paths are the kernel's (one surface); the id is what this layer must carry.
-    headers = client.signed_headers("GET", "/api/v1/agent-system/pending/stream", b"")
-    assert headers.get("X-Agent-System-Id") == ASID
+    headers = client.signed_headers("GET", "/api/v1/aimail-client/pending/stream", b"")
+    assert headers.get("X-Aimail-Client-Id") == ASID
     assert client.identity == "a@test.local"
 
 
@@ -47,7 +47,7 @@ def test_legacy_client_is_unchanged():
     """A plain client keeps the V1 paths — the override must be opt-in, not a default."""
     client = tools._GatewayClient("http://gw", identity="a@test.local")
     assert pull_client_mod.is_aggregate_client(client) is False
-    assert "X-Agent-System-Id" not in client.signed_headers("GET", "/x", b"")
+    assert "X-Aimail-Client-Id" not in client.signed_headers("GET", "/x", b"")
 
 
 def test_aggregate_client_requires_asid():

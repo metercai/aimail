@@ -33,9 +33,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "pysdk", "aimail"))
 
-STREAM_PATH = "/api/v1/agent-system/pending/stream"
-ACK_PATH = "/api/v1/agent-system/pending/ack"
-POLL_PATH = "/api/v1/agent-system/pending"
+STREAM_PATH = "/api/v1/aimail-client/pending/stream"
+ACK_PATH = "/api/v1/aimail-client/pending/ack"
+POLL_PATH = "/api/v1/aimail-client/pending"
 
 
 class Reader:
@@ -54,7 +54,7 @@ class Reader:
         self._resp = None
 
     def _headers(self) -> dict:
-        from aimail.com.aimail_base import compute_api_signature
+        from aimail.com import _ffi
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")
@@ -62,14 +62,14 @@ class Reader:
             "Accept": "text/event-stream",
             "X-Aimail-Client": self.client_id,
             "X-Api-Identity": email,
-            "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or ""),
+            "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or ""),
         }
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
                 email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest()
             )
-        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "GET",
-                                       STREAM_PATH, b"") or {})
+        h.update(_ffi.core_module().compute_api_signature(
+            str(self.cfg.get("api_key") or ""), "GET", STREAM_PATH, b"") or {})
         return h
 
     def start(self) -> None:
@@ -131,18 +131,18 @@ class Reader:
 
     def ack(self, ids: list[int]) -> int:
         body = json.dumps({"ids": ids}).encode()
-        from aimail.com.aimail_base import compute_api_signature
+        from aimail.com import _ffi
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")
         h = {"Content-Type": "application/json", "X-Aimail-Client": self.client_id,
              "X-Api-Identity": email,
-             "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or "")}
+             "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or "")}
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
                 email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())
-        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "POST",
-                                       ACK_PATH, body) or {})
+        h.update(_ffi.core_module().compute_api_signature(
+            str(self.cfg.get("api_key") or ""), "POST", ACK_PATH, body) or {})
         req = urllib.request.Request(str(self.cfg.get("gateway_url") or "").rstrip("/") + ACK_PATH,
                                      data=body, headers=h, method="POST")
         try:
@@ -158,18 +158,18 @@ class Reader:
         `X-Aimail-Client`. E6 passes the SSE holder's own id (the combination the contract describes:
         one client, two transports); E7 passes a stranger's id."""
         body = json.dumps({"limit": limit, "timeout_ms": timeout_ms}).encode()
-        from aimail.com.aimail_base import compute_api_signature
+        from aimail.com import _ffi
 
         email = str(self.cfg.get("email") or "").lower()
         anchor = str(self.cfg.get("workspace_path") or "")
         h = {"Content-Type": "application/json", "X-Aimail-Client": client_id,
              "X-Api-Identity": email,
-             "X-Agent-System-Id": str(self.cfg.get("agent_system_id") or "")}
+             "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or "")}
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
                 email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())
-        h.update(compute_api_signature(str(self.cfg.get("api_key") or ""), "POST",
-                                       POLL_PATH, body) or {})
+        h.update(_ffi.core_module().compute_api_signature(
+            str(self.cfg.get("api_key") or ""), "POST", POLL_PATH, body) or {})
         req = urllib.request.Request(str(self.cfg.get("gateway_url") or "").rstrip("/") + POLL_PATH,
                                      data=body, headers=h, method="POST")
         try:

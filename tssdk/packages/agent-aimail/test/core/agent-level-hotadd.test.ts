@@ -43,8 +43,8 @@ function idleClient() {
   return {
     started: 0,
     request: async (method: string, p: string) => {
-      if (p === '/api/v1/agent-system/pending') return { status: 200, batches: [] }
-      if (p === '/api/v1/agent-system/pending/ack') return { status: 200, acked: 0 }
+      if (p === '/api/v1/aimail-client/pending') return { status: 200, batches: [] }
+      if (p === '/api/v1/aimail-client/pending/ack') return { status: 200, acked: 0 }
       return { status: 200 }
     },
     // startPolling() in address-code.ts uses this shape check

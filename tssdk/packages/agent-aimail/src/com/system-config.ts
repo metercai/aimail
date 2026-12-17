@@ -1,18 +1,8 @@
 /**
  * system-config — thin read helpers over `~/.aimail/systems/{sid}/`.
  *
- * This file used to be `auto-bind.ts`: the SDK-side "register an address when the machine already has
- * a system config" chain (`registerAddress` → `saveBinding` → `autoBind`, plus the webhook tri-state
- * and the webhook-secret repair). All of it was v1 push/CLI surface and is gone (2026-11-25, owner
- * ruling):
- *
- *   - a binding is created ONLY by an activation code (`aimail_address` → `activateAddressCode` →
- *     `activateAddressCodePersist`), so nothing in the SDK derives an address or registers one;
- *   - there is no local endpoint and therefore no `webhook_url` to resolve, patch or repair;
- *   - address naming (`--name` planning) was a CLI concern, not a runtime one.
- *
- * What remains is what the SSE-V2 pull path actually reads: the system list and the system-level
- * gateway facts.
+ * Only the system list and system-level gateway facts remain for the SSE-V2 pull path; the retired
+ * v1 push/CLI surface (address registration, local endpoints, address naming) is gone.
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -28,6 +18,13 @@ export interface SystemGatewayConfig {
   manager_address?: string
   /** Residual v1 keys on disk are ignored; this interface keeps them readable, never written. */
   [k: string]: unknown
+}
+
+/** Strips retired credential/endpoint fields from an old system gateway config (new object). */
+export function sanitizeSystemGatewayConfig(raw: unknown): SystemGatewayConfig {
+  const cfg = (typeof raw === 'object' && raw !== null ? { ...(raw as Record<string, unknown>) } : {}) as SystemGatewayConfig
+  for (const key of ['admin_key', 'api_key', 'product_code', 'system_key', 'webhook_host', 'webhook_url', 'webhook_secret']) delete cfg[key]
+  return cfg as SystemGatewayConfig
 }
 
 /** Every system directory under `~/.aimail/systems` (sorted; empty when the dir is absent). */
@@ -48,7 +45,7 @@ export async function listSystemDirs(): Promise<string[]> {
 export async function readSystemConfig(systemId: string): Promise<SystemGatewayConfig> {
   const p = await gatewayConfigPath(systemId)
   try {
-    return JSON.parse(await fs.readFile(p, 'utf-8')) as SystemGatewayConfig
+    return sanitizeSystemGatewayConfig(JSON.parse(await fs.readFile(p, 'utf-8')))
   } catch {
     throw new Error(
       `gateway config not found (aimail_gateway.json) for system ${systemId} — a system is created by ` +

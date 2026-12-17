@@ -120,14 +120,22 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   mkdir -p "$WORK/ws"
   # </dev/null: without it a host that decides to ask something (login/provider picker) blocks
   # until the timeout — measured on windows as two 20-minute turns with no output at all.
-  ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+  ( cd "$WORK/ws" && run_timeout 1200 \
+    env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+      -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+    pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
     # A host turn aborts sporadically ("This operation was aborted" in pi's log, measured on
     # linux-amd64 while the same cell passed on arm64/macos) and it is the LLM call that dies,
     # not the journey: one retry, then the caller decides.
     say "  pi turn exited $rc — retrying once"
     sleep 5
-    ( cd "$WORK/ws" && run_timeout 1200 pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
+    ( cd "$WORK/ws" && run_timeout 1200 \
+      env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+        -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+        -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+      pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   fi
   return $rc
 }

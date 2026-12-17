@@ -44,6 +44,12 @@ function startGateway(body: Record<string, unknown> = {}, status = 200) {
       } catch {
         parsed = {}
       }
+      if ((req.url ?? '').includes('/public/activation-code/preflight')) {
+        const preflight = Buffer.from(JSON.stringify({ valid: true, system_id: SID }))
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(preflight.length) })
+        res.end(preflight)
+        return
+      }
       seen.push({ path: req.url ?? '', body: parsed })
       const payload = Buffer.from(JSON.stringify(body))
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) })

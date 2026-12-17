@@ -267,6 +267,7 @@ fn purpose_tag(purpose: KeyPurpose) -> &'static str {
         KeyPurpose::MailSigning => "mail-signing",
         KeyPurpose::ApiAccess => "api-access",
         KeyPurpose::KeyEncryption => "key-encryption",
+        KeyPurpose::Client => "client",
     }
 }
 
@@ -331,6 +332,11 @@ pub fn pending_identity_for(
         KeyPurpose::KeyEncryption => {
             return Err(HostError::refused(
                 "use pending_encryption_identity for encryption keys",
+            ));
+        }
+        KeyPurpose::Client => {
+            return Err(HostError::refused(
+                "client keys are managed by the client keystore, not pending address keys",
             ));
         }
     };

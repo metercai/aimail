@@ -81,10 +81,10 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
     ]
     const client = buildAgentSystemClient(GW, ASID, 'a@test.local', members, { fetchImpl })
 
-    await client.request('POST', '/api/v1/agent-system/pending', { limit: 5 })
+    await client.request('POST', '/api/v1/aimail-client/pending', { limit: 5 })
 
     const [, init] = fetchImpl.mock.calls[0]!
-    expect(init.headers['X-Agent-System-Id']).toBe(ASID)
+    expect(init.headers['X-Aimail-Client-Id']).toBe(ASID)
     expect(init.headers['X-Aimail-Anchor']).toBe(
       `a@test.local;${anchorId('a@test.local', '/work/a')},b@test.local;${anchorId('b@test.local', '/work/b')}`,
     )
@@ -94,10 +94,10 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
     const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
     const client = buildAgentSystemClient(GW, ASID, 'a@test.local', [], { fetchImpl })
 
-    await client.request('POST', '/api/v1/agent-system/pending', { limit: 5 })
+    await client.request('POST', '/api/v1/aimail-client/pending', { limit: 5 })
 
     const [, init] = fetchImpl.mock.calls[0]!
-    expect(init.headers['X-Agent-System-Id']).toBe(ASID)
+    expect(init.headers['X-Aimail-Client-Id']).toBe(ASID)
     expect(init.headers['X-Aimail-Anchor']).toBeUndefined()
   })
 

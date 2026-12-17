@@ -7,7 +7,7 @@
 | 位置 | 改动 |
 |---|---|
 | `aimail-tools::lifecycle` | 上一轮已落地的执行层，本轮修三处按真实网关行为对齐：**成功判定 = 有 `raw_key`**（激活端点回 200 + body，不是 `success:true`）；`profile_dir` 的 `~` 展开**且相对路径绝对化**（否则 pointer 落到进程 cwd）；成功封套同时给 `email_address`（`activate_address_code_persist` 的历史字段）与 `email` |
-| `aimail-py` | `tool_aimail_address(...)` + `ActivateCode`（`POST /api/v1/activate-address-code`，body `{code,email_address,anchor_id?}`，头 `X-Agent-System-Id`，`anchor_id = aimail_ident::anchor_id(email, workspace)`；无 key 无 identity，与 shipped 一致） |
+| `aimail-py` | `tool_aimail_address(...)` + `ActivateCode`（`POST /api/v1/activate-address-code`，body `{code,email_address,anchor_id?}`，头 `X-Aimail-Client-Id`，`anchor_id = aimail_ident::anchor_id(email, workspace)`；无 key 无 identity，与 shipped 一致） |
 | `aimail-node` | 同名导出，`AsyncTask` + 同一份 `ActivateCode` |
 | py 适配层 | 242 行 → **约 45 行**：取 host context（`address_model`/`agent_system_id`/`workspace_path`）、resolver 决定 pointer 归属、一次调用、按 `added` 触发热加 + `set_agent_context`。删掉 `_lifecycle_pointer_write`、`_activate_failure_envelope` 的调用路径、以及 `bad-action`/`missing-email` 两句本地拒绝（内核已答） |
 | ts 适配层 | `aimailAddress` → `kernel().toolAimailAddress(...)`；`getAddressModel`/`getAgentSystemId`/`lifecycleProfileDir` 仍在本侧；`added`/`removed` 分别触发 `fireBindingCreated`/`fireBindingRemoved`。`GatewayClient`、`otherActiveAddress`、`lifecyclePointerWrite` 的导入与实现删除 |

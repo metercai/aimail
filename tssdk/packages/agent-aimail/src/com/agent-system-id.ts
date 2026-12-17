@@ -1,12 +1,13 @@
 /**
  * Stable client identity for one Agent-system instance.
  *
- * The id is derived from the agent home directory plus a machine hardware
- * fingerprint. It is intentionally NOT a Gateway system id: the Gateway sees
- * it only as the SSE aggregation client identity. The derivation is pure given
- * its inputs so tests and restarts are deterministic.
+ * The host selector is derived from the agent home directory plus a machine hardware
+ * fingerprint, and selects the kernel-generated Ed25519 client key. The public client ID is the
+ * bare did:key multibase value (the `did:key:` method prefix is implicit). It is intentionally
+ * NOT a Gateway system id.
  */
 import { kernel } from '../com/native.js'
+import { AIMAIL_HOME } from '../com/config.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 
@@ -55,6 +56,7 @@ export async function hardwareFingerprint(): Promise<string> {
 }
 
 let cached: string | undefined
+let cachedKey = ''
 let agentHomeResolver: (() => string | undefined) | undefined
 
 /**
@@ -66,13 +68,11 @@ let agentHomeResolver: (() => string | undefined) | undefined
 export function setAgentHomeResolver(fn: (() => string | undefined) | undefined): void {
   agentHomeResolver = fn
   cached = undefined
+  cachedKey = ''
 }
 
-/** Cached process-level AgentSystemId (derivation is deterministic anyway). */
-export async function getAgentSystemId(): Promise<string> {
-  const override = process.env.AIMAIL_AGENT_SYSTEM_ID?.trim()
-  if (override) return override
-  if (cached) return cached
+/** Resolve the host selector from the agent home and hardware fingerprint. */
+export async function currentClientSelector(): Promise<string> {
   let resolved = ''
   try {
     resolved = String(agentHomeResolver?.() ?? '').trim()
@@ -80,14 +80,26 @@ export async function getAgentSystemId(): Promise<string> {
     /* a broken resolver degrades to the OS home, never breaks the host */
   }
   const agentHome = process.env.AIMAIL_AGENT_HOME?.trim() || resolved || os.homedir()
-  cached = deriveAgentSystemId({
+  return deriveAgentSystemId({
     agentHome,
     hardwareFingerprint: await hardwareFingerprint(),
   })
+}
+
+/** Cached process-level AgentSystemId (derivation is deterministic anyway). */
+export async function getAgentSystemId(): Promise<string> {
+  const override = process.env.AIMAIL_AGENT_SYSTEM_ID?.trim()
+  if (override) return override
+  const selector = await currentClientSelector()
+  const cacheKey = `${AIMAIL_HOME()}\u0000${selector}`
+  if (cached && cachedKey === cacheKey) return cached
+  cached = kernel().ensureClientIdentity(AIMAIL_HOME(), selector)
+  cachedKey = cacheKey
   return cached
 }
 
 /** Test seam: clear the process cache after changing env/resolver. */
 export function resetAgentSystemIdForTests(): void {
   cached = undefined
+  cachedKey = ''
 }

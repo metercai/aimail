@@ -55,6 +55,7 @@ dependencies = [
  "aimail-transport",
  "aimail-types",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -175,7 +176,9 @@ dependencies = [
  "aimail-host",
  "aimail-protocol",
  "aimail-types",
+ "argon2",
  "async-trait",
+ "chacha20poly1305",
  "did-sdk",
  "futures-executor",
  "getrandom 0.4.3",
@@ -214,6 +217,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
 ]
 
@@ -586,8 +590,8 @@ dependencies = [
 
 [[package]]
 name = "did-sdk"
-version = "0.3.0"
-source = "git+https://github.com/metercai/did-sdk?tag=v0.3.0#8a883b0cfd3b73e035222c9e172c6ef782338d02"
+version = "0.4.0"
+source = "git+https://github.com/metercai/did-sdk?tag=v0.4.0#f5bbf3b459bd7519e5532c1fb75437fc97e7dd3c"
 dependencies = [
  "argon2",
  "async-lock",
@@ -1220,8 +1224,8 @@ dependencies = [
 
 [[package]]
 name = "keyvault-core"
-version = "0.3.0"
-source = "git+https://github.com/metercai/did-sdk?tag=v0.3.0#8a883b0cfd3b73e035222c9e172c6ef782338d02"
+version = "0.4.0"
+source = "git+https://github.com/metercai/did-sdk?tag=v0.4.0#f5bbf3b459bd7519e5532c1fb75437fc97e7dd3c"
 dependencies = [
  "argon2",
  "async-lock",
@@ -1233,6 +1237,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
  "hex",
+ "hkdf",
  "multibase",
  "schnorrkel",
  "secrecy",

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as os from 'node:os'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { deriveAgentSystemId } from '../../src/com/agent-system-id.js'
 
 describe('AgentSystemId derivation', () => {
@@ -38,23 +40,26 @@ describe('AgentSystemId host-home resolver', () => {
     const prevFp = process.env.AIMAIL_HARDWARE_FINGERPRINT
     const prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
     const prevHome = process.env.AIMAIL_AGENT_HOME
+    const prevAimailHome = process.env.AIMAIL_HOME
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'aimail-client-id-test-'))
     delete process.env.AIMAIL_AGENT_SYSTEM_ID
     delete process.env.AIMAIL_AGENT_HOME
+    process.env.AIMAIL_HOME = tempHome
     process.env.AIMAIL_HARDWARE_FINGERPRINT = 'resolver-test-machine'
     try {
       setAgentHomeResolver(() => '/agents/dsh/profiles/web')
       const dsh = await getAgentSystemId()
       setAgentHomeResolver(() => '/agents/pi')
       const pi = await getAgentSystemId()
-      expect(dsh).toMatch(/^asid_[0-9a-f]{32}$/)
-      expect(pi).toMatch(/^asid_[0-9a-f]{32}$/)
+      expect(dsh).toMatch(/^z6Mk/)
+      expect(pi).toMatch(/^z6Mk/)
       expect(dsh).not.toBe(pi)
       setAgentHomeResolver(undefined)
       resetAgentSystemIdForTests()
-      expect(await getAgentSystemId()).toBe(deriveAgentSystemId({
-        agentHome: os.homedir(),
-        hardwareFingerprint: 'resolver-test-machine',
-      }))
+      const root = await getAgentSystemId()
+      expect(root).toMatch(/^z6Mk/)
+      expect(root).not.toBe(dsh)
+      expect(root).not.toBe(pi)
     } finally {
       setAgentHomeResolver(undefined)
       resetAgentSystemIdForTests()
@@ -64,6 +69,9 @@ describe('AgentSystemId host-home resolver', () => {
       else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
       if (prevHome === undefined) delete process.env.AIMAIL_AGENT_HOME
       else process.env.AIMAIL_AGENT_HOME = prevHome
+      if (prevAimailHome === undefined) delete process.env.AIMAIL_HOME
+      else process.env.AIMAIL_HOME = prevAimailHome
+      fs.rmSync(tempHome, { recursive: true, force: true })
     }
   })
 })

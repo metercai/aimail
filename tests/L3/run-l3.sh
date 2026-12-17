@@ -32,7 +32,7 @@
 #   LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
 #
 # Process contract (README Quick Start scenario 4 for the host plugin mechanism):
-#   ③ env four-piece set (AIMAIL_GW_URL/ADMIN_KEY/DOMAIN/MANAGER_ADDRESS) — dsh needs no published CLI
+#   ③ env set (AIMAIL_GW_URL/AIMAIL_DOMAIN/AIMAIL_MANAGER_ADDRESS) — dsh needs no published CLI
 #   ④ dsh plugin --profile web add agent-aimail (host plugin mechanism; inside dsh-v2.sh)
 #
 # Exit codes: 0=green (closed loop complete) · 1=red (assertion failed in some stage, reason printed) · 2=environment missing prerequisites
@@ -512,7 +512,6 @@ if l3_gw_reuse; then :; else l3_gw_up; fi
 # ④ AGENT_HOME install and ⑤ AGENT_HOME welcome rely on .env + pointer files, not on residual exports from this shell.
 echo "── [3/6] published CLI (README scenario 4: env + online bootstrap)"
 export AIMAIL_GW_URL="$GW_URL"
-export AIMAIL_ADMIN_KEY="$SYS_KEY"
 export AIMAIL_DOMAIN="l3.local"
 # Security officer (manager) = external domain address: gateway anti-loop (receiver.rs:232-249) rejects **sender domain registered**
 # inbound emails (MAIL FROM domain = l3.local ⇒ 550). Approval emails go via SMTP inbound (base version

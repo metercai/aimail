@@ -96,7 +96,11 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
   # variable for its own file lookups; the child gets it removed.
   # Use the same portable timeout as the pi journey (Windows Git Bash may not have GNU
   # timeout; running without one left the host process alive until the 150-minute job timeout).
-  ( cd "$HOME/ws" && run_timeout 1800 env -u OPENCLAW_HOME openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
+  ( cd "$HOME/ws" && run_timeout 1800 \
+    env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+      -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+    openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # openclaw exposes no llmMs counter; the turn output is the evidence
@@ -626,7 +630,10 @@ fi
 if command -v openclaw >/dev/null 2>&1; then
   _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
   [ -n "$_before" ] || _before=0
-  nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
+  env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+    -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+    -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+    nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
   # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
   # `[agent-aimail] mail tools: 15` when its register() runs, and the bind turn only sees tools
   # registered in the process serving it (measured: 15 tools logged, session still empty).

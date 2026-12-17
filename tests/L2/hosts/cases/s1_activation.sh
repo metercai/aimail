@@ -35,10 +35,8 @@ import os
 m3 = os.environ.get("L2_M3") == "1"
 checks = {
     "system_id_is_gateway": sid.startswith("system-") or sid.startswith("system_"),
-    # Strict since 2026-11-23: the binding MUST carry the AgentSystemId the host derived
-    # (agent-system-id.ts -> `asid_<32 hex>`). The earlier "or empty is fine" form let a
-    # missing field read as PASS — the dev's own finding. Do not relax it back.
-    "agent_system_id": str(d.get("agent_system_id", "")).startswith("asid_"),
+    # The binding MUST carry the client key identity (AimailClientId = did:key).
+    "agent_system_id": str(d.get("agent_system_id", "")).startswith("z6Mk"),
     "workspace_path": bool(d.get("workspace_path") or d.get("workspace_id")),
     "no_webhook": not d.get("webhook_url"),
     # Contract §7.1: `email`/`domain` are MUST, so they are judged; `expires_at` is SHOULD, so it is

@@ -255,6 +255,7 @@ impl MemoryKeystore {
             KeyPurpose::MailSigning => "mail-signing",
             KeyPurpose::ApiAccess => "api-access",
             KeyPurpose::KeyEncryption => "key-encryption",
+            KeyPurpose::Client => "client",
         }
     }
 
@@ -308,6 +309,7 @@ impl Keystore for MemoryKeystore {
         if !key.0.starts_with("mail-signing")
             && !key.0.starts_with("api-access")
             && !key.0.starts_with("key-encryption")
+            && !key.0.starts_with("client")
         {
             return Err(HostError::refused("key has no purpose"));
         }

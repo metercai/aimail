@@ -160,6 +160,59 @@ fn derive_agent_system_id(agent_home: &str, hardware_fingerprint: &str) -> PyRes
     })
 }
 
+/// Ensure the host's AIMail Client key exists and return its `did:key` id.
+#[pyfunction]
+#[pyo3(signature = (home=None, selector=None))]
+fn ensure_client_identity(home: Option<&str>, selector: Option<&str>) -> PyResult<String> {
+    let home = default_aimail_home(home);
+    let result = match selector.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(selector) => aimail_store::client::ensure_client_identity_for(&home, selector),
+        None => aimail_store::client::ensure_client_identity(&home),
+    };
+    result
+        .map(|(id, _key)| id)
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
+}
+
+/// Host-driven single-system Client Rebind. Returns the kernel JSON result.
+#[pyfunction]
+#[pyo3(signature = (gateway_url, home=None, selector="", timeout_ms=30_000))]
+fn rebind_client(gateway_url: &str, home: Option<&str>, selector: &str, timeout_ms: u64) -> String {
+    let home = default_aimail_home(home);
+    let request = aimail_client::client_rebind::ClientRebindRequest {
+        gateway_url,
+        home: &home,
+        selector,
+        timeout_ms,
+    };
+    serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
+        .unwrap_or_else(|_| r#"{"success":false,"error":"rebind_encode_failed"}"#.to_string())
+}
+
+/// Host-driven Client member leave. Returns the kernel JSON result.
+#[pyfunction]
+#[pyo3(signature = (gateway_url, address, system_id, home=None, selector="", timeout_ms=30_000))]
+fn leave_client_member(
+    gateway_url: &str,
+    address: &str,
+    system_id: &str,
+    home: Option<&str>,
+    selector: &str,
+    timeout_ms: u64,
+) -> String {
+    let home = default_aimail_home(home);
+    let request = aimail_client::client_leave::ClientLeaveRequest {
+        gateway_url,
+        home: &home,
+        selector,
+        address,
+        system_id,
+        timeout_ms,
+    };
+    serde_json::to_string(&aimail_client::client_leave::leave_client_member(&request))
+        .unwrap_or_else(|_| r#"{"success":false,"error":"leave_encode_failed"}"#.to_string())
+}
+
 /// The deterministic hermes `chat_id` for a thread root.
 #[pyfunction]
 fn chat_id(root: &str, anchor: &str) -> String {
@@ -634,6 +687,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
     m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
+    m.add_function(wrap_pyfunction!(ensure_client_identity, m)?)?;
+    m.add_function(wrap_pyfunction!(rebind_client, m)?)?;
+    m.add_function(wrap_pyfunction!(leave_client_member, m)?)?;
     m.add_function(wrap_pyfunction!(bind_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
@@ -768,7 +824,7 @@ fn tool_manage_contacts(
 ///
 /// The assembly rule — which headers, in which order, and how the caller's own additions merge —
 /// is `aimail-transport`'s, so a host that still drives a request itself does not keep a second copy
-/// of it. `extra_json` is a JSON object (a host's `X-Agent-System-Id`).
+/// of it. `extra_json` is a JSON object (a host's `X-Aimail-Client-Id`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (identity, anchor, method, path, body=None, extra_json="{}"))]
@@ -906,7 +962,7 @@ fn tool_send_mail(
 /// The one signed activation POST the lifecycle needs.
 ///
 /// The body and the header are the shipped ones (`{code, email_address, anchor_id?}` plus
-/// `X-Agent-System-Id`); the signature and the request are the transport's. `anchor_id` is claimed
+/// `X-Aimail-Client-Id`); the signature and the request are the transport's. `anchor_id` is claimed
 /// only when the host gave a workspace: `sha256(email + NUL + anchor)` from `aimail-ident`, so the
 /// gateway never sees the anchor itself.
 struct ActivateCode {

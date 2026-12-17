@@ -26,12 +26,13 @@ import {
 import { mailPoll, scripted, statsOf } from '../helpers/scripted.js'
 import type { GatewayResponse } from '../../src/com/types.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
+import { readSystemGatewayConfig } from '../../src/com/provision.js'
 
 class MockClient implements RequestClient {
   baseUrl = 'http://127.0.0.1:38080'
   // The aggregate surface is the only pull leg and it is addressed by AgentSystemId; a config
   // without one is a configuration stop (`no-agent-system-id`), not a pull.
-  extraHeaders: Record<string, string> = { 'X-Agent-System-Id': 'asid_test' }
+  extraHeaders: Record<string, string> = { 'X-Aimail-Client-Id': 'asid_test' }
   calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = []
   /** Queued responses for the pull (list) endpoint, consumed in order. */
   responses: Array<Record<string, unknown>> = []
@@ -248,10 +249,10 @@ describe('activateAddressCodePersist', () => {
       await fs.readFile(path.join(home, 'systems', 'shared_addr_e2e', 'aimail_gateway.json'), 'utf8'),
     ) as Record<string, unknown>
     expect(gw.gateway_url).toBe('http://127.0.0.1:38080')
-    // Agent scope: connection facts only — the agent key stays in the binding
-    // (an `admin_key` here made later code treat an agent key as a system key).
+    // Agent scope: connection facts only — no legacy credential field is written here.
     expect(gw.scope).toBe('agent')
     expect('admin_key' in gw).toBe(false)
+    expect('api_key' in gw).toBe(false)
     expect(cfg.manager_address).toBe('mgr@e2e.local')
 
     const ptr = JSON.parse(
@@ -261,12 +262,19 @@ describe('activateAddressCodePersist', () => {
     expect(ptr.email).toBe('e2e-agent2@e2e.local')
   })
 
-  it('does not clobber an existing connection file (admin_key preserved)', async () => {
+  it('does not clobber an existing connection file and ignores its legacy credential fields', async () => {
     const gwDir = path.join(home, 'systems', 'shared_addr_e2e')
     await fs.mkdir(gwDir, { recursive: true })
     await fs.writeFile(
       path.join(gwDir, 'aimail_gateway.json'),
-      JSON.stringify({ gateway_url: 'http://old', admin_key: 'keep-me' }),
+      JSON.stringify({
+        gateway_url: 'http://old',
+        system_name: 'keep-me',
+        admin_key: 'legacy-admin',
+        api_key: 'legacy-agent-key',
+        webhook_url: 'http://hook.test/inbound',
+        webhook_secret: 'legacy-secret',
+      }),
     )
     const c = new MockClient()
     c.responses.push({
@@ -281,7 +289,16 @@ describe('activateAddressCodePersist', () => {
     const gw = JSON.parse(
       await fs.readFile(path.join(gwDir, 'aimail_gateway.json'), 'utf8'),
     ) as Record<string, unknown>
-    expect(gw.admin_key).toBe('keep-me')
+    // Existing connection facts stay untouched (create-if-absent).
+    expect(gw.gateway_url).toBe('http://old')
+    expect(gw.system_name).toBe('keep-me')
+    // Legacy credential fields are stripped from what the SDK reads.
+    const loaded = await readSystemGatewayConfig('shared_addr_e2e')
+    expect(loaded?.gateway_url).toBe('http://old')
+    expect(loaded?.system_name).toBe('keep-me')
+    for (const legacy of ['admin_key', 'api_key', 'webhook_url', 'webhook_secret']) {
+      expect(loaded && legacy in loaded).toBe(false)
+    }
   })
 
   it('derives gateway_url from client.baseUrl when opts.gatewayUrl is omitted', async () => {

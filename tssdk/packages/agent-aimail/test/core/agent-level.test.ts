@@ -131,9 +131,9 @@ describe('startAgentLevel', () => {
     // aggregate legs (stream probe says "no stream" ⇒ long-poll; the poll returns nothing).
     const fake = {
       baseUrl: 'http://127.0.0.1:1',
-      streamPath: '/api/v1/agent-system/pending/stream',
-      pendingPath: '/api/v1/agent-system/pending',
-      ackPath: '/api/v1/agent-system/pending/ack',
+      streamPath: '/api/v1/aimail-client/pending/stream',
+      pendingPath: '/api/v1/aimail-client/pending',
+      ackPath: '/api/v1/aimail-client/pending/ack',
       request: async () => ({ status: 200, batches: [] }),
       streamRound: async () => 'stay',
       streamProbe: async () => false,

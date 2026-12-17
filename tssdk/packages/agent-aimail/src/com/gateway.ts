@@ -86,7 +86,7 @@ export class GatewayClient {
     this.identity = identity
     this.token = opts.token
     // Aggregate-only defaults: the per-address pull endpoints are gone, so a client without
-    // explicit paths speaks the one surviving transport (and must send X-Agent-System-Id).
+    // explicit paths speaks the one surviving transport (and must send X-Aimail-Client-Id).
     this.streamPath = opts.streamPath ?? AGENT_SYSTEM_STREAM_PATH
     this.pendingPath = opts.pendingPath ?? AGENT_SYSTEM_PENDING_PATH
     this.ackPath = opts.ackPath ?? AGENT_SYSTEM_ACK_PATH

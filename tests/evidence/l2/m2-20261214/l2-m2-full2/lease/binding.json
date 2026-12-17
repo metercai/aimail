@@ -1,0 +1,21 @@
+{
+  "email": "l2lease@test.local",
+  "gateway_url": "http://127.0.0.1:18590",
+  "domain": "test.local",
+  "system_id": "system-0a7e",
+  "agent_system_id": "asid_leaseconformance01",
+  "api_key": "b3848bfcad20f684cc51c952a75366b52d2f1e5554af261a9cf279525aabb611",
+  "agent_id": "l2lease",
+  "expires_at": "2026-12-15T05:07:02.333Z",
+  "manager_address": "l2lease-833@example.com",
+  "paused": null,
+  "workspace_id": null,
+  "workspace_path": "/tmp/l2-lease-ws",
+  "binding_source": "activate-address-code",
+  "activated_at": "2026-12-14T05:07:02.537194Z",
+  "system_name": null,
+  "did_mail": "did:key:z6MkimN42XL5bTk3kc1WjnhuTgeBmz3U7Kt632RgFqmr3sek",
+  "did_mail_primary": true,
+  "did_anchor_id": "aff3c93a7e06b5a5037c87d06b930b71372e7efd19d425345e15e126de0be50a",
+  "did_issuer": "did:web:127.0.0.1"
+}

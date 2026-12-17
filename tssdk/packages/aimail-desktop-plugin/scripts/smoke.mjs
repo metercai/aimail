@@ -132,7 +132,7 @@ async function scenarioDelivers() {
   // The address-scoped admin path was RETIRED (owner ruling 2026-11-25, A: only the ASID
   // aggregate remains; /api/v1/admin/pending now answers 410 pull_scope_retired). Asserting the old
   // literal made this smoke fail against a correct plugin (measured 2026-11-28).
-  if (!calls.fetch.some((url) => url.endsWith('/api/v1/agent-system/pending'))) {
+  if (!calls.fetch.some((url) => url.endsWith('/api/v1/aimail-client/pending'))) {
     failure('the pull must use the agent-system (ASID aggregate) pending path')
   }
 

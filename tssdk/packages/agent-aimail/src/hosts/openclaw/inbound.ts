@@ -418,12 +418,12 @@ async function deliverPulled(
 /**
  * Pull entry (agent-scope bindings only) — the missing production wire for the
  * address-code flow: an address activated by an activation code has NO push
- * path (the gateway stores `webhook_url = NULL` for it), so the adapter must
+ * path (the gateway stores no push endpoint for it), so the adapter must
  * fetch its own mail on a timer. Pulled mail enters `deliverInbound`, the same
  * inbound chain every delivery takes.
  *
  * Tier decision (V2 contract §9):
- *   - system-scope (admin_key) pull was RETIRED 2026-11-26: one transport, the ASID aggregate;
+ *   - system-scope credential pull was RETIRED 2026-11-26: one transport, the ASID aggregate;
  *   - pointer binding present ⇒ tier-2 AgentSystemId aggregate — with the
  *     §6.4 decision tree (P0-6/P0-7): disabled ⇒ 0 stream; paused ⇒ active
  *     sibling pool (0 stream if empty, else the group aggregate, pointer

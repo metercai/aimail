@@ -22,6 +22,7 @@ import { AIMAIL_HOME, gatewayConfigPath } from './config.js'
 import { POINTER_FILE } from './contract.js'
 import { kernel } from './native.js'
 import { getAgentSystemId } from './agent-system-id.js'
+import { sanitizeSystemGatewayConfig } from './system-config.js'
 
 export interface ActivationPreflight {
   valid: boolean
@@ -57,9 +58,6 @@ export interface ActivatedAddress {
 
 export interface SystemGatewayConfig {
   gateway_url: string
-  /** Legacy field: present in files written by older systems. Never required, never used to
-   *  decide a system exists (appendix E §19.3) — the SDK does not hold management secrets. */
-  admin_key?: string | undefined
   system_id: string
   system_name?: string | undefined
   domain?: string | undefined
@@ -194,7 +192,7 @@ export async function activateAddressCode(opts: {
 export async function readSystemGatewayConfig(systemId: string): Promise<SystemGatewayConfig | undefined> {
   try {
     const raw = await fs.readFile(gatewayConfigPath(systemId), 'utf-8')
-    return JSON.parse(raw) as SystemGatewayConfig
+    return sanitizeSystemGatewayConfig(JSON.parse(raw)) as SystemGatewayConfig
   } catch {
     return undefined
   }

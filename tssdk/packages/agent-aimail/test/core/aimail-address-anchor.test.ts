@@ -52,6 +52,11 @@ beforeEach(async () => {
   server = createServer((req, res) => {
     void (async () => {
       const raw = await readBody(req)
+      if ((req.url ?? '').includes('/public/activation-code/preflight')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ valid: true, system_id: 'shared_addr_sys' }))
+        return
+      }
       try {
         bodies.push(raw ? (JSON.parse(raw) as Record<string, unknown>) : {})
       } catch {

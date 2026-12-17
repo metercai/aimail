@@ -156,7 +156,7 @@ def _service_config_json(client, resolved: dict) -> str:
         lowered = str(name).lower()
         if lowered == "x-aimail-anchor":
             anchor = str(value)
-        elif lowered == "x-agent-system-id":
+        elif lowered == "x-aimail-client-id":
             agent_system_id = str(value)
     try:
         home = str(_base.aimail_home())

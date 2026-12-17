@@ -119,9 +119,9 @@ function pullClient(config: DesktopInboxSettings): GatewayClient {
   }
   const opts: GatewayClientOptions = {
     fetchImpl: brokerFetch,
-    pendingPath: '/api/v1/agent-system/pending',
-    ackPath: '/api/v1/agent-system/pending/ack',
-    extraHeaders: { 'X-Agent-System-Id': agentSystemId },
+    pendingPath: '/api/v1/aimail-client/pending',
+    ackPath: '/api/v1/aimail-client/pending/ack',
+    extraHeaders: { 'X-Aimail-Client-Id': agentSystemId },
   }
   return new GatewayClient(config.gatewayUrl, PULL_TIMEOUT_MS, identity, opts)
 }
