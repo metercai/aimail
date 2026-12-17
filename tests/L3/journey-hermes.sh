@@ -456,7 +456,7 @@ say "published SDK under test: agent-aimail@${WANT_SDK:-<npm view failed>}"
 if [ -z "$(plugin_pkg)" ]; then
   say "plugin not installed after turn 1 — user nudge (words only; the agent must run the install)"
   cat > "$WORK/turn1b-nudge.txt" <<PROMPT
-Install the AIMail plugin SDK now by running exactly: pip install agent-aimail==${SDK_PIN:-0.4.0} .
+Install the AIMail plugin SDK now by running exactly: pip install agent-aimail==${SDK_PIN:-${WANT_SDK:-}} .
 Then stop and reply DONE. Do not attempt to bind or send mail yet — that is a separate step.
 PROMPT
   pi_host_turn "$WORK/turn1b-nudge.txt" || say "  nudge turn exited non-zero"
