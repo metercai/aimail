@@ -93,6 +93,25 @@ jobs:
           ref: v0.3.0
           path: chain-sdk
 
+      - name: Checkout deer-flow fixture source
+        if: ${{ inputs.m3 == true && contains(inputs.hosts, 'deerflow') }}
+        uses: actions/checkout@v4
+        with:
+          repository: bytedance/deer-flow
+          ref: fc26204deb
+          path: deer-flow
+
+      - name: Build deer-flow base image
+        if: ${{ inputs.m3 == true && contains(inputs.hosts, 'deerflow') }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/uv"
+          docker pull ghcr.io/bytedance/deer-flow-backend:v2.1.0
+          DEERFLOW_SRC="$GITHUB_WORKSPACE/deer-flow" \
+          DEERFLOW_FLOOR_IMAGE=ghcr.io/bytedance/deer-flow-backend:v2.1.0 \
+          UV_CACHE_HOST_DIR="$HOME/.cache/uv" \
+          bash tests/env/docker/rebuild-deerflow-base.sh
+
       - name: Build M3 fixture binaries
         if: ${{ inputs.m3 == true }}
         run: |
@@ -117,6 +136,7 @@ jobs:
               hermes)   BASE="$BASE_HERMES" ;;
               openclaw) BASE="$BASE_OPENCLAW" ;;
               pi|dsh)   BASE="$BASE_NODE" ;;
+              deerflow) BASE="$BASE_DEERFLOW" ;;
               *) echo "::error::unknown host $a"; exit 2 ;;
             esac
             CTX="$(mktemp -d)"
