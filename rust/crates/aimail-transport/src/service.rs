@@ -2018,6 +2018,7 @@ pub fn signed_headers_for_home(
 }
 
 /// Client-aware variant used by the JSON header-helper seam.
+#[allow(clippy::too_many_arguments)]
 pub fn signed_headers_for_home_with_client(
     base_url: &str,
     identity: &str,
