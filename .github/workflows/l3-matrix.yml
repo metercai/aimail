@@ -92,7 +92,7 @@ jobs:
           # agents 可被 workflow_dispatch 的 inputs.agents 覆盖（默认四个宿主并发）
           - { platform: linux-amd64,   os: ubuntu-latest,    agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
           - { platform: linux-arm64,   os: ubuntu-24.04-arm, agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
-          - { platform: macos-arm64,   os: macos-latest,     agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
+          - { platform: macos-arm64,   os: macos-15,     agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
           - { platform: windows-amd64, os: windows-latest,   agents: "${{ inputs.agents || 'dsh pi hermes openclaw' }}" }
 
     timeout-minutes: 150
