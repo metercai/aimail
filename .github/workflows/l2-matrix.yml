@@ -181,6 +181,10 @@ jobs:
           done
           exit $rc
 
+      - name: Make L2 evidence readable
+        if: always()
+        run: sudo chmod -R a+rX /tmp/aimail-l2-* /tmp/l2-* 2>/dev/null || true
+
       - name: Upload L2 evidence
         if: always()
         uses: actions/upload-artifact@v4
