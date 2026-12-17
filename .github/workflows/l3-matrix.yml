@@ -145,12 +145,12 @@ jobs:
           path: chain-owner
           persist-credentials: false
 
-      - name: Checkout chain-sdk v0.3.0 (M3 keygen)
+      - name: Checkout chain-sdk v0.3.2 (M3 keygen)
         if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@v4
         with:
           repository: metercai/chain-sdk
-          ref: v0.3.0
+          ref: v0.3.2
           path: chain-sdk
           persist-credentials: false
 

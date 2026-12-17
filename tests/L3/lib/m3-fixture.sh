@@ -104,12 +104,14 @@ TOML
   CHAIN_SDK_CONFIG_FILE="$keygen_native" "$keygen" init-keys \
     >"$GW_HOME/chain-keygen.out" 2>"$GW_HOME/chain-keygen.err" \
     || gap "M3 chain-sdk mini_cli init-keys failed: $(tail -1 "$GW_HOME/chain-keygen.err" 2>/dev/null)"
-  local op pd op_ss58
+  local op pd svc op_ss58
   op="$(sed -n 's/^operator = "\(.*\)"/\1/p' "$GW_HOME/chain-keygen.out")"
   pd="$(sed -n 's/^participant_did = "\(.*\)"/\1/p' "$GW_HOME/chain-keygen.out")"
+  svc="$(sed -n 's/^service_did = "\(.*\)"/\1/p' "$GW_HOME/chain-keygen.out")"
   op_ss58="${op#chain-account/}"
-  [ -n "$op" ] && [ -n "$pd" ] && [ -n "$op_ss58" ] \
-    || gap "M3 chain-sdk mini_cli did not print operator/participant_did KeyIds"
+  [ -n "$op" ] && [ -n "$pd" ] && [ -n "$svc" ] && [ -n "$op_ss58" ] \
+    || gap "M3 chain-sdk mini_cli did not print operator/participant_did/service_did KeyIds"
+  L3_M3_ROOT_CONTROLLER="$op_ss58"
 
   # M3 fixture key: controlled, ephemeral per-run seed.  It is a test signer, not a product key.
   L3_ATTESTATION_SEED="${L3_ATTESTATION_SEED:-1111111111111111111111111111111111111111111111111111111111111111}"
@@ -143,18 +145,10 @@ mode = "if-empty"
 
 [[genesis.participants]]
 participant_id = 0
-controller_did = "did:web:root.example.com:chain-owner"
-operator = "$L3_M3_ROOT_CONTROLLER"
-chain_role = "ChainOwner"
-business_types = ["ChainOwner"]
-authorized_domains = []
-
-[[genesis.participants]]
-participant_id = 1
 controller_did = "did:web:gw.example.com"
 operator = "$op_ss58"
-chain_role = "Issuer"
-business_types = ["EmailGateway"]
+chain_role = "ChainOwner"
+business_types = ["ChainOwner", "EmailGateway"]
 authorized_domains = ["$L3_M3_DOMAIN"]
 
 [[genesis.anchor_types]]
@@ -187,13 +181,20 @@ TOML
   [ -n "$trust" ] || gap "M3 chain-owner /health has no attestation_signer"
 
   L3_M3_CHAIN_ENDPOINT="http://127.0.0.1:$L3_CHAIN_PORT"
+  CHAIN_SDK_CONFIG_FILE="$keygen_native" "$keygen" bootstrap-service \
+    "$L3_M3_CHAIN_ENDPOINT" "service:l3" "did:web:gw.example.com" "$op" \
+    >"$GW_HOME/chain-bootstrap.out" 2>"$GW_HOME/chain-bootstrap.err" \
+    || gap "M3 service registry bootstrap failed: $(tail -1 "$GW_HOME/chain-bootstrap.err" 2>/dev/null)"
   L3_M3_ATTESTATION_TRUST_ROOT="$trust"
   L3_M3_KEYS_DIR="$keys"
   L3_M3_OPERATOR_KEY="$op"
   L3_M3_PARTICIPANT_KEY="$pd"
   L3_M3_PASSWORD_FILE="$pw"
+  L3_M3_SERVICE_ID="service:l3"
+  L3_M3_SERVICE_DID_KEY="$svc"
   export L3_M3_CHAIN_ENDPOINT L3_M3_ATTESTATION_TRUST_ROOT L3_M3_KEYS_DIR \
     L3_M3_OPERATOR_KEY L3_M3_PARTICIPANT_KEY L3_M3_PASSWORD_FILE \
+    L3_M3_SERVICE_ID L3_M3_SERVICE_DID_KEY \
     L3_M3_DOMAIN L3_CHAIN_PORT L3_DNS_PORT L3_SINK_PORT
   return 0
 }

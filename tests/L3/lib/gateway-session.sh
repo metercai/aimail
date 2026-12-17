@@ -178,7 +178,7 @@ mode = "verified"
 [chain_anchor]
 enabled = true
 endpoint = "$L3_M3_CHAIN_ENDPOINT"
-participant_id = 1
+participant_id = 0
 controller_did = "did:web:gw.example.com"
 key_vault_scheme = "file-keystore"
 key_vault_path = ${L3_M3_KEYS_TOML}
@@ -187,6 +187,8 @@ password_file = ${L3_M3_PASSWORD_TOML}
 allow_auto_generate_password = false
 operator_key = "$L3_M3_OPERATOR_KEY"
 participant_did_key = "$L3_M3_PARTICIPANT_KEY"
+service_id = "$L3_M3_SERVICE_ID"
+service_did_key = "$L3_M3_SERVICE_DID_KEY"
 vc_storage_path = ${L3_M3_VC_TOML}
 attestation_trust_root = "$L3_M3_ATTESTATION_TRUST_ROOT"
 EOF
