@@ -106,9 +106,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/uv"
+          . tests/env/pins.env
           docker pull ghcr.io/bytedance/deer-flow-backend:v2.1.0
           DEERFLOW_SRC="$GITHUB_WORKSPACE/deer-flow" \
           DEERFLOW_FLOOR_IMAGE=ghcr.io/bytedance/deer-flow-backend:v2.1.0 \
+          DEERFLOW_BASE_TAG="$BASE_DEERFLOW" \
           UV_CACHE_HOST_DIR="$HOME/.cache/uv" \
           bash tests/env/docker/rebuild-deerflow-base.sh
 
