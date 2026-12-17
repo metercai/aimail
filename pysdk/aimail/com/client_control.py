@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Optional
 
 from aimail.com import _ffi as _ffi
 from aimail.com.agent_system_id import current_selector, reset_for_tests
