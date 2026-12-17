@@ -114,7 +114,7 @@ The binding must carry `did_mail`, `did_api`, `did_anchor_id`, `did_api_anchor_i
 
 The published gateway v1.2.0 is an M3 gateway: activation requires a chain owner and a fresh
 DomainControl TXT check. The L3 session therefore starts the **real** released chain-owner
-(`metercai/chain-owner` tag `v0.2.0`) with a genesis ChainOwner plus the gateway's Issuer
+(`metercai/chain-owner` tag `v0.3.2`) with a genesis ChainOwner plus the gateway's Issuer
 participant for `l3.local`, seeded `EmailBinding` / `DomainControl` / `KeyEncryption` types and
 an attestation signer. The workflow builds the fixture's `centralized-state-service` and
 chain-sdk's `mini_cli` from the same tags.

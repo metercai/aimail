@@ -55,8 +55,8 @@ l3_m3_prepare() {
   local root; root="$(cd "$AIMAIL_REPO/.." && pwd)"
   local chain="${L3_CHAIN_OWNER_BIN:-$root/chain-owner/target/debug/centralized-state-service$ext}"
   local keygen="${L3_KEYGEN_BIN:-$root/chain-sdk/target/debug/examples/mini_cli$ext}"
-  [ -f "$chain" ] || gap "M3 chain-owner binary missing: $chain (build chain-owner v0.2.0 or set L3_CHAIN_OWNER_BIN)"
-  [ -f "$keygen" ] || gap "M3 chain-sdk mini_cli missing: $keygen (build chain-sdk v0.2.0 example mini_cli or set L3_KEYGEN_BIN)"
+  [ -f "$chain" ] || gap "M3 chain-owner binary missing: $chain (build chain-owner v0.3.2 or set L3_CHAIN_OWNER_BIN)"
+  [ -f "$keygen" ] || gap "M3 chain-sdk mini_cli missing: $keygen (build chain-sdk v0.3.0 example mini_cli or set L3_KEYGEN_BIN)"
   command -v python3 >/dev/null 2>&1 || gap "python3 is required for the M3 TXT fixture"
   [ -n "$L3_M3_DOMAIN" ] || gap "L3_M3_DOMAIN is empty"
 

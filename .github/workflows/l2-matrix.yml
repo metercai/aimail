@@ -24,6 +24,11 @@ on:
         description: "Which SDK side to build: ts | py | all"
         required: false
         default: "ts"
+      m3:
+        description: "Run the M3 fixture (chain-owner + chain-sdk + dnsmasq) and M3 L2 stages"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,6 +77,31 @@ jobs:
           rustup default 1.98.1
           rustc -V
 
+      - name: Checkout M3 fixture repositories
+        if: ${{ inputs.m3 == true }}
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-owner
+          ref: v0.3.2
+          path: chain-owner
+
+      - name: Checkout chain-sdk fixture
+        if: ${{ inputs.m3 == true }}
+        uses: actions/checkout@v4
+        with:
+          repository: metercai/chain-sdk
+          ref: v0.3.0
+          path: chain-sdk
+
+      - name: Build M3 fixture binaries
+        if: ${{ inputs.m3 == true }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dnsmasq
+          cargo build --release --locked --manifest-path chain-sdk/Cargo.toml --example mini_cli
+          cargo build --release --locked --manifest-path chain-owner/Cargo.toml -p centralized-chain-service
+
       - name: Gate deps (pinned)
         run: python3 -m pip install --quiet pytest==9.1.1 pytest-xdist==3.8.0 pyflakes==3.4.0 PyYAML==6.0.2 "maturin==1.16.0"
 
@@ -110,6 +140,8 @@ jobs:
           LLM_API_KEY: ${{ secrets.XIAOMI_API_KEY }}
           LLM_BASE_URL: https://api.xiaomimimo.com/v1
           LLM_MODEL: mimo-v2.6-flash
+          L2_M3: ${{ inputs.m3 && '1' || '0' }}
+          M3_ROOT: ${{ github.workspace }}
         run: |
           set -uo pipefail
           rc=0
