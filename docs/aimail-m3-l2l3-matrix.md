@@ -4,6 +4,28 @@
 参考：[M3 执行计划 §5](aimail-m3-execution-plan.md)、[L2 host harness](../tests/L2/hosts/README.md)、
 [L3 GATE](../tests/L3/GATE.md)、[发布说明](aimail-m3-release-notes.md)。
 
+## 0. M3.9 supplement 复验（2026-12-18）
+
+发布版本与完整门禁记录见 [M3.9 发布说明](aimail-m3.9-release-notes.md)。
+
+- L2 五宿主 full（published gateway v1.3.0；`L2_M3=1`）：dsh PASS=53、pi PASS=51、openclaw
+  PASS=52、hermes PASS=52、deerflow PASS=53，全部 RED=0/GAP=0。run：
+  [dsh](https://github.com/metercai/aimail/actions/runs/50141346777)、
+  [pi](https://github.com/metercai/aimail/actions/runs/50145001228)、
+  [openclaw](https://github.com/metercai/aimail/actions/runs/50141357795)、
+  [hermes](https://github.com/metercai/aimail/actions/runs/50141362928)、
+  [deerflow](https://github.com/metercai/aimail/actions/runs/50141367790)。
+- C15 lease conformance PASS（run
+  [50145879550](https://github.com/metercai/aimail/actions/runs/50145879550)，full TTL）。
+- PI-Desktop plugin gate（0.4.0，darwin-arm64）本地 PASS；四平台 plugin 发布未纳入本次 SDK
+  发布。
+- L3 4 平台 × 4 宿主结果见下方 §M3.9-L3（发布后手动复验）。
+
+### M3.9-L3（发布后复验）
+
+**16/16 cells PASS**（4 平台 × 4 宿主；失败 cell 按既有口径独立重跑）。run 与逐 cell
+映射见 [M3.9 发布说明 §5](aimail-m3.9-release-notes.md#5-l3-发布后复验)。
+
 ## 1. L0 基线（本机，2026-12-15）
 
 | 范围 | 结果 |

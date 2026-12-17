@@ -2,7 +2,7 @@
 
 日期：2026-12-17  
 范围：M3 里程碑补充方案 B+；Self Identity / Service Identity。  
-状态：实现与本地验证完成；最终 CI/release 门禁使用同一提交集复跑。
+状态：实现、发布、L2/L3 复验完成；发布版本与最终门禁见 [M3.9 发布说明](aimail-m3.9-release-notes.md)。
 
 相关：
 
@@ -71,7 +71,7 @@
 | `aimail-gateway`: `cargo test` | 487 lib tests + v4 integration 通过 |
 | `aimail-gateway`: v4 anchor integration | 通过（service_id 写入与 IssuerDID） |
 | `aimail-advanced`: `cargo check` | 通过 |
-| `aimail-advanced`: `cargo test` | 137/146 通过；9 个 machine-id 测试受本机 `/etc/machine-id` 缺失影响（既有环境失败） |
+| `aimail-advanced`: `cargo test` | 146 passed / 9 failed；9 个 machine-id 测试受本机 `/etc/machine-id` 缺失影响（既有环境失败） |
 | AIMail static gates | core-boundary / carrier / file-ownership / zero-bridge / legacy-push / contract-single-source 通过 |
 
 说明：`aimail` workspace 全量 `cargo test` 会尝试链接 Python/Node 绑定；本地环境缺少对应的
@@ -94,7 +94,22 @@ Python 链接符号。非绑定 workspace 测试已全量通过，绑定 crate �
 - Advanced 的当前环境失败仅来自 `/etc/machine-id` 测试前置条件，不属于本次 Service Identity
   代码回归。
 
-## 4. 结论
+## 4. 发布与最终门禁
 
-阶段 0 已冻结，方案 B+ 的 SDK/Gateway/Advanced/AIMail client 实现与本地验证已完成；剩余为
-release tag 固化、完整 CI 复跑和最终发布门禁。
+- 发布版本：Gateway `v1.3.0`、Advanced `v1.1.0`、AIMail Python `0.7.0`、npm
+  `agent-aimail@0.9.0`、PI-Desktop plugin `0.4.0`（L2 plugin gate 本地通过；未纳入本次 SDK
+  发布）；上游 tag 为 did-sdk `v0.4.0`、chain-sdk `v0.3.2`、chain-owner `v0.3.2`（业务依赖
+  pin 仍是 chain-sdk/chain-owner `v0.3.0`）。
+- L0 最终 gate：run
+  [50145871441](https://github.com/metercai/aimail/actions/runs/50145871441)（`b3f2aab`）通过。
+- M3 L2 五宿主 full、C15 lease 与 PI-Desktop plugin gate 结果及 run 链接见
+  [M3.9 发布说明 §4](aimail-m3.9-release-notes.md#4-l2--l0-证据)。
+- AIMail SDK 通过 [publish.yml](../.github/workflows/publish.yml) 发布；PyPI/npm 版本与
+  registry 查询均已确认。
+- 发布后 L3 4 平台 × 4 宿主复验结果见
+  [M3.9 发布说明 §5](aimail-m3.9-release-notes.md#5-l3-发布后复验)。
+
+## 5. 结论
+
+阶段 0 已冻结，方案 B+ 的 SDK/Gateway/Advanced/AIMail client 实现、发布与 M3 L2/L3 复验
+已完成。后续 upstream 链上协议变更按既有发布流程处理。

@@ -66,7 +66,7 @@ permissions:
 
 # only one L3 at a time (matrix-internal parallelism, but runs serialized across runs): avoids double-burning LLM tokens / contending for runners.
 concurrency:
-  group: l3-${{ github.run_id }}
+  group: l3
   cancel-in-progress: false
 
 env:
