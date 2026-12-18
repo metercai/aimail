@@ -85,28 +85,59 @@ def write_msg(obj):
 # ── agent context ────────────────────────────────────────────────
 
 def _agent_ctx(agent_id: str = "") -> str:
-    """Determine current agentId (explicit parameter > env) and switch context (shared set_agent_context).
+    """Bind the connection identity from env; a caller-supplied agentId is ignored.
 
     system_id taken from env ``AIMAIL_SYSTEM_ID`` (set in the host's MCP launch config,
     ``mcpServers.env``): multiple systems under the same home often have same-named
     agent_id, pinning the system at install time prevents ``_scan_systems_for_agent``'s "first match by directory order"
-    first match" picks a different address. If not found in the pinned system (binding moved/stale env) ⇒ **loud fallback** to
-    full systems scan (i.e., original behavior of this function), one line warning on stderr (stdout is MCP protocol, no mixing allowed).
-    No such env ⇒ keep old behavior: scan all systems.
+    first match" picks a different address. If not found in the pinned system (binding
+    moved/stale env) the call FAILS CLOSED: scanning every system could resolve another
+    local agent's address, which is exactly the identity switch H-08 forbids.
+    No such env ⇒ legacy scan by agent_id (the connection's declared identity).
     """
-    aid = agent_id or os.environ.get("AIMAIL_AGENT_ID", "main")
+    _ = agent_id  # caller-controlled identity switching is not allowed (H-08)
+    aid = os.environ.get("AIMAIL_AGENT_ID", "main")
     sid = (os.environ.get("AIMAIL_SYSTEM_ID", "") or "").strip()
     if sid:
-        try:
-            _base.set_agent_context(aid, sid)
-            return aid
-        except RuntimeError as exc:
-            sys.stderr.write(
-                "[aimail_mcp] WARNING: %s (AIMAIL_SYSTEM_ID=%s) — "
-                "rescanning all systems for agent '%s'\n" % (exc, sid, aid))
-            sys.stderr.flush()
+        if not _base._is_safe_system_id(sid):
+            raise RuntimeError("AIMAIL_SYSTEM_ID is not a safe system id")
+        _base.set_agent_context(aid, sid)
+        return aid
     _base.set_agent_context(aid)
     return aid
+
+
+def _connection_config() -> dict | None:
+    """The binding of the CONNECTION identity (env), independently of process globals."""
+    aid = os.environ.get("AIMAIL_AGENT_ID", "main")
+    sid = (os.environ.get("AIMAIL_SYSTEM_ID", "") or "").strip()
+    if sid:
+        if not _base._is_safe_system_id(sid):
+            return None
+        cfg = _base._load_agent_config(aid, sid)
+    else:
+        cfg = _base._scan_systems_for_agent(aid)
+    return cfg if isinstance(cfg, dict) and cfg else None
+
+
+def _with_connection_identity(handler):
+    """Every MCP tool call resolves and pins the connection's own binding.
+
+    ``main`` scopes the call too; this makes direct ``HANDLERS[…]`` calls (the same
+    functions the in-process hosts register) obey the same fail-closed rule.
+    """
+    def call(args):
+        if _base._CONFIG_SCOPE.get():
+            return handler(args)
+        cfg = _connection_config()
+        if not cfg:
+            return {"ok": False, "error": "aimail identity unresolved for this connection"}
+        with _base.config_scope(cfg):
+            return handler(args)
+
+    call.__name__ = getattr(handler, "__name__", "aimail_tool")
+    call.__doc__ = getattr(handler, "__doc__", None)
+    return call
 
 
 def _safe(fn):
@@ -277,6 +308,8 @@ HANDLERS = {
     "aimail_address": tool_aimail_address,
     "activate_address_code": tool_activate_address_code,
 }
+HANDLERS = {name: _with_connection_identity(handler)
+            for name, handler in HANDLERS.items()}
 
 # ── MCP main loop ──────────────────────────────────────────────────
 
@@ -315,15 +348,30 @@ def main() -> int:
                 write_msg({"jsonrpc": "2.0", "id": mid,
                            "error": {"code": -32601, "message": f"unknown tool {name}"}})
                 continue
-            # agent context: explicit agentId parameter > env
-            agent_id = args.pop("agentId", "") if isinstance(args, dict) else ""
+            # Connection identity only. `agentId` used to let the caller switch the server's
+            # process identity; reject a mismatching override instead of honouring it.
+            requested_agent = args.pop("agentId", None) if isinstance(args, dict) else None
+            configured_agent = os.environ.get("AIMAIL_AGENT_ID", "main")
+            if requested_agent not in (None, "") and str(requested_agent) != configured_agent:
+                write_msg({"jsonrpc": "2.0", "id": mid,
+                           "error": {"code": -32000,
+                                     "message": "agentId override is not permitted; "
+                                                "use the connection's configured identity"}})
+                continue
             try:
-                _agent_ctx(agent_id)
+                _agent_ctx()
             except RuntimeError as e:
                 write_msg({"jsonrpc": "2.0", "id": mid,
                            "error": {"code": -32000, "message": str(e)}})
                 continue
-            result = handler(args)
+            cfg = _base._ACTIVE_AGENT_CONFIG
+            if not cfg:
+                write_msg({"jsonrpc": "2.0", "id": mid,
+                           "error": {"code": -32000,
+                                     "message": "aimail identity unresolved for this connection"}})
+                continue
+            with _base.config_scope(cfg):
+                result = handler(args)
             text = json.dumps(result, ensure_ascii=False)
             write_msg({"jsonrpc": "2.0", "id": mid, "result": {
                 "content": [{"type": "text", "text": text}]}})

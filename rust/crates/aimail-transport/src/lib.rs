@@ -17,8 +17,11 @@
 #![forbid(unsafe_code)]
 
 pub mod aggregate;
+pub mod attestation;
 pub mod blocking;
+pub mod broker;
 pub mod http;
+pub mod limits;
 pub mod pull;
 pub mod pull_machine;
 pub mod pull_registry;

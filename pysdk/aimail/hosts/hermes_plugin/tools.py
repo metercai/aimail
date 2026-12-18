@@ -39,7 +39,7 @@ def _emit(result: Any) -> Any:
         return str(result)
 
 
-def _adapt(handler: Callable[..., Any]) -> Callable[..., Any]:
+def _adapt(handler: Callable[..., Any], tool_name: str = "") -> Callable[..., Any]:
     """Bridge the host call convention to the shared ``handler(args_dict)`` shape.
 
     Measured 2026-11-23: Hermes dispatches a plugin tool as ``handler(args_dict)``
@@ -49,17 +49,40 @@ def _adapt(handler: Callable[..., Any]) -> Callable[..., Any]:
     registration works on hosts that pass either way.
     """
 
-    def call(*args: Any, **kwargs: Any) -> Any:
+    def _payload(args: tuple, kwargs: dict) -> dict:
         if len(args) == 1 and isinstance(args[0], dict) and not kwargs:
-            return _emit(handler(args[0]))
+            return dict(args[0])
         if not args and len(kwargs) == 1:
             key = next(iter(kwargs))
             if key in ("args", "arguments", "input") and isinstance(kwargs[key], dict):
-                return _emit(handler(kwargs[key]))
+                return dict(kwargs[key])
         if args:
-            payload = args[0] if isinstance(args[0], dict) else {"args": list(args)}
+            return args[0] if isinstance(args[0], dict) else {"args": list(args)}
+        return dict(kwargs)
+
+    def call(*args: Any, **kwargs: Any) -> Any:
+        from aimail.com import aimail_base as _base
+
+        payload = _payload(args, kwargs)
+        # Per-call host identity: the installed per-turn resolver answers "which profile is
+        # executing right now". We call it directly (not _load_profile_config) so a process-wide
+        # loader can never shadow the resolver. No identity ⇒ fail closed.
+        resolver = _base.get_config_resolver()
+        cfg = None
+        if resolver is not None:
+            try:
+                cfg = resolver()
+            except Exception:  # noqa: BLE001 — resolution failure is "no identity"
+                cfg = None
+        if not cfg:
+            action = str(payload.get("action") or "").strip().lower()
+            # Binding a brand-new address is the one lifecycle step that has no binding yet; its
+            # host identity (profile directory) comes from the binding-context provider, not cfg.
+            if tool_name == "aimail_address" and action in ("", "bind"):
+                return _emit(handler(payload))
+            return _emit({"ok": False, "error": "aimail identity unresolved for this profile"})
+        with _base.config_scope(cfg):
             return _emit(handler(payload))
-        return _emit(handler(kwargs))
 
     call.__name__ = getattr(handler, "__name__", "aimail_tool")
     call.__doc__ = getattr(handler, "__doc__", None)
@@ -82,7 +105,7 @@ def tool_specs() -> List[Dict[str, Any]]:
             "description": str(tool.get("description") or ""),
             "schema": {"name": name, "description": str(tool.get("description") or ""),
                        "parameters": schema},
-            "handler": _adapt(handler),
+            "handler": _adapt(handler, name),
             "is_async": inspect.iscoroutinefunction(handler),
         })
     return out

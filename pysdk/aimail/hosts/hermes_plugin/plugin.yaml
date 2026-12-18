@@ -5,7 +5,7 @@ kind: platform
 description: AIMail inbound over one aggregate SSE stream per (AgentSystemId, Gateway)
 author: AIMail
 homepage: https://github.com/metercai/aimail
-license: GPL-3.0-or-later
+license: Apache-2.0
 # Tools are registered by register(ctx) from the shared JSON spec (tool-spec.json); the
 # manifest deliberately lists none so the two surfaces cannot drift.
 provides_tools: []

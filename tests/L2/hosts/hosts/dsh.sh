@@ -61,6 +61,7 @@ host_journey() {
   docker run --rm --network host --name "$DSH_CTR" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-stream}" \
+    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
     -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "M3=$M3FLAG" \

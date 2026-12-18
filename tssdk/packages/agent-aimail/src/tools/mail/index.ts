@@ -16,6 +16,7 @@ import {
   loadConfigByEmail,
   loadConfigBySessionId,
   systemDir,
+  systemsRoot,
   type AgentConfig,
 } from '../../com/index.js'
 
@@ -41,7 +42,7 @@ function unbound(what: string): Error {
 
 /** Scan one system dir (or all systems) for every bound AgentConfig. */
 async function scanAllConfigs(systemId: string): Promise<AgentConfig[]> {
-  const root = systemId ? systemDir(systemId) : systemDir('')
+  const root = systemId ? systemDir(systemId) : systemsRoot()
   let names: string[]
   try {
     const entries = await fs.readdir(root, { withFileTypes: true })

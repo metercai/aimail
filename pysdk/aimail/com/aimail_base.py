@@ -316,12 +316,63 @@ def aimail_home() -> Path:
     return Path(env).expanduser() if env else Path.home() / ".aimail"
 
 
+def _is_safe_system_id(value: Optional[str]) -> bool:
+    """A path component safe to place under ``systems/`` (H-05, the kernel's one rule)."""
+    return bool(_ffi.is_valid_system_id(str(value or "")))
+
+
+def _is_safe_email(value: Optional[str]) -> bool:
+    """An address safe to clean into a single path component and to identify a binding (H-05)."""
+    return bool(_ffi.is_valid_email(str(value or "")))
+
+
+def _is_safe_client_ref(value: Optional[str]) -> bool:
+    """A client reference (``agent_system_id`` / ``X-Aimail-Client-Id``), the kernel's H-05 rule.
+
+    Deliberately wider than ``system_id``: the optional ``did:key:`` prefix and host selector ids are
+    valid references, while traversal, separators and whitespace are not.
+    """
+    return bool(_ffi.is_valid_client_ref(str(value or "")))
+
+
+def _require_safe_system_id(value: str, *, kind: str = "system_id") -> str:
+    v = str(value or "")
+    if not _is_safe_system_id(v):
+        raise ValueError("invalid %s: refusing an unsafe path component" % kind)
+    return v
+
+
+def _require_safe_email(value: str, *, kind: str = "email") -> str:
+    v = str(value or "")
+    if not _is_safe_email(v):
+        raise ValueError("invalid %s: refusing an unsafe address" % kind)
+    return v
+
+
+def _assert_contained(base: Path, path: Path) -> Path:
+    """Reject a path whose resolved form escapes *base* (``..``, absolute join, symlink).
+
+    Returns the original path on success so callers keep the layout spelling they already use.
+    """
+    root = Path(base).resolve(strict=False)
+    try:
+        target = Path(path).resolve(strict=False)
+    except Exception as exc:  # noqa: BLE001 — an unresolvable path is not safe to use
+        raise ValueError("invalid path: cannot resolve under %s" % root) from exc
+    if target != root and root not in target.parents:
+        raise ValueError("path escapes AIMAIL_HOME: %s" % root)
+    return path
+
+
 def _aimail_system_dir(system_id: str = "") -> Path:
     """Return ~/.aimail/systems/{system_id}/ for config storage.
     
     When system_id is empty, returns ~/.aimail/systems/ itself."""
     base = aimail_home() / "systems"
-    return base / system_id if system_id else base
+    if not system_id:
+        return base
+    sid = _require_safe_system_id(system_id)
+    return _assert_contained(aimail_home(), base / sid)
 
 
 def _gateway_config_path(system_id: str = "") -> Path:
@@ -335,6 +386,10 @@ def _gateway_config_path(system_id: str = "") -> Path:
     return _aimail_system_dir(system_id) / "aimail_gateway.json"
 
 
+#: Compatibility name for the system gateway-config path (older callers/audit use this spelling).
+_aimail_gateway_config_path = _gateway_config_path
+
+
 #: Retired credential/endpoint fields that older `aimail_gateway.json` files may still carry.
 #: They are ignored on load (and never returned to callers); current DID/binding data is kept.
 _LEGACY_GATEWAY_CONFIG_FIELDS = frozenset({
@@ -346,6 +401,41 @@ _LEGACY_GATEWAY_CONFIG_FIELDS = frozenset({
     "webhook_url",
     "webhook_secret",
 })
+
+
+#: Environment override the native send path reads to verify recipient KeyEncryption attestations.
+ATTESTATION_TRUST_ROOT_ENV = "AIMAIL_ATTESTATION_TRUST_ROOT"
+
+
+def attestation_trust_root(cfg: Optional[dict] = None) -> str:
+    """Pinned chain-owner attestation signer: active config first, then the environment.
+
+    Returned as ``""`` when neither source has one; callers serialize the key anyway so it is
+    never silently absent (the kernel then uses its compiled chain-owner default).
+    """
+    if cfg is None:
+        cfg = _load_profile_config() or {}
+    root = str((cfg or {}).get("attestation_trust_root") or "").strip()
+    if root:
+        return root
+    return str(os.environ.get(ATTESTATION_TRUST_ROOT_ENV) or "").strip()
+
+
+def sync_attestation_trust_root(cfg: Optional[dict] = None) -> str:
+    """Mirror a config's trust root into the env the native send path reads.
+
+    The kernel's send FFI reads ``AIMAIL_ATTESTATION_TRUST_ROOT``, then falls back to its compiled
+    chain-owner root (the ServiceConfig carries the same value for pull/preprocess). Host
+    startup/activation paths call this when a binding/config records the field; absent is fine.
+    """
+    root = ""
+    if isinstance(cfg, dict):
+        root = str(cfg.get("attestation_trust_root") or "").strip()
+    else:
+        root = attestation_trust_root()
+    if root:
+        os.environ[ATTESTATION_TRUST_ROOT_ENV] = root
+    return root
 
 
 def _load_gateway_config(system_id: str = "") -> Optional[dict]:
@@ -399,7 +489,11 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
             )
             return None
 
-    gw_path = _gateway_config_path(resolved_sid)
+    try:
+        gw_path = _gateway_config_path(resolved_sid)
+    except ValueError:
+        # A pointer/file naming a traversal-shaped system id is not a config location.
+        return None
     if gw_path.is_file():
         try:
             cfg = json.loads(gw_path.read_text())
@@ -413,6 +507,7 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
                 # DID binding for the address) is the current configuration, never a legacy
                 # management credential.
                 if cfg.get("gateway_url"):
+                    sync_attestation_trust_root(cfg)
                     return cfg
         except Exception:
             pass
@@ -506,23 +601,32 @@ def _load_profile_config() -> Optional[dict]:
     """agent config loader (injection point). Adapter layer injects platform implementation; returns None if not injected
     (preprocess goes to 'not configured' branch).
 
-    Precedence: a config pinned for THIS call (``config_scope``) > the process/agent loader > the
-    per-turn resolver. The pinned one wins because it is the only answer that is not a guess: the
-    caller knows which address the mail belongs to.
+    Precedence: a config pinned for THIS call (``config_scope``) > the per-turn resolver > the
+    process/agent loader. The pinned one wins because it is the only answer that is not a guess:
+    the caller knows which address the mail belongs to. A per-turn resolver answers "which profile
+    is executing right now", so it must not be permanently shadowed by a process-wide loader left
+    behind by an earlier activation.
     """
     scoped = _CONFIG_SCOPE.get()
     if scoped:
         return scoped
+    if _CONFIG_RESOLVER is not None:
+        try:
+            cfg = _CONFIG_RESOLVER()
+            if cfg:
+                return cfg
+        except Exception:  # noqa: BLE001 — a resolver failure is "not configured", never a crash
+            cfg = None
     if _CONFIG_LOADER is not None:
         cfg = _CONFIG_LOADER()
         if cfg:
             return cfg
-    if _CONFIG_RESOLVER is not None:
-        try:
-            return _CONFIG_RESOLVER()
-        except Exception:  # noqa: BLE001 — a resolver failure is "not configured", never a crash
-            return None
     return None
+
+
+def get_config_resolver():
+    """The installed per-turn resolver (``None`` when no host injected one)."""
+    return _CONFIG_RESOLVER
 
 
 def check_profile_pointer() -> bool:
@@ -581,8 +685,12 @@ def _scan_systems_for_agent(agent_id: str, system_id: str = "") -> Optional[dict
     If system_id is omitted, scan all systems/ directories; return agentmail.json content on match.
     """
     base = aimail_home() / "systems"
-    candidates = [base / system_id] if system_id else (
-        sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else [])
+    if system_id:
+        if not _is_safe_system_id(system_id):
+            return None
+        candidates = [_assert_contained(aimail_home(), base / system_id)]
+    else:
+        candidates = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
     for sys_dir in candidates:
         if not sys_dir.is_dir():
             continue
@@ -594,6 +702,7 @@ def _scan_systems_for_agent(agent_id: str, system_id: str = "") -> Optional[dict
                 cfg = json.loads(aj.read_text())
                 if cfg.get("agent_id") == agent_id:
                     cfg.setdefault("system_id", sys_dir.name)
+                    sync_attestation_trust_root(cfg)
                     return cfg
             except Exception:
                 continue
@@ -603,14 +712,21 @@ def _scan_systems_for_agent(agent_id: str, system_id: str = "") -> Optional[dict
 # S7-L2: the lookup is the kernel's (`BindingFile::scan_with_system`, including the directory-derived
 # `system_id` and the `_config_path` stamp); the walk over the layout is gone from this module.
 def _load_agent_config(agent_id: str, system_id: str = "") -> Optional[dict]:
+    if system_id and not _is_safe_system_id(system_id):
+        return None
     text = _ffi.find_binding_by_agent_id(str(aimail_home()), str(agent_id or ""), str(system_id or ""))
-    return None if text is None else json.loads(text)
+    if text is None:
+        return None
+    cfg = json.loads(text)
+    if isinstance(cfg, dict):
+        sync_attestation_trust_root(cfg)
+    return cfg
 
 
 load_agent_config = _load_agent_config
 
 
-def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:
+def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:  # carrier-allowed: delegates binding bytes/modes to the kernel store
     """Atomically write the address binding — the kernel owns the bytes, the path and the modes.
 
     S7-L2: this used to build the directory, `os.open` a `0600` tmp file, dump JSON and rename. All four
@@ -623,8 +739,15 @@ def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:
     if agent_id:
         cfg["agent_id"] = agent_id
     address = str(cfg.get("email", "") or "")
+    sid = _require_safe_system_id(system_id)
+    address = _require_safe_email(address)
+    agent_system_id = str(cfg.get("agent_system_id") or "")
+    if agent_system_id:
+        if not _is_safe_client_ref(agent_system_id):
+            raise ValueError("invalid agent_system_id: refusing an unsafe path component")
     text = json.dumps(cfg, indent=2, ensure_ascii=False)
-    return Path(_ffi.write_binding_json(str(aimail_home()), str(system_id), address, text))
+    path = Path(_ffi.write_binding_json(str(aimail_home()), sid, address, text))
+    return _assert_contained(aimail_home(), path)
 
 
 # ── Semantic thin entry points for binding owners (owner ruling A, 2026-09-28)────────────────────────
@@ -665,7 +788,7 @@ def _ensure_private_dir(d: Path, mode: Optional[int]) -> None:
     _ffi.ensure_private_dir(str(d))
 
 
-def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 700) -> None:
+def atomic_write_private(path: Path, text: str, ensure_dir_mode: Optional[int] = 700) -> None:  # carrier-allowed: delegates mode/rename to the kernel store
     """Atomic write of private content — the kernel owns the mode window and the rename.
 
     S7-L2: this used to open a `.tmp` at mode 0600, write, then rename, and tighten the parent to
@@ -693,9 +816,14 @@ def set_agent_context(agent_id: str, system_id: str = "") -> None:
     Unregistered → RuntimeError (consistent with OpenClaw original semantics).
     """
     global _ACTIVE_AGENT_CONFIG, _CONFIG_LOADER
+    if system_id and not _is_safe_system_id(system_id):
+        raise RuntimeError("invalid system_id for agent context")
     cfg = _scan_systems_for_agent(agent_id, system_id)
     if cfg is None:
         raise RuntimeError(f"agent '{agent_id}' not registered — run register_agent.py first")
+    if not _is_safe_system_id(cfg.get("system_id", system_id)) or not _is_safe_email(cfg.get("email", "")):
+        raise RuntimeError("agent binding has an unsafe identity")
+    sync_attestation_trust_root(cfg)
     _ACTIVE_AGENT_CONFIG = cfg
     _CONFIG_LOADER = lambda: cfg  # noqa: E731
     if cfg.get("email"):
@@ -705,14 +833,13 @@ def set_agent_context(agent_id: str, system_id: str = "") -> None:
 
 
 def _clean_agent_dir_name(addr: str) -> str:
-    """agent address → directory name: replace non [A-Za-z0-9_.-] characters with _.
+    """agent address → directory name (H-05, the kernel's `address_dir_name` rule).
 
-    Email addresses are 7-bit ASCII (RFC 5321), re.ASCII makes \\w degrade to [a-zA-Z0-9_],
-    Any non-ASCII character (theoretically should not occur) is also normalized to _, aligning 1:1 with TS cleanAddr(/[^\\w.-]/g)
-    1:1 alignment, and filesystem paths are always ASCII-safe.
-    Same naming rule as the bridge top-level agent directory (mike_aimail.token.tm).
+    Email addresses are 7-bit ASCII (RFC 5321): every character outside ``[A-Za-z0-9_.-]``
+    becomes ``_`` and an empty, ``.`` or ``..`` result falls back to ``unnamed``. The rule (and
+    its path traversal guard) lives in the Rust kernel, so Python and TypeScript cannot drift.
     """
-    return re.sub(r"[^\w.\-]", "_", addr, flags=re.ASCII)
+    return str(_ffi.address_dir_name(str(addr or "")))
 
 
 def route_agent_for_email(registry: dict, email: str) -> str:
@@ -742,7 +869,9 @@ def render_message(payload: dict) -> str:
 
 def _write_pointer(pointer: Path, system_id: str, email: str) -> None:
     """Write the profile pointer (system identity), through the kernel: 0700 parent, 0600, atomic."""
-    _ffi.pointer_write_json(str(pointer), str(system_id), str(email))
+    sid = _require_safe_system_id(system_id)
+    addr = _require_safe_email(email)
+    _ffi.pointer_write_json(str(pointer), sid, addr)
 
 
 def _board_creds_path() -> Optional[Path]:
@@ -760,9 +889,10 @@ def _board_creds_path() -> Optional[Path]:
             return None
         sid = cfg.get("system_id", "")
         addr = cfg.get("email", "")
-        if not sid or not addr:
+        if not _is_safe_system_id(sid) or not _is_safe_email(addr):
             return None
-        return Path(_ffi.board_creds_path(str(aimail_home()), sid, addr))
+        return _assert_contained(
+            aimail_home(), Path(_ffi.board_creds_path(str(aimail_home()), str(sid), str(addr))))
     except Exception:
         return None
 
@@ -776,9 +906,9 @@ def _store_board_credential(board_id: str, gateway_url: str, token: str) -> None
     try:
         cfg = _load_profile_config() or {}
         sid, addr = cfg.get("system_id", ""), cfg.get("email", "")
-        if sid and addr:
+        if _is_safe_system_id(sid) and _is_safe_email(addr):
             _ffi.board_upsert_credential(
-                str(aimail_home()), sid, addr, board_id, gateway_url, token
+                str(aimail_home()), str(sid), str(addr), board_id, gateway_url, token
             )
     except Exception:
         pass
@@ -789,12 +919,13 @@ def resolve_system_id_for_email(email: str = "") -> str:
 
     Order: 1) Active profile config (when email matches, zero scan)
           2) Scan {home}/systems/*/{cleaned}/agentmail.json landing points (authoritative mapping,
-             covers any address, e.g., ping recipients)
-          3) the platform pointer .agentmail system_id as fallback
+              covers any address, e.g., ping recipients)
+    No process pointer fallback: the pointer names the profile's own address, which may be a
+    different mailbox under multiplexing. Unknown stays unknown (``_unassigned``).
     Return "" on parse failure —— caller falls back to systems/_unassigned/, keeping the three-layer layout pure
     (never falls back to old top-level logs/ or mail/).
     """
-    if email:
+    if email and _is_safe_email(email):
         try:
             cfg = _load_profile_config()
             if (cfg and cfg.get("system_id") and
@@ -811,14 +942,6 @@ def resolve_system_id_for_email(email: str = "") -> str:
                         return d.name
         except Exception:
             pass
-    try:
-        resolver = _PROFILE_DIR_RESOLVER
-        pdir = resolver() if resolver else ""
-        if pdir:
-            ptr = Path(pdir) / POINTER_FILE
-            return str((_ffi.pointer_read(str(ptr)) or {}).get("system_id", ""))
-    except Exception:
-        pass
     return ""
 
 
@@ -832,7 +955,10 @@ def aimail_log_path(email: str = "") -> Path:
     """
     cleaned = _clean_agent_dir_name(email) if email else "default"
     sid = resolve_system_id_for_email(email) or "_unassigned"
-    return aimail_home() / "systems" / sid / cleaned / "agentmail.log"
+    if not _is_safe_system_id(sid):
+        sid = "_unassigned"
+    return _assert_contained(
+        aimail_home(), aimail_home() / "systems" / sid / cleaned / "agentmail.log")
 
 
 def parse_aimail_persona(email: str, system_name: str = "") -> tuple:
@@ -980,7 +1106,9 @@ def iter_agentmail_configs(system_id: str = "") -> list:
     """
     base = aimail_home() / "systems"
     if system_id:
-        roots = [base / system_id]
+        if not _is_safe_system_id(system_id):
+            return []
+        roots = [_assert_contained(aimail_home(), base / system_id)]
     else:
         try:
             roots = sorted(p for p in base.iterdir() if p.is_dir())
@@ -1002,6 +1130,7 @@ def iter_agentmail_configs(system_id: str = "") -> list:
                 continue
             if isinstance(d, dict) and d.get("email"):
                 d.setdefault("_config_path", str(p))
+                sync_attestation_trust_root(d)
                 out.append(d)
     return out
 
@@ -1142,15 +1271,31 @@ def get_binding_context() -> dict:
     return dict(got) if isinstance(got, dict) else {}
 
 
+def _binding_verdict(cfg, agent_system_id: str = "", refused_by_gateway: bool = False):
+    """The kernel's admission verdict for one binding, or ``None`` when *cfg* is not a binding.
+
+    The rules (scope, provenance, groupable, armable) live in ``aimail-store::binding``; this is
+    only the JSON in/out wrapper, shared by this module and ``binding.py`` so both ask the same
+    question. ``refused_by_gateway`` is the adapter process's own fact and is passed in.
+    """
+    if not isinstance(cfg, dict):
+        return None
+    try:
+        text = json.dumps(cfg, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+    return json.loads(
+        _ffi.binding_verdict_json(text, str(agent_system_id or ""), bool(refused_by_gateway)))
+
+
 def is_v1_agent_scope_binding(cfg) -> bool:
     """V1 predicate: the address was activated under a ``shared_addr_*`` host system.
 
     That prefix is a gateway-side fact (codes can only be redeemed under such a system),
     so it keeps identifying genuinely V1 artefacts.
     """
-    if not isinstance(cfg, dict):
-        return False
-    return bool(str(cfg.get("system_id") or "").startswith(AGENT_SCOPE_SYSTEM_PREFIX))
+    verdict = _binding_verdict(cfg)
+    return bool(verdict and verdict.get("v1"))
 
 
 def is_v2_agent_scope_binding(cfg) -> bool:
@@ -1161,9 +1306,8 @@ def is_v2_agent_scope_binding(cfg) -> bool:
     binding and its pull never armed (QA defect B1 on the TS side). The durable fact is
     the presence of ``agent_system_id``.
     """
-    if not isinstance(cfg, dict):
-        return False
-    return bool(str(cfg.get("agent_system_id") or "").strip())
+    verdict = _binding_verdict(cfg)
+    return bool(verdict and verdict.get("v2"))
 
 
 def is_agent_scope_binding(cfg) -> bool:
@@ -1173,11 +1317,8 @@ def is_agent_scope_binding(cfg) -> bool:
     ``is_v2_agent_scope_binding``: aggregation, the AgentSystemId header and the V2 ack
     semantics apply only to V2.
     """
-    if not isinstance(cfg, dict):
-        return False
-    if not str(cfg.get("system_id") or ""):
-        return False
-    return is_v1_agent_scope_binding(cfg) or is_v2_agent_scope_binding(cfg)
+    verdict = _binding_verdict(cfg)
+    return bool(verdict and verdict.get("agent_scope"))
 
 
 def resolve_agent_pull_settings(cfg, env=None, overrides=None) -> dict:
@@ -1477,6 +1618,8 @@ def find_binding_by_email(email: str) -> dict:
     (empty strings when absent). Used by the lifecycle tool to decide the
     bind mode (D3) without guessing.
     """
+    if not _is_safe_email(email):
+        return {"active": None, "active_path": "", "archived_path": ""}
     base = aimail_home() / "systems"
     cleaned = _clean_agent_dir_name(email)
     want = str(email or "").strip().lower()
@@ -1521,23 +1664,22 @@ def unregister_binding_created_hook(fn) -> None:
 
 
 def on_binding_added(cfg: dict) -> None:
-    """One callback for "a binding just appeared" — the host's two halves, in one place.
+    """One callback for "a binding just appeared": notify the pull runtime.
 
-    A binding appearing means two things to a running host: the pull runtime must start a handle for
-    it without a restart (the registered hooks), and the agent context that preprocess and the tools
-    read must point at it. Both used to be spelled at each call site, which is how one of them
-    eventually gets forgotten.
+    Activation used to also install the new binding as the PROCESS-WIDE agent context
+    (``set_agent_context`` → ``_CONFIG_LOADER`` + ``AIMAIL_AGENT_EMAIL``). Under a multiplexed
+    host that silently re-pointed every later tool call to the just-activated address, so the
+    only thing activation does now is fire the pull-stream hooks; per-call identity is resolved
+    by each host adapter.
     """
     try:
         _fire_binding_created(dict(cfg))
     except Exception as e:  # noqa: BLE001 — the file state is already correct
         logger.warning("[aimail] binding-created hook failed: %s", e)
-    email = str(cfg.get("email") or "")
-    if email:
-        try:
-            set_agent_context(email.split("@")[0], str(cfg.get("system_id") or ""))
-        except Exception:  # noqa: BLE001 — context injection is a convenience path
-            pass
+    # Not identity: the native send path has no per-call config and reads one env var for the
+    # pinned attestation signer. A binding that records it must leave the sender able to verify.
+    if isinstance(cfg, dict):
+        sync_attestation_trust_root(cfg)
 
 
 def _fire_binding_created(cfg: dict) -> None:

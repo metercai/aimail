@@ -5,6 +5,7 @@
 //! malformed or hash-mismatched payload is `kem_no_key`, never a placeholder key.
 
 use aimail_host::{HostError, RecipientKeyResolver};
+use aimail_protocol::url::encode_path_segment;
 use aimail_types::PublicKey;
 use serde_json::Value;
 
@@ -32,10 +33,7 @@ impl GatewayRecipientKeyResolver {
 impl RecipientKeyResolver for GatewayRecipientKeyResolver {
     fn encryption_key(&self, address: &str) -> Result<PublicKey, HostError> {
         let address = address.trim().to_ascii_lowercase();
-        let path = format!(
-            "/api/v1/did/keys/{}?purpose=key-encryption",
-            address.replace('@', "%40")
-        );
+        let path = keys_lookup_path(&address);
         let reply = blocking::request(
             HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
             "GET",
@@ -61,6 +59,14 @@ impl RecipientKeyResolver for GatewayRecipientKeyResolver {
                 ))
             })
     }
+}
+
+/// The recipient-key lookup URL with the address as one encoded path segment.
+fn keys_lookup_path(address: &str) -> String {
+    format!(
+        "/api/v1/did/keys/{}?purpose=key-encryption",
+        encode_path_segment(address)
+    )
 }
 
 /// Select the newest valid KeyEncryption key (anchor id, x25519 public).
@@ -114,5 +120,25 @@ mod tests {
         let mut revoked = valid;
         revoked["revoked"] = Value::Bool(true);
         assert!(choose_key(address, &serde_json::json!({"keys": [revoked]})).is_none());
+    }
+
+    #[test]
+    fn key_lookup_paths_encode_normal_and_hostile_addresses() {
+        assert_eq!(
+            keys_lookup_path("alice@example.com"),
+            "/api/v1/did/keys/alice%40example.com?purpose=key-encryption"
+        );
+        assert_eq!(
+            keys_lookup_path("alice@example.com/../bob?purpose=evil#frag"),
+            "/api/v1/did/keys/alice%40example.com%2F..%2Fbob%3Fpurpose%3Devil%23frag?purpose=key-encryption"
+        );
+        assert_eq!(
+            keys_lookup_path("alice%40example.com"),
+            "/api/v1/did/keys/alice%2540example.com?purpose=key-encryption"
+        );
+        assert_eq!(
+            keys_lookup_path("alice@example.com\r\nX-Test: y"),
+            "/api/v1/did/keys/alice%40example.com%0D%0AX-Test%3A%20y?purpose=key-encryption"
+        );
     }
 }

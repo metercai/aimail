@@ -196,20 +196,24 @@ def register(ctx: Any) -> None:
         from aimail.com import aimail_base as _base_for_resolver
 
         def _resolve_config() -> Optional[dict]:
-            agent_home = _identity.resolve_agent_home(ctx)
+            # Use the RUNNING turn's profile home (context-local override), not the launch
+            # profile: under multiplexing the turn may belong to another profile.
+            agent_home = _identity.current_profile_home()
             from aimail.com.aimail_contract import POINTER_FILE as _POINTER_FILE
 
             pointer = os.path.join(agent_home, _POINTER_FILE)
             try:
                 doc = _base_for_resolver._ffi.pointer_read(pointer) or {}
-                if doc.get("email") and doc.get("system_id"):
-                    from aimail.com.aimail_base import load_agent_config  # type: ignore
-
-                    cfg = load_agent_config(str(doc["system_id"]), str(doc["email"]))
-                    if cfg:
-                        return cfg
             except Exception:  # noqa: BLE001 — no pointer is the normal case under multiplexing
-                pass
+                doc = {}
+            email = str(doc.get("email") or "").strip()
+            system_id = str(doc.get("system_id") or "").strip()
+            if email or system_id:
+                if not email or not system_id:
+                    return None
+                # Exact (email, system_id) lookup in the pinned system — never the sorted first
+                # binding, and no fallback to another address when the pointer is stale.
+                return _identity.config_for_email_and_system(email, system_id)
             return _identity.binding_for_profile(_identity.current_profile_name())
 
         _base_for_resolver.set_config_resolver(_resolve_config)

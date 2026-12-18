@@ -219,6 +219,36 @@ fn chat_id(root: &str, anchor: &str) -> String {
     aimail_ident::chat_id_for(root, anchor)
 }
 
+/// H-05: the canonical `system_id` predicate (single segment, no traversal, no trimming).
+#[pyfunction]
+fn is_valid_system_id(value: &str) -> bool {
+    aimail_ident::is_valid_system_id(value)
+}
+
+/// H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`).
+#[pyfunction]
+fn is_valid_client_ref(value: &str) -> bool {
+    aimail_ident::is_valid_client_ref(value)
+}
+
+/// H-05: the canonical address predicate (dot-atom local part, DNS labels, no trimming).
+#[pyfunction]
+fn is_valid_email(value: &str) -> bool {
+    aimail_ident::is_valid_email(value)
+}
+
+/// H-05: the address directory name (non `[A-Za-z0-9_.-]` → `_`, `.`/`..`/empty → `unnamed`).
+#[pyfunction]
+fn address_dir_name(address: &str) -> String {
+    aimail_ident::address_dir_name(address)
+}
+
+/// The `Message-ID` → file-name-safe key rule shared with the store's meta/attachments.
+#[pyfunction]
+fn sanitize_message_id(message_id: &str) -> String {
+    aimail_contract::sanitize_message_id(message_id)
+}
+
 /// The v1 signature headers, or `None` when the key is empty (parity: the SDK sends no headers).
 #[pyfunction]
 fn sign_v1(
@@ -281,6 +311,23 @@ fn write_binding_json(
         .write(system_id, address, &doc)
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// The admission verdict for one binding, as JSON (the one predicate both SDKs ask).
+///
+/// `groupable` / `armable` carry the kernel's refusal tokens (`not-v2`, `not-agent-scope`,
+/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// `v1` / `v2` / `agent_scope` are `BindingDoc`'s predicates and `provenance` is its reason.
+/// `refused_by_gateway` stays the adapter's in-process fact and is passed in, never remembered here.
+#[pyfunction]
+#[pyo3(signature = (json_text, agent_system_id="", refused_by_gateway=false))]
+fn binding_verdict_json(
+    json_text: &str,
+    agent_system_id: &str,
+    refused_by_gateway: bool,
+) -> PyResult<String> {
+    aimail_store::binding::verdict_json(json_text, agent_system_id, refused_by_gateway)
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
 }
 
 /// Write a private file the way the store does: `0700` parent, `0600` at creation, atomic rename.
@@ -462,6 +509,23 @@ fn board_upsert_credential(
         .map(|written| written.to_string_lossy().to_string())
         .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))
 }
+
+/// Release the SDK's board resources from `source_dir` into `target_dir` (H-10), as JSON.
+///
+/// The content-hash decision (copy / skip / upgrade / never overwrite a user-edited file) and the
+/// manifest live in the kernel; the adapter resolves the two directories and keeps board enumeration
+/// and packaging assertions. Returns `{"copied":n,"updated":n,"skipped":n}`.
+#[pyfunction]
+fn release_resource_dir(source_dir: &str, target_dir: &str) -> PyResult<String> {
+    let counts = aimail_store::resources::release_dir(
+        std::path::Path::new(source_dir),
+        std::path::Path::new(target_dir),
+    )
+    .map_err(|error| pyo3::exceptions::PyOSError::new_err(error.to_string()))?;
+    serde_json::to_string(&counts)
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))
+}
+
 /// The archive name for a binding path (same directory, the caller's suffix).
 ///
 /// The suffix stays the caller's constant: it is the same one the reader looks for, and duplicating it in
@@ -686,6 +750,11 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(anchor_header, m)?)?;
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
+    m.add_function(wrap_pyfunction!(is_valid_system_id, m)?)?;
+    m.add_function(wrap_pyfunction!(is_valid_client_ref, m)?)?;
+    m.add_function(wrap_pyfunction!(is_valid_email, m)?)?;
+    m.add_function(wrap_pyfunction!(address_dir_name, m)?)?;
+    m.add_function(wrap_pyfunction!(sanitize_message_id, m)?)?;
     m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
     m.add_function(wrap_pyfunction!(ensure_client_identity, m)?)?;
     m.add_function(wrap_pyfunction!(rebind_client, m)?)?;
@@ -694,6 +763,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
     m.add_function(wrap_pyfunction!(compute_api_signature, m)?)?;
     m.add_function(wrap_pyfunction!(write_binding_json, m)?)?;
+    m.add_function(wrap_pyfunction!(binding_verdict_json, m)?)?;
     m.add_function(wrap_pyfunction!(write_private_text, m)?)?;
     m.add_function(wrap_pyfunction!(find_binding_by_agent_id, m)?)?;
     m.add_function(wrap_pyfunction!(scan_agent_scope_bindings, m)?)?;
@@ -706,6 +776,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(board_creds_path, m)?)?;
     m.add_function(wrap_pyfunction!(board_credential_token, m)?)?;
     m.add_function(wrap_pyfunction!(board_upsert_credential, m)?)?;
+    m.add_function(wrap_pyfunction!(release_resource_dir, m)?)?;
     m.add_function(wrap_pyfunction!(search_index_row, m)?)?;
     m.add_function(wrap_pyfunction!(search_mail_json, m)?)?;
     m.add_function(wrap_pyfunction!(attachment_save_bytes, m)?)?;
@@ -927,6 +998,8 @@ fn tool_send_mail(
             .to_string();
         }
     };
+    let attestation_trust_root =
+        aimail_transport::attestation::effective_attestation_trust_root(None);
     let result = py.allow_threads(|| {
         aimail_tools::send::send(
             &sender,
@@ -953,6 +1026,7 @@ fn tool_send_mail(
                 signing: Some(&signing),
                 now_unix,
                 security_level,
+                attestation_trust_root: Some(attestation_trust_root.as_str()),
             },
         )
     });

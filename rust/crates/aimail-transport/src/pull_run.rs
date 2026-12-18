@@ -66,6 +66,9 @@ pub enum ProbeAnswer {
     Refused {
         /// Why (for the ledger).
         reason: String,
+        /// HTTP status when a response was received (401/403 is an auth failure, not a transport
+        /// failure, and must stop the group instead of falling back to an endless retry loop).
+        status: Option<u16>,
     },
 }
 
@@ -78,6 +81,8 @@ pub enum StreamAnswer {
     Refused {
         /// Why.
         reason: String,
+        /// HTTP status when a response was received.
+        status: Option<u16>,
     },
 }
 
@@ -235,7 +240,13 @@ pub fn run<L: Link, S: Sink, C: Control>(
                         ProbeAnswer::Stream { content_type } => {
                             Event::ProbeAccepted { content_type }
                         }
-                        ProbeAnswer::Refused { reason } => Event::ProbeRejected { reason },
+                        ProbeAnswer::Refused { reason, status } => {
+                            if matches!(status, Some(401 | 403)) {
+                                Event::ProbeAuthFailed { reason }
+                            } else {
+                                Event::ProbeRejected { reason }
+                            }
+                        }
                     };
                     next.extend(machine.on(event, control.monotonic_ms()));
                 }
@@ -243,9 +254,14 @@ pub fn run<L: Link, S: Sink, C: Control>(
                     StreamAnswer::Opened => {
                         next.extend(machine.on(Event::StreamAccepted, control.monotonic_ms()))
                     }
-                    StreamAnswer::Refused { reason } => next.extend(
-                        machine.on(Event::StreamDropped { reason }, control.monotonic_ms()),
-                    ),
+                    StreamAnswer::Refused { reason, status } => {
+                        let event = if matches!(status, Some(401 | 403)) {
+                            Event::StreamAuthFailed { reason }
+                        } else {
+                            Event::StreamDropped { reason }
+                        };
+                        next.extend(machine.on(event, control.monotonic_ms()));
+                    }
                 },
                 Effect::Poll { limit } => match link.poll(limit) {
                     PollAnswer::Mail { deliveries } => {
@@ -433,6 +449,7 @@ mod tests {
                 .pop()
                 .unwrap_or(ProbeAnswer::Refused {
                     reason: "script exhausted".into(),
+                    status: None,
                 })
         }
         fn open_stream(&self) -> StreamAnswer {
@@ -441,6 +458,7 @@ mod tests {
                 .pop()
                 .unwrap_or(StreamAnswer::Refused {
                     reason: "script exhausted".into(),
+                    status: None,
                 })
         }
         fn next_frame(&self) -> Frame {
@@ -575,6 +593,7 @@ mod tests {
         let link = ScriptLink::new();
         link.probes.borrow_mut().push(ProbeAnswer::Refused {
             reason: "no stream".into(),
+            status: None,
         });
         link.polls.borrow_mut().push(PollAnswer::Mail {
             deliveries: vec![RawDelivery::bare(3), RawDelivery::bare(4)],

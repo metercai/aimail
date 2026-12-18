@@ -3,7 +3,7 @@ name: agentmail-board
 description: "The shared AIMail task board: read the goal and progress, list or show tasks, claim work and keep it alive with a heartbeat, and read members and role permissions."
 version: 1.0.0
 author: MeterCai
-license: GPL-3.0
+license: Apache-2.0
 metadata:
   hermes:
     tags: [board, tasks, a2a, collaboration]

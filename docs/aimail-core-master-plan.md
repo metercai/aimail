@@ -1,6 +1,6 @@
 # AIMail 内核与可信体系：总体规划（总）
 
-状态：总体规划 v1（2026-11-30）。本文件是**唯一的总纲**：概念、原理、目标、契约、基础构件、逻辑闭环。
+状态：总体规划 v1.1（2026-12-19：补齐事实、VC、锚定的责任边界与 EmailBindingVC 落地口径）。本文件是**唯一的总纲**：概念、原理、目标、契约、基础构件、逻辑闭环。
 实施细节在各里程碑文档，验收口径在验收文档。
 
 ---
@@ -35,6 +35,39 @@
 | **锚定** | 一条公开可查、带生命周期的承诺记录（承诺一个哈希） | 发行方或其授权代理 | `AnchorRecord` |
 
 签名证明"是这把钥匙签的"；**锚定**证明"这次声称当时真是这样、现在还算数"（时效 / 撤销 / 不可否认 / 离线可验）。
+
+### 1.1.1 事实、VC、锚定的落地边界（2026-12-19 共识）
+
+三者不是同义词，具体落地关系如下：
+
+- **事实**是领域声明，本身不是交付物；例如"地址 A 归 DID D"。
+- **事实锚**是事实 preimage 的公开承诺（`EmailBinding` / `DomainControl` / `KeyEncryption`）。它不证明"某张 VC 存在"，只证明该事实在链上 registry 中的承诺及生命周期。
+- **凭证（VC）** 是发行方签发、可交付、可出示的 W3C VC。`EmailBindingVC` 是"地址↔DID"事实的凭证形态，含 `credentialStatus.anchorId` 指向该事实锚。**gateway 承担 issuer authority，使用 did-sdk 的凭证机制（issuer key/签名经 host provider）签发并交付 SDK；EmailBindingVC 本体保存在 SDK 的 did-sdk 本地凭证存储。chain-owner 只保存事实锚，不生成 VC 本体。**
+- **凭证锚**是另一类 anchor：`IssuedVc` 记录某张 VC 的哈希（用于凭证状态、选择性披露等）。`IssuedVc` 是锚定类型，不是 VC 本体。
+- **邮件 `vc` 字段是锚定引用**：`vc=chain:<anchor_id>` 指向 `EmailBinding` **事实锚**，不是 `EmailBindingVC` 本体。收件方通过该引用查询事实锚；`EmailBindingVC` 不进入邮件头，而是通过绑定/续期流程交付并留在 SDK 本地。
+
+因此邮箱路径包含两条并行但不同的链路：
+
+```text
+事实（地址↔DID）
+  ├─ gateway 创建 EmailBinding anchor ──► chain-owner 保存事实锚（公开、带生命周期）
+  └─ gateway 签发 EmailBindingVC ──► SDK 本地 did/vc 存储
+                                      └─ credentialStatus.anchorId 指向上面的 EmailBinding anchor
+
+邮件 DID-Signature.vc ──► chain:<EmailBinding anchor_id>（事实锚引用）
+```
+
+**当前实现状态**：代码只完成了事实锚定一侧，尚无真实的 EmailBindingVC 签发、交付、保存与 R2 校验；`vc` 字段当前是事实锚引用。**本轮升级必须把 EmailBindingVC 做实**，以真实验证 did-sdk 的 VC/钱包基础框架；不得继续把 anchor 引用当作最终凭证形态。
+
+#### 1.1.1.1 与 did-sdk / chain-sdk / chain-owner 的职责边界
+
+- **did-sdk**：负责凭证机制——W3C VC 模型、签发/验证、VC 钱包、VP/选择性披露、consent，以及可注入的 credential store、status resolver、credential profile/provider 扩展。所有 SD/服务签发 VC 的构造、SD 哈希与 issuer proof 机制也归 did-sdk（chain-sdk 只编排 issuer signer/anchor/status）。did-sdk 只提供本地加密文件存储；不提供 chain/DB 存储，不做 anchor 查询。
+- **chain-sdk**：负责 anchor/链状态、DID resolution、service identity、issuer 签名与 anchor 状态查询；向 did-sdk 提供可注入的 status/anchor resolver。
+- **chain-owner**：负责 anchor registry、生命周期和治理。`IssuedVc` 是凭证锚，不是 VC 本体；除非另有 ADR，chain-owner 不签发 VC。
+- **gateway / aimail**：负责事实定义、issuer authority、EmailBindingVC 的签发/交付/本地校验策略；`EmailBindingVC` 的签发方是 gateway，chain-owner 只锚定。aimail 自有地址 FileKeystore 的 seed 目前为 0600 明文，本轮接受本地文件信任边界；`AimailKeyVault` 继续通过 host `KeyVault` 扩展，保留未来替换为加密 keystore 而不改 did-sdk/chain-sdk 接口的能力。
+- **非 W3C 定制凭证**（如 `SelfIdentityBinding-v1`）：继续走 provider 扩展（类似 `SelfIdentityBindingProvider`），不强塞进 W3C VC 钱包；W3C VC 与非 W3C credential 都可由 did-sdk 提供统一接口，但验证语义分别由基础层和 host provider 负责。
+
+> 详细接口与实施顺序见 `did-sdk` 契约中的 credential-layer 相关章节，以及跨仓升级实施方案（`chains/plans/2026-12-19-did-sdk-0.5-emailbindingvc-upgrade-plan.md`）。两者是本节的实现口径。
 
 ### 1.2 四个身份层，不可混用
 
@@ -174,8 +207,8 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 │       ├── outbound-aliases.json            # 出站 message-id → thread root
 │       ├── board_creds.json
 │       ├── did/<addr>/                      # 密钥目录（0600）
-│       │   ├── keys/<keyid>/{seed,meta.json} # 一地址多密钥，primary 指针
-│       │   ├── vc/<vc_hash>.json            # EmailBindingVC 等凭据
+│       │   ├── keys/<keyid>/{seed,meta.json} # 一地址多密钥，primary 指针；本轮 seed 为 0600 明文（接受本地文件边界，未来可替换）
+│       │   ├── vc/<vc_hash>.json            # EmailBindingVC 等凭据（did-sdk 本地 credential store；见 §1.1.1）
 │       │   └── rejected/<mail_id>.json      # 拒收审计副本（M2 起）
 │       ├── nonce-index.json                 # 业务层幂等键（预留槽位，本期不承载语义）
 │       └── anchor/<xx>/<root>.json          # thread→session→锚点台账
@@ -409,7 +442,10 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 | 术语 | 含义 |
 |---|---|
 | 事实锚 | 声明"地址↔DID"的记录（本体系只做 `EmailBinding` 与 `DomainControl`） |
-| 凭证锚 | 声明"某张 VC"的记录（`IssuedVc`，本期只在需要选择性披露时用） |
+| 凭证锚 | 声明"某张 VC"的锚定记录（`IssuedVc`，本期只在需要选择性披露时用）；它是锚定类型，不是 VC 本体 |
+| `EmailBindingVC` | gateway 签发的邮箱绑定 W3C VC；`credentialStatus.anchorId` 指向 EmailBinding 事实锚；本体保存在 SDK 的 did-sdk 本地 credential store |
+| 邮件 `vc` 字段 | `chain:<anchor_id>` 事实锚引用，不是 EmailBindingVC 本体 |
+| VC 本体 | 发行方签发的 W3C VC JSON；与 anchor/status 引用分离。`EmailBindingVC` 本体在 SDK，`IssuedVc` 仅是它的凭证锚 |
 | `Content-v1` | 邮件内容的规范化投影（subject / body_hash / 附件逐项哈希） |
 | `DID-Signature` | 发件人产出的签名头（**不可信声称**，中转不得改） |
 | `DID-Auth-Results` | 网关产出的地址结论（SDK 只记录，**不采信完整性**） |

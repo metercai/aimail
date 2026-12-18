@@ -41,6 +41,30 @@ VER=$(echo "$MANIFEST" | python3 -c "import json,sys;print(json.load(sys.stdin)[
 [ "$VER" = "$EXPECT" ] || { echo "[L2] FAIL: manifest version $VER != expected $EXPECT"; exit 1; }
 echo "[L2] ok: version $VER"
 
+# 4b) license (audit M-05): every published tarball must declare Apache-2.0 and carry its text.
+#     The package dir has a LICENSE copy equal to the repo-root LICENSE (check-license.py).
+LIC_META=$(echo "$MANIFEST" | python3 -c "import json,sys;print(json.load(sys.stdin).get('license',''))")
+[ "$LIC_META" = "Apache-2.0" ] || { echo "[L2] FAIL: manifest license $LIC_META != Apache-2.0"; exit 1; }
+LIC_TEXT=$(tar xOzf "$TGZ" package/LICENSE 2>/dev/null) || { echo "[L2] FAIL: package/LICENSE missing from tarball"; exit 1; }
+case "$LIC_TEXT" in
+  *"Apache License"*"Version 2.0"*) ;;
+  *) echo "[L2] FAIL: package/LICENSE is not the Apache License, Version 2.0 text"; exit 1 ;;
+esac
+echo "[L2] ok: license Apache-2.0 + LICENSE text shipped"
+
+# 4c) NOTICE (audit M-05 follow-up): every published tarball must carry the did-sdk attribution.
+#     The package dir has a NOTICE copy equal to the repo-root NOTICE (check-license.py).
+NOTICE_TEXT=$(tar xOzf "$TGZ" package/NOTICE 2>/dev/null) || { echo "[L2] FAIL: package/NOTICE missing from tarball"; exit 1; }
+case "$NOTICE_TEXT" in
+  *"did-sdk"*"https://github.com/metercai/did-sdk"*) ;;
+  *) echo "[L2] FAIL: package/NOTICE lacks the did-sdk attribution"; exit 1 ;;
+esac
+case "$NOTICE_TEXT" in
+  *"Apache License"*"Version 2.0"*) ;;
+  *) echo "[L2] FAIL: package/NOTICE is not the Apache License, Version 2.0 attribution"; exit 1 ;;
+esac
+echo "[L2] ok: NOTICE ships did-sdk attribution (Apache-2.0)"
+
 # 5) main/types/bin presence
 python3 - "$TGZ" "$MANIFEST" <<'PYEOF' || { echo "[L2] FAIL: dangling main/types/bin refs"; exit 1; }
 import sys, tarfile, json, posixpath

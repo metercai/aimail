@@ -65,10 +65,11 @@ def main() -> int:
         fail(f"importing {path.name} raised {error!r}")
 
     abi = module.abi_version()
-    # Major is the compatibility promise; the minor grows additively (the freeze pins the exact
-    # export list by name, so pinning the minor here would only add churn).
-    if tuple(abi)[0] != 1 or tuple(abi)[1] < 2:
-        fail(f"abi_version() = {abi}, expected 1.x with x >= 2")
+    # The freeze pins the exact export list by name and `cargo xtask gen` pins the mirror
+    # constants; this smoke uses the same deliberate pair. 1.28 is the additive Node
+    # `BrokerPullService` (H-07 plan A); it adds no Python export, but the ABI pair is shared.
+    if tuple(abi) != (1, 28):
+        fail(f"abi_version() = {abi}, expected (1, 28)")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
     # The vector-pinned value: `anchor_id` is the same hash the gateway re-checks, so a drift here
@@ -96,6 +97,14 @@ def main() -> int:
         "anchor_header": lambda: module.anchor_header([("Alice@Test.Local", "/work")]),
         "thread_root": lambda: module.thread_root('{"references": ["<r1>"]}', "{}"),
         "chat_id": lambda: module.chat_id("root-1", ""),
+        "is_valid_system_id": lambda: module.is_valid_system_id("sys-1"),
+        "is_valid_client_ref": lambda: module.is_valid_client_ref("asid_test_0001"),
+        "is_valid_email": lambda: module.is_valid_email("agent@example.com"),
+        "address_dir_name": lambda: module.address_dir_name("agent@example.com"),
+        "sanitize_message_id": lambda: module.sanitize_message_id("<m@test.local>"),
+        "binding_verdict_json": lambda: module.binding_verdict_json(
+            '{"system_id":"shared_addr_x","did_mail":"did:key:test","did_api":"did:key:test-api"}',
+            "", False),
         "sign_v1": lambda: module.sign_v1("k-1", "GET", "/api/v1/whoami", "", 1765144656000),
         "evidence_line": lambda: module.evidence_line("session-gone", "t1", "/w", "s0", "s1"),
         "fill_template": lambda: module.fill_template("hi {{A}}", '{"A":"there"}'),
@@ -111,6 +120,20 @@ def main() -> int:
             fail(f"{name}() raised {error!r}")
         if name == "thread_root" and value != "r1":
             fail(f"thread_root() = {value!r}, expected 'r1'")
+        if name == "is_valid_system_id" and value is not True:
+            fail(f"is_valid_system_id() = {value!r}, expected True")
+        if name == "is_valid_client_ref" and value is not True:
+            fail(f"is_valid_client_ref() = {value!r}, expected True")
+        if name == "is_valid_email" and value is not True:
+            fail(f"is_valid_email() = {value!r}, expected True")
+        if name == "address_dir_name" and value != "agent_example.com":
+            fail(f"address_dir_name() = {value!r}, expected 'agent_example.com'")
+        if name == "sanitize_message_id" and value != "m_test.local":
+            fail(f"sanitize_message_id() = {value!r}, expected 'm_test.local'")
+        if name == "binding_verdict_json":
+            checked = json.loads(value)
+            if checked.get("v1") is not True or checked.get("agent_scope") is not True:
+                fail(f"binding_verdict_json() = {checked!r}, expected a V1 agent-scope verdict")
         if name == "capabilities" and set(value) != {
             "did-sign",
             "did-verify",
@@ -119,6 +142,24 @@ def main() -> int:
         }:
             fail(f"capabilities() = {value!r}")
     print(f"  ✓ {len(calls)} further export(s) answered on their happy path")
+
+    # H-10: the board-resource release rule (content-hash manifest, copy/skip/upgrade, never
+    # overwrite a personalization) is one kernel export both SDKs call.
+    release_root = Path(tempfile.mkdtemp(prefix="aimail-release-smoke-"))
+    try:
+        source = release_root / "source"
+        target = release_root / "target"
+        source.mkdir()
+        (source / "probe.md").write_text("smoke\n", encoding="utf-8")
+        first = json.loads(module.release_resource_dir(str(source), str(target)))
+        if first != {"copied": 1, "updated": 0, "skipped": 0}:
+            fail(f"release_resource_dir() first = {first!r}, expected one copy")
+        second = json.loads(module.release_resource_dir(str(source), str(target)))
+        if second != {"copied": 0, "updated": 0, "skipped": 1}:
+            fail(f"release_resource_dir() second = {second!r}, expected one skip")
+    finally:
+        shutil.rmtree(release_root, ignore_errors=True)
+    print("  ✓ release_resource_dir(): copies once, skips the identical second release")
 
     # The inbound service: one object, five calls, no transport in Python. The scripted link is the
     # only test seam — the same loop runs, over a gateway that answers from JSON.

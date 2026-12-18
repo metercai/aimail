@@ -14,7 +14,9 @@ export { parseStep } from '../com/native.js'
 export type { KernelDelivery, KernelStep } from '../com/native.js'
 export {
   AIMAIL_HOME,
+  systemsRoot,
   systemDir,
+  gatewayConfigPath,
   cleanAddr,
   systemIdForEmail,
   agentConfigPath,
@@ -25,15 +27,34 @@ export {
   saveAgentConfig,
   updateAgentConfig,
 } from './config.js'
+export {
+  ATTESTATION_TRUST_ROOT_ENV,
+  cleanAttestationTrustRoot,
+  attestationTrustRootForConfig,
+  attestationTrustRootForClient,
+  syncAttestationTrustRootForNative,
+} from './attestation.js'
+export {
+  isValidSystemId,
+  isValidClientId,
+  isValidEmail,
+  assertValidSystemId,
+  assertValidClientId,
+  assertValidEmail,
+  assertPathWithin,
+} from './identifiers.js'
 export * from './release-resources.js'
 export { listSystemDirs, readSystemConfig } from './system-config.js'
 export {
   BINDING_SOURCE_ACTIVATION,
   REQUIRED_BINDING_FIELDS,
   bindingProvenance,
+  bindingVerdict,
   refuseBindingAfterGatewayRejection,
   isRefusedByGateway,
   resetGatewayRejections,
+  type BindingRefusalVerdict,
+  type BindingVerdict,
   type ProvenanceVerdict,
 } from './binding-provenance.js'
 export { listAgentConfigs } from './config.js'

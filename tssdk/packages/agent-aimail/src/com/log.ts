@@ -12,6 +12,7 @@
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
+import { kernel } from './native.js'
 
 // ── level switch ────────────────────────────────────────────────────────────────────────────
 // The ledger (agentmail.log) is the AUDIT surface: it is written regardless of level, because a
@@ -47,6 +48,32 @@ export function hostLog(level: 'debug' | 'info' | 'warn' | 'error', msg: string)
 }
 
 /**
+ * Append one line to a private audit ledger.
+ *
+ * The direct parent directory is ensured by the kernel (0700, tightening an existing directory);
+ * the file is opened with 0600 and chmod'd when it already exists. chmod is best-effort:
+ * some filesystems and platforms refuse it (or only implement a subset), and an audit write must
+ * never become fatal because a mode could not be enforced. Ancestors above the direct parent
+ * (e.g. an existing AIMAIL_HOME) are left as the operator configured them.
+ *
+ * `open(..., 'a')` keeps O_APPEND semantics, so concurrent writers append whole lines instead of
+ * clobbering each other, and the log is never rewritten.
+ */
+async function appendPrivateLedgerLine(p: string, line: string): Promise<void> {
+  const dir = path.dirname(p)
+  kernel().ensurePrivateDir(dir)
+  const handle = await fsp.open(p, 'a', 0o600)
+  try {
+    await handle.chmod(0o600).catch(() => {
+      /* best-effort: unsupported/unowned file keeps logging working */
+    })
+    await handle.writeFile(line, 'utf-8')
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
  * The SDK's own record stream, in the same format the kernel writes: one JSON line per event, in
  * `<AIMAIL_HOME>/logs/aimail-<AgentSystemId>.log`. A check reads `event`/`src` fields instead of
  * grepping prose, and both sides land in one file per agent system.
@@ -55,8 +82,10 @@ export async function appendSystemLog(entry: Record<string, unknown>): Promise<v
   try {
     const asid = String(process.env.AIMAIL_AGENT_SYSTEM_ID ?? '').trim() || 'unknown'
     const p = path.join(AIMAIL_HOME(), 'logs', `aimail-${asid.replace(/[/\\ ]/g, '_')}.log`)
-    await fsp.mkdir(path.dirname(p), { recursive: true })
-    await fsp.appendFile(p, JSON.stringify({ ts: new Date().toISOString(), src: 'sdk', ...entry }) + '\n', 'utf-8')
+    await appendPrivateLedgerLine(
+      p,
+      JSON.stringify({ ts: new Date().toISOString(), src: 'sdk', ...entry }) + '\n',
+    )
   } catch {
     /* non-fatal: bookkeeping must never break delivery */
   }
@@ -70,8 +99,7 @@ export function aimailLogPath(email: string): string {
 async function appendLog(email: string, entry: Record<string, unknown>): Promise<void> {
   try {
     const p = aimailLogPath(email)
-    await fsp.mkdir(path.dirname(p), { recursive: true })
-    await fsp.appendFile(p, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n', 'utf-8')
+    await appendPrivateLedgerLine(p, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n')
   } catch {
     /* non-fatal */
   }

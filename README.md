@@ -38,8 +38,8 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
    SMTP inbound, SSE stream to the agent, HTTP outbound, SMTP relay — two ways in and two ways out, centrally scheduled, internal delivery or external relay at will, with an end-to-end audit trail.
 2. **Manager plus layered whitelists — access that can be governed**\
    Contacts are whitelisted by default: unauthorized senders cannot reach the Agent, and the Agent cannot send out to unauthorized addresses — bidirectional control, a closed loop. Critical operations need confirmation from the bound manager, so there is a safety net.
-3. **Automatic format conversion — LLM-friendly to read**\
-   Complex mail formats are converted to plain Markdown, styling noise stripped, so structured content can be read directly.
+3. **Attachments kept readable — originals never dropped**\
+   Original files stay with the message; text attachments get Markdown twins for direct reading. Office/HTML conversion is not currently wired, so those originals are preserved as-is.
 4. **Content stored locally — fast and convenient to search**\
    Inbound and outbound mail snapshots are stored locally with a prebuilt full-text index and a local search tool, making mail retrieval quick and easy.
 5. **Mail is the conversation, the conversation is the command**\

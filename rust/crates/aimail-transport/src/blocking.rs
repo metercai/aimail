@@ -115,6 +115,32 @@ pub fn request_bytes(
         .map_err(|error| error.to_string())
 }
 
+/// One raw response with an explicit body limit (attachment downloads use the attachment cap).
+pub fn request_bytes_with_limit(
+    config: HttpConfig,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    headers: &[(String, String)],
+    limit: usize,
+) -> Result<(u16, Vec<u8>), String> {
+    let runtime = runtime().ok_or_else(|| "could not build a tokio runtime".to_string())?;
+    let client = client(config)?;
+    let method = reqwest::Method::from_bytes(method.trim().to_uppercase().as_bytes())
+        .map_err(|_| format!("{method:?} is not an HTTP method"))?;
+    let pairs: Vec<(&str, &str)> = headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    runtime
+        .block_on(async {
+            client
+                .request_bytes_with_limit(method, path, body, &pairs, limit)
+                .await
+        })
+        .map_err(|error| error.to_string())
+}
+
 /// Open a stream and return the handle, or the reason it could not be opened.
 pub fn open_stream(
     config: HttpConfig,

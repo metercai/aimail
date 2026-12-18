@@ -21,6 +21,8 @@
  * bug in the writer. Either way it must not arm, and the refusal must say why.
  */
 
+import { kernel } from './native.js'
+
 /** The only value a real activation writes into `binding_source`. */
 export const BINDING_SOURCE_ACTIVATION = 'activate-address-code'
 
@@ -35,30 +37,57 @@ export interface ProvenanceVerdict {
   reason: string
 }
 
+/** One admission answer: the kernel's refusal token and detail (empty when admitted). */
+export interface BindingRefusalVerdict {
+  ok: boolean
+  code: string
+  detail: string
+}
+
+/**
+ * The kernel's admission verdict for one binding. `groupable` ignores the pause bit (an all-paused
+ * group still exists and must be reported); `armable` adds it. The rules live in
+ * `aimail-store::binding`, so the TS and Python adapters ask the same question.
+ */
+export interface BindingVerdict {
+  v1: boolean
+  v2: boolean
+  agent_scope: boolean
+  provenance: ProvenanceVerdict
+  groupable: BindingRefusalVerdict
+  armable: BindingRefusalVerdict
+}
+
+/**
+ * Ask the kernel for the verdict on one binding document.
+ *
+ * Returns `null` for "there is no binding" (absent, null, or not a JSON object) rather than
+ * throwing: callers distinguish that from a binding the kernel refused. The refused-by-gateway bit
+ * is the adapter's in-process fact and is passed in — the kernel never remembers per-process state.
+ */
+export function bindingVerdict(
+  cfg: unknown,
+  agentSystemId = '',
+  refusedByGateway = false,
+): BindingVerdict | null {
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null
+  let text: string
+  try {
+    text = JSON.stringify(cfg)
+  } catch {
+    return null
+  }
+  const verdict = JSON.parse(
+    kernel().bindingVerdictJson(text, String(agentSystemId ?? ''), Boolean(refusedByGateway)),
+  ) as BindingVerdict
+  return verdict
+}
+
 /** Judge one binding. Never throws; an absent/partial file is simply "not proven". */
 export function bindingProvenance(cfg: Record<string, unknown> | undefined | null): ProvenanceVerdict {
-  if (!cfg || typeof cfg !== 'object') return { ok: false, reason: 'no binding' }
-  const missing = REQUIRED_BINDING_FIELDS.filter((f) => !String(cfg[f] ?? '').trim())
-  if (missing.length > 0) {
-    return { ok: false, reason: `missing required field(s): ${missing.join(', ')}` }
-  }
-  const source = String(cfg.binding_source ?? '').trim()
-  if (!source) {
-    return {
-      ok: false,
-      reason:
-        'no activation stamp (binding_source) — this file was not written by ' +
-        'activateAddressCodePersist; re-bind with an activation code',
-    }
-  }
-  if (source !== BINDING_SOURCE_ACTIVATION) {
-    return { ok: false, reason: `unknown binding_source '${source}' (expected ${BINDING_SOURCE_ACTIVATION})` }
-  }
-  const at = String(cfg.activated_at ?? '').trim()
-  if (!at || Number.isNaN(Date.parse(at))) {
-    return { ok: false, reason: `activated_at is missing or not a timestamp ('${at}')` }
-  }
-  return { ok: true, reason: '' }
+  const verdict = bindingVerdict(cfg)
+  if (!verdict) return { ok: false, reason: 'no binding' }
+  return { ok: verdict.provenance.ok, reason: verdict.provenance.reason }
 }
 
 // ── gateway verdict ───────────────────────────────────────────────────────────

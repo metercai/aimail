@@ -39,6 +39,24 @@ if [ "$_css_rc" -ne 0 ]; then
   exit 1
 fi
 echo "[L0] contract single-source: consts == manifest; frontmatter 5/5; literal ratchet clean"
+
+# License-policy gate (audit M-05): repo-wide Apache-2.0. Checks LICENSE text, pyproject /
+# Rust / npm license metadata, per-package LICENSE copies and docs that still claim GPL.
+_lic_rc=0
+python3 tests/L0/contract/check-license.py || _lic_rc=$?
+if [ "$_lic_rc" -ne 0 ]; then
+  echo "[L0] FAIL: license metadata policy rc=$_lic_rc (1=violation, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
+
+# Secret-scanning gate (audit M-03): no committed key/DB/log files and no high-signal secrets in
+# the current tree. History purging (filter-repo) is a separate coordinated operation.
+_sec_rc=0
+python3 tests/L0/contract/check-no-secrets.py || _sec_rc=$?
+if [ "$_sec_rc" -ne 0 ]; then
+  echo "[L0] FAIL: secret scan rc=$_sec_rc (1=secret found, 2=cannot-judge; fail-closed)"
+  exit 1
+fi
 # No-local-endpoint gate (2026-11-25): the naming contract carries NAMES only. The v1 hermes webhook
 # pair left with its adapter, then the loopback listener keys left when SSE-V2 stopped binding local
 # ports. This gate fails if an endpoint key/constant comes back, if a listener symbol or inbound
@@ -59,9 +77,16 @@ if [ -f rust/Cargo.toml ]; then
     exit 1
   fi
   echo "═══ [L0] rust kernel: fmt + clippy + tests ═══"
+  # PyO3 extension modules on macOS resolve Python C-API symbols at load time; without the
+  # dynamic-lookup link flag, `cargo test` (the pyo3 unit tests) and `cargo build -p aimail-py`
+  # fail at link time even though the extension itself is valid. Linux does not need it.
+  RUST_LINK_FLAGS=""
+  if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ]; then
+    RUST_LINK_FLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup"
+  fi
   ( cd rust && cargo fmt --all --check ) || { echo "[L0] FAIL: cargo fmt --check"; exit 1; }
   ( cd rust && cargo clippy --all-targets -- -D warnings ) || { echo "[L0] FAIL: cargo clippy"; exit 1; }
-  ( cd rust && cargo test ) || { echo "[L0] FAIL: cargo test"; exit 1; }
+  ( cd rust && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$RUST_LINK_FLAGS" cargo test ) || { echo "[L0] FAIL: cargo test"; exit 1; }
   # Generated shims (M1.3): the py/ts mirrors of aimail-contract must equal what the Rust
   # constants produce. `--check` never writes, so a stale shim fails the commit instead of
   # being silently repaired under the reviewer's feet.
@@ -86,7 +111,7 @@ if [ -f rust/Cargo.toml ]; then
   # `maturin develop` — that is minutes per run; importlib over the cdylib is a second and answers the
   # questions L0 asks: does it import, is the ABI pair what Python expects, does a vector-pinned call
   # still return the pinned value.
-  ( cd rust && cargo build -q -p aimail-py ) || { echo "[L0] FAIL: cargo build -p aimail-py (core smoke cannot run without the extension)"; exit 1; }
+  ( cd rust && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$RUST_LINK_FLAGS" cargo build -q -p aimail-py ) || { echo "[L0] FAIL: cargo build -p aimail-py (core smoke cannot run without the extension)"; exit 1; }
   python3 tests/L0/pysdk/core-smoke.py || { echo "[L0] FAIL: core smoke (the native extension is not loadable/consistent — see tests/L0/pysdk/core-smoke.py)"; exit 1; }
   # Node addon smoke (S6c): the same questions for the napi side. The platform sub-packages are §10 D-1
   # and land with the packaging matrix (S8); what L0 can answer today is "the addon registers, the ABI

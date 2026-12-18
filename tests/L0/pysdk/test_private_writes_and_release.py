@@ -136,3 +136,22 @@ def test_release_never_overwrites_personalized(tmp_path, monkeypatch):
     r = rr.release_resources("sys-1", root)
     assert r["skipped"] == 1
     assert dst.read_text() == "my own prompt\n"
+
+
+def test_release_backfills_a_pre_manifest_install_and_upgrades_next_time(tmp_path, monkeypatch):
+    """The unified kernel rule (TS H-10 behavior): an identical target gets its baseline recorded
+    without being rewritten, so the next SDK upgrade is applied (not treated as user-personalized)."""
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "home"))
+    root = _mk_src(tmp_path, "v1\n")
+    dst = _dst(tmp_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text("v1\n")
+    r1 = rr.release_resources("sys-1", root)
+    assert (r1["copied"], r1["updated"], r1["skipped"]) == (0, 0, 1)
+    manifest = json.loads((dst.parent / ".aimail-resources.json").read_text())
+    assert len(manifest["common.md"]) == 64
+
+    (Path(root) / "role_prompt" / "common.md").write_text("v2\n")
+    r2 = rr.release_resources("sys-1", root)
+    assert r2["updated"] == 1
+    assert dst.read_text() == "v2\n"

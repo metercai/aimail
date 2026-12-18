@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use aimail_store::binding::BindingFile;
+use aimail_store::binding::{BindingFile, WorkspaceUse};
 use aimail_store::client;
 use aimail_store::keystore::{
     adopt_pending, pending_encryption_identity, pending_identity, pending_identity_for,
@@ -20,6 +20,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use aimail_transport::http::HttpConfig;
+
+/// The H-05 address rule lives in `aimail-ident`; this is only the call site's name for it.
+fn valid_email(value: &str) -> bool {
+    aimail_ident::is_valid_email(value)
+}
 
 /// Everything the bind needs from the caller.
 #[derive(Debug, Clone)]
@@ -51,6 +56,54 @@ pub struct BindRequest<'a> {
 #[must_use]
 pub fn bind_address(request: &BindRequest<'_>) -> Value {
     let email = request.email.trim().to_lowercase();
+    if !valid_email(&email) {
+        return json!({
+            "success": false,
+            "error": "the address is not a valid email",
+            "code": "bad_args",
+            "retryable": false,
+        });
+    }
+    // H-09 (owner 2026-12-19): one canonical workspace holds one active mailbox. The lifecycle
+    // guard refuses before a code is spent; this is the binding layer's own fail-closed check for
+    // every bind path (including host adapters that call the activation primitive directly).
+    match BindingFile::at(request.home).workspace_use(&email, request.workspace_path) {
+        WorkspaceUse::Free => {}
+        WorkspaceUse::Occupied {
+            email: other,
+            workspace_path,
+        } => {
+            return json!({
+                "success": false,
+                "error": format!(
+                    "workspace {} already holds active mailbox {other}; one workspace holds one \
+                     mailbox — unbind or move {other} before binding {email}",
+                    request.workspace_path.trim()
+                ),
+                "code": "workspace_in_use",
+                "retryable": false,
+                "existing_email": other,
+                "existing_workspace_path": workspace_path,
+            });
+        }
+        WorkspaceUse::Unverifiable {
+            email: other,
+            workspace_path,
+        } => {
+            return json!({
+                "success": false,
+                "error": format!(
+                    "cannot verify that workspace {} is free: {other} claims workspace \
+                     {workspace_path}, which cannot be resolved for a canonical comparison",
+                    request.workspace_path.trim()
+                ),
+                "code": "workspace_unverifiable",
+                "retryable": false,
+                "existing_email": other,
+                "existing_workspace_path": workspace_path,
+            });
+        }
+    }
     let ts = unix_now();
     let (did, mail_key) = match pending_identity(request.home, &email, ts) {
         Ok(value) => value,
@@ -293,6 +346,14 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         });
     }
     let system_id = text(&reply.fields, "system_id");
+    if !BindingFile::valid_system_id(&system_id) {
+        return json!({
+            "success": false,
+            "error": "activation response carried an unsafe or missing system_id",
+            "code": "activation_failed",
+            "retryable": false,
+        });
+    }
     let email_address = {
         let value = text(&reply.fields, "email_address");
         if value.is_empty() {
@@ -301,6 +362,14 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             value.to_lowercase()
         }
     };
+    if !valid_email(&email_address) {
+        return json!({
+            "success": false,
+            "error": "activation response carried an invalid email_address",
+            "code": "activation_failed",
+            "retryable": false,
+        });
+    }
     let domain = email_address
         .rsplit_once('@')
         .map(|(_, domain)| domain.to_string())
@@ -377,6 +446,11 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             );
         }
     }
+    // H-03: never adopt the trust root from the activation response. The chain-owner signer is the
+    // trust anchor; the SDK carries the compiled chain-owner root and the operator can override it
+    // (system config or environment), so the proxy gateway whose attestations it verifies cannot
+    // choose it. The SDK checks `proof.signer == effective root`; this keeps the root independent
+    // of the gateway.
     let agent_id = if request.agent_id.trim().is_empty() {
         email_address.split('@').next().unwrap_or("").to_string()
     } else {
@@ -461,4 +535,52 @@ fn unix_now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_second_address_in_one_workspace_is_refused_before_the_gateway() {
+        let root = std::env::temp_dir().join(format!(
+            "aimail-client-bind-workspace-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("aimail");
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        let binding = BindingFile::at(&home).path_for("system-1", "other@test.local");
+        std::fs::create_dir_all(binding.parent().expect("binding dir")).expect("binding dir");
+        std::fs::write(
+            &binding,
+            json!({
+                "email": "other@test.local",
+                "workspace_path": workspace.to_string_lossy(),
+            })
+            .to_string(),
+        )
+        .expect("binding");
+        let request = BindRequest {
+            gateway_url: "http://127.0.0.1:9",
+            code: "addr-1",
+            email: "second@test.local",
+            home: &home,
+            agent_id: "",
+            agent_system_id: "",
+            workspace_path: workspace.to_str().expect("utf-8 workspace"),
+            now: "2026-12-19T00:00:00Z",
+            timeout_ms: 100,
+        };
+        let out = bind_address(&request);
+        assert_eq!(out["success"], json!(false));
+        assert_eq!(out["code"], json!("workspace_in_use"));
+        assert_eq!(out["existing_email"], json!("other@test.local"));
+        assert!(out["error"].as_str().unwrap().contains("one workspace"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

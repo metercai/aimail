@@ -5,9 +5,9 @@
  * v1 push/CLI surface (address registration, local endpoints, address naming) is gone.
  */
 import { promises as fs } from 'node:fs'
-import * as path from 'node:path'
 
-import { AIMAIL_HOME, gatewayConfigPath } from './config.js'
+import { gatewayConfigPath, systemsRoot } from './config.js'
+import { isValidSystemId } from './identifiers.js'
 
 /** ~/.aimail/systems/{sid}/aimail_gateway.json (system-level facts). */
 export interface SystemGatewayConfig {
@@ -16,6 +16,8 @@ export interface SystemGatewayConfig {
   domain?: string
   system_name?: string
   manager_address?: string
+  /** Pinned chain-owner attestation signer (`did:key:...`) for KeyEncryption verification. */
+  attestation_trust_root?: string
   /** Residual v1 keys on disk are ignored; this interface keeps them readable, never written. */
   [k: string]: unknown
 }
@@ -29,11 +31,11 @@ export function sanitizeSystemGatewayConfig(raw: unknown): SystemGatewayConfig {
 
 /** Every system directory under `~/.aimail/systems` (sorted; empty when the dir is absent). */
 export async function listSystemDirs(): Promise<string[]> {
-  const root = path.join(AIMAIL_HOME(), 'systems')
+  const root = systemsRoot()
   try {
     const entries = await fs.readdir(root, { withFileTypes: true })
     return entries
-      .filter((e) => e.isDirectory())
+      .filter((e) => e.isDirectory() && isValidSystemId(e.name))
       .map((e) => e.name)
       .sort()
   } catch {

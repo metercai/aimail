@@ -6,6 +6,7 @@
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use aimail_protocol::mail::{
     anchor_id_from_vc, base64url_encode, content_v1_hash, issuer_from_vc, parse_header,
@@ -13,16 +14,19 @@ use aimail_protocol::mail::{
 };
 use aimail_protocol::recipient_hash;
 use aimail_protocol::sealed::{open_sealed_message, OpenSealedRequest, SealedEnvelope};
+use aimail_protocol::url::{encode_path_segment, encode_query_value};
 use aimail_store::binding::BindingFile;
 use aimail_store::keystore::FileKeystore;
 use aimail_store::AimailDid;
 use aimail_store::Store;
+use aimail_transport::attestation::effective_attestation_trust_root;
 use aimail_transport::blocking;
+use aimail_transport::broker::HostHttp;
 use aimail_transport::http::HttpConfig;
 use aimail_transport::service::{
     signed_headers_for_home, DeliveryVerifier, Envelope, VerifyDrop, VerifyReport,
 };
-use aimail_types::{AnchorRecord, KeyPurpose, KeyRef, Reason, Verdict, VerdictPolicy};
+use aimail_types::{KeyPurpose, KeyRef, Reason, Verdict, VerdictPolicy};
 
 use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 
@@ -38,10 +42,18 @@ pub struct HttpDidVerifier {
     policy: VerdictPolicy,
     attestation_trust_root: Option<String>,
     anchor_source_trust_roots: std::collections::BTreeMap<String, String>,
+    /// Optional host transport (H-07 broker). When set, every verifier HTTP leg — anchor fetch
+    /// (primary and cross-gateway sources), sender-key lookup and the sealed-failure receipt —
+    /// goes through this seam instead of the kernel's own client. `None` keeps the existing
+    /// socket behavior byte-for-byte.
+    host: Option<Arc<dyn HostHttp>>,
 }
 
 impl HttpDidVerifier {
     /// Build a verifier for one address/profile.
+    ///
+    /// Uses the effective chain-owner attestation root: `AIMAIL_ATTESTATION_TRUST_ROOT` when set
+    /// and non-empty, otherwise the compiled default.
     #[must_use]
     pub fn new(
         base_url: impl Into<String>,
@@ -58,12 +70,16 @@ impl HttpDidVerifier {
             home: home.into(),
             system_id: system_id.into(),
             policy: VerdictPolicy::Enforce,
-            attestation_trust_root: None,
+            attestation_trust_root: Some(effective_attestation_trust_root(None)),
             anchor_source_trust_roots: std::collections::BTreeMap::new(),
+            host: None,
         }
     }
 
     /// Build from the service's own config (the bindings call this).
+    ///
+    /// An explicit `attestation_trust_root` wins; absent/empty falls back to the environment
+    /// override or the compiled chain-owner root.
     #[must_use]
     pub fn from_service_config(config: &aimail_transport::service::ServiceConfig) -> Self {
         let mut verifier = Self::new(
@@ -76,15 +92,94 @@ impl HttpDidVerifier {
         verifier.anchor = config.anchor.clone();
         verifier.allowed_sources = config.anchor_sources.clone();
         verifier.policy = config.verdict_policy;
-        verifier.attestation_trust_root = config.attestation_trust_root.clone();
+        verifier.attestation_trust_root = Some(effective_attestation_trust_root(
+            config.attestation_trust_root.as_deref(),
+        ));
         verifier.anchor_source_trust_roots = config.anchor_source_trust_roots.clone();
         verifier
     }
 
+    /// Route this verifier's HTTP legs through a host transport (H-07 scheme A).
+    ///
+    /// Additive and optional: without a host the verifier uses the kernel's own client exactly as
+    /// before. With one, the anchor fetch (primary and `anchor_sources`), the sender-key lookup
+    /// (`sender_is_sendable`) and the sealed-failure receipt POST all become single host requests
+    /// with the same signed headers and status handling.
+    #[must_use]
+    pub fn with_host(mut self, host: Arc<dyn HostHttp>) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    /// The setter form of [`Self::with_host`].
+    pub fn set_host(&mut self, host: Arc<dyn HostHttp>) {
+        self.host = Some(host);
+    }
+
+    /// One verifier HTTP leg: the host when installed, the kernel client otherwise. The caller
+    /// supplies the already-signed headers; both paths add the same client id/accept/content-type
+    /// headers and share the same URL joining.
+    fn request(
+        &self,
+        base_url: &str,
+        method: &str,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(String, String)],
+    ) -> aimail_transport::http::Reply {
+        match &self.host {
+            Some(host) => {
+                let request = aimail_transport::broker::host_request(
+                    base_url,
+                    method,
+                    path,
+                    body,
+                    headers,
+                    self.timeout_ms,
+                );
+                aimail_transport::broker::reply_from_host(host.exchange(&request))
+            }
+            None => blocking::request(
+                HttpConfig::new(base_url.to_string()).with_timeout_ms(self.timeout_ms),
+                method,
+                path,
+                body,
+                headers,
+            ),
+        }
+    }
+
+    /// The address leaf for one mailbox, resolving by email when the group config did not pin a
+    /// system id (multi-address pull groups deliberately run with `system_id == ""`).
+    fn leaf_for(&self, email: &str) -> Option<PathBuf> {
+        let wanted = email.trim().to_ascii_lowercase();
+        if self.system_id.is_empty() {
+            return BindingFile::at(&self.home)
+                .scan("")
+                .into_iter()
+                .find(|(_, doc)| doc.email() == wanted)
+                .and_then(|(path, _)| path.parent().map(std::path::Path::to_path_buf));
+        }
+        Some(BindingFile::at(&self.home).address_dir(&self.system_id, &wanted))
+    }
+
+    fn binding_doc_for(&self, email: &str) -> Option<aimail_store::binding::BindingDoc> {
+        let wanted = email.trim().to_ascii_lowercase();
+        if self.system_id.is_empty() {
+            return aimail_store::binding::BindingFile::at(&self.home)
+                .scan("")
+                .into_iter()
+                .find(|(_, doc)| doc.email() == wanted)
+                .map(|(_, doc)| doc);
+        }
+        aimail_store::binding::BindingFile::at(&self.home)
+            .read(&self.system_id, &wanted)
+            .ok()
+            .flatten()
+    }
+
     fn effective_policy(&self, envelope: &Envelope) -> VerdictPolicy {
-        let Ok(Some(doc)) =
-            BindingFile::at(&self.home).read(&self.system_id, &envelope.delivery_email)
-        else {
+        let Some(doc) = self.binding_doc_for(&envelope.delivery_email) else {
             return self.policy;
         };
         let Some(trust) = doc.fields().get("trust") else {
@@ -112,11 +207,10 @@ impl HttpDidVerifier {
     }
 
     fn anchor(&self, base_url: &str, with_auth: bool, anchor_id: &str) -> AnchorAnswer {
-        if anchor_id.trim().is_empty() {
+        let anchor_id = anchor_id.trim();
+        if anchor_id.is_empty() {
             return AnchorAnswer::NotFound;
         }
-        let mut path = format!("/api/v1/did/anchor/{}", anchor_id.trim());
-        let mut expected_nonce = None;
         let trust_root = if with_auth {
             self.attestation_trust_root.clone()
         } else {
@@ -124,15 +218,18 @@ impl HttpDidVerifier {
                 .get(base_url.trim_end_matches('/'))
                 .cloned()
         };
-        if let Some(trust_root) = trust_root {
-            let mut nonce = [0u8; 32];
-            if getrandom::fill(&mut nonce).is_err() {
-                return AnchorAnswer::Unavailable;
-            }
-            let nonce = aimail_protocol::mail::base64url_encode(&nonce);
-            path.push_str(&format!("?nonce={nonce}"));
-            expected_nonce = Some((nonce, trust_root.clone()));
+        // A plain anchor fetch is not evidence: without a pinned attestation signer the gateway
+        // could invent the ISG/EmailBinding record that we are about to trust. Refuse to read a
+        // plain record instead of silently accepting "the gateway said so".
+        let Some(trust_root) = trust_root else {
+            return AnchorAnswer::Unavailable;
+        };
+        let mut nonce = [0u8; 32];
+        if getrandom::fill(&mut nonce).is_err() {
+            return AnchorAnswer::Unavailable;
         }
+        let nonce = aimail_protocol::mail::base64url_encode(&nonce);
+        let path = anchor_lookup_path(anchor_id, &nonce);
         let headers = if with_auth {
             aimail_transport::service::signed_headers_for(
                 base_url,
@@ -145,34 +242,22 @@ impl HttpDidVerifier {
         } else {
             Vec::new()
         };
-        let reply = aimail_transport::blocking::request(
-            HttpConfig::new(base_url.to_string()).with_timeout_ms(self.timeout_ms),
-            "GET",
-            &path,
-            None,
-            &headers,
-        );
+        let reply = self.request(base_url, "GET", &path, None, &headers);
         match reply.status {
             200 => {
                 let value = serde_json::Value::Object(reply.fields);
-                if let Some((expected_nonce, trust_root)) = expected_nonce {
-                    let attested: aimail_types::AttestedAnchor = match serde_json::from_value(value)
-                    {
-                        Ok(value) => value,
-                        Err(_) => return AnchorAnswer::NotFound,
-                    };
-                    match aimail_protocol::anchor::verify_attested_anchor(
-                        &attested,
-                        anchor_id.trim(),
-                        &expected_nonce,
-                        &trust_root,
-                    ) {
-                        Ok(record) => AnchorAnswer::Found(record),
-                        Err(_) => AnchorAnswer::NotFound,
-                    }
-                } else {
-                    serde_json::from_value::<AnchorRecord>(value)
-                        .map_or(AnchorAnswer::Unavailable, AnchorAnswer::Found)
+                let attested: aimail_types::AttestedAnchor = match serde_json::from_value(value) {
+                    Ok(value) => value,
+                    Err(_) => return AnchorAnswer::NotFound,
+                };
+                match aimail_protocol::anchor::verify_attested_anchor(
+                    &attested,
+                    anchor_id,
+                    &nonce,
+                    &trust_root,
+                ) {
+                    Ok(record) => AnchorAnswer::Found(record),
+                    Err(_) => AnchorAnswer::NotFound,
                 }
             }
             404 => AnchorAnswer::NotFound,
@@ -181,27 +266,8 @@ impl HttpDidVerifier {
     }
 
     fn write_rejection(&self, envelope: &Envelope, reason: Reason, verdict: Verdict) -> String {
-        let leaf =
-            BindingFile::at(&self.home).address_dir(&self.system_id, &envelope.delivery_email);
-        let dir = leaf.join("did").join("rejected");
-        if let Err(error) = std::fs::create_dir_all(&dir) {
-            return format!("rejection copy failed: {error}");
-        }
-        let safe = envelope
-            .message_id
-            .chars()
-            .map(|ch| {
-                if ch.is_ascii_alphanumeric() || "-_.@".contains(ch) {
-                    ch
-                } else {
-                    '_'
-                }
-            })
-            .collect::<String>();
-        let name = if safe.is_empty() {
-            "unknown".to_string()
-        } else {
-            safe
+        let Some(leaf) = self.leaf_for(&envelope.delivery_email) else {
+            return "rejection copy failed: no local binding for the address".to_string();
         };
         let body = serde_json::json!({
             "message_id": envelope.message_id,
@@ -211,14 +277,9 @@ impl HttpDidVerifier {
             "reason": reason.as_str(),
             "payload": envelope.payload,
         });
-        match std::fs::write(
-            dir.join(format!("{name}.json")),
-            serde_json::to_vec_pretty(&body).unwrap_or_default(),
-        ) {
-            Ok(()) => format!(
-                "did rejected copy {}/did/rejected/{name}.json",
-                leaf.display()
-            ),
+        let bytes = serde_json::to_vec_pretty(&body).unwrap_or_default();
+        match Store::at(&leaf).write_rejected(&envelope.message_id, &bytes) {
+            Ok(path) => format!("did rejected copy {}", path.display()),
             Err(error) => format!("rejection copy failed: {error}"),
         }
     }
@@ -357,17 +418,8 @@ impl HttpDidVerifier {
         if !from.contains('@') || self.base_url.is_empty() {
             return false;
         }
-        let path = format!(
-            "/api/v1/did/keys/{}?purpose=key-encryption",
-            from.replace('@', "%40")
-        );
-        let reply = aimail_transport::blocking::request(
-            HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
-            "GET",
-            &path,
-            None,
-            &[],
-        );
+        let path = sender_key_lookup_path(from);
+        let reply = self.request(&self.base_url, "GET", &path, None, &[]);
         reply.status == 200
             && reply
                 .fields
@@ -494,8 +546,8 @@ impl HttpDidVerifier {
             "/api/v1/send",
             &bytes,
         );
-        let _ = blocking::request(
-            HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
+        let _ = self.request(
+            &self.base_url,
             "POST",
             "/api/v1/send",
             Some(&bytes),
@@ -524,10 +576,10 @@ impl DeliveryVerifier for HttpDidVerifier {
                 .unwrap_or_default()
                 .to_string();
             let bundles: Vec<String> = envelope
-                .attachments
+                .attachment_bytes
                 .iter()
-                .filter_map(|path| std::fs::read(path).ok())
-                .map(|bytes| base64url_encode(&bytes))
+                .map(|bytes| bytes.as_deref().unwrap_or_default())
+                .map(base64url_encode)
                 .collect();
             if let Some(payload) = envelope.payload.as_object_mut() {
                 payload.insert(
@@ -626,11 +678,11 @@ impl DeliveryVerifier for HttpDidVerifier {
                 Ok(secret) => secret,
                 Err(_) => return Some("kem_no_key".to_string()),
             };
-            let mut bundles = Vec::with_capacity(envelope.attachments.len());
-            for path in &envelope.attachments {
-                match std::fs::read(path) {
-                    Ok(bytes) => bundles.push(bytes),
-                    Err(_) => return Some("attachment_fetch_failed".to_string()),
+            let mut bundles = Vec::with_capacity(envelope.attachment_bytes.len());
+            for bytes in &envelope.attachment_bytes {
+                match bytes {
+                    Some(bytes) => bundles.push(bytes.clone()),
+                    None => return Some("attachment_fetch_failed".to_string()),
                 }
             }
             let opened = match open_sealed_message(&OpenSealedRequest {
@@ -647,23 +699,8 @@ impl DeliveryVerifier for HttpDidVerifier {
                 Ok(value) => value,
                 Err(_) => return Some("sealed_unsupported".to_string()),
             };
-            if opened.attachments.len() != envelope.attachments.len() {
+            if opened.attachments.len() != envelope.attachment_bytes.len() {
                 return Some("sealed_unsupported".to_string());
-            }
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_nanos())
-                .unwrap_or_default();
-            let mut plaintext_paths = Vec::with_capacity(opened.attachments.len());
-            for (index, (name, bytes)) in opened.attachments.iter().enumerate() {
-                let path = std::env::temp_dir().join(format!(
-                    "aimail-sealed-{}-{stamp}-{index}-{name}",
-                    std::process::id()
-                ));
-                if std::fs::write(&path, bytes).is_err() {
-                    return Some("sealed_unsupported".to_string());
-                }
-                plaintext_paths.push(path);
             }
             if let Some(payload) = envelope.payload.as_object_mut() {
                 if let Some(body) = payload.get_mut("body") {
@@ -684,7 +721,15 @@ impl DeliveryVerifier for HttpDidVerifier {
                     did.remove("enc");
                 }
             }
-            envelope.attachments = plaintext_paths;
+            // Keep the verified plaintext in memory until the service has decided to commit it.
+            // No system-wide temp file, no sender-controlled file name, no unmanaged lifetime.
+            envelope.attachment_bytes = opened
+                .attachments
+                .iter()
+                .map(|(_, bytes)| Some(bytes.clone()))
+                .collect();
+            envelope.attachments.clear();
+            envelope.attachments_md.clear();
             None
         })();
         if level.is_some() {
@@ -705,12 +750,18 @@ impl DeliveryVerifier for HttpDidVerifier {
                     "did verify {} skipped policy=off",
                     envelope.message_id
                 )],
+                verdict: Some("off".to_string()),
+                reason: None,
+                signed_body: None,
             };
         }
         let Some(did) = envelope.payload.get("did") else {
             return VerifyReport {
                 drop: None,
                 audit: vec![format!("did verify {} absent", envelope.message_id)],
+                verdict: Some("absent".to_string()),
+                reason: Some("did_absent".to_string()),
+                signed_body: None,
             };
         };
         let signature = did.get("signature").and_then(|value| value.as_str());
@@ -724,6 +775,8 @@ impl DeliveryVerifier for HttpDidVerifier {
         let cc = strings(did.get("rcpt_cc_raw"));
         let gateway_time = did.get("gateway_time").and_then(|value| value.as_i64());
         let gateway_results = did.get("results").and_then(|value| value.as_str());
+        let required_pin_missing =
+            policy == VerdictPolicy::Enforce && self.attestation_trust_root.is_none();
 
         let names = did
             .get("attachments")
@@ -735,10 +788,7 @@ impl DeliveryVerifier for HttpDidVerifier {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let mut owned = Vec::new();
-        for path in &envelope.attachments {
-            owned.push(std::fs::read(path).ok());
-        }
+        let owned = envelope.attachment_bytes.clone();
         let attachments = names
             .iter()
             .enumerate()
@@ -824,8 +874,35 @@ impl DeliveryVerifier for HttpDidVerifier {
                 envelope.message_id, integrity
             ));
         }
+        if required_pin_missing && outcome.verdict != Verdict::Reject {
+            let reason = outcome.reason.unwrap_or(Reason::ChainUnavailable);
+            let copy = self.write_rejection(envelope, reason, outcome.verdict);
+            audit.push(copy);
+            return VerifyReport {
+                drop: Some(VerifyDrop {
+                    reason: reason.as_str().to_string(),
+                    detail: "attestation trust root is not pinned".to_string(),
+                    audit: Vec::new(),
+                }),
+                audit,
+                verdict: Some(verdict.to_string()),
+                reason: Some(reason.as_str().to_string()),
+                signed_body: None,
+            };
+        }
         if outcome.verdict != Verdict::Reject || policy == VerdictPolicy::Record {
-            return VerifyReport { drop: None, audit };
+            let signed_body = if outcome.verdict == Verdict::Accept {
+                body_signed.map(aimail_protocol::mail::normalize_body)
+            } else {
+                None
+            };
+            return VerifyReport {
+                drop: None,
+                audit,
+                verdict: Some(verdict.to_string()),
+                reason: Some(reason_text.to_string()),
+                signed_body,
+            };
         }
         let reason = outcome.reason.unwrap_or(Reason::SignatureInvalid);
         let copy = self.write_rejection(envelope, reason, outcome.verdict);
@@ -837,6 +914,9 @@ impl DeliveryVerifier for HttpDidVerifier {
                 audit: Vec::new(),
             }),
             audit,
+            verdict: Some(verdict.to_string()),
+            reason: Some(reason.as_str().to_string()),
+            signed_body: None,
         }
     }
 }
@@ -874,12 +954,66 @@ fn verdict_token(verdict: Verdict) -> &'static str {
     }
 }
 
+/// The attested-anchor URL with the anchor id as one encoded path segment and the nonce encoded
+/// as a query value.
+fn anchor_lookup_path(anchor_id: &str, nonce: &str) -> String {
+    format!(
+        "/api/v1/did/anchor/{}?nonce={}",
+        encode_path_segment(anchor_id),
+        encode_query_value(nonce)
+    )
+}
+
+/// The sender's `KeyEncryption` key-list URL with the address as one encoded path segment.
+fn sender_key_lookup_path(from: &str) -> String {
+    format!(
+        "/api/v1/did/keys/{}?purpose=key-encryption",
+        encode_path_segment(from)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
-    use aimail_transport::service::Envelope;
+    use aimail_transport::service::{Envelope, ServiceConfig};
+
+    static ATTESTATION_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Save/restore `AIMAIL_ATTESTATION_TRUST_ROOT` for one test. Tests that change it hold
+    /// [`ATTESTATION_ENV_LOCK`] so a sibling test cannot observe the temporary value.
+    struct AttestationEnv {
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl AttestationEnv {
+        fn set(value: Option<&str>) -> Self {
+            let key = aimail_transport::attestation::ATTESTATION_TRUST_ROOT_ENV;
+            let previous = std::env::var_os(key);
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+            Self { previous }
+        }
+    }
+
+    impl Drop for AttestationEnv {
+        fn drop(&mut self) {
+            let key = aimail_transport::attestation::ATTESTATION_TRUST_ROOT_ENV;
+            match self.previous.take() {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+
+    fn lock_attestation_env() -> std::sync::MutexGuard<'static, ()> {
+        ATTESTATION_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     fn envelope(signature: &str) -> Envelope {
         Envelope {
@@ -910,6 +1044,7 @@ mod tests {
             attachment_dir: None,
             attachments: Vec::new(),
             attachments_md: Vec::new(),
+            attachment_bytes: Vec::new(),
         }
     }
 
@@ -1029,16 +1164,7 @@ mod tests {
             "gateway_time": 1,
             "enc": {"v": 1, "alg": "x25519-xchacha20poly1305", "level": "restricted"}
         });
-        let bundle_path = std::env::temp_dir().join(format!(
-            "aimail-sealed-bundle-{}-{}.bin",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::write(&bundle_path, &message.bundles[0]).unwrap();
-        envelope.attachments = vec![bundle_path.clone()];
+        envelope.attachment_bytes = vec![Some(message.bundles[0].clone())];
         let secret = keystore.x25519_secret(&enc_key).unwrap();
         let direct = aimail_protocol::sealed::open_sealed_message(
             &aimail_protocol::sealed::OpenSealedRequest {
@@ -1059,10 +1185,10 @@ mod tests {
         assert!(opened.is_none(), "open failed: {opened:?}");
         assert_eq!(envelope.payload["body"], "hello");
         assert_eq!(
-            std::fs::read(&envelope.attachments[0]).unwrap(),
-            b"secret attachment"
+            envelope.attachment_bytes[0].as_deref(),
+            Some(&b"secret attachment"[..])
         );
-        assert_ne!(envelope.attachments[0], bundle_path);
+        assert!(envelope.attachments.is_empty());
         assert!(envelope.payload["did"].get("enc").is_none());
         assert!(envelope.payload["did"]["signature"]
             .as_str()
@@ -1320,7 +1446,7 @@ mod tests {
             .audit
             .iter()
             .any(|line| line.starts_with("did rejected copy")));
-        let rejected = home.join("systems/sys1/alice_test.local/did/rejected/m1@test.local.json");
+        let rejected = home.join("systems/sys1/alice_test.local/did/rejected/m1_test.local.json");
         assert!(rejected.is_file());
         std::fs::remove_dir_all(home).ok();
     }
@@ -1422,5 +1548,143 @@ mod tests {
             }
             other => panic!("expected verified G8 anchor, got {other:?}"),
         }
+    }
+
+    fn service_config_without_a_pin() -> ServiceConfig {
+        ServiceConfig::new("http://127.0.0.1:1")
+    }
+
+    #[test]
+    fn a_pull_verifier_without_a_pin_uses_the_compiled_attestation_root() {
+        let _lock = lock_attestation_env();
+        let _env = AttestationEnv::set(None);
+        let compiled = aimail_transport::attestation::default_attestation_trust_root();
+        let config = service_config_without_a_pin();
+        assert!(config.attestation_trust_root.is_none());
+
+        let verifier = HttpDidVerifier::from_service_config(&config);
+        assert_eq!(
+            verifier.attestation_trust_root.as_deref(),
+            Some(compiled.as_str())
+        );
+        assert!(
+            verifier.anchor_source_trust_roots.is_empty(),
+            "per-source anchors keep their own pins; only the primary root is defaulted"
+        );
+
+        let direct = HttpDidVerifier::new("http://127.0.0.1:1", 200, std::env::temp_dir(), "sys1");
+        assert_eq!(
+            direct.attestation_trust_root.as_deref(),
+            Some(compiled.as_str())
+        );
+
+        let mut empty = service_config_without_a_pin();
+        empty.attestation_trust_root = Some("   ".to_string());
+        let verifier = HttpDidVerifier::from_service_config(&empty);
+        assert_eq!(
+            verifier.attestation_trust_root.as_deref(),
+            Some(compiled.as_str())
+        );
+    }
+
+    #[test]
+    fn the_attestation_env_override_replaces_the_compiled_root() {
+        let _lock = lock_attestation_env();
+        let _env = AttestationEnv::set(Some("did:key:z6MkEnvRoot"));
+        let config = service_config_without_a_pin();
+        let verifier = HttpDidVerifier::from_service_config(&config);
+        assert_eq!(
+            verifier.attestation_trust_root.as_deref(),
+            Some("did:key:z6MkEnvRoot")
+        );
+
+        let direct = HttpDidVerifier::new("http://127.0.0.1:1", 200, std::env::temp_dir(), "sys1");
+        assert_eq!(
+            direct.attestation_trust_root.as_deref(),
+            Some("did:key:z6MkEnvRoot")
+        );
+    }
+
+    #[test]
+    fn an_explicit_config_pin_wins_over_the_attestation_env_override() {
+        let _lock = lock_attestation_env();
+        let _env = AttestationEnv::set(Some("did:key:z6MkEnvRoot"));
+        let mut config = service_config_without_a_pin();
+        config.attestation_trust_root = Some("did:key:z6MkConfigRoot".to_string());
+        let verifier = HttpDidVerifier::from_service_config(&config);
+        assert_eq!(
+            verifier.attestation_trust_root.as_deref(),
+            Some("did:key:z6MkConfigRoot")
+        );
+    }
+
+    #[test]
+    fn a_pull_verifier_without_a_pin_requests_attested_anchors() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let _lock = lock_attestation_env();
+        let _env = AttestationEnv::set(None);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                let read = stream.read(&mut buf).unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.push_str(&String::from_utf8_lossy(&buf[..read]));
+                if request.contains("\r\n\r\n") {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            request
+        });
+        let base_url = format!("http://{address}");
+        let config = ServiceConfig::new(base_url.clone());
+        let verifier = HttpDidVerifier::from_service_config(&config);
+        let answer = verifier.anchor(&base_url, true, "anchor:test");
+        let request = server.join().unwrap();
+        assert!(matches!(answer, AnchorAnswer::NotFound), "{answer:?}");
+        assert!(
+            request.contains("/api/v1/did/anchor/anchor%3Atest?nonce="),
+            "the compiled default must still ask for an attested anchor: {request}"
+        );
+    }
+
+    #[test]
+    fn lookup_paths_percent_encode_untrusted_components() {
+        assert_eq!(
+            anchor_lookup_path("anchor-1", "nonce-_AbC123"),
+            "/api/v1/did/anchor/anchor-1?nonce=nonce-_AbC123"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor:test", "nonce-_AbC123"),
+            "/api/v1/did/anchor/anchor%3Atest?nonce=nonce-_AbC123"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor/../keys/x?purpose=evil#frag\r\n", "n/once?x=1#y"),
+            "/api/v1/did/anchor/anchor%2F..%2Fkeys%2Fx%3Fpurpose%3Devil%23frag%0D%0A?nonce=n%2Fonce%3Fx%3D1%23y"
+        );
+        assert_eq!(
+            sender_key_lookup_path("bob@test.local"),
+            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+        );
+        assert_eq!(
+            sender_key_lookup_path("bob@test.local/../alice?x=1#frag"),
+            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?purpose=key-encryption"
+        );
+        assert_eq!(
+            sender_key_lookup_path("bob%40test.local"),
+            "/api/v1/did/keys/bob%2540test.local?purpose=key-encryption"
+        );
     }
 }

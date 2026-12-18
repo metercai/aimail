@@ -21,7 +21,7 @@
 set -uo pipefail
 
 PKGS=("$@")
-[ ${#PKGS[@]} -eq 0 ] && { echo "usage: $0 packages/mail-core [packages/mail] [packages/dsh-aimail] [packages/openclaw-aimail] [packages/pi-aimail]"; exit 1; }
+[ ${#PKGS[@]} -eq 0 ] && { echo "usage: $0 packages/agent-aimail-linux-x64 [packages/agent-aimail-linux-arm64] [packages/agent-aimail-darwin-arm64] [packages/agent-aimail-win32-x64] [packages/agent-aimail]   (platform packages must be published before the main package; publish.yml enforces this with separate jobs)"; exit 1; }
 
 # The release tooling sits at the repository root (scripts/ was folded into it on 2026-11-28):
 # `publish-npm.sh` and `check-version-consistency.sh` are the whole of it.

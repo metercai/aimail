@@ -36,7 +36,8 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use crate::blocking::{self, Chunk};
-use crate::http::{HttpConfig, StreamResponse};
+use crate::http::{HttpConfig, Reply, StreamResponse};
+use crate::limits::{MAX_ATTACHMENT_BYTES, MAX_SSE_FRAME_BYTES};
 use sha2::{Digest, Sha256};
 
 use crate::pull_machine::{Effect, Event, Mode, PullMachine};
@@ -99,6 +100,8 @@ pub struct ServiceConfig {
     /// Cross-gateway anchor sources that may be fetched from a `vc` issuer, as exact base URLs.
     pub anchor_sources: Vec<String>,
     /// Pinned chain-owner attestation signer per cross-gateway anchor source (base URL → did:key).
+    /// Per-source pins have no compiled fallback: another gateway can belong to a different
+    /// chain-owner.
     pub anchor_source_trust_roots: std::collections::BTreeMap<String, String>,
     /// `X-Api-Identity` value (the address).
     pub identity: String,
@@ -133,7 +136,9 @@ pub struct ServiceConfig {
     pub month: Option<String>,
     /// Inbound DID verdict policy (M3 default: enforce).
     pub verdict_policy: aimail_types::VerdictPolicy,
-    /// Pinned chain-owner attestation signer for G8 anchor reads.
+    /// Optional chain-owner attestation signer pin for G8 anchor reads. An explicit value wins;
+    /// absent/empty falls back to `AIMAIL_ATTESTATION_TRUST_ROOT`, then the compiled chain-owner
+    /// root.
     pub attestation_trust_root: Option<String>,
     /// Optional DID request signer; when set, requests use `AIMail-HttpSig-v1` instead of HMAC.
     pub request_signer: Option<SharedRequestSigner>,
@@ -207,12 +212,13 @@ impl AttachmentSource for HttpAttachments {
         config.identity = identity.to_string();
         config.request_signer = None;
         install_binding_request_signer(&mut config);
-        let (status, bytes) = blocking::request_bytes(
+        let (status, bytes) = blocking::request_bytes_with_limit(
             http,
             "GET",
             &path,
             None,
             &signed_headers(&config, "GET", &path, b""),
+            MAX_ATTACHMENT_BYTES,
         )?;
         if !(200..300).contains(&status) {
             return Err(format!("HTTP {status}"));
@@ -349,6 +355,24 @@ pub struct Envelope {
     pub attachments: Vec<std::path::PathBuf>,
     /// The markdown twins that go into the prompt (`{name, text}`), textual attachments only.
     pub attachments_md: Vec<Value>,
+    /// Attachment bytes in payload order.
+    ///
+    /// Filled before verification so the engine can hash/verify them without first writing
+    /// untrusted content to disk. After successful verification the commit step moves them into
+    /// the mailbox store (and clears this field).
+    pub attachment_bytes: Vec<Option<Vec<u8>>>,
+}
+
+/// One delivery prepared in memory, before verification and before any mailbox write.
+///
+/// The verifier runs against this provisional envelope. Only after a successful verdict (and a
+/// successful route) does [`PullService::commit`] save attachments and write meta/snapshot/index.
+struct PreparedDelivery {
+    envelope: Envelope,
+    plan: Option<aimail_preprocess::attachments::AttachmentPlan>,
+    target: Option<(std::path::PathBuf, String)>,
+    headers: Value,
+    identity: String,
 }
 
 /// A mail the loop consumes instead of delivering.
@@ -686,6 +710,16 @@ pub struct VerifyReport {
     pub drop: Option<VerifyDrop>,
     /// Audit lines for every verdict (`did verify …`, `anchor …`), accepted or rejected.
     pub audit: Vec<String>,
+    /// Stable verdict token (`accept` / `accept_warn` / `accept_flag` / `reject` / `absent` /
+    /// `off`), when a DID was present or the verifier made a policy decision. This is written to
+    /// the delivered payload so a host can tell verified mail from degraded mail.
+    pub verdict: Option<String>,
+    /// Stable reason token (`signature_invalid`, `chain_unavailable`, …), when there is one.
+    pub reason: Option<String>,
+    /// The authoritative signed body, set only when the signature verified (`accept`). The
+    /// service replaces `payload.body` with this value before enrichment/delivery so the host and
+    /// the local index never see unverified gateway-processed text as verified content.
+    pub signed_body: Option<String>,
 }
 
 /// Inbound trust verdict hook (the pure verdict lives in `aimail-engine`).
@@ -842,6 +876,13 @@ impl<L: Link> PullService<L> {
                 tick_now,
             ));
             while let Some(delivery) = self.queue.pop_front() {
+                if self.in_flight.is_some() {
+                    // One delivery at a time. Offering a second before the host has answered the
+                    // first would overwrite `in_flight`; return it to the queue before `seen` or
+                    // any preparation/fetch side effect happens.
+                    self.queue.push_front(delivery);
+                    return Step::Idle(1);
+                }
                 if !self.seen.insert(delivery.handle()) {
                     continue; // already offered in this run and not declined
                 }
@@ -849,8 +890,8 @@ impl<L: Link> PullService<L> {
                 // is answered here, with no round-trip. The session id for a *new* thread is the host's
                 // to create, so `fresh_session` hands back an empty one and `record_session` stores the
                 // real id once the host has it.
-                let mut envelope = match self.preprocess(&delivery) {
-                    Ok(envelope) => envelope,
+                let mut prepared = match self.prepare(&delivery) {
+                    Ok(prepared) => prepared,
                     Err(intercepted) => {
                         // Control mail: consumed (acked) but never handed to an agent. A ping is
                         // answered HERE, because there is no host in the loop for it any more — the
@@ -874,28 +915,18 @@ impl<L: Link> PullService<L> {
                     }
                 };
                 let mut fresh = || String::new();
-                if self.in_flight.is_some() {
-                    // One delivery at a time. Offering a second before the host has answered the first
-                    // overwrote `in_flight`, so the first verdict was lost: the delivery was never
-                    // acked and `seen` kept it out of every later round (a ghost). Idle(0) tells the
-                    // host "call me back after feeding".
-                    self.queue.push_front(delivery);
-                    // 1 ms, not 0: a host that keeps calling advance() without feeding must not spin
-                    // the CPU — the delivery is waiting for ITS verdict, not for more work.
-                    return Step::Idle(1);
-                }
                 if let Some(verifier) = &self.verifier {
-                    if let Some(reason) = verifier.open_sealed(&mut envelope) {
+                    if let Some(reason) = verifier.open_sealed(&mut prepared.envelope) {
                         self.landed.push(delivery.handle());
                         self.stats.dropped = self.stats.dropped.saturating_add(1);
                         self.lines.push(format!(
                             "sealed dropped {} reason={}",
-                            envelope.message_id, reason
+                            prepared.envelope.message_id, reason
                         ));
                         continue;
                     }
-                    let report = verifier.verify(&envelope);
-                    self.lines.extend(report.audit);
+                    let report = verifier.verify(&prepared.envelope);
+                    self.lines.extend(report.audit.clone());
                     if let Some(drop) = report.drop {
                         // N33: a rejected mail is still landed (acked); only the audit copy and
                         // the ledger retain it.
@@ -903,13 +934,19 @@ impl<L: Link> PullService<L> {
                         self.stats.dropped = self.stats.dropped.saturating_add(1);
                         self.lines.push(format!(
                             "did dropped {} reason={} detail={}",
-                            envelope.message_id, drop.reason, drop.detail
+                            prepared.envelope.message_id, drop.reason, drop.detail
                         ));
                         continue;
                     }
+                    Self::apply_verification(&mut prepared.envelope, &report);
                 }
-                match self.router.route(&delivery, &envelope, &mut fresh) {
+                // H-01: enrichment must see the verified body, not an unverified gateway
+                // rendition. H-02: nothing is written to the mailbox before this point.
+                self.enrich(&mut prepared);
+                match self.router.route(&delivery, &prepared.envelope, &mut fresh) {
                     Ok(route) => {
+                        self.commit(&mut prepared);
+                        let envelope = prepared.envelope;
                         self.in_flight = Some(delivery.handle());
                         self.in_flight_email = Some(envelope.delivery_email.clone());
                         // Remember where this mail went: `feed_json` records the session the host
@@ -1158,13 +1195,13 @@ impl<L: Link> PullService<L> {
         .to_string()
     }
 
-    /// Run the preprocessing chain (contract steps 1–13, minus the attachment bytes).
+    /// Parse a delivery and fetch its attachment bytes into memory without writing the mailbox.
     ///
-    /// Order matters and is the shipped one: intercepts first (a ping must never be enriched), then the
-    /// address/persona normalisation (everything downstream keys off the resolved address), then the
-    /// thread (the summary is part of the payload), then the template context and the role prompt (both
-    /// read the payload).
-    fn preprocess(&mut self, delivery: &RawDelivery) -> Result<Envelope, Intercepted> {
+    /// This is deliberately I/O-light: no attachment is saved, no meta/snapshot is written and no
+    /// search row is inserted. Verification and routing run on this provisional form; only an
+    /// accepted delivery reaches [`Self::commit`], the first function allowed to write mailbox
+    /// content.
+    fn prepare(&mut self, delivery: &RawDelivery) -> Result<PreparedDelivery, Intercepted> {
         let text = |value: &Value, key: &str| -> String {
             value
                 .get(key)
@@ -1235,25 +1272,15 @@ impl<L: Link> PullService<L> {
             bare.trim().to_string()
         };
         if let Some(object) = payload.as_object_mut() {
-            // The id is normalised *here*, once: a `References` header keeps its brackets, a file name
-            // cannot, and two SDKs used to disagree about which form the payload carried.
+            // The id is normalised *here*, once: a `References` header keeps its brackets, a file
+            // name cannot, and two SDKs used to disagree about which form the payload carried.
             object.insert("message_id".to_string(), json!(message_id.clone()));
             object.insert("my_aimail_addr".to_string(), json!(identity.clone()));
         }
 
-        // Step 10: the batch contact lookup, before the attachment downloads — the shipped order.
-        // A failure here is non-fatal by contract (a mail without profiles is still answerable), so
-        // the chain keeps going and simply injects nothing.
-        let addresses = aimail_preprocess::contacts::batch_addresses(&payload);
-        if !addresses.is_empty() {
-            if let Ok(Some(contacts)) = self.profiles.fetch(&addresses) {
-                aimail_preprocess::contacts::inject(&mut payload, &contacts);
-            }
-        }
-
-        // Attachments are the slow half (downloads) and the chain is the fast half; they run at the
-        // same time rather than one after the other. Everything below is ordered so a mail with N
-        // attachments costs one round-trip wall-clock, not N.
+        // Attachments are the slow half (downloads) and the chain is the fast half. At this stage
+        // only the bytes are fetched, into memory; they are hashed/verified before any of them can
+        // reach the mailbox store.
         let target = self.config.home.clone().map(|home| {
             let mail_dir = self.mail_dir(&home, &identity);
             let month = self.config.month.clone().unwrap_or_else(local_month);
@@ -1262,91 +1289,145 @@ impl<L: Link> PullService<L> {
         let plan = target.as_ref().map(|(mail_dir, month)| {
             aimail_preprocess::attachments::plan(mail_dir, month, &payload)
         });
-
-        let mut chain = ChainOut::default();
-        let fetched: Vec<Result<Vec<u8>, String>> = match plan.as_ref() {
-            Some(plan) if !plan.items.is_empty() => std::thread::scope(|scope| {
+        let fetched: Vec<Option<Vec<u8>>> = match plan.as_ref() {
+            Some(plan) if !plan.items.is_empty() => {
                 let source = &*self.attachments;
                 let fetch_identity = identity.clone();
                 let items = &plan.items;
                 let workers = items.len().min(4);
-                let handles: Vec<_> = (0..workers)
-                    .map(|worker| {
-                        let worker_identity = fetch_identity.clone();
-                        scope.spawn(move || {
-                            items
-                                .iter()
-                                .enumerate()
-                                .skip(worker)
-                                .step_by(workers)
-                                .map(|(index, item)| {
-                                    (index, source.fetch(&worker_identity, &item.id))
-                                })
-                                .collect::<Vec<_>>()
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = (0..workers)
+                        .map(|worker| {
+                            let worker_identity = fetch_identity.clone();
+                            scope.spawn(move || {
+                                items
+                                    .iter()
+                                    .enumerate()
+                                    .skip(worker)
+                                    .step_by(workers)
+                                    .map(|(index, item)| {
+                                        (
+                                            index,
+                                            source.fetch(&worker_identity, &item.id).ok().filter(
+                                                |bytes| bytes.len() <= MAX_ATTACHMENT_BYTES,
+                                            ),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
                         })
-                    })
-                    .collect();
-                // The rest of the chain runs on this thread while the workers download.
-                chain = self.chain(
-                    &mut payload,
-                    &headers,
-                    target.as_ref().map(|(dir, _)| dir.as_path()),
-                    &identity,
-                );
-                let mut out: Vec<Result<Vec<u8>, String>> = (0..items.len())
-                    .map(|_| Err("attachment was never fetched".to_string()))
-                    .collect();
-                for handle in handles {
-                    if let Ok(chunk) = handle.join() {
-                        for (index, result) in chunk {
-                            out[index] = result;
+                        .collect();
+                    let mut out: Vec<Option<Vec<u8>>> = vec![None; items.len()];
+                    for handle in handles {
+                        if let Ok(chunk) = handle.join() {
+                            for (index, result) in chunk {
+                                out[index] = result;
+                            }
                         }
                     }
-                }
-                out
-            }),
-            _ => {
-                chain = self.chain(
-                    &mut payload,
-                    &headers,
-                    target.as_ref().map(|(dir, _)| dir.as_path()),
-                    &identity,
-                );
-                Vec::new()
+                    out
+                })
             }
+            _ => Vec::new(),
         };
 
-        let ChainOut {
-            address,
-            recipients_text,
-            ctx,
-            hit_token,
-            thread_id,
-            thread_summary,
-            role_prompt,
-        } = chain;
+        Ok(PreparedDelivery {
+            envelope: Envelope {
+                delivery_id: delivery.handle(),
+                delivery_email: delivery.email.clone(),
+                payload,
+                message_id,
+                address: String::new(),
+                persona: String::new(),
+                sys_name: String::new(),
+                recipients_text: String::new(),
+                ctx: std::collections::BTreeMap::new(),
+                thread_id: String::new(),
+                thread_summary: None,
+                prompt: "",
+                role_prompt: String::new(),
+                attachment_dir: None,
+                attachments: Vec::new(),
+                attachments_md: Vec::new(),
+                attachment_bytes: fetched,
+            },
+            plan,
+            target,
+            headers,
+            identity,
+        })
+    }
 
-        let mut attachment_dir: Option<std::path::PathBuf> = None;
-        let mut attachments: Vec<std::path::PathBuf> = Vec::new();
-        let mut attachments_md: Vec<Value> = Vec::new();
-        if let (Some((mail_dir, month)), Some(plan)) = (target.as_ref(), plan.as_ref()) {
-            if !plan.is_empty() {
-                attachment_dir = Some(plan.directory.clone());
+    /// Enrich a verified delivery without writing mailbox content.
+    ///
+    /// This runs after the service has applied the verifier's body choice, so every derived field
+    /// (`mentioned`, prompt channel, role prompt) is computed from the authoritative signed body.
+    fn enrich(&self, prepared: &mut PreparedDelivery) {
+        let identity = prepared.identity.clone();
+        let headers = prepared.headers.clone();
+
+        // Step 10: the batch contact lookup, before the attachment commit — the shipped order.
+        // A failure here is non-fatal by contract (a mail without profiles is still answerable), so
+        // the chain keeps going and simply injects nothing.
+        let addresses = aimail_preprocess::contacts::batch_addresses(&prepared.envelope.payload);
+        if !addresses.is_empty() {
+            if let Ok(Some(contacts)) = self.profiles.fetch(&addresses) {
+                aimail_preprocess::contacts::inject(&mut prepared.envelope.payload, &contacts);
             }
-            // Saving and the markdown twin are serial on purpose: they are local, and they must keep the
-            // payload's order. Only the downloads were worth overlapping.
-            for (item, result) in plan.items.iter().zip(fetched) {
-                let Ok(bytes) = result else {
+        }
+
+        let mail_dir = prepared.target.as_ref().map(|(dir, _)| dir.clone());
+        let chain = self.chain(
+            &mut prepared.envelope.payload,
+            &headers,
+            mail_dir.as_deref(),
+            &identity,
+        );
+        prepared.envelope.address = chain.address.profile;
+        prepared.envelope.persona = chain.address.persona;
+        prepared.envelope.sys_name = chain.address.sys_name;
+        prepared.envelope.recipients_text = chain.recipients_text;
+        prepared.envelope.ctx = chain.ctx;
+        prepared.envelope.thread_id = chain.thread_id;
+        prepared.envelope.thread_summary = chain.thread_summary;
+        prepared.envelope.prompt = chain.hit_token;
+        prepared.envelope.role_prompt = chain.role_prompt;
+    }
+
+    /// Persist a verified, routable delivery: attachments, meta, snapshot and FTS row.
+    ///
+    /// This is the only point after verification that may write mail content. Rejected verifier
+    /// verdicts and skipped routes never reach this function.
+    fn commit(&mut self, prepared: &mut PreparedDelivery) {
+        let identity = prepared.identity.clone();
+        let message_id = prepared.envelope.message_id.clone();
+        if let (Some((mail_dir, month)), Some(plan)) =
+            (prepared.target.clone(), prepared.plan.clone())
+        {
+            if !plan.is_empty() {
+                prepared.envelope.attachment_dir = Some(plan.directory.clone());
+            }
+            let mut attachments: Vec<std::path::PathBuf> = Vec::new();
+            let mut attachments_md: Vec<Value> = Vec::new();
+            // Saving and markdown twins are serial on purpose: they are local, and they must keep
+            // the payload's order. Only the downloads were worth overlapping.
+            for (index, item) in plan.items.iter().enumerate() {
+                let Some(bytes) = prepared
+                    .envelope
+                    .attachment_bytes
+                    .get(index)
+                    .and_then(|bytes| bytes.as_deref())
+                else {
                     self.lines
                         .push(format!("attachment {} not fetched", item.filename));
                     continue;
                 };
                 let path = match aimail_store::attachments::save(
-                    mail_dir,
-                    month,
+                    &mail_dir,
+                    &month,
                     &message_id,
                     &item.filename,
-                    &bytes,
+                    bytes,
                 ) {
                     Ok(path) => path,
                     Err(error) => {
@@ -1355,14 +1436,14 @@ impl<L: Link> PullService<L> {
                         continue;
                     }
                 };
-                // Textual files are inlined from their bytes; a document goes through the kernel's
-                // converter (a placeholder today) — either way the host never converts anything.
+                // Textual files are inlined from their final (post-seal) bytes; a document goes
+                // through the kernel's converter — either way the host never converts anything.
                 let twin =
-                    aimail_preprocess::attachments::markdown_twin_text(&item.filename, &bytes)
+                    aimail_preprocess::attachments::markdown_twin_text(&item.filename, bytes)
                         .or_else(|| {
                             aimail_preprocess::attachments::converted_markdown(
                                 &item.filename,
-                                &bytes,
+                                bytes,
                             )
                         });
                 if let Some(twin) = twin {
@@ -1370,7 +1451,7 @@ impl<L: Link> PullService<L> {
                 }
                 attachments.push(path);
             }
-            if let Some(object) = payload.as_object_mut() {
+            if let Some(object) = prepared.envelope.payload.as_object_mut() {
                 if !attachments_md.is_empty() {
                     object.insert(
                         "attachments_md".to_string(),
@@ -1389,30 +1470,40 @@ impl<L: Link> PullService<L> {
                     );
                 }
             }
+            prepared.envelope.attachments = attachments;
+            prepared.envelope.attachments_md = attachments_md;
         }
 
         if let Some(home) = self.config.home.clone() {
-            self.record_inbound(&home, &identity, &payload, &message_id, &thread_id);
+            self.record_inbound(
+                &home,
+                &identity,
+                &prepared.envelope.payload,
+                &message_id,
+                &prepared.envelope.thread_id,
+            );
         }
+        prepared.envelope.attachment_bytes.clear();
+    }
 
-        Ok(Envelope {
-            delivery_id: delivery.handle(),
-            delivery_email: delivery.email.clone(),
-            payload,
-            message_id,
-            address: address.profile.clone(),
-            persona: address.persona,
-            sys_name: address.sys_name,
-            recipients_text,
-            ctx,
-            thread_id,
-            thread_summary,
-            prompt: hit_token,
-            role_prompt,
-            attachment_dir,
-            attachments,
-            attachments_md,
-        })
+    /// Put the verifier's decision and the authoritative signed body into the delivered payload.
+    ///
+    /// H-01: the body the host reads (and the body the FTS index stores) is the signed bytes, not
+    /// the gateway's possibly transformed rendition. M-02: the verdict/reason travel with the
+    /// payload so a host can tell `verified` from `degraded`/`facilitated` mail.
+    fn apply_verification(envelope: &mut Envelope, report: &VerifyReport) {
+        let Some(object) = envelope.payload.as_object_mut() else {
+            return;
+        };
+        if let Some(verdict) = &report.verdict {
+            object.insert("did_verdict".to_string(), Value::String(verdict.clone()));
+        }
+        if let Some(reason) = &report.reason {
+            object.insert("did_reason".to_string(), Value::String(reason.clone()));
+        }
+        if let Some(body) = &report.signed_body {
+            object.insert("body".to_string(), Value::String(body.clone()));
+        }
     }
 
     /// The CPU half of the chain: persona, recipients, thread, context, role prompt.
@@ -1719,8 +1810,23 @@ impl<L: Link> PullService<L> {
 
     /// The address's mail directory inside the aimail home.
     fn mail_dir(&self, home: &std::path::Path, identity: &str) -> std::path::PathBuf {
+        // Multi-address pull groups deliberately run without a pinned system id. Resolve it from
+        // the address binding instead of writing under `systems/<empty>/…`; the delivery address,
+        // not the group representative, owns the mail leaf.
+        let system_id = if self.config.system_id.trim().is_empty() {
+            aimail_store::binding::BindingFile::at(home)
+                .scan_with_system("")
+                .into_iter()
+                .find(|(_, _, doc)| doc.email() == identity.trim().to_ascii_lowercase())
+                .map(|(system, _, _)| system)
+                .unwrap_or_else(|| "_unassigned".to_string())
+        } else {
+            self.config.system_id.clone()
+        };
         home.join("systems")
-            .join(&self.config.system_id)
+            .join(aimail_store::binding::BindingFile::system_dir_name(
+                &system_id,
+            ))
             .join(aimail_store::binding::BindingFile::dir_name(identity))
             .join("mail")
     }
@@ -1730,7 +1836,14 @@ impl<L: Link> PullService<L> {
             Effect::Probe => {
                 let event = match self.link.probe() {
                     ProbeAnswer::Stream { content_type } => Event::ProbeAccepted { content_type },
-                    ProbeAnswer::Refused { reason } => Event::ProbeRejected { reason },
+                    ProbeAnswer::Refused { reason, status } => {
+                        if matches!(status, Some(401 | 403)) {
+                            self.lines.push(format!("probe auth refused: {reason}"));
+                            Event::ProbeAuthFailed { reason }
+                        } else {
+                            Event::ProbeRejected { reason }
+                        }
+                    }
                 };
                 let now = self.now_ms();
                 self.pending.extend(self.machine.on(event, now));
@@ -1739,7 +1852,14 @@ impl<L: Link> PullService<L> {
             Effect::OpenStream => {
                 let event = match self.link.open_stream() {
                     StreamAnswer::Opened => Event::StreamAccepted,
-                    StreamAnswer::Refused { reason } => Event::StreamDropped { reason },
+                    StreamAnswer::Refused { reason, status } => {
+                        if matches!(status, Some(401 | 403)) {
+                            self.lines.push(format!("stream auth refused: {reason}"));
+                            Event::StreamAuthFailed { reason }
+                        } else {
+                            Event::StreamDropped { reason }
+                        }
+                    }
                 };
                 let now = self.now_ms();
                 self.pending.extend(self.machine.on(event, now));
@@ -1868,6 +1988,9 @@ pub struct HttpLink {
     config: ServiceConfig,
     stream: Mutex<Option<StreamResponse>>,
     reader: Mutex<SseReader>,
+    /// Events already parsed from one TCP chunk but not yet consumed. `next_frame` returns one at
+    /// a time; dropping the rest of a chunk (ping followed by mail(s)) is not allowed.
+    events: Mutex<VecDeque<SseEvent>>,
 }
 
 impl HttpLink {
@@ -1878,6 +2001,7 @@ impl HttpLink {
             config,
             stream: Mutex::new(None),
             reader: Mutex::new(SseReader::new()),
+            events: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -2199,7 +2323,10 @@ fn client_signature_headers(
 }
 
 /// The v1 signature plus the identity and anchor headers — one place, so a leg cannot forget one.
-fn signed_headers(
+///
+/// `pub(crate)` since the broker link (H-07) is another leg: it must sign with the same rule
+/// without being able to drift from the HTTP link's headers.
+pub(crate) fn signed_headers(
     config: &ServiceConfig,
     method: &str,
     path: &str,
@@ -2299,6 +2426,103 @@ impl ServiceConfig {
     }
 }
 
+// ── the legs both links share ────────────────────────────────────────────────────────────────────
+//
+// The broker link (H-07) is a second transport for the same gateway: JS moves one request and one
+// response, and the kernel still decides every path, body and status meaning. These helpers are
+// that shared rule — the HTTP link and the broker link both call them, so a body or a 409/401
+// interpretation cannot differ between a host with sockets and a host with a broker.
+
+/// The long-poll request body.
+pub(crate) fn pending_body(config: &ServiceConfig, limit: u32) -> Vec<u8> {
+    let body = json!({"limit": limit, "timeout_ms": config.hold_ms});
+    serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec())
+}
+
+/// The ack request body.
+pub(crate) fn ack_body(ids: &[u64]) -> Vec<u8> {
+    let body = json!({"ids": ids});
+    serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec())
+}
+
+/// The pong/control mail request body.
+pub(crate) fn send_body(reply_to: &str, subject: &str, body: &str) -> Vec<u8> {
+    let payload = json!({
+        "to": reply_to,
+        "subject": subject,
+        "markdown": body,
+    });
+    serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec())
+}
+
+/// What one poll answer means, from the normalised reply.
+///
+/// One reading for both links: 409 waits out the slot, 401/403 is an auth failure, a 2xx yields
+/// deliveries, everything else is a retryable failure.
+pub(crate) fn interpret_poll_reply(config: &ServiceConfig, reply: &Reply) -> PollAnswer {
+    if reply.status != 200 {
+        if reply.is_slot_occupied() {
+            // 409: another client id holds this key's slot. The wait is the policy's, not the
+            // backoff's — C1.7 says wait out the lease.
+            let wait_ms =
+                crate::slot::takeover_wait_secs(crate::slot::Transport::Poll, None) * 1_000;
+            // The competition is evidence. Without this record, "accepted but nothing landed and
+            // no refusal observed" (S9) is indistinguishable from a lost mail.
+            write_system_log(
+                config,
+                serde_json::json!({
+                    "src": "kernel",
+                    "event": "slot-occupied",
+                    "transport": "poll",
+                    "wait_ms": wait_ms,
+                }),
+            );
+            return PollAnswer::Occupied { wait_ms };
+        }
+        return PollAnswer::Failed {
+            reason: reply
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("HTTP {}", reply.status)),
+            auth: reply.is_auth_fatal(),
+        };
+    }
+    let batches = reply
+        .fields
+        .get("batches")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let deliveries = deliveries_from_batches(&batches);
+    if deliveries.is_empty() {
+        PollAnswer::Empty
+    } else {
+        PollAnswer::Mail { deliveries }
+    }
+}
+
+/// What one ack answer means.
+pub(crate) fn interpret_ack_reply(reply: &Reply) -> Result<u64, String> {
+    if reply.status != 200 {
+        return Err(reply
+            .error
+            .clone()
+            .unwrap_or_else(|| format!("HTTP {}", reply.status)));
+    }
+    Ok(reply.acked())
+}
+
+/// What one send (pong) answer means.
+pub(crate) fn interpret_send_reply(reply: &Reply) -> Result<(), String> {
+    if !(200..300).contains(&reply.status) {
+        return Err(reply
+            .error
+            .clone()
+            .unwrap_or_else(|| format!("HTTP {}", reply.status)));
+    }
+    Ok(())
+}
+
 impl Link for HttpLink {
     fn probe(&self) -> ProbeAnswer {
         // The probe reads the *open*, never the body: a streamless gateway would hold the read forever.
@@ -2316,8 +2540,12 @@ impl Link for HttpLink {
             },
             Ok(stream) => ProbeAnswer::Refused {
                 reason: format!("HTTP {} {}", stream.status(), stream.content_type()),
+                status: Some(stream.status()),
             },
-            Err(reason) => ProbeAnswer::Refused { reason },
+            Err(reason) => ProbeAnswer::Refused {
+                reason,
+                status: None,
+            },
         }
     }
 
@@ -2336,6 +2564,7 @@ impl Link for HttpLink {
                 else {
                     return StreamAnswer::Refused {
                         reason: "stream state is poisoned".to_string(),
+                        status: None,
                     };
                 };
                 *reader = SseReader::new();
@@ -2344,13 +2573,37 @@ impl Link for HttpLink {
             }
             Ok(stream) => StreamAnswer::Refused {
                 reason: format!("HTTP {} {}", stream.status(), stream.content_type()),
+                status: Some(stream.status()),
             },
-            Err(reason) => StreamAnswer::Refused { reason },
+            Err(reason) => StreamAnswer::Refused {
+                reason,
+                status: None,
+            },
         }
     }
 
     fn next_frame(&self) -> Frame {
         loop {
+            let queued = {
+                let Ok(mut queue) = self.events.lock() else {
+                    return Frame::Closed {
+                        reason: "stream state is poisoned".to_string(),
+                    };
+                };
+                queue.pop_front()
+            };
+            if let Some(event) = queued {
+                match event {
+                    SseEvent::Ping => return Frame::Ping,
+                    SseEvent::Mail(batches) => {
+                        let deliveries = deliveries_from_batches(&batches);
+                        if !deliveries.is_empty() {
+                            return Frame::Mail { deliveries };
+                        }
+                        continue;
+                    }
+                }
+            }
             let chunk = {
                 let Ok(mut slot) = self.stream.lock() else {
                     return Frame::Closed {
@@ -2366,24 +2619,29 @@ impl Link for HttpLink {
             };
             match chunk {
                 Chunk::Data(bytes) => {
-                    let events = match self.reader.lock() {
-                        Ok(mut reader) => reader.feed(&bytes),
+                    let (events, overflowed) = match self.reader.lock() {
+                        Ok(mut reader) => {
+                            let events = reader.feed(&bytes);
+                            (events, reader.overflowed())
+                        }
                         Err(_) => {
                             return Frame::Closed {
                                 reason: "stream state is poisoned".to_string(),
                             }
                         }
                     };
-                    for event in events {
-                        match event {
-                            SseEvent::Ping => return Frame::Ping,
-                            SseEvent::Mail(batches) => {
-                                let deliveries = deliveries_from_batches(&batches);
-                                if !deliveries.is_empty() {
-                                    return Frame::Mail { deliveries };
-                                }
-                            }
+                    if overflowed {
+                        if let Ok(mut slot) = self.stream.lock() {
+                            *slot = None;
                         }
+                        return Frame::Closed {
+                            reason: format!(
+                                "SSE frame exceeded the {MAX_SSE_FRAME_BYTES} byte limit"
+                            ),
+                        };
+                    }
+                    if let Ok(mut queue) = self.events.lock() {
+                        queue.extend(events);
                     }
                 }
                 Chunk::Expired => {
@@ -2414,8 +2672,7 @@ impl Link for HttpLink {
     }
 
     fn poll(&self, limit: u32) -> PollAnswer {
-        let body = json!({"limit": limit, "timeout_ms": self.config.hold_ms});
-        let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        let bytes = pending_body(&self.config, limit);
         let reply = blocking::request(
             self.http(),
             "POST",
@@ -2423,54 +2680,11 @@ impl Link for HttpLink {
             Some(&bytes),
             &self.headers("POST", self.config.pending_path(), &bytes),
         );
-        if reply.status != 200 {
-            if reply.is_slot_occupied() {
-                // 409: another client id holds this key's slot. The wait is the policy's, not the
-                // backoff's — C1.7 says wait out the lease.
-                let wait_ms =
-                    crate::slot::takeover_wait_secs(crate::slot::Transport::Poll, None) * 1_000;
-                // The competition is evidence. Without this record, "accepted but nothing landed and
-                // no refusal observed" (S9) is indistinguishable from a lost mail.
-                write_system_log(
-                    &self.config,
-                    serde_json::json!({
-                        "src": "kernel",
-                        "event": "slot-occupied",
-                        "transport": "poll",
-                        "wait_ms": wait_ms,
-                    }),
-                );
-                return PollAnswer::Occupied { wait_ms };
-            }
-            return PollAnswer::Failed {
-                reason: reply
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| format!("HTTP {}", reply.status)),
-                auth: reply.is_auth_fatal(),
-            };
-        }
-        let batches = reply
-            .fields
-            .get("batches")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let deliveries = deliveries_from_batches(&batches);
-        if deliveries.is_empty() {
-            PollAnswer::Empty
-        } else {
-            PollAnswer::Mail { deliveries }
-        }
+        interpret_poll_reply(&self.config, &reply)
     }
 
     fn send(&self, reply_to: &str, subject: &str, body: &str) -> Result<(), String> {
-        let payload = json!({
-            "to": reply_to,
-            "subject": subject,
-            "markdown": body,
-        });
-        let bytes = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
+        let bytes = send_body(reply_to, subject, body);
         let reply = blocking::request(
             self.http(),
             "POST",
@@ -2478,18 +2692,11 @@ impl Link for HttpLink {
             Some(&bytes),
             &self.headers("POST", SEND_PATH, &bytes),
         );
-        if !(200..300).contains(&reply.status) {
-            return Err(reply
-                .error
-                .clone()
-                .unwrap_or_else(|| format!("HTTP {}", reply.status)));
-        }
-        Ok(())
+        interpret_send_reply(&reply)
     }
 
     fn ack(&self, ids: &[u64]) -> Result<u64, String> {
-        let body = json!({"ids": ids});
-        let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+        let bytes = ack_body(ids);
         let reply = blocking::request(
             self.http(),
             "POST",
@@ -2497,13 +2704,7 @@ impl Link for HttpLink {
             Some(&bytes),
             &self.headers("POST", self.config.ack_path(), &bytes),
         );
-        if reply.status != 200 {
-            return Err(reply
-                .error
-                .clone()
-                .unwrap_or_else(|| format!("HTTP {}", reply.status)));
-        }
-        Ok(reply.acked())
+        interpret_ack_reply(&reply)
     }
 }
 
@@ -2684,7 +2885,7 @@ impl PullService<HttpLink> {
 /// This is the host seam: the Python/Node SDKs already pass `home` and the address `identity` in
 /// their config document, so M3.5 request signatures do not need a separate host call. A host that
 /// wants HMAC can omit `home`/`identity`; a binding without `did_api` keeps the legacy path.
-fn install_binding_request_signer(config: &mut ServiceConfig) {
+pub(crate) fn install_binding_request_signer(config: &mut ServiceConfig) {
     if config.request_signer.is_some() {
         return;
     }
@@ -2769,6 +2970,14 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
             .collect();
     }
     config.anchor = text_of("anchor");
+    if let Some(root) = value
+        .get("attestation_trust_root")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+    {
+        config.attestation_trust_root = Some(root.to_string());
+    }
     // The AgentSystemId a V2 binding carries: it selects the aggregate pull surface and rides on
     // every leg. Absent means a pre-V2 binding, which keeps the admin endpoints.
     config.agent_system_id = text_of("agent_system_id");
@@ -2882,6 +3091,7 @@ impl ScriptedLink {
                 },
                 _ => ProbeAnswer::Refused {
                     reason: "scripted".to_string(),
+                    status: None,
                 },
             });
         }
@@ -2896,6 +3106,7 @@ impl ScriptedLink {
                 "opened" => StreamAnswer::Opened,
                 _ => StreamAnswer::Refused {
                     reason: "scripted".to_string(),
+                    status: None,
                 },
             });
         }
@@ -2981,6 +3192,7 @@ impl Link for ScriptedLink {
             .and_then(|mut queue| queue.pop_back())
             .unwrap_or(ProbeAnswer::Refused {
                 reason: "script exhausted".to_string(),
+                status: None,
             })
     }
     fn open_stream(&self) -> StreamAnswer {
@@ -2990,6 +3202,7 @@ impl Link for ScriptedLink {
             .and_then(|mut queue| queue.pop_back())
             .unwrap_or(StreamAnswer::Refused {
                 reason: "script exhausted".to_string(),
+                status: None,
             })
     }
     fn next_frame(&self) -> Frame {
@@ -3213,6 +3426,7 @@ mod scenarios {
                 .pop()
                 .unwrap_or(ProbeAnswer::Refused {
                     reason: "scripted: refused".into(),
+                    status: None,
                 })
         }
         fn open_stream(&self) -> StreamAnswer {
@@ -3221,6 +3435,7 @@ mod scenarios {
                 .pop()
                 .unwrap_or(StreamAnswer::Refused {
                     reason: "scripted: refused".into(),
+                    status: None,
                 })
         }
         fn next_frame(&self) -> Frame {
@@ -3326,6 +3541,50 @@ mod scenarios {
                 .cloned()
                 .ok_or_else(|| format!("no such attachment {id}"))
         }
+    }
+
+    struct StaticVerifier {
+        drop: Option<VerifyDrop>,
+        signed_body: Option<&'static str>,
+        verdict: &'static str,
+        reason: &'static str,
+    }
+
+    impl DeliveryVerifier for StaticVerifier {
+        fn verify(&self, _envelope: &Envelope) -> VerifyReport {
+            VerifyReport {
+                drop: self.drop.clone(),
+                audit: Vec::new(),
+                verdict: Some(self.verdict.to_string()),
+                reason: Some(self.reason.to_string()),
+                signed_body: self.signed_body.map(str::to_string),
+            }
+        }
+    }
+
+    fn verifier_service(
+        tag: &str,
+        verifier: StaticVerifier,
+        mail: RawDelivery,
+        attachments: Option<ScriptedAttachments>,
+    ) -> (PullService<Script>, std::path::PathBuf) {
+        let home = temp_home(tag);
+        write_binding(&home, "a@test.local", serde_json::json!({}));
+        let script = Script::new();
+        script.polls.borrow_mut().push(PollAnswer::Mail {
+            deliveries: vec![mail],
+        });
+        let mut config = poll_config();
+        config.identity = "a@test.local".into();
+        config.system_id = "sys-1".into();
+        config.month = Some("202612".into());
+        config.home = Some(home.clone());
+        let mut service = PullService::new(config, script);
+        if let Some(attachments) = attachments {
+            service = service.with_attachments(Box::new(attachments));
+        }
+        service.set_verifier(std::sync::Arc::new(verifier));
+        (service, home)
     }
 
     /// Write the record the sender side leaves behind for a mail it sent.
@@ -3845,6 +4104,121 @@ mod scenarios {
         }
     }
 
+    #[test]
+    fn a_verifier_drop_never_persists_attachments_or_mail_index() {
+        let mut raw = mail(71);
+        raw.body = serde_json::json!({
+            "message_id": "<m-71@test.local>",
+            "subject": "reject me",
+            "to": "a@test.local",
+            "body": "should never be indexed",
+            "attachments": [{"attachment_id": "a1", "filename": "secret.txt"}]
+        });
+        let mut source = ScriptedAttachments {
+            bytes: std::collections::BTreeMap::new(),
+        };
+        source
+            .bytes
+            .insert("a1".to_string(), b"not persisted".to_vec());
+        let (mut service, home) = verifier_service(
+            "verifier-drop",
+            StaticVerifier {
+                drop: Some(VerifyDrop {
+                    reason: "signature_invalid".to_string(),
+                    detail: "reject".to_string(),
+                    audit: Vec::new(),
+                }),
+                signed_body: None,
+                verdict: "reject",
+                reason: "signature_invalid",
+            },
+            raw,
+            Some(source),
+        );
+        let mut delivered = false;
+        for _ in 0..8 {
+            match service.advance() {
+                Step::Deliver { .. } => delivered = true,
+                Step::Idle(_) => break,
+                Step::Stop { .. } => break,
+            }
+        }
+        assert!(!delivered, "a dropped delivery must never reach the host");
+        assert_eq!(service.stats().dropped, 1);
+        let address = home
+            .join("systems")
+            .join("sys-1")
+            .join(aimail_store::binding::BindingFile::dir_name("a@test.local"));
+        assert!(
+            !address.join("mail").exists(),
+            "no attachment/meta/snapshot tree for a rejected mail"
+        );
+        assert!(
+            !address.join("mail").join("202612").exists(),
+            "no month bucket for a rejected mail"
+        );
+    }
+
+    #[test]
+    fn a_verified_delivery_uses_the_signed_body_for_payload_and_index() {
+        let mut raw = mail(72);
+        raw.body = serde_json::json!({
+            "message_id": "<m-72@test.local>",
+            "subject": "signed content",
+            "to": "a@test.local",
+            "body": "UNSIGNED gateway rendition"
+        });
+        let (mut service, home) = verifier_service(
+            "signed-body",
+            StaticVerifier {
+                drop: None,
+                signed_body: Some("SIGNED BODY\n"),
+                verdict: "accept",
+                reason: "accept",
+            },
+            raw,
+            None,
+        );
+        let envelope = match service.advance() {
+            Step::Deliver { delivery } => {
+                let (envelope, _route) = *delivery;
+                envelope
+            }
+            other => panic!("expected a delivery, got {other:?}"),
+        };
+        assert_eq!(envelope.payload["body"], "SIGNED BODY\n");
+        assert_eq!(envelope.payload["did_verdict"], "accept");
+        assert_eq!(envelope.payload["did_reason"], "accept");
+
+        let snapshot = home.join("systems/sys-1/a_test.local/mail/202612/in-m-72@test.local.json");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(snapshot).expect("snapshot"))
+                .expect("snapshot json");
+        assert_eq!(saved["body"], "SIGNED BODY\n");
+        assert_eq!(saved["did_verdict"], "accept");
+    }
+
+    #[test]
+    fn ping_and_mail_in_one_chunk_both_survive_the_read() {
+        let link = HttpLink::new(ServiceConfig::new("http://127.0.0.1:9"));
+        {
+            let mut events = link.events.lock().expect("events lock");
+            events.push_back(SseEvent::Ping);
+            events.push_back(SseEvent::Mail(vec![serde_json::json!({
+                "deliveries": [{"id": 42, "email": "a@test.local"}],
+                "body": {"message_id": "<m-42@test.local>"}
+            })]));
+        }
+        assert_eq!(link.next_frame(), Frame::Ping);
+        match link.next_frame() {
+            Frame::Mail { deliveries } => {
+                assert_eq!(deliveries.len(), 1);
+                assert_eq!(deliveries[0].id, 42);
+            }
+            other => panic!("the mail after the ping must not be dropped: {other:?}"),
+        }
+    }
+
     /// A source that remembers which threads served it.
     struct ThreadedAttachments {
         threads: std::sync::Mutex<Vec<std::thread::ThreadId>>,
@@ -4300,6 +4674,7 @@ mod scenarios {
         let script = Script::new();
         script.probes.borrow_mut().push(ProbeAnswer::Refused {
             reason: "404".into(),
+            status: None,
         });
         script.polls.borrow_mut().push(PollAnswer::Mail {
             deliveries: vec![mail(11)],
@@ -4673,7 +5048,8 @@ mod scenarios {
                 "anchor_sources": ["https://peer.example/"],
                 "anchor_source_trust_roots": {
                     "https://peer.example/": "did:key:z6MkPeer"
-                }
+                },
+                "attestation_trust_root": "did:key:z6MkOwner"
             })
             .to_string(),
         )
@@ -4685,6 +5061,24 @@ mod scenarios {
                 .map(String::as_str),
             Some("did:key:z6MkPeer")
         );
+        assert_eq!(
+            config.attestation_trust_root.as_deref(),
+            Some("did:key:z6MkOwner")
+        );
+    }
+
+    #[test]
+    fn a_service_without_an_explicit_attestation_pin_no_longer_warns_at_startup() {
+        let mut config = poll_config();
+        config.home = Some(temp_home("unpinned-warning"));
+        let mut service = PullService::new(config, Script::new());
+        assert!(
+            !service
+                .drain_ledger()
+                .iter()
+                .any(|line| line.contains("attestation trust root")),
+            "the compiled chain-owner root is the default, so an absent ServiceConfig pin is not a warning"
+        );
     }
 
     #[test]
@@ -4694,5 +5088,33 @@ mod scenarios {
         )
         .expect("config");
         assert_eq!(config.mode, Mode::Stream);
+    }
+
+    #[test]
+    fn http_attachment_over_the_default_cap_is_refused_before_body_read() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            use std::io::{Read as _, Write as _};
+
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buffer = [0u8; 8192];
+            let _ = stream.read(&mut buffer);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                MAX_ATTACHMENT_BYTES + 1
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.flush();
+        });
+        let attachments = HttpAttachments::new(ServiceConfig::new(format!("http://{address}")));
+        let error = attachments
+            .fetch("alice@test.local", "a1")
+            .expect_err("an attachment above 20 MiB must be refused");
+        assert!(
+            error.contains(&MAX_ATTACHMENT_BYTES.to_string()),
+            "the 20 MiB attachment limit must be the refusal: {error}"
+        );
+        server.join().expect("join");
     }
 }

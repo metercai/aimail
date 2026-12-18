@@ -30,7 +30,10 @@ pub fn normalize_client_id(input: &str) -> Option<String> {
         .trim()
         .strip_prefix("did:key:")
         .unwrap_or(input.trim());
-    if bare.starts_with("z6Mk") {
+    if bare.starts_with("z6Mk")
+        && bare.len() <= 128
+        && bare.chars().all(|ch| ch.is_ascii_alphanumeric())
+    {
         Some(bare.to_string())
     } else {
         None
@@ -46,7 +49,8 @@ pub fn is_client_id(input: &str) -> bool {
 /// `AIMAIL_HOME/clients/<AimailClientId>/`.
 #[must_use]
 pub fn client_dir(home: &Path, client_id: &str) -> PathBuf {
-    clients_root(home).join(client_id.strip_prefix("did:key:").unwrap_or(client_id))
+    let id = normalize_client_id(client_id).unwrap_or_else(|| "invalid".to_string());
+    clients_root(home).join(id)
 }
 
 /// `AIMAIL_HOME/clients/<AimailClientId>/did/keys/`.

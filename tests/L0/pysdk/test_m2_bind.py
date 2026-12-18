@@ -74,3 +74,87 @@ def test_bind_carries_did_proof_and_writes_the_address_leaf(monkeypatch, tmp_pat
     assert binding["did_mail_primary"] is True
     assert (bindings[0].parent / "did" / "keys" / "primary.json").is_file()
     assert not list((home / "pending").glob("*")), "the scratch directory must be removed"
+
+
+def test_bind_refuses_an_unsafe_system_id_from_the_gateway(monkeypatch, tmp_path):
+    """H-05: a gateway-supplied system id is a path component; traversal must not be written."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("AIMAIL_HOME", str(home))
+
+    class _UnsafeHandler(_Handler):
+        def do_POST(self):  # noqa: N802 — http.server API
+            length = int(self.headers.get("content-length") or 0)
+            type(self).body = json.loads(self.rfile.read(length) or b"{}")
+            payload = {
+                "success": True,
+                "system_id": "../../escape",
+                "email_address": self.body["email_address"],
+                "did_anchor_id": "a" * 64,
+                "did_state": "bound",
+                "issuer_did": "did:web:gw.test",
+            }
+            data = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _UnsafeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
+        result = client.activate_address_code_persist("code-2", "alice@test.local")
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+    assert result.get("success") is False, result
+    assert "system_id" in str(result.get("error", "")), result
+    assert not (tmp_path / "escape").exists()
+    assert not (home / "systems").exists()
+
+
+def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(monkeypatch, tmp_path):
+    """H-03: the trust anchor must be pre-provisioned by the operator, not chosen by the gateway."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("AIMAIL_HOME", str(home))
+
+    class _PinInjectingHandler(_Handler):
+        def do_POST(self):  # noqa: N802 — http.server API
+            length = int(self.headers.get("content-length") or 0)
+            type(self).body = json.loads(self.rfile.read(length) or b"{}")
+            payload = {
+                "success": True,
+                "system_id": "sys1",
+                "email_address": self.body["email_address"],
+                "did_anchor_id": "a" * 64,
+                "did_state": "bound",
+                "issuer_did": "did:web:gw.test",
+                "attestation_trust_root": "did:key:z6MkGatewayChosenRoot",
+            }
+            data = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _PinInjectingHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
+        result = client.activate_address_code_persist("code-3", "alice@test.local")
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+    assert result.get("success") is True, result
+    bindings = list(home.glob(f"systems/sys1/*/{BINDING_FILE}"))
+    assert len(bindings) == 1, bindings
+    binding = json.loads(bindings[0].read_text(encoding="utf-8"))
+    assert "attestation_trust_root" not in binding

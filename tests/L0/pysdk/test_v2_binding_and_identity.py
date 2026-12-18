@@ -84,6 +84,7 @@ def _cfg(**over):
     """
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a", "did_mail": "did:key:test",
+           "did_api": "did:key:test-api",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
@@ -118,6 +119,7 @@ def test_is_armable_filters_paused_keyless_and_foreign(tmp_path, monkeypatch):
     assert binding_mod.is_armable(_cfg(agent_system_id=asid), asid) is True
     assert binding_mod.is_armable(_cfg(agent_system_id=asid, paused=True), asid) is False
     assert binding_mod.is_armable(_cfg(agent_system_id=asid, did_mail=""), asid) is False
+    assert binding_mod.is_armable(_cfg(agent_system_id=asid, did_api=""), asid) is False
     assert binding_mod.is_armable(_cfg(agent_system_id="asid_other"), asid) is False
     assert binding_mod.is_armable(_cfg(system_id="shared_addr_x"), asid) is False
 
@@ -158,6 +160,24 @@ def test_iter_active_reads_disk_and_dedupes(tmp_path, monkeypatch):
     assert binding_mod.count_active(asid) == 2
 
 
+def test_iter_active_include_paused_still_filters_unproven_and_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
+    asid = "asid_self"
+    for prefix, email, extra in (
+        ("active", "active@test.local", {}),
+        ("paused", "paused@test.local", {"paused": True}),
+        ("unproven", "unproven@test.local", {"binding_source": ""}),
+        ("refused", "refused@test.local", {}),
+    ):
+        base.save_agent_config(prefix, _cfg(email=email, agent_system_id=asid, **extra), "system-1")
+    binding_mod.refuse_after_gateway_rejection("refused@test.local")
+    try:
+        got = [c["email"] for c in binding_mod.iter_active(asid, include_paused=True)]
+    finally:
+        binding_mod.reset_gateway_rejections()
+    assert got == ["active@test.local", "paused@test.local"]
+
+
 # ── fresh delivery lookup (P0-6/P0-7) ───────────────────────────────────────────
 
 def test_fresh_target_skip_reasons(tmp_path, monkeypatch):
@@ -178,6 +198,18 @@ def test_fresh_target_skip_reasons(tmp_path, monkeypatch):
     # same address, another Gateway ⇒ this delivery is not addressed here (contract §9.2 I2: keys carry the anchor + gateway)
     _, skip = binding_mod.fresh_target("a@test.local", "http://other-gw")
     assert skip == binding_mod.SKIP_UNKNOWN
+
+
+def test_fresh_target_skips_an_unproven_v2_binding(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
+    base.save_agent_config(
+        "u",
+        _cfg(email="unproven@test.local", agent_system_id="asid_1", binding_source=""),
+        "system-1",
+    )
+    cfg, skip = binding_mod.fresh_target("unproven@test.local", "http://gw")
+    assert cfg is None
+    assert skip == binding_mod.SKIP_UNPROVEN
 
 
 def test_skip_and_accepted_result_shapes():

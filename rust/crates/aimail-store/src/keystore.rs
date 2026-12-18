@@ -494,7 +494,7 @@ fn safe_component(email: &str) -> String {
             out.push('_');
         }
     }
-    if out.is_empty() {
+    if out.is_empty() || out == "." || out == ".." {
         "unknown".to_string()
     } else {
         out

@@ -123,6 +123,10 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
                 # the reply path is not inside a profile scope (measured 2026-11-30: routed profile's
                 # reply died with "aimail not configured for this profile" while inbound worked).
                 cfg = _identity.config_for_address(self._chat_address_of(str(chat_id or "")))
+                if not cfg:
+                    # No binding for this session's mailbox: fail closed rather than falling back
+                    # to the launch profile's (possibly another address's) config.
+                    raise RuntimeError("no binding for this session's mailbox")
                 with _base.config_scope(cfg):
                     result = _tools.send_mail(to=str(_kwargs.get("to") or ""),
                                               subject=str(_kwargs.get("subject") or ""),

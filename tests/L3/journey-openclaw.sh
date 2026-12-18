@@ -97,7 +97,7 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
   # Use the same portable timeout as the pi journey (Windows Git Bash may not have GNU
   # timeout; running without one left the host process alive until the 150-minute job timeout).
   ( cd "$HOME/ws" && run_timeout 1800 \
-    env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+    env AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
       -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
       -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
     openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
@@ -630,7 +630,7 @@ fi
 if command -v openclaw >/dev/null 2>&1; then
   _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
   [ -n "$_before" ] || _before=0
-  env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+  env AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
     -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
     -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
     nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &

@@ -26,10 +26,13 @@ import {
   AIMAIL_HOME,
   cleanAddr,
   gatewayConfigPath,
+  systemDir,
 } from './config.js'
+import { assertPathWithin, isValidClientId, isValidEmail, isValidSystemId } from './identifiers.js'
 import { BINDING_FILE, POINTER_FILE } from './contract.js'
 import { getAddressModel } from './host-capabilities.js'
 import { parseStep, type KernelDelivery } from '../com/native.js'
+import { attestationTrustRootForClient } from './attestation.js'
 import type { GatewayResponse } from './types.js'
 
 /**
@@ -151,6 +154,21 @@ function activateFailureEnvelope(
   }
 }
 
+function invalidActivationResponse(
+  field: string,
+  value: unknown,
+  status = 0,
+): ActivateAddressCodeResult {
+  return {
+    success: false,
+    status,
+    error: `gateway activation response carried an invalid ${field}: ${JSON.stringify(value)}`,
+    error_code: 'GATEWAY_ERROR',
+    hint: 'nothing was persisted — the response identifier failed path/format validation',
+    retryable: false,
+  }
+}
+
 
 /**
  * Activate an address code. A V2 activation passes `agentSystemId` (sent as
@@ -166,11 +184,15 @@ export async function activateAddressCode(
   emailAddress: string,
   opts: { agentSystemId?: string; anchorId?: string } = {},
 ): Promise<ActivateAddressCodeResult> {
+  const requestedEmail = emailAddress.trim().toLowerCase()
+  if (!isValidEmail(requestedEmail)) {
+    return invalidActivationResponse('email_address', requestedEmail)
+  }
   const systemId = opts.agentSystemId?.trim()
   const anchor = String(opts.anchorId ?? '').trim()
   const res = await client.request('POST', '/api/v1/activate-address-code', {
     code,
-    email_address: emailAddress.trim().toLowerCase(),
+    email_address: requestedEmail,
     // Registered with the gateway so every later pull can be checked against it (contract §7.1):
     // sha256(email + anchor). The gateway never sees the anchor itself.
     ...(anchor ? { anchor_id: anchor } : {}),
@@ -178,6 +200,12 @@ export async function activateAddressCode(
   const status = Number(res.status ?? 0)
   if (status < 200 || status >= 300) {
     return activateFailureEnvelope(res)
+  }
+  if (res.system_id !== undefined && !isValidSystemId(res.system_id)) {
+    return invalidActivationResponse('system_id', res.system_id, status)
+  }
+  if (res.email_address !== undefined && !isValidEmail(res.email_address)) {
+    return invalidActivationResponse('email_address', res.email_address, status)
   }
   return {
     success: true,
@@ -243,6 +271,9 @@ export async function activateAddressCodePersist(
   emailAddress: string,
   opts: ActivateAddressCodePersistOptions,
 ): Promise<ActivateAddressCodePersistResult> {
+  if (!isValidEmail(emailAddress.trim().toLowerCase())) {
+    return invalidActivationResponse('email_address', emailAddress)
+  }
   // Derive the binding's gateway_url BEFORE the activation request: when the
   // caller omits opts.gatewayUrl, fall back to the client's configured base
   // URL (Python parity — self.gateway_url). Failing early means an empty
@@ -285,17 +316,30 @@ export async function activateAddressCodePersist(
       error: 'the kernel bind returned no system_id/email_address; nothing was persisted',
     }
   }
+  if (!isValidSystemId(sid)) return invalidActivationResponse('system_id', sid)
+  if (!isValidEmail(email)) return invalidActivationResponse('email_address', email)
   const domain = String(bound.domain ?? (email.includes('@') ? email.split('@').pop()! : ''))
+  const bindingPath = String(bound.binding_path ?? '')
+  if (bindingPath) {
+    try {
+      assertPathWithin(systemDir(sid), bindingPath, 'binding path from activation response')
+    } catch {
+      return invalidActivationResponse('binding_path', bindingPath)
+    }
+  }
   let cfg: AgentConfig
   try {
     cfg = JSON.parse(
-      await fs.readFile(String(bound.binding_path), 'utf8'),
+      await fs.readFile(bindingPath, 'utf8'),
     ) as AgentConfig
   } catch {
     return {
       success: false,
       error: 'the binding written by the kernel could not be read back',
     }
+  }
+  if (cfg.agent_system_id !== undefined && cfg.agent_system_id !== '' && !isValidClientId(cfg.agent_system_id)) {
+    return invalidActivationResponse('agent_system_id', cfg.agent_system_id)
   }
   // hot-add: the runtime that is already running must start polling this
   // mailbox now, not after the next host restart.
@@ -608,11 +652,16 @@ export function serviceConfigForClient(
   client: RequestClient,
   opts: Pick<StartPollingOptions, 'limit' | 'intervalMs' | 'mode'> = {},
 ): string {
+  // H-03: pin the chain-owner attestation signer. The binding/system gateway config wins over
+  // AIMAIL_ATTESTATION_TRUST_ROOT; with none of them the field is omitted and the kernel uses
+  // its compiled chain-owner default rather than trusting the gateway's keys.
+  const attestationTrustRoot = attestationTrustRootForClient(client)
   return JSON.stringify({
     base_url: client.baseUrl,
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     agent_system_id: client.extraHeaders?.['X-Aimail-Client-Id'] ?? '',
+    ...(attestationTrustRoot ? { attestation_trust_root: attestationTrustRoot } : {}),
     // The kernel resolves the binding, ledger and thread edge under `home`; the per-profile dir has no
     // `systems/`, which made every delivery skip (measured 2026-12-04: zero inbound, zero ack).
     home: AIMAIL_HOME(),

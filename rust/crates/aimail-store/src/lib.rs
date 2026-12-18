@@ -31,6 +31,7 @@ pub mod board;
 pub mod ledger;
 pub mod meta;
 pub mod pointer;
+pub mod resources;
 pub mod search;
 pub mod snapshot;
 pub mod thread_ledger;

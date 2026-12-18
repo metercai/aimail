@@ -20,6 +20,7 @@ pub mod httpsig;
 pub mod mail;
 pub mod recipient_keys;
 pub mod sealed;
+pub mod url;
 
 use sha2::{Digest, Sha256};
 

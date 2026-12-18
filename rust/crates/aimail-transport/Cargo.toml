@@ -17,12 +17,10 @@ aimail-host.workspace = true
 aimail-preprocess.workspace = true
 aimail-protocol.workspace = true
 aimail-store.workspace = true
+did-sdk.workspace = true
 sha2.workspace = true
 aimail-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
-
-[dev-dependencies]
-did-sdk.workspace = true

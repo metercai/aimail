@@ -36,12 +36,17 @@ def _isolate_agent_context(monkeypatch):
     """set_agent_context mutates module globals + setdefaults into os.environ — isolate all of it."""
     saved_cfg = base._ACTIVE_AGENT_CONFIG
     saved_loader = base._CONFIG_LOADER
+    saved_resolver = base._CONFIG_RESOLVER
     saved_env = {k: v for k, v in os.environ.items() if k.startswith("AIMAIL_")}
     for k in saved_env:
         monkeypatch.delenv(k, raising=False)
+    base._ACTIVE_AGENT_CONFIG = None
+    base._CONFIG_LOADER = None
+    base._CONFIG_RESOLVER = None
     yield
     base._ACTIVE_AGENT_CONFIG = saved_cfg
     base._CONFIG_LOADER = saved_loader
+    base._CONFIG_RESOLVER = saved_resolver
     for k in [k for k in os.environ if k.startswith("AIMAIL_")]:
         os.environ.pop(k, None)
     os.environ.update(saved_env)
@@ -96,17 +101,18 @@ def test_pinned_system_wins_over_directory_order(tmp_path, monkeypatch):
     assert base._ACTIVE_AGENT_CONFIG["email"] == "agent@sys-b.test"
 
 
-def test_pinned_system_miss_falls_back_loudly(tmp_path, monkeypatch, capsys):
-    """Pinned system has no binding ⇒ fall back to full scan (old behavior) and stderr must have a warning (no silent failure)."""
+def test_pinned_system_miss_fails_closed(tmp_path, monkeypatch):
+    """Pinned system has no binding ⇒ fail closed. Scanning every system could resolve another
+    local agent's address, which is exactly the caller-independent identity switch H-08 forbids."""
     home = _mk_home(tmp_path / "aimail-home", "sys-a")
     monkeypatch.setenv("AIMAIL_HOME", str(home))
     monkeypatch.setenv("AIMAIL_AGENT_ID", AGENT)
     monkeypatch.setenv("AIMAIL_SYSTEM_ID", "sys-gone")
 
-    assert mcp._agent_ctx() == AGENT
-    assert base._ACTIVE_AGENT_CONFIG["email"] == "agent@sys-a.test"
-    err = capsys.readouterr().err
-    assert "WARNING" in err and "sys-gone" in err, err
+    with pytest.raises(RuntimeError):
+        mcp._agent_ctx()
+    # The pinned lookup must not have silently fallen through to sys-a's address.
+    assert (base._ACTIVE_AGENT_CONFIG or {}).get("email") != "agent@sys-a.test"
 
 
 def test_without_pinned_system_keeps_legacy_scan(tmp_path, monkeypatch, capsys):

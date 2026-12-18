@@ -163,6 +163,9 @@ mod tests {
         assert_eq!(sanitize_message_id("plain"), "plain");
         assert_eq!(sanitize_message_id("<>"), "");
         assert_eq!(sanitize_message_id(""), "");
+        assert_eq!(sanitize_message_id("."), "unnamed");
+        assert_eq!(sanitize_message_id(".."), "unnamed");
+        assert_eq!(sanitize_message_id("..."), "unnamed");
     }
 
     #[test]

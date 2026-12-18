@@ -11,7 +11,7 @@
  * whose `step()` returns something the host cannot act on.
  */
 import { createRequire } from 'node:module'
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -43,8 +43,8 @@ try {
 }
 
 const abi = native.abiVersion()
-if (!Array.isArray(abi) || abi[0] !== 1 || !(abi[1] >= 2)) {
-  fail(`abiVersion() = ${JSON.stringify(abi)}, expected 1.x with x >= 2`)
+if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 28) {
+  fail(`abiVersion() = ${JSON.stringify(abi)}, expected [1, 28]`)
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)
 
@@ -58,6 +58,54 @@ if (native.threadRoot('{"references": ["<r1>"]}', '{}') !== 'r1') {
   fail('threadRoot() did not reduce the reference to its bare id')
 }
 console.log('  ✓ threadRoot() reduces the reference to its bare id')
+
+if (native.isValidSystemId('sys-1') !== true || native.isValidSystemId('a..b') !== false) {
+  fail('isValidSystemId() does not answer the canonical H-05 rule')
+}
+if (native.isValidClientRef('asid_test_0001') !== true || native.isValidClientRef('../x') !== false) {
+  fail('isValidClientRef() does not answer the canonical H-05 rule')
+}
+if (native.isValidEmail('agent@example.com') !== true || native.isValidEmail(' a@example.com') !== false) {
+  fail('isValidEmail() does not answer the canonical H-05 rule')
+}
+if (native.addressDirName('agent@example.com') !== 'agent_example.com' || native.addressDirName('.') !== 'unnamed') {
+  fail('addressDirName() does not answer the kernel directory-name rule')
+}
+if (native.sanitizeMessageId('<m@test.local>') !== 'm_test.local' || native.sanitizeMessageId('..') !== 'unnamed') {
+  fail('sanitizeMessageId() does not answer the kernel Message-ID rule')
+}
+const bindingVerdict = JSON.parse(native.bindingVerdictJson(
+  JSON.stringify({ system_id: 'shared_addr_x', did_mail: 'did:key:test', did_api: 'did:key:test-api' }),
+  '',
+  false,
+))
+if (bindingVerdict.v1 !== true || bindingVerdict.agent_scope !== true || bindingVerdict.groupable?.code !== 'not-v2') {
+  fail(`bindingVerdictJson() = ${JSON.stringify(bindingVerdict)}, expected a V1 agent-scope verdict`)
+}
+console.log('  ✓ H-05 identifier/message-id exports answer the canonical rules')
+
+// H-10: the board-resource release rule (content-hash manifest, copy/skip/upgrade, never overwrite
+// a personalization) is one kernel export both SDKs call. Use a scratch directory, never the host.
+{
+  const root = mkdtempSync(join(tmpdir(), 'aimail-release-smoke-'))
+  try {
+    const source = join(root, 'source')
+    const target = join(root, 'target')
+    mkdirSync(source)
+    writeFileSync(join(source, 'probe.md'), 'smoke\n')
+    const first = JSON.parse(native.releaseResourceDir(source, target))
+    if (first.copied !== 1 || first.updated !== 0 || first.skipped !== 0) {
+      fail(`releaseResourceDir() first = ${JSON.stringify(first)}, expected one copy`)
+    }
+    const second = JSON.parse(native.releaseResourceDir(source, target))
+    if (second.copied !== 0 || second.updated !== 0 || second.skipped !== 1) {
+      fail(`releaseResourceDir() second = ${JSON.stringify(second)}, expected one skip`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+console.log('  ✓ releaseResourceDir(): copies once, skips the identical second release')
 
 const spec = JSON.parse(native.toolSpecJson())
 const tools = Array.isArray(spec) ? spec : spec.tools

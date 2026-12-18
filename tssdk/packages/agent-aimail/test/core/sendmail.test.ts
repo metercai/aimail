@@ -60,7 +60,9 @@ async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
 /** Create the M2 signing identity through the real kernel bind path. */
 async function bindIdentity(): Promise<void> {
   await kernel().bindAddress(
-    gateway, 'test-code', EMAIL, home, 'agent1', 'asid-test', '',
+    // H-06: this test's attachment fixture lives under the test home, so bind that directory as
+    // the mailbox workspace (the TS attachment allow-list no longer includes AIMAIL_HOME).
+    gateway, 'test-code', EMAIL, home, 'agent1', 'asid-test', home,
     new Date().toISOString(), 30_000,
   )
 }

@@ -3,7 +3,7 @@ name: agentmail-activation
 description: "AIMail address lifecycle: bind the address from an activation prompt, run identity calibration, and pause, resume, unbind or move it."
 version: 2.0.0
 author: MeterCai
-license: GPL-3.0
+license: Apache-2.0
 metadata:
   hermes:
     tags: [email, aimail, activation, binding, lifecycle]

@@ -31,7 +31,7 @@ pub struct GroupPlan {
     pub active_members: u64,
     /// Total members, including paused ones.
     pub total_members: u64,
-    /// Whether the representative carries an `api_key`.
+    /// Whether the representative carries both DID keys the current activation writes.
     pub has_key: bool,
 }
 
@@ -101,7 +101,7 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
     for ((asid, gateway), members) in groups.iter() {
         let representative = BindingFile::representative(members).map(BindingDoc::email);
         let has_key = BindingFile::representative(members)
-            .map(|doc| !doc.text("api_key").is_empty())
+            .map(|doc| !doc.text("did_mail").is_empty() && !doc.text("did_api").is_empty())
             .unwrap_or(false);
         let active_members = members.iter().filter(|doc| !doc.paused()).count() as u64;
         plans.push(GroupPlan {
@@ -274,7 +274,18 @@ mod tests {
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
         fields.insert("agent_system_id".into(), json!("asid_abc"));
-        fields.insert("api_key".into(), json!(key));
+        fields.insert(
+            "did_mail".into(),
+            json!(if key.is_empty() { "" } else { "did:key:test" }),
+        );
+        fields.insert(
+            "did_api".into(),
+            json!(if key.is_empty() {
+                ""
+            } else {
+                "did:key:test-api"
+            }),
+        );
         fields.insert("agent_id".into(), json!("l2dsh"));
         fields.insert("binding_source".into(), json!("activate-address-code"));
         fields.insert("activated_at".into(), json!("2026-12-02T10:00:00Z"));

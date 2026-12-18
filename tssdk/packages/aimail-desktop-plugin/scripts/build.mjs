@@ -67,6 +67,9 @@ mkdirSync(join(out, 'native'), { recursive: true })
 copyFileSync(sdkNative, join(out, 'native', 'aimail_node.node'))
 
 await cp(join(root, 'manifest.json'), join(out, 'manifest.json'))
+// The .piplug is a distribution of its own: it must carry the license text and the did-sdk attribution.
+await cp(join(root, 'LICENSE'), join(out, 'LICENSE'))
+await cp(join(root, 'NOTICE'), join(out, 'NOTICE'))
 console.log(`build: ${manifest.id}@${manifest.version} → ${manifest.main} (native ${platformTriple()})`)
 
 // The host `require`s main.js, but this package is `type: module`: without a

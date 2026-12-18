@@ -3,7 +3,7 @@ name: agentmail
 description: "Email conversation for this agent: read inbound mail, reply or forward it, and send outbound messages (deliverables, status updates, decisions/approvals, A2A collaboration); keep thread summaries and contact profiles."
 version: 1.0.0
 author: MeterCai
-license: GPL-3.0
+license: Apache-2.0
 metadata:
   hermes:
     tags: [email, mail, agentmail, conversation]

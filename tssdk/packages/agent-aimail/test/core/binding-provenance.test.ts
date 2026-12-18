@@ -19,6 +19,7 @@ import { describe, expect, test } from 'vitest'
 import {
   BINDING_SOURCE_ACTIVATION,
   bindingProvenance,
+  bindingVerdict,
   isRefusedByGateway,
   refuseBindingAfterGatewayRejection,
   resetGatewayRejections,
@@ -84,6 +85,35 @@ describe('binding provenance', () => {
     } finally {
       delete process.env.AIMAIL_STRICT_BINDING
     }
+  })
+})
+
+describe('the kernel verdict (the FFI path both SDKs share)', () => {
+  test('carries scope, provenance and both admission answers', () => {
+    const verdict = bindingVerdict(ACTIVATED, 'asid_abc', false)
+    expect(verdict).not.toBeNull()
+    expect(verdict!.v1).toBe(false)
+    expect(verdict!.v2).toBe(true)
+    expect(verdict!.agent_scope).toBe(true)
+    expect(verdict!.provenance).toEqual({ ok: true, reason: '' })
+    expect(verdict!.groupable).toEqual({ ok: true, code: '', detail: '' })
+    expect(verdict!.armable).toEqual({ ok: true, code: '', detail: '' })
+  })
+
+  test('a paused binding is groupable but not armable', () => {
+    const verdict = bindingVerdict({ ...ACTIVATED, paused: true }, 'asid_abc', false)
+    expect(verdict!.groupable.ok).toBe(true)
+    expect(verdict!.armable).toEqual({ ok: false, code: 'paused', detail: 'paused' })
+  })
+
+  test('refusal tokens are the kernel predicates the adapters report', () => {
+    expect(bindingVerdict({ ...ACTIVATED, did_api: '' })!.groupable.code).toBe('not-agent-scope')
+    expect(bindingVerdict(ACTIVATED, 'asid_other', false)!.groupable.code).toBe('other-agent-system')
+    expect(bindingVerdict(ACTIVATED, '', true)!.groupable.code).toBe('refused-by-gateway')
+    const unproven = bindingVerdict({ ...ACTIVATED, binding_source: '' }, '', false)!
+    expect(unproven.groupable.code).toBe('not-provenanced')
+    expect(unproven.groupable.detail).toBe(unproven.provenance.reason)
+    expect(bindingVerdict(undefined)).toBeNull()
   })
 })
 

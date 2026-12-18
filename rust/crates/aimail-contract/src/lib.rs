@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 24;
+pub const ABI_MINOR: u16 = 28;
 
 /// Mail-layer protocol version (M2). The third version line the M1 freeze record registers as a
 /// GAP: bumps only when `Content-v1` / the signing object / the header grammar changes
@@ -174,7 +174,7 @@ pub fn sanitize_message_id(message_id: &str) -> String {
     let trimmed = message_id.trim();
     let trimmed = trimmed.trim_start_matches('<');
     let trimmed = trimmed.trim_end_matches('>');
-    trimmed
+    let sanitized: String = trimmed
         .chars()
         .map(|ch| {
             if MESSAGE_ID_UNSAFE.contains(&ch) {
@@ -183,7 +183,15 @@ pub fn sanitize_message_id(message_id: &str) -> String {
                 ch
             }
         })
-        .collect()
+        .collect();
+    // A path segment made only of dots is still a traversal segment (`..` moves up one level).
+    // Existing message ids are never "just dots"; use the same deterministic fallback as an empty
+    // id so no caller can write one directory above its attachment/meta bucket.
+    if !sanitized.is_empty() && sanitized.chars().all(|ch| ch == '.') {
+        "unnamed".to_string()
+    } else {
+        sanitized
+    }
 }
 
 /// Capability bits reported by `capabilities()` (rule F24).
@@ -228,10 +236,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn abi_version_is_one_twenty() {
+    fn abi_version_is_one_twenty_eight() {
         assert_eq!(
             abi_version(),
-            (1, 24),
+            (1, 28),
             "S7: additive exports ⇒ minor, never major"
         );
     }

@@ -15,11 +15,12 @@ import { listSystemDirs } from './system-config.js'
 import { anchorHeader } from './anchor-id.js'
 import { logAimailEvent } from './log.js'
 import { PULL_HTTP_TIMEOUT_MS } from './pull-contract.js'
+import { isValidClientId } from './identifiers.js'
+import { bindingVerdict } from './binding-provenance.js'
 
 /** V2 predicate: the binding is activated under an AgentSystemId. */
 export function isV2AgentScopeBinding(cfg: AgentConfig | undefined | null): boolean {
-  if (!cfg) return false
-  return typeof cfg.agent_system_id === 'string' && cfg.agent_system_id.length > 0
+  return bindingVerdict(cfg)?.v2 === true
 }
 
 /**
@@ -39,6 +40,9 @@ export function buildAgentSystemClient(
   /** Transport seam: a plugin host whose egress is a broker passes its own fetch here. */
   opts: { fetchImpl?: GatewayFetchImpl } = {},
 ): GatewayClient {
+  if (!isValidClientId(agentSystemId)) {
+    throw new Error(`invalid agentSystemId: ${JSON.stringify(agentSystemId)}`)
+  }
   const anchors = anchorHeader(members)
   // Audit the claim we ACTUALLY send, parsed back out of the header. Recomputing the id per member
   // instead hid a real divergence: the ledger said `sent=01f31e08dc91` while the gateway answered
@@ -81,7 +85,7 @@ export async function resolveAgentSystemMembers(
   gatewayUrl: string,
 ): Promise<AgentConfig[]> {
   const asid = String(agentSystemId ?? '').trim()
-  if (!asid) return []
+  if (!asid || !isValidClientId(asid)) return []
   const wantGateway = String(gatewayUrl ?? '').replace(/\/+$/, '')
   const seen = new Set<string>()
   const out: AgentConfig[] = []

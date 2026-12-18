@@ -180,7 +180,18 @@ mod tests {
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
         fields.insert("agent_system_id".into(), json!("asid_abc"));
-        fields.insert("api_key".into(), json!(key));
+        fields.insert(
+            "did_mail".into(),
+            json!(if key.is_empty() { "" } else { "did:key:test" }),
+        );
+        fields.insert(
+            "did_api".into(),
+            json!(if key.is_empty() {
+                ""
+            } else {
+                "did:key:test-api"
+            }),
+        );
         fields.insert("agent_id".into(), json!("l2dsh"));
         fields.insert("binding_source".into(), json!("activate-address-code"));
         fields.insert("activated_at".into(), json!("2026-12-02T10:00:00Z"));

@@ -102,6 +102,12 @@ class HermesRuntime:
         returns normally, so "not accepted" must not be expressed as a return value
         (that is the difference between "mail stays pending" and "mail silently lost").
         """
+        from aimail.com import aimail_base as _base
+
+        with _base.config_scope(cfg or {}):
+            return self._deliver(cfg, mail)
+
+    def _deliver(self, cfg: Optional[dict], mail: dict) -> dict:
         cfg = cfg or {}
         payload = mail.get("body") if isinstance(mail.get("body"), dict) else {}
         headers = mail.get("headers") if isinstance(mail.get("headers"), dict) else {}

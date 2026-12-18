@@ -12,13 +12,20 @@
  *   ~/.aimail/systems/{system_id}/board/
  *   └── role_prompt/        board role prompts (6 templates)
  *
- * Copy policy: only files that are missing or newer in the source are
- * written — user-personalized files in the config dir are never overwritten.
+ * Copy policy (audit H-10): the per-file decision and its `.aimail-resources.json` manifest are the
+ * kernel's (`aimail_store::resources`, exposed as `release_resource_dir`), so this file and
+ * `_resources_release.py` cannot drift on what "the user edited it" means. The rule is by CONTENT,
+ * never by mtime:
+ *   - target missing                         -> copy;
+ *   - target content == source content       -> skip (backfilling the manifest baseline once);
+ *   - target content == recorded release hash -> upgrade (user did not edit it);
+ *   - otherwise (user-personalized / no record) -> skip, never overwrite.
  * The config dir is the runtime source of truth; the SDK copy is a seed.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, systemDir } from './config.js'
+import { kernel } from './native.js'
 
 /** source subdir (in the SDK's resources/board) -> destination subdir
  *  2026-09-25 user ruling: board keeps only role prompts (source dir renamed to role_prompt, no _en suffix);
@@ -28,7 +35,10 @@ const DIR_MAP: ReadonlyArray<[string, string]> = [
 ]
 
 export interface ReleaseResourcesResult {
+  /** New files written where no target existed. */
   copied: number
+  /** Existing files upgraded because their content still matched the recorded release hash. */
+  updated: number
   skipped: number
   boardDir: string
 }
@@ -77,28 +87,21 @@ export function releaseResources (opts: ReleaseResourcesOptions): ReleaseResourc
   assertBoardResources(boardRoot)
   const boardDir = path.join(systemDir(systemId), 'board')
   let copied = 0
+  let updated = 0
   let skipped = 0
   for (const [srcName, dstName] of DIR_MAP) {
     const srcDir = path.join(boardRoot, srcName)
     const dstDir = path.join(boardDir, dstName)
-    fs.mkdirSync(dstDir, { recursive: true })
-    for (const f of fs.readdirSync(srcDir)) {
-      if (!f.endsWith('.md')) continue
-      const src = path.join(srcDir, f)
-      const dst = path.join(dstDir, f)
-      if (fs.existsSync(dst)) {
-        const srcM = fs.statSync(src).mtimeMs
-        const dstM = fs.statSync(dst).mtimeMs
-        if (dstM >= srcM) {
-          skipped += 1
-          continue
-        }
-      }
-      fs.copyFileSync(src, dst)
-      copied += 1
+    const counts = JSON.parse(kernel().releaseResourceDir(srcDir, dstDir)) as {
+      copied: number
+      updated: number
+      skipped: number
     }
+    copied += counts.copied
+    updated += counts.updated
+    skipped += counts.skipped
   }
-  return { copied, skipped, boardDir }
+  return { copied, updated, skipped, boardDir }
 }
 
 /**

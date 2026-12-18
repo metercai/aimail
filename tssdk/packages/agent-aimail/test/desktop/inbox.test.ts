@@ -205,6 +205,27 @@ describe('deliver', () => {
     expect(log).toHaveBeenCalledOnce()
   })
 
+  it('prefers the kernel-resolved message id and thread root when supplied', async () => {
+    const appendMessage = vi.fn(async () => ({ messageId: 'aimail-m-x' }))
+    const { inbox } = inboxFor([{ sessionId: 's-kernel', title: 'AIMail <kernel-root@x>' }], {
+      appendMessage,
+    })
+
+    expect(
+      await inbox.deliver({
+        body: { body: 'hello' },
+        messageId: 'm@x',
+        threadRoot: 'kernel-root@x',
+      }),
+    ).toEqual({ ok: true, sessionId: 's-kernel', kind: 'append' })
+    expect(appendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 's-kernel',
+        message: expect.objectContaining({ content: 'hello' }),
+      }),
+    )
+  })
+
   it('does not fork a thread when the session lookup fails', async () => {
     const port = createDesktopDelivery({ session: { import: async () => ({}) } }, { now: () => AT })
     const inbox = createDesktopInbox(

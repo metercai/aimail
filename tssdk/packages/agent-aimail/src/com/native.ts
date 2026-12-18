@@ -38,6 +38,22 @@ export interface KernelPullService {
 }
 
 /**
+ * The broker-backed, poll-only pull service (H-07 plan A), as the addon exposes it.
+ *
+ * `start` calls the callback with one JSON message per kernel event: `kind` is `http` (answer with
+ * `resolve(id, {status, headers, body_base64} | {error})`), `deliver` (answer with the existing
+ * `feed_json` verdict), `log` (no resolve) or `stop` (no resolve). The constructor forces
+ * `mode: 'poll'`; the kernel signs/verifies/acks and only the host moves one HTTP request/response.
+ * The full message protocol is documented in `rust/bindings/aimail-node/src/lib.rs`.
+ */
+export interface KernelBrokerPullService {
+  start(callback: (messageJson: string) => void): void
+  resolve(id: number, responseJson: string): void
+  stop(): void
+  stats(): string
+}
+
+/**
  * The shared pull-group registry, as the addon exposes it.
  *
  * The lifecycle lives in `aimail-transport::pull_registry` (the pyo3 binding wraps the same struct);
@@ -85,6 +101,16 @@ export interface KernelNative {
   threadRoot(payloadJson: string, headersJson: string): string
   /** Deterministic hermes `chat_id`. */
   chatId(root: string, anchor: string): string
+  /** H-05: the canonical `system_id` predicate (single path segment, no traversal, no trimming). */
+  isValidSystemId(value: string): boolean
+  /** H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`). */
+  isValidClientRef(value: string): boolean
+  /** H-05: the canonical address predicate (dot-atom local part, DNS labels, no trimming). */
+  isValidEmail(value: string): boolean
+  /** H-05: the address directory name (non `[A-Za-z0-9_.-]` → `_`, `.`/`..`/empty → `unnamed`). */
+  addressDirName(address: string): string
+  /** `Message-ID` → file-name-safe key (strip brackets, replace unsafe chars, dot-only → `unnamed`). */
+  sanitizeMessageId(messageId: string): string
   /** `asid_<32 hex>` from the agent home and the machine fingerprint. */
   deriveAgentSystemId(agentHome: string, hardwareFingerprint: string): string
   ensureClientIdentity(home?: string, selector?: string): string
@@ -94,6 +120,12 @@ export interface KernelNative {
   bindingPath(home: string, systemId: string, address: string): string
   /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */
   writeBindingJson(home: string, systemId: string, address: string, jsonText: string): string
+  /**
+   * The binding admission verdict as JSON: scope (`v1`/`v2`/`agent_scope`), provenance
+   * (`{ok, reason}`), and `groupable` / `armable` (`{ok, code, detail}` refusal tokens).
+   * `refusedByGateway` is the adapter's in-process fact, passed in rather than remembered by the kernel.
+   */
+  bindingVerdictJson(jsonText: string, agentSystemId: string, refusedByGateway: boolean): string
   /** One binding document by address as JSON, `null` when absent (corrupt throws). */
   readBindingJson(home: string, systemId: string, address: string): string | null
   /** Every binding under one system as a JSON array, sorted by path. */
@@ -124,6 +156,12 @@ export interface KernelNative {
     gatewayUrl: string,
     token: string,
   ): string
+  /**
+   * Release the SDK's board resources from `sourceDir` into `targetDir` (H-10), as JSON
+   * `{"copied":n,"updated":n,"skipped":n}`. The content-hash decision (copy / skip / upgrade /
+   * never overwrite a user-edited file) and its manifest are the kernel's, not the adapter's.
+   */
+  releaseResourceDir(sourceDir: string, targetDir: string): string
   /** Index one mail for local search (idempotent on `mid`); returns the row count for that `mid`. */
   searchIndexRow(mailDir: string, rowJson: string): number
   /** Search one mailbox; the answer is the contract object (`{success,count,results[],note?}`). */
@@ -278,6 +316,10 @@ export interface KernelNative {
   PullService: {
     new (configJson: string): KernelPullService
     scripted(configJson: string, scriptJson: string): KernelPullService
+  }
+  /** Broker-backed pull service (H-07): same config as `PullService`, forced to `mode: 'poll'`. */
+  BrokerPullService: {
+    new (configJson: string): KernelBrokerPullService
   }
   /**
    * The shared pull-group registry. Optional: an older addon has only `PullService`, in which case

@@ -82,5 +82,36 @@ describe('dsh mailbox resolution by workspace', () => {
     expect(got.systemId).toBe('sys-1')
   })
 
+  test('fails closed when migrated data has two active mailboxes in one workspace', async () => {
+    const workspace = path.join(dsh, 'ambiguous-workspace')
+    await fs.mkdir(workspace, { recursive: true })
+    for (const email of ['first@l3.local', 'second@l3.local']) {
+      await saveAgentConfig({
+        email,
+        gateway_url: 'http://127.0.0.1:1',
+        system_id: 'sys-1',
+        domain: 'l3.local',
+        did_mail: 'did:key:test-mail',
+        did_api: 'did:key:test-api',
+        workspace_id: 'w',
+        workspace_path: workspace,
+        paused: false,
+      }, 'sys-1')
+    }
+    let service: { resolveCtx(id: string): Promise<{ email: string }> } | undefined
+    const ctx = {
+      get: (k: string) => {
+        if (k === 'sessions') return { get: () => ({ header: { cwd: workspace } }) }
+        return undefined
+      },
+      provide: (name: string, svc: unknown) => {
+        if (name === 'mail') service = svc as typeof service
+      },
+    }
+    apply(ctx as never, {})
+    await expect(service!.resolveCtx('new-session-id')).rejects.toThrow(
+      /more than one active mailbox binding/,
+    )
+  })
 
 })

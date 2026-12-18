@@ -77,7 +77,10 @@ pub struct VerifyFacts {
     pub rcpt_hash: Option<String>,
     /// Whether the seven-line signature verified.
     pub signature_ok: bool,
-    /// `t - gateway_time`, when both are present.
+    /// `t - gateway_time`, when both are present and the difference fits in `i64`.
+    ///
+    /// An unrepresentable difference is recorded as `None`; the timestamp window still treats it
+    /// as out of window instead of wrapping.
     pub timestamp_delta: Option<i64>,
     /// Anchor lifecycle, when a record was found.
     pub anchor_state: Option<AnchorState>,
@@ -230,9 +233,9 @@ fn verify_local(
     let Some(gateway_time) = input.gateway_time else {
         return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
     };
-    let delta = signature.t - gateway_time;
-    facts.timestamp_delta = Some(delta);
-    if delta.abs() > 300 {
+    let (delta, in_window) = timestamp_window(signature.t, gateway_time);
+    facts.timestamp_delta = delta;
+    if !in_window {
         return VerifyOutcome::reason_only(Reason::TimestampOutOfWindow, facts);
     }
 
@@ -288,6 +291,11 @@ fn verify_signature(signature: &DidSignature, preimage: &[u8]) -> bool {
     did_sdk::crypto::ed25519::verify(&public, preimage, &bytes)
 }
 
+/// `(t - gateway_time, within the ±300s window)`, written so `i64` extremes neither wrap nor panic.
+fn timestamp_window(t: i64, gateway_time: i64) -> (Option<i64>, bool) {
+    (t.checked_sub(gateway_time), t.abs_diff(gateway_time) <= 300)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -315,6 +323,10 @@ mod tests {
     }
 
     fn fixture(attachments: &[(String, Vec<u8>)]) -> Fixture {
+        fixture_at(T, attachments)
+    }
+
+    fn fixture_at(t: i64, attachments: &[(String, Vec<u8>)]) -> Fixture {
         let public = did_sdk::crypto::ed25519::public_key_from_seed(&SEED);
         let did = encode_did_key(&public);
         let subject = "budget";
@@ -333,7 +345,7 @@ mod tests {
         let object = SigningObject {
             did: &did,
             from: FROM,
-            t: T,
+            t,
             vc: "chain:anchor-1",
             bh: &bh,
             rh: &rh,
@@ -343,7 +355,7 @@ mod tests {
         let header = render_header(&DidSignature {
             v: 1,
             did: did.clone(),
-            t: T,
+            t,
             s: base64url_encode(&signature),
             vc: "chain:anchor-1".to_string(),
             bh: bh.clone(),
@@ -358,7 +370,7 @@ mod tests {
             anchor_id: "anchor-1".to_string(),
             anchor_type: "EmailBinding".to_string(),
             payload_hash: Some(payload_hash(&binding)),
-            valid_until: Some(T + 1000),
+            valid_until: Some(t.saturating_add(1000)),
             revoked: false,
             extra,
         };
@@ -542,6 +554,89 @@ mod tests {
             verify(&verify_input, &|_| found(&fixture)).reason,
             Some(Reason::TimestampOutOfWindow)
         );
+    }
+
+    #[test]
+    fn the_timestamp_window_is_inclusive_at_three_hundred_seconds() {
+        let fixture = fixture(&[]);
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        for (gateway_time, delta) in [(T + 300, -300), (T - 300, 300)] {
+            let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+            verify_input.gateway_time = Some(gateway_time);
+            let outcome = verify(&verify_input, &|_| found(&fixture));
+            assert_eq!(outcome.verdict, Verdict::Accept, "{:?}", outcome.reason);
+            assert_eq!(outcome.facts.timestamp_delta, Some(delta));
+        }
+        for gateway_time in [T + 301, T - 301] {
+            let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+            verify_input.gateway_time = Some(gateway_time);
+            let outcome = verify(&verify_input, &|_| found(&fixture));
+            assert_eq!(outcome.reason, Some(Reason::TimestampOutOfWindow));
+            assert_eq!(outcome.verdict, Verdict::Reject);
+        }
+    }
+
+    #[test]
+    fn timestamp_arithmetic_is_overflow_free_at_i64_extremes() {
+        assert_eq!(timestamp_window(i64::MIN, i64::MAX), (None, false));
+        assert_eq!(timestamp_window(i64::MAX, i64::MIN), (None, false));
+        assert_eq!(timestamp_window(i64::MIN, 0), (Some(i64::MIN), false));
+        assert_eq!(timestamp_window(i64::MAX, 0), (Some(i64::MAX), false));
+        assert_eq!(
+            timestamp_window(i64::MIN, i64::MIN + 300),
+            (Some(-300), true)
+        );
+        assert_eq!(
+            timestamp_window(i64::MAX, i64::MAX - 300),
+            (Some(300), true)
+        );
+        assert_eq!(
+            timestamp_window(i64::MIN, i64::MIN + 301),
+            (Some(-301), false)
+        );
+        assert_eq!(timestamp_window(100, 400), (Some(-300), true));
+        assert_eq!(timestamp_window(100, 401), (Some(-301), false));
+        assert_eq!(timestamp_window(400, 100), (Some(300), true));
+        assert_eq!(timestamp_window(401, 100), (Some(301), false));
+    }
+
+    #[test]
+    fn extreme_gateway_timestamps_are_out_of_window_without_overflow() {
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        for (t, gateway_time, expected_delta) in [
+            (T, i64::MIN, None),
+            (T, i64::MAX, Some(T - i64::MAX)),
+            (i64::MAX, i64::MIN, None),
+            (i64::MAX, 0, Some(i64::MAX)),
+        ] {
+            let fixture = fixture_at(t, &[]);
+            let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+            verify_input.gateway_time = Some(gateway_time);
+            verify_input.now = t;
+            let outcome = verify(&verify_input, &|_| found(&fixture));
+            assert_eq!(outcome.reason, Some(Reason::TimestampOutOfWindow));
+            assert_eq!(outcome.verdict, Verdict::Reject);
+            assert_eq!(outcome.facts.timestamp_delta, expected_delta);
+        }
+    }
+
+    #[test]
+    fn extreme_timestamps_inside_the_window_keep_their_delta() {
+        let body = b"hello\nworld";
+        let to = vec![TO.to_string()];
+        for (t, gateway_time, expected_delta) in
+            [(i64::MAX, i64::MAX - 300, Some(300)), (0, 300, Some(-300))]
+        {
+            let fixture = fixture_at(t, &[]);
+            let mut verify_input = input(&fixture, Some(body), FROM, &to, &[]);
+            verify_input.gateway_time = Some(gateway_time);
+            verify_input.now = t;
+            let outcome = verify(&verify_input, &|_| found(&fixture));
+            assert_eq!(outcome.verdict, Verdict::Accept, "{:?}", outcome.reason);
+            assert_eq!(outcome.facts.timestamp_delta, expected_delta);
+        }
     }
 
     #[test]

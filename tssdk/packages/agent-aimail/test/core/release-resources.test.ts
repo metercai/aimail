@@ -40,7 +40,11 @@ describe('releaseResources', () => {
     expect(fs.existsSync(path.join(AIMAIL_HOME(), 'systems', 'sys-a', 'board'))).toBe(true)
     for (const d of EXPECTED_DIRS) {
       const dir = path.join(AIMAIL_HOME(), 'systems', 'sys-a', 'board', d)
-      expect(fs.readdirSync(dir).length).toBe(EXPECTED_COUNT[d as keyof typeof EXPECTED_COUNT])
+      // The release manifest (`.aimail-resources.json`) lives in the same directory, as in
+      // the Python implementation; count the shipped markdown resources.
+      expect(fs.readdirSync(dir).filter((name) => name.endsWith('.md')).length)
+        .toBe(EXPECTED_COUNT[d as keyof typeof EXPECTED_COUNT])
+      expect(fs.existsSync(path.join(dir, '.aimail-resources.json'))).toBe(true)
     }
     // en default dir holds role_calibrator
     expect(fs.existsSync(path.join(AIMAIL_HOME(), 'systems', 'sys-a', 'board', 'role_prompt', 'role_calibrator.md'))).toBe(true)
@@ -69,5 +73,75 @@ describe('releaseResources', () => {
     const sids = results.map((r) => path.basename(path.dirname(r.boardDir)))
     expect(sids).toContain('sys-b')
     expect(sids).toContain('sys-a')
+  })
+})
+
+describe('releaseResources content manifest (H-10)', () => {
+  function boardWith(name: string, text: string): string {
+    const root = path.join(tmpHome, `sdk-${name}`, 'board')
+    fs.mkdirSync(path.join(root, 'role_prompt'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'role_prompt', 'common.md'), text)
+    return root
+  }
+
+  test('upgrades when the SDK source changes and the user did not edit the file', () => {
+    const board = boardWith('upgrade', 'v1\n')
+    const r1 = releaseResources({ systemId: 'sys-upgrade', boardRoot: board })
+    expect(r1.copied).toBe(1)
+    fs.writeFileSync(path.join(board, 'role_prompt', 'common.md'), 'v2\n')
+    const r2 = releaseResources({ systemId: 'sys-upgrade', boardRoot: board })
+    expect(r2.updated).toBe(1)
+    expect(r2.copied).toBe(0)
+    const dst = path.join(AIMAIL_HOME(), 'systems', 'sys-upgrade', 'board', 'role_prompt', 'common.md')
+    expect(fs.readFileSync(dst, 'utf8')).toBe('v2\n')
+  })
+
+  test('upgrades even when the shipped source mtime is older than the installed target', () => {
+    const board = boardWith('mtime', 'v1\n')
+    releaseResources({ systemId: 'sys-mtime', boardRoot: board })
+    const dst = path.join(AIMAIL_HOME(), 'systems', 'sys-mtime', 'board', 'role_prompt', 'common.md')
+    const future = Date.now() / 1000 + 600
+    fs.utimesSync(dst, future, future)
+    fs.writeFileSync(path.join(board, 'role_prompt', 'common.md'), 'v2\n')
+    const old = Date.now() / 1000 - 600
+    fs.utimesSync(path.join(board, 'role_prompt', 'common.md'), old, old)
+    const r = releaseResources({ systemId: 'sys-mtime', boardRoot: board })
+    expect(r.updated).toBe(1)
+    expect(fs.readFileSync(dst, 'utf8')).toBe('v2\n')
+  })
+
+  test('never overwrites a user-edited file even when the shipped source is newer', () => {
+    const board = boardWith('personalized', 'v1\n')
+    releaseResources({ systemId: 'sys-personalized', boardRoot: board })
+    const dst = path.join(AIMAIL_HOME(), 'systems', 'sys-personalized', 'board', 'role_prompt', 'common.md')
+    fs.writeFileSync(dst, '# my own prompt\n')
+    const src = path.join(board, 'role_prompt', 'common.md')
+    fs.writeFileSync(src, 'v2\n')
+    const future = Date.now() / 1000 + 600
+    fs.utimesSync(src, future, future)
+    const r = releaseResources({ systemId: 'sys-personalized', boardRoot: board })
+    expect(r.updated).toBe(0)
+    expect(r.skipped).toBe(1)
+    expect(fs.readFileSync(dst, 'utf8')).toBe('# my own prompt\n')
+  })
+
+  test('backfills the manifest for an identical pre-manifest install so the next upgrade applies', () => {
+    const board = boardWith('backfill', 'v1\n')
+    const dir = path.join(AIMAIL_HOME(), 'systems', 'sys-backfill', 'board', 'role_prompt')
+    fs.mkdirSync(dir, { recursive: true })
+    const dst = path.join(dir, 'common.md')
+    fs.writeFileSync(dst, 'v1\n')
+
+    const r1 = releaseResources({ systemId: 'sys-backfill', boardRoot: board })
+    expect(r1).toMatchObject({ copied: 0, updated: 0, skipped: 1 })
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(dir, '.aimail-resources.json'), 'utf8'),
+    ) as Record<string, string>
+    expect(manifest['common.md']).toHaveLength(64)
+
+    fs.writeFileSync(path.join(board, 'role_prompt', 'common.md'), 'v2\n')
+    const r2 = releaseResources({ systemId: 'sys-backfill', boardRoot: board })
+    expect(r2.updated).toBe(1)
+    expect(fs.readFileSync(dst, 'utf8')).toBe('v2\n')
   })
 })

@@ -390,14 +390,24 @@ class _GatewayClient:
 
         sid = act["system_id"]
         email = act["email_address"]
+        try:
+            _abm._require_safe_system_id(sid)
+            _abm._require_safe_email(email)
+        except ValueError:
+            # Activation responses are remote input: never let one choose a path outside the store.
+            return {"success": False, "error": "activation returned an unsafe system_id or address",
+                    "error_code": "GATEWAY_ERROR", "retryable": False, "status": 200}
         domain = act.get("domain") or (email.rsplit("@", 1)[-1] if "@" in email else "")
         binding_path = str(act.get("binding_path") or "")
         cfg = {}
         if binding_path:
             try:
+                _abm._assert_contained(home, Path(binding_path))
                 cfg = json.loads(Path(binding_path).read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 — hot-add is best-effort
                 cfg = {}
+        if isinstance(cfg, dict):
+            _abm.sync_attestation_trust_root(cfg)
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.
         #    This file carries connection facts and a scope marker only; the DID binding lives
@@ -467,6 +477,8 @@ class _GatewayClient:
             elif lowered == "x-aimail-client-id":
                 agent_system_id = str(value)
         chosen = mode
+        from ..com import aimail_base as _abm
+        attestation_trust_root = _abm.attestation_trust_root(_load_profile_config() or {})
         if chosen is None:
             try:
                 from ..com.aimail_base import PULL_MODE_ENV, parse_pull_mode
@@ -481,6 +493,7 @@ class _GatewayClient:
             "home": str(__import__("aimail.com.aimail_base", fromlist=["aimail_base"]).aimail_home()),
             "system_id": "",
             "system_name": "",
+            "attestation_trust_root": attestation_trust_root,
             "limit": max(1, min(int(limit or 20), 200)),
             "interval_ms": int(max(0.0, float(interval or 30.0)) * 1000),
             "mode": chosen,
@@ -736,6 +749,8 @@ def aimail_address(
     # The kernel says *when* a binding appeared; what the host does about it is one callback.
     if out.get("added"):
         _abm.on_binding_added(out["added"])
+    if isinstance(out.get("value"), dict):
+        _abm.sync_attestation_trust_root(out["value"])
     return out.get("value") or {}
 def activate_address_code(
     code: str,
@@ -946,10 +961,8 @@ def set_contact_profile(address: str, profile: str) -> dict:
 
 
 def _sanitize_message_id(message_id: str) -> str:
-    mid = message_id.strip().lstrip("<").rstrip(">")
-    for ch in "/\\:*?\"<>|@ ":
-        mid = mid.replace(ch, "_")
-    return mid
+    """The kernel's `sanitize_message_id` rule (strip brackets, replace unsafe chars, dot fallback)."""
+    return str(_ffi.sanitize_message_id(str(message_id)))
 
 
 # ── Local meta / thread summary (meta/{xx}/, threads/{xx}/) ─────────
@@ -1006,21 +1019,36 @@ def _read_local_meta(message_id: str) -> Optional[dict]:
 
 
 def _workspace_roots() -> list[Path]:
-    """Return the directories to search for bare-filename attachments."""
-    roots: list[Path] = [Path.cwd()]
+    """Return the workspace directories to search for bare-filename attachments.
 
-    # Profile directory (agent's working sandbox)
+    Only the ACTIVE binding's ``workspace_path`` and the process cwd are workspace roots. The
+    OS home and ``AIMAIL_HOME`` are never attachment/search roots: an attachment path from a
+    mail prompt must not be able to read ~/.ssh, ~/.aimail (keys, other mailboxes' snapshots)
+    or arbitrary files under the user's home.
+    """
     from ..com import aimail_base as _abm
-    _resolver = _abm._PROFILE_DIR_RESOLVER
-    profile_dir = _resolver() if _resolver else ""
-    if profile_dir:
-        roots.append(Path(profile_dir))
 
-    # Home — broad but last-resort; walk depth limited in practice
-    home = Path.home()
-    if home.is_dir():
-        roots.append(home)
+    raw: list[Path] = [Path.cwd()]
+    cfg = _load_profile_config() or {}
+    ws = str(cfg.get("workspace_path") or "").strip()
+    if ws:
+        raw.append(Path(ws).expanduser())
 
+    home = Path.home().resolve(strict=False)
+    aimail_root = _abm.aimail_home().resolve(strict=False)
+    roots: list[Path] = []
+    seen: set = set()
+    for candidate in raw:
+        try:
+            resolved = candidate.resolve(strict=False)
+        except Exception:  # noqa: BLE001 — an unresolvable root is not a search root
+            continue
+        if resolved == home or resolved == aimail_root or aimail_root in resolved.parents:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        roots.append(candidate)
     return roots
 
 
@@ -1042,18 +1070,20 @@ def _current_persona_name() -> Optional[str]:
 
 
 def _resolve_agent_email() -> str:
-    """Resolve the agent's base email via the pointer file (for log naming)."""
-    # First priority: explicit injection (set by OpenClaw set_agent_context; Hermes
-    # does not modify this environment variable, uses pointer logic). Avoids logs falling into aimail.default.log.
-    env_email = os.environ.get("AIMAIL_AGENT_EMAIL", "")
-    if env_email:
-        return env_email
-    from ..com import aimail_base as _abm
-    _resolver = _abm._PROFILE_DIR_RESOLVER
-    pdir = _resolver() if _resolver else ""
-    if pdir:
-        pointer = Path(pdir) / _contract.POINTER_FILE
-        return str((_abm._ffi.pointer_read(str(pointer)) or {}).get("email", ""))
+    """Resolve the agent's email from the config in effect for THIS call.
+
+    The config comes from ``config_scope`` (host tool wrapper) or ``_load_profile_config()``
+    (per-turn resolver / connection identity). Process env (``AIMAIL_AGENT_EMAIL``) and the
+    profile pointer are deliberately not consulted: both name the launch profile, so under a
+    multiplexed host they would send/read the wrong mailbox.
+    """
+    cfg = _load_profile_config() or {}
+    email = str(cfg.get("email") or "").strip()
+    if email:
+        from ..com import aimail_base as _abm
+        _abm._require_safe_email(email)
+        return email
+    return ""
 
 
 def _aimail_dir() -> Path:
@@ -1067,10 +1097,19 @@ def _aimail_dir() -> Path:
     """
     from ..com import aimail_base as _abm
     base = _abm.aimail_home()
+    cfg = _load_profile_config() or {}
     email = _resolve_agent_email()
-    cleaned = _abm._clean_agent_dir_name(email) if email else "default"
-    sid = _abm.resolve_system_id_for_email(email) or "_unassigned"
-    return base / "systems" / sid / cleaned / "mail"
+    if not email:
+        raise RuntimeError("aimail identity unresolved: no active profile config")
+    _abm._require_safe_email(email)
+    sid = str(cfg.get("system_id") or "").strip()
+    if sid:
+        _abm._require_safe_system_id(sid)
+    else:
+        sid = _abm.resolve_system_id_for_email(email) or "_unassigned"
+    cleaned = _abm._clean_agent_dir_name(email)
+    return _abm._assert_contained(
+        base, base / "systems" / sid / cleaned / "mail")
 
 
 def _raw_email_dir() -> Path:

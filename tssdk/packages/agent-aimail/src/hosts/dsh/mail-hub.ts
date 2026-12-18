@@ -9,6 +9,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 
 import {
   isAckedInboundResult,
+  isValidClientId,
   listAgentConfigs,
   listSystemDirs,
   loadAgentConfig,
@@ -69,7 +70,7 @@ interface ArmedGroup {
 }
 
 
-import { kernel, type KernelDelivery } from '../../com/native.js'
+import { kernel } from '../../com/native.js'
 
 
 
@@ -166,22 +167,19 @@ export class MailHub {
     for (const sid of sids) {
       bindings.push(...(await this.listBindings(sid)))
     }
-    // V2: one stream per (AgentSystemId, Gateway). Only bindings owned by
-    // THIS AgentSystemId may supply the aggregate credential: a V1 key (no
-    // ASID row at the gateway) would 403 the whole stream, and another
-    // instance's binding must never be aggregated here.
-    // The BINDING's agent_system_id is authoritative: it is the id the gateway registered the
-    // address under. The live `getAgentSystemId()` can drift across a host restart (measured
-    // 2026-12-06: the S1 process derived asid_585… from the dsh web profile, the restarted process
-    // fell back to asid_f7c97… from the OS home). Grouping by the live id then skipped the first
-    // address, the pull stream held the WRONG asid's slot, and the S9 second client on the
-    // binding's asid got 200. Prefer the active binding's id; fall back to the live derivation only
-    // when no V2 binding exists yet.
-    const liveAgentSystemId = await getAgentSystemId()
-    const firstV2 = bindings.find(
-      (b) => b.paused !== true && Boolean(b.did_mail) && Boolean(b.did_api) && isV2AgentScopeBinding(b) && Boolean(b.agent_system_id),
-    )
-    const agentSystemId = firstV2?.agent_system_id ?? liveAgentSystemId
+    // V2: one stream per (AgentSystemId, Gateway). The group belongs to THIS host/profile, so its
+    // identity comes from this process's persistent host selector (getAgentSystemId) — never from
+    // whichever V2 binding happens to be first in the shared global systems directory. Picking a
+    // foreign binding's agent_system_id (H-09) would arm a stream for another host's/mailbox's
+    // identity and could pull/ack mail that belongs to it. A binding whose agent_system_id is not
+    // this host's — or is malformed — is skipped and must be re-activated by its owner.
+    const derivedAgentSystemId = await getAgentSystemId()
+    if (!isValidClientId(derivedAgentSystemId)) {
+      console.error(
+        `[agent-aimail] this profile's agent_system_id is invalid (${JSON.stringify(derivedAgentSystemId)}); no stream will arm`,
+      )
+    }
+    const agentSystemId = isValidClientId(derivedAgentSystemId) ? derivedAgentSystemId : ''
     this.agentSystemId = agentSystemId
     const v2ByGateway = new Map<string, AgentConfig[]>()
     const legacy: AgentConfig[] = []
@@ -195,11 +193,11 @@ export class MailHub {
         legacy.push(b)
         continue
       }
-      if (b.agent_system_id !== agentSystemId) {
+      if (!isValidClientId(b.agent_system_id) || b.agent_system_id !== agentSystemId) {
         // Another instance/profile owns this address. Do not pull it; the
         // owner must re-activate after an identity change (contract §5.3).
         console.error(
-          `[agent-aimail] skip binding ${b.email}: agent_system_id ${b.agent_system_id} != ${agentSystemId} (re-activate)`,
+          `[agent-aimail] skip binding ${b.email}: agent_system_id ${b.agent_system_id} != ${agentSystemId} or invalid (re-activate)`,
         )
         continue
       }
@@ -252,17 +250,13 @@ export class MailHub {
       }
       const members = group.members
       const rep = members[0]
-      // The ONE pull entry — the same code path pi / openclaw run: the shared supervisor owns the
-      // service, the loop, the pacing, the skip/ack verdicts and the group lifecycle. This host
-      // decides only where a delivery lands.
+      // The ONE pull entry — the same code path pi / openclaw run: the shared admission gate
+      // (agent scope + provenance + gateway-refusal + AIMAIL_PULL/settings) and supervisor own the
+      // service, loop, pacing, skip/ack verdicts and group lifecycle. This host decides only where
+      // a delivery lands. Passing the explicit member pool keeps dsh's no-pointer multi-address
+      // scan while preventing a second copy of the arm/no-arm rules.
       const handles = await startAgentPull({
-        systemId: rep.email,
-        agentSystemId,
-        gatewayUrl: group.gatewayUrl,
-        identity: rep.email,
-        // Every address of the group rides along: the gateway checks each recorded anchor (§7.1),
-        // so a partial claim list is refused exactly like a missing one.
-        members,
+        pool: members,
         signal: this.ctrl.signal,
         log: (line: string) => console.error(line), // or a dead loop looks like an idle mailbox
         // A rejected key must be visible: `done` swallows the auth fatal, so without this the stream
@@ -273,7 +267,7 @@ export class MailHub {
         // The loop hands a `KernelDelivery` (camelCase); this host's chain reads the snake_case names
         // `advance()` prints. Map them field by field — a cast dropped session_id/thread_root, which
         // silently created a new session for every reply in a thread.
-        onEmail: async (mail: KernelDelivery) =>
+        onEmail: async (_cfg, mail) =>
           this.handleDelivery(String(mail.email ?? rep.email).toLowerCase(), {
             step: 'deliver',
             payload: mail.payload,
@@ -285,6 +279,15 @@ export class MailHub {
             moved_from_edge: mail.movedFromEdge,
           }),
       })
+      if (handles.length === 0) {
+        // The shared admission gate refused every member (no provenance, paused, or the gateway
+        // already rejected the key). Do not mark the group armed: status must not claim a stream
+        // that was never started, and a later re-activation may make it armable again.
+        console.error(
+          `[agent-aimail] mail hub: agent:${agentSystemId} gw=${group.gatewayUrl} produced no armable handle — not armed`,
+        )
+        continue
+      }
       this.armed.set(key, {
         handles,
         gatewayUrl: group.gatewayUrl,
@@ -360,6 +363,9 @@ export class MailHub {
     for (const sid of await listSystemDirs()) {
       const cfg = await loadAgentConfig(sid, target)
       if (!cfg) continue
+      // Only this host/profile's binding can answer a lifecycle/delivery lookup. A same-email
+      // binding owned by another profile must not be paused/resumed or delivered by this hub.
+      if (this.agentSystemId && String(cfg.agent_system_id ?? '').trim() !== this.agentSystemId) continue
       // §9.1: route by gateway_url + recipient. A same-named address on another
       // gateway must not receive this delivery.
       if (wantGateway && (cfg.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue

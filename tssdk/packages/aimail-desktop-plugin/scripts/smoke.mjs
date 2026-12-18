@@ -1,93 +1,105 @@
 /**
- * Bundle smoke test — the closest thing to the host that CI can run.
+ * H-07 scheme A smoke for the PI-Desktop plugin bundle.
  *
- * The built `main.js` is loaded into plain Node with a fake `pi`, the service is
- * started, one queue round is served, and the script asserts what the
- * *bundle* did: it pulled the queue, allocated a session for the thread, wrote
- * the mail under the deterministic id, and only then acked. A second scenario
- * makes the host refuse the write and asserts the mail is **not** acked.
+ * The old JS pending/ack loop is gone. This test loads the real bundle with a
+ * fake `pi` and proves the replacement reaches the kernel broker path:
+ *   - the service registers and starts a poll;
+ *   - `pi.net.fetch` receives the kernel's signed pending request (no stream);
+ *   - a 401 is handed back to the kernel and stops the group fatally;
+ *   - no session append/import/list happens and nothing is acked.
  *
- * This does not replace an installed-plugin check (permissions, sandbox,
- * service supervision are the host's) — it pins the wiring between the host API
- * shapes and the SDK, which is where a wrong payload hides.
+ * The kernel/native tests cover delivery, ack ordering, tamper/verification and
+ * broker failures. The real PI-Desktop host still owns permissions, sandbox and
+ * service supervision; this smoke pins the wiring between the host API shape
+ * and the SDK's broker bridge.
  *
  * Usage: node scripts/smoke.mjs     (after `node scripts/build.mjs`)
  */
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
 
-const AT = '2026-11-24T03:04:05.000Z'
-const settings = {
-  gatewayUrl: 'https://gw.example',
-  systemId: 'sys-1',
-  address: 'me@gw.example',
-  agentSystemId: 'asid_smoke',
-  intervalSeconds: 3600,
+function failure(message) {
+  console.error(`smoke: FAIL — ${message}`)
+  process.exit(1)
 }
 
-const mailPayload = {
-  body: 'hello from the thread',
-  message_id: '<m@x>',
-  references: ['<root@x>'],
-  subject: 'hi',
+function waitFor(predicate, label, ms = 8000) {
+  return new Promise((resolveWait, reject) => {
+    const started = Date.now()
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer)
+        resolveWait()
+      } else if (Date.now() - started > ms) {
+        clearInterval(timer)
+        reject(new Error(`timed out waiting for ${label}`))
+      }
+    }, 20)
+  })
 }
 
-function makePi(scenario) {
-  const calls = { fetch: [], append: [], import: [], ack: [], list: 0, toast: [] }
-  let served = 0
+async function main() {
+  const home = mkdtempSync(join(tmpdir(), 'aimail-pi-smoke-'))
+  process.env.AIMAIL_HOME = home
+  delete process.env.AIMAIL_ATTESTATION_TRUST_ROOT
+  let service
+  const calls = {
+    fetch: 0,
+    fetchInputs: [],
+    list: 0,
+    append: 0,
+    import: 0,
+    toast: [],
+    log: [],
+    register: 0,
+  }
   const pi = {
     plugin: {
       getId: () => 'aimail.pi-desktop',
-      getSettings: async () => settings,
-      getDataPath: async () => '/tmp',
+      getSettings: async () => ({
+        gatewayUrl: 'https://gw.example',
+        systemId: 'sys-1',
+        address: 'smoke@test.local',
+        agentSystemId: 'z6MkSmokeClient',
+        intervalSeconds: 30,
+      }),
+      getDataPath: async () => home,
     },
-    services: { register: async (service) => { pi.__service = service } },
+    services: {
+      register: async (registered) => {
+        calls.register += 1
+        service = registered
+      },
+    },
     session: {
       list: async () => {
         calls.list += 1
-        return { items: scenario.sessions ?? [] }
+        return { items: [] }
       },
-      appendMessage: async (input) => {
-        calls.append.push(input)
-        return { messageId: input.message?.id }
+      appendMessage: async () => {
+        calls.append += 1
+        return {}
       },
-      import: async (input) => {
-        calls.import.push(input)
-        return { sessionId: 's-new', imported: true, skipped: false }
+      import: async () => {
+        calls.import += 1
+        return {}
       },
     },
     net: {
       fetch: async (input) => {
-        calls.fetch.push(input.url)
-        if (input.url.endsWith('/pending')) {
-          served += 1
-          if (served === 1) {
-            return {
-              status: 200,
-              headers: { 'content-type': 'application/json' },
-              bodyText: JSON.stringify({
-                batches: [
-                  {
-                    body: JSON.stringify(mailPayload),
-                    deliveries: [{ id: 42, email: 'me@gw.example', headers: { 'message-id': '<m@x>' } }],
-                  },
-                ],
-              }),
-            }
-          }
-          // An empty round: hold the loop quiet while the assertions run.
-          await new Promise((r) => setTimeout(r, 60_000))
-          return { status: 200, headers: {}, bodyText: '{"batches":[]}' }
+        calls.fetch += 1
+        calls.fetchInputs.push(input)
+        return {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+          bodyText: JSON.stringify({ error: 'unauthorized' }),
         }
-        if (input.url.endsWith('/ack')) {
-          calls.ack.push(JSON.parse(input.body))
-          return { status: 200, headers: {}, bodyText: '{"acked":1}' }
-        }
-        return { status: 404, headers: {}, bodyText: '' }
       },
     },
     ui: {
@@ -96,89 +108,51 @@ function makePi(scenario) {
       },
     },
   }
-  return { pi, calls }
-}
-
-function failure(message) {
-  console.error(`smoke: FAIL — ${message}`)
-  process.exit(1)
-}
-
-async function waitFor(predicate, label, timeoutMs = 4000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) return
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  failure(`timed out waiting for ${label}`)
-}
-
-async function scenarioDelivers() {
-  const { pi, calls } = makePi({ sessions: [] })
   globalThis.pi = pi
   delete require.cache[require.resolve(join(root, 'dist/main.js'))]
-  const main = require(join(root, 'dist/main.js'))
-  if (typeof main.onLoad !== 'function' || typeof main.onUnload !== 'function') {
+  const bundle = require(join(root, 'dist/main.js'))
+  if (typeof bundle.onLoad !== 'function' || typeof bundle.onUnload !== 'function') {
     failure('the bundle must export onLoad and onUnload')
   }
 
-  await main.onLoad()
-  if (!pi.__service || pi.__service.id !== 'inbox') failure('onLoad must register the inbox service')
+  try {
+    await bundle.onLoad()
+    if (calls.register !== 1 || !service || service.id !== 'inbox') {
+      failure('onLoad must register the inbox service exactly once')
+    }
+    await service.start({ log: (line) => calls.log.push(line) })
+    await waitFor(() => calls.fetch >= 1, 'the broker HTTP request')
+    await waitFor(
+      () => calls.log.some((line) => /pull stopped/i.test(line)),
+      'the kernel auth-fatal stop',
+    )
+    await bundle.onUnload()
 
-  await pi.__service.start({ log: () => {} })
-  await waitFor(() => calls.ack.length > 0 || calls.toast.length > 0, 'the first pull round')
-
-  if (calls.toast.length) failure(`service refused to start: ${JSON.stringify(calls.toast)}`)
-  // The address-scoped admin path was RETIRED (owner ruling 2026-11-25, A: only the ASID
-  // aggregate remains; /api/v1/admin/pending now answers 410 pull_scope_retired). Asserting the old
-  // literal made this smoke fail against a correct plugin (measured 2026-11-28).
-  if (!calls.fetch.some((url) => url.endsWith('/api/v1/aimail-client/pending'))) {
-    failure('the pull must use the agent-system (ASID aggregate) pending path')
+    const first = calls.fetchInputs[0]
+    if (calls.fetch !== 1) failure(`expected one poll request, saw ${calls.fetch}`)
+    if (!first || first.method !== 'POST') failure(`poll method was not POST: ${JSON.stringify(first)}`)
+    if (!String(first.url).endsWith('/api/v1/aimail-client/pending')) {
+      failure(`the first request was not the kernel pending poll: ${first.url}`)
+    }
+    if (String(first.url).includes('/stream')) failure('the broker requested an SSE stream')
+    if (calls.list || calls.append || calls.import) {
+      failure(`a 401 must not touch sessions: ${JSON.stringify(calls)}`)
+    }
+    if (!calls.log.some((line) => /receiving .*kernel pull/i.test(line))) {
+      failure(`the service did not report kernel receive startup: ${JSON.stringify(calls.log)}`)
+    }
+    if (!calls.log.some((line) => /auth-fatal/i.test(line))) {
+      failure(`the fatal auth stop must be visible in the log: ${JSON.stringify(calls.log)}`)
+    }
+    const body = JSON.parse(String(first.body ?? 'null'))
+    if (body.limit !== 20 || typeof body.timeout_ms !== 'number') {
+      failure(`the poll body is not the kernel's: ${String(first.body)}`)
+    }
+    console.log('smoke: ok — kernel broker poll; 401 stops without session I/O or ack')
+  } finally {
+    await bundle.onUnload()
+    rmSync(home, { recursive: true, force: true })
   }
-
-  const created = calls.import[0]
-  if (!created) failure('a new thread must allocate a session through session.import')
-  if (created.title !== 'AIMail <root@x>') failure(`unexpected title: ${created.title}`)
-  if (created.source !== 'aimail') failure(`unexpected source: ${created.source}`)
-  if (created.externalId !== 'aimail-m-x') failure(`unexpected externalId: ${created.externalId}`)
-  if (created.messages?.[0]?.content !== 'hello from the thread') {
-    failure('the import must carry the mail body')
-  }
-  // An import that delivered the mail must not be followed by a second write.
-  if (calls.append.length) failure('the mail was written twice (import + append)')
-
-  const ack = calls.ack[0]
-  if (!ack || ack.ids?.[0] !== 42) failure(`expected ack of delivery 42, got ${JSON.stringify(ack)}`)
-
-  await main.onUnload()
-  console.log('smoke: ok — pulled, imported one session for the thread, acked after delivery')
 }
 
-async function scenarioRefusalIsNotAcked() {
-  const sessions = [{ sessionId: 's-1', title: 'AIMail <root@x>' }]
-  const { pi, calls } = makePi({ sessions })
-  // The host refuses every write into the existing session.
-  pi.session.appendMessage = async (input) => {
-    calls.append.push(input)
-    return { error: { code: 'PERMISSION_DENIED' } }
-  }
-  globalThis.pi = pi
-  delete require.cache[require.resolve(join(root, 'dist/main.js'))]
-  const main = require(join(root, 'dist/main.js'))
-
-  await main.onLoad()
-  await pi.__service.start({ log: () => {} })
-  await waitFor(() => calls.append.length > 0, 'the refused append')
-
-  // Give the loop a moment to (wrongly) ack.
-  await new Promise((r) => setTimeout(r, 120))
-  if (calls.ack.length) failure(`a refused delivery must not be acked: ${JSON.stringify(calls.ack)}`)
-  if (calls.append[0]?.sessionId !== 's-1') failure('the thread session must be reused')
-  if (calls.append[0]?.message?.id !== 'aimail-m-x') failure('the message id must be deterministic')
-
-  await main.onUnload()
-  console.log('smoke: ok — a refused delivery stays pending (no ack)')
-}
-
-await scenarioDelivers()
-await scenarioRefusalIsNotAcked()
+await main()

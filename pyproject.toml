@@ -13,13 +13,16 @@ description = "AIMail runtime SDK (Python): gateway client, platform adapters, r
 # root README stays the repository homepage.
 readme = "pysdk/aimail/README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0-or-later" }
+# Repo-wide license policy (audit M-05, owner decision 2026-12-18): Apache-2.0 only.
+# PEP 639: SPDX expression + the root LICENSE and did-sdk attribution NOTICE shipped in wheel and sdist.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "MeterCai" }]
 keywords = ["aimail", "email", "agent"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -66,9 +69,13 @@ features = ["pyo3/abi3-py38"]
 # The sdist is what a user builds from; it must carry the kernel sources and the resources,
 # otherwise "pip install agent-aimail" works here and fails on PyPI.
 # maturin honours .gitignore, so the staged in-package resource copy (gitignored on purpose:
-# the true source stays repo-root resources/) is added explicitly for the wheel.
-include = ["pysdk/aimail/resources/**"]
-sdist-include = ["rust/**", "resources/**/*", "resources/*", "COPYING", "README.md", "README_zh.md"]
+# the true source stays repo-root resources/) is added explicitly for the wheel. It is staged
+# by tests/L0/stage-resources.sh before every build (audit H-11).
+include = ["pysdk/aimail/resources/**/*"]
+# The sdist must also carry the staged copy (a source build needs it unless it restages), the
+# Apache-2.0 LICENSE text and the did-sdk attribution NOTICE. COPYING was removed by audit M-05.
+sdist-include = ["rust/**", "resources/**/*", "resources/*", "pysdk/aimail/resources/**/*",
+                 "LICENSE", "NOTICE", "README.md", "README_zh.md"]
 
 [project.scripts]
 aimail-agent = "aimail.tools.aimail_agent:main"

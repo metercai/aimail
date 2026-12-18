@@ -14,6 +14,7 @@ Constraints enforced (from the handoff's §7.2 and the host's walk.ts / MAX_PACK
   * integrity    : sha256 over the archive BYTES, written next to it
   * naming       : <id>-<version>[-<platform>].piplug (id/version from manifest.json)
   * native       : dist/native/aimail_node.node must be present (M3 DID signing)
+  * licensing    : LICENSE and NOTICE (did-sdk attribution) must be present in dist
   * one version  : manifest.version == package.json version (the build step also refuses otherwise)
 
 Usage: pack-piplug.py --dist <dir> --out <dir> [--plug-package <package.json>]
@@ -144,6 +145,9 @@ def main() -> int:
     native_rel = "native/aimail_node.node"
     if not os.path.isfile(os.path.join(dist, native_rel)):
         fail("dist/native/aimail_node.node missing (M3 DID signing requires the platform addon)")
+    for rel in ("LICENSE", "NOTICE"):
+        if not os.path.isfile(os.path.join(dist, rel)):
+            fail("dist/%s missing (the .piplug must carry the license text and did-sdk attribution)" % rel)
     if a.platform and not re.match(r"^[a-z0-9]+-[a-z0-9]+$", a.platform):
         fail("--platform must look like linux-x64 / darwin-arm64 / win32-x64")
 
@@ -233,6 +237,13 @@ def main() -> int:
             fail("unsafe path inside archive")
         if native_rel not in names:
             fail("native addon missing from the archive after write: " + native_rel)
+        for rel in ("LICENSE", "NOTICE"):
+            if rel not in names:
+                fail("%s missing from the archive after write" % rel)
+        notice_text = z.read("NOTICE").decode("utf-8", "replace")
+        for token in ("did-sdk", "https://github.com/metercai/did-sdk", "Apache License", "Version 2.0"):
+            if token not in notice_text:
+                fail("NOTICE in the archive lacks the did-sdk attribution token: %s" % token)
         for n in names:
             if forbidden(n):
                 fail("forbidden entry survived: " + n)

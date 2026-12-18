@@ -13,9 +13,12 @@ name: publish
 #   ⇒ tags are now **created by this flow at publish time**, serving only as records and Release names (no longer triggers).
 #
 # One dispatch chains (using needs, not workflow_run):
-#   gate (the dev gate, reusing gate.yml) → version → npm → pypi-build → pypi → registry-ready → l3
-#   and, for the desktop plugin, gate → version → plugin (build the .piplug, attach it to the Release)
+#   gate (the dev gate, reusing gate.yml) → version → [gate-bumped when a bump committed]
+#   → npm (4 platform packages) → npm-main (main package) → pypi-build → pypi → registry-ready → l3
+#   and, for the desktop plugin, gate → version → plugin-release → plugin (build the .piplug, attach it to the Release)
 #   npm runs publish-npm.sh (idempotent, skips versions already on the registry);
+#   Audit M-04 safety order: platform packages first, main package after all four succeed,
+#   PyPI only after both npm jobs succeeded. A bump commit is re-gated by gate-bumped (full L0).
 #   pypi is inlined (the PyPI side must bind this file name); l3 reinstalls the released
 #   artifacts and runs the cross-platform matrix.
 #   release-target: sdk (npm + PyPI) | plugin (.piplug) | all. Default sdk.
@@ -125,7 +128,13 @@ jobs:
       pysdk_version: ${{ steps.bump.outputs.pysdk }}
       plugin_version: ${{ steps.bump.outputs.plugin }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check the production attestation trust root (H-03)
+        # The chain-owner signer is not finalized yet: an empty production constant must not block a
+        # release. The build falls back to the current test-environment root and the step warns.
+        # An explicitly set but invalid did:key still fails, so a typo cannot be released silently.
+        run: python3 attestation-root.py check-release
 
       - name: Resolve versions (bump from the current ones when asked)
         id: bump
@@ -259,30 +268,37 @@ jobs:
         id: pin
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  gate-bumped:
+    # Audit M-04: `gate` judged the tree BEFORE `version` committed a bump. Every later job
+    # checks out the bumped commit, so that commit needs the same full L0 gate. When nothing
+    # was bumped (changed=false) the pre-bump gate already judged the release commit.
+    needs: [version]
+    if: ${{ needs.version.outputs.changed == 'true' }}
+    uses: ./.github/workflows/gate.yml
+    with:
+      ref: ${{ needs.version.outputs.sha }}
+
   npm:
     # dry_run: pack/verify only, nothing is published (the npm script is idempotent and skips
     # versions that already exist, so a real run is safe to repeat).
-    needs: [gate, version]
-    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
+    needs: [gate, version, gate-bumped]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
     # One leg per platform: each platform package must be packed on the runner whose addon it
-    # carries (a linux runner can only produce agent-aimail-linux-x64). The linux leg also publishes
-    # the main package; the platform packages are published by their own legs.
+    # carries (a linux runner can only produce agent-aimail-linux-x64). Audit M-04: this job
+    # publishes ONLY the platform packages; the main package is published by npm-main after
+    # every platform leg succeeded, so `agent-aimail@X` can never land before its native addons.
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux-x64
             os: ubuntu-latest
-            main: 'true'
           - platform: darwin-arm64
             os: macos-15
-            main: 'false'
           - platform: linux-arm64
             os: ubuntu-24.04-arm
-            main: 'false'
           - platform: win32-x64
             os: windows-latest
-            main: 'false'
     runs-on: ${{ matrix.os }}
     # TP binding pins this environment name; OIDC claims include it and npm
     # compares it exactly against the npmjs-side configuration.
@@ -294,7 +310,7 @@ jobs:
       run:
         working-directory: tssdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Every later job releases the BUMPED commit (version job output), not the dispatch ref:
           # without this the npm step read the pre-bump tree, found agent-aimail@0.6.1 already on the
@@ -302,16 +318,16 @@ jobs:
           # run 46331361839: npm latest stayed 0.6.1 although the run was green).
           ref: ${{ needs.version.outputs.sha }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       # build-native builds the addon natively on this runner (the Linux arm64 runner is native arm64).
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master as of 2026-12-18 (no release tags)
         with:
           toolchain: 1.98.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
@@ -340,22 +356,7 @@ jobs:
         shell: bash
         run: pnpm build
 
-      - name: Test
-        if: matrix.main == 'true'
-        shell: bash
-        run: pnpm test
-
-      - name: Version consistency (pyproject ↔ pysdk ↔ npm package ↔ plugin manifest)
-        if: matrix.main == 'true'
-        shell: bash
-        # check-version-consistency.sh was a manual pre-release step since 2026-10-24 and nothing ran
-        # it: a drift (e.g. the plugin manifest stuck at 0.2.1 while the package said 0.2.2) could
-        # only be found by a human who remembered. It is a release gate, so it runs here — before
-        # anything is published — and its registry lookups are expected at release time anyway.
-        run: bash "$GITHUB_WORKSPACE/check-version-consistency.sh"
-        working-directory: .
-
-      - name: Publish changed packages (TP/OIDC, dist-tag by release type)
+      - name: Publish platform package (TP/OIDC, dist-tag by release type)
         # Idempotency/skip, the "visible on the registry" criterion, and the per-package failure summary all live in scripts/publish-npm.sh alone
         # (owner ruling 2026-10-11: the former while loop here re-copied the skip logic ⇒ a dual source,
         #  and set -e aborted on the first failure, so the release silently skipped a few packages). This step only hands over the package list.
@@ -368,16 +369,89 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == 'true' && '1' || '0' }}
         shell: bash
         run: |
-          pkgs="packages/agent-aimail-${{ matrix.platform }}"
-          if [ "${{ matrix.main }}" = "true" ]; then pkgs="packages/agent-aimail $pkgs"; fi
-          bash "$GITHUB_WORKSPACE/publish-npm.sh" $pkgs
+          bash "$GITHUB_WORKSPACE/publish-npm.sh" "packages/agent-aimail-${{ matrix.platform }}"
+
+  npm-main:
+    # Audit M-04: the main package goes out only after all four platform packages are on the
+    # registry (npm job above). Its tests and version-consistency gate live here, on the same
+    # ubuntu-latest runner the old "main leg" used.
+    needs: [gate, version, gate-bumped, npm]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && needs.npm.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: tssdk
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.0
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master as of 2026-12-18 (no release tags)
+        with:
+          toolchain: 1.98.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          cache: pnpm
+          cache-dependency-path: tssdk/pnpm-lock.yaml
+
+      - name: Ensure npm >= 11.5.2 (trusted publishing fixes)
+        run: npm install -g npm@11.12.1
+        working-directory: .
+
+      - name: Install (tssdk workspace)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build release native addon
+        # The main-package test step exercises the kernel's async bind/send; the debug addon's
+        # timing exposed a Linux-only "no local DID identity" flake (release addon green).
+        working-directory: ${{ github.workspace }}/rust
+        run: cargo build --locked --release -p aimail-node
+
+      - name: Build all packages
+        shell: bash
+        run: pnpm build
+
+      - name: Test
+        shell: bash
+        run: pnpm test
+
+      - name: Version consistency (pyproject ↔ pysdk ↔ all npm packages ↔ plugin manifest)
+        shell: bash
+        # check-version-consistency.sh was a manual pre-release step since 2026-10-24 and nothing ran
+        # it: a drift (e.g. the plugin manifest stuck at 0.2.1 while the package said 0.2.2) could
+        # only be found by a human who remembered. It is a release gate, so it runs here — before
+        # anything is published — and its registry lookups are expected at release time anyway.
+        # Audit M-04: the platform packages are already published by `npm`; RELEASE_BATCH records
+        # their order so a temporarily invisible-but-accepted package is not read as "missing".
+        env:
+          RELEASE_BATCH: agent-aimail-linux-x64,agent-aimail-linux-arm64,agent-aimail-darwin-arm64,agent-aimail-win32-x64,agent-aimail
+        run: bash "$GITHUB_WORKSPACE/check-version-consistency.sh"
+        working-directory: .
+
+      - name: Publish main package (TP/OIDC, dist-tag by release type)
+        env:
+          REQUIRE_RELEASE_TYPE: ${{ inputs.release-type }}
+          DRY_RUN: ${{ inputs.dry_run == 'true' && '1' || '0' }}
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/publish-npm.sh" packages/agent-aimail
 
   # PyPI (pysdk) — inlined, not a reusable workflow: PyPI's Trusted Publisher does not accept reusable
   # accept a reusable workflow as the binding object (warehouse#11096), and the Build Config URI in the certificate records the top-level caller
   # ⇒ the publish job must be in this file; the cloud-bound workflow name = publish.yml (see the file-header contract).
   pypi-build:
-    needs: [gate, version]
-    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
+    needs: [gate, version, gate-bumped]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') && (inputs.release-target == 'sdk' || inputs.release-target == 'all') }}
     # One wheel per platform: the kernel is a native extension, so a single manylinux wheel would
     # be an artifact no macOS/Windows host can import. Each matrix leg builds the wheel for its own
     # OS/ARCH with `maturin build --target`, and the pypi job publishes all four plus the sdist.
@@ -406,11 +480,11 @@ jobs:
     permissions:
       contents: read   # audit D8: the build job only needs to read the repo (previously an undeclared default = overly broad permissions)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.version.outputs.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
 
@@ -424,10 +498,12 @@ jobs:
           [ "$py_ver" = "$init_ver" ] || { echo "VERSION MISMATCH — bump both before publishing"; exit 1; }
           echo "version=$py_ver" >> "$GITHUB_OUTPUT"
 
-      - name: Release gate L0 (python) — pytest + pyflakes
-        # shell: bash ⇒ GH expands this to `bash -e -o pipefail`. The default shell has no pipefail,
-        # and the pytest below goes through `| tail -2`: a red unit test would be swallowed by tail's exit code 0 →
-        # PyPI still gets published (audit P0, reproduced 2026-09-21).
+      - name: Python lint (pyflakes + py_compile; full pytest runs in gate / gate-bumped)
+        # Audit M-04: this step used to be named "Release gate L0 (python) — pytest + pyflakes"
+        # while only running pyflakes + py_compile. The full pytest/L0 gate now runs in the
+        # `gate` job and again in `gate-bumped` after a version bump, on the release commit;
+        # this step is only the fast syntax/lint precheck, named for what it actually does.
+        # shell: bash ⇒ GH expands this to `bash -e -o pipefail` so a failure cannot be swallowed.
         shell: bash
         run: |
           # Audit D8: gate deps pinned (same rationale as pinning npm@11.12.1 on the npm side); otherwise upstream
@@ -451,7 +527,7 @@ jobs:
         # which is exactly the kind of red the dry-run exists to surface.
         run: python3 -m pip install "maturin==1.16.0" "build==1.5.0"
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master as of 2026-12-18 (no release tags)
         with:
           toolchain: 1.98.1
 
@@ -477,7 +553,7 @@ jobs:
         run: python3 -m maturin sdist --out dist/
 
       - name: Upload wheel artifact (${{ matrix.platform }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aimail-wheel-${{ matrix.platform }}
           # PEP 427: wheel file names use the normalized name (agent-aimail -> agent_aimail).
@@ -498,9 +574,11 @@ jobs:
     # Order ruling (2026-10-19 verifier): same as npm — the SDKs may reach the registry only after a successful CLI publish;
     # any upstream failure/cancellation stops the PyPI publish (better to stop the whole batch than leave a half-published state).
     # `version` must be here too: needs.version.outputs.* resolves only for jobs listed in needs.
-    needs: [gate, version, pypi-build]
+    # Audit M-04: PyPI must not publish while npm is failing/skipped. `npm` (platform packages)
+    # and `npm-main` are both hard dependencies, so a partial npm release aborts the PyPI half.
+    needs: [gate, version, gate-bumped, pypi-build, npm, npm-main]
     # dry_run ⇒ run only the builds + L2 checks above, no upload.
-    if: ${{ always() && inputs.dry_run != 'true' && needs.gate.result == 'success' && needs.pypi-build.result == 'success' }}
+    if: ${{ always() && inputs.dry_run != 'true' && needs.gate.result == 'success' && needs.version.result == 'success' && needs.pypi-build.result == 'success' && needs.npm.result == 'success' && needs.npm-main.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') }}
     runs-on: ubuntu-latest
     # TP binding pins this environment name; OIDC claims include it and PyPI
     # compares it exactly against the publisher configuration.
@@ -509,7 +587,7 @@ jobs:
       id-token: write   # OIDC: mint the PyPI exchange token, no secrets
       actions: read     # download-artifact@v4 reads the build job's artifact
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: aimail-wheel-*
           path: dist/
@@ -549,7 +627,7 @@ jobs:
       - name: Publish to PyPI (Trusted Publishing / OIDC)
         # A true skip: `exit 0` inside the step ends only that step; the following steps still run (PyPI would 400).
         if: steps.skip.outputs.published != 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
           # Adding the missing files to an existing version is the case this job exists for;
@@ -562,13 +640,13 @@ jobs:
   # 0.3.1 run had all 6 dsh cells die with `ERR_PNPM_TARBALL_HTTP_STATUS 404` and read like a
   # product defect. L3 now starts only after the exact URL consumers fetch returns 200.
   registry-ready:
-    needs: [npm]
-    if: ${{ inputs.dry_run != 'true' && needs.npm.result == 'success' }}
+    needs: [npm, npm-main]
+    if: ${{ inputs.dry_run != 'true' && needs.npm.result == 'success' && needs.npm-main.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Wait until the published tarball is fetchable
         shell: bash
         run: |
@@ -587,13 +665,13 @@ jobs:
   plugin-release:
     # Prepare the plugin tag/Release once, so the platform matrix can upload in parallel without
     # racing to create the same tag/release. The version job already created the tag when it bumped.
-    needs: [gate, version]
-    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
+    needs: [gate, version, gate-bumped]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.version.outputs.sha }}
 
@@ -622,8 +700,8 @@ jobs:
     # The .piplug desktop plugin: the artifact a user installs, so the gate judges the ARTIFACT
     # (build → smoke → pack → re-read) before anything is attached to a Release. Each platform
     # carries the native addon it needs for M3 DID signing.
-    needs: [gate, version, plugin-release]
-    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
+    needs: [gate, version, gate-bumped, plugin-release]
+    if: ${{ always() && needs.gate.result == 'success' && needs.version.result == 'success' && needs.plugin-release.result == 'success' && (needs.version.outputs.changed != 'true' || needs.gate-bumped.result == 'success') && (inputs.release-target == 'plugin' || inputs.release-target == 'all') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write   # attach the artifact to the Release
@@ -639,28 +717,28 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.version.outputs.sha }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: tssdk/pnpm-lock.yaml
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master as of 2026-12-18 (no release tags)
         with:
           toolchain: 1.98.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
 
@@ -686,7 +764,7 @@ jobs:
       - name: show artifact
         run: ls -l dist-piplug && cat dist-piplug/*.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: piplug-${{ needs.version.outputs.plugin_version }}-${{ matrix.platform }}${{ inputs.dry_run == 'true' && '-dryrun' || '' }}
           path: dist-piplug/*
@@ -705,7 +783,7 @@ jobs:
   l3:
     # L3 reinstalls the released artifacts on 4 platforms × {dsh, pi}. A plugin-only release has
     # nothing new on the registry, so L3 is not re-run for it.
-    needs: [npm, pypi, registry-ready]
-    if: ${{ inputs.dry_run != 'true' && inputs.release-target != 'plugin' }}
+    needs: [npm, npm-main, pypi, registry-ready]
+    if: ${{ inputs.dry_run != 'true' && inputs.release-target != 'plugin' && needs.npm.result == 'success' && needs.npm-main.result == 'success' && needs.pypi.result == 'success' && needs.registry-ready.result == 'success' }}
     uses: ./.github/workflows/l3-matrix.yml
     secrets: inherit

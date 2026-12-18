@@ -1,0 +1,13 @@
+version: 2
+# Audit M-04: third-party Actions are pinned to full commit SHAs. Dependabot keeps those
+# pins moving deliberately: it opens a reviewed PR when a pinned action publishes a new
+# release, instead of a mutable tag silently changing what release jobs execute.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"

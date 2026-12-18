@@ -196,6 +196,9 @@ TOML
     L3_M3_OPERATOR_KEY L3_M3_PARTICIPANT_KEY L3_M3_PASSWORD_FILE \
     L3_M3_SERVICE_ID L3_M3_SERVICE_DID_KEY \
     L3_M3_DOMAIN L3_CHAIN_PORT L3_DNS_PORT L3_SINK_PORT
+  # Host SDKs pin the chain-owner attestation signer (H-03); this run's trust root is the same
+  # value the gateway verifies with, so host processes inherit it unless a test clears it.
+  export AIMAIL_ATTESTATION_TRUST_ROOT="$L3_M3_ATTESTATION_TRUST_ROOT"
   return 0
 }
 

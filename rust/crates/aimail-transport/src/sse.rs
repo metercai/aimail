@@ -20,6 +20,8 @@
 
 use serde_json::Value;
 
+use crate::limits::MAX_SSE_FRAME_BYTES;
+
 /// One complete SSE event that this reader understands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SseEvent {
@@ -33,6 +35,7 @@ pub enum SseEvent {
 #[derive(Debug, Default)]
 pub struct SseReader {
     buf: Vec<u8>,
+    overflowed: bool,
 }
 
 impl SseReader {
@@ -50,12 +53,34 @@ impl SseReader {
 
     /// Consume a chunk; return every event it completed, in order.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
+        self.feed_with_limit(chunk, MAX_SSE_FRAME_BYTES)
+    }
+
+    /// Whether a frame crossed the limit; the caller must drop/reopen the stream.
+    #[must_use]
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
+    }
+
+    fn feed_with_limit(&mut self, chunk: &[u8], limit: usize) -> Vec<SseEvent> {
+        if self.overflowed {
+            return Vec::new();
+        }
         self.buf.extend_from_slice(chunk);
         let mut out = Vec::new();
         loop {
             let Some(end) = find(&self.buf, b"\n\n") else {
+                if self.buf.len() > limit {
+                    self.buf.clear();
+                    self.overflowed = true;
+                }
                 return out;
             };
+            if end > limit {
+                self.buf.clear();
+                self.overflowed = true;
+                return out;
+            }
             let frame = String::from_utf8_lossy(&self.buf[..end]).into_owned();
             self.buf.drain(..end + 2);
             if let Some(event) = parse_frame(&frame) {
@@ -209,5 +234,36 @@ mod tests {
         assert!(reader.buffered() > 0);
         assert_eq!(reader.feed(b"\n\n").len(), 1, "the terminator completes it");
         assert_eq!(reader.buffered(), 0);
+    }
+
+    #[test]
+    fn a_frame_over_the_limit_marks_the_reader_overflowed() {
+        let frame = mail_frame(json!([{"id": 1}]));
+        let content_len = frame.len() - 2;
+
+        let mut accepted = SseReader::new();
+        assert_eq!(
+            accepted
+                .feed_with_limit(frame.as_bytes(), content_len)
+                .len(),
+            1
+        );
+        assert!(!accepted.overflowed());
+
+        let mut rejected = SseReader::new();
+        assert!(rejected
+            .feed_with_limit(frame.as_bytes(), content_len - 1)
+            .is_empty());
+        assert!(rejected.overflowed());
+    }
+
+    #[test]
+    fn an_oversized_partial_frame_is_not_buffered_and_stays_overflowed() {
+        let mut reader = SseReader::new();
+        assert!(reader
+            .feed_with_limit(b"event: mail\ndata: {\"batches\": []}", 8)
+            .is_empty());
+        assert!(reader.overflowed());
+        assert!(reader.feed(b"\n\n").is_empty());
     }
 }

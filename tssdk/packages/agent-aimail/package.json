@@ -1,6 +1,6 @@
 {
   "name": "agent-aimail",
-  "description": "AIMail agent mail SDK \u2014 single package for OpenClaw / dsh (DeepSeek Harness) / Pi hosts. Host detection at startup, per-host activation. 15 mail tools, DID-signed delivery, board/skill resources, agent-level addressing.",
+  "description": "AIMail agent mail SDK — single package for OpenClaw / dsh (DeepSeek Harness) / Pi hosts. Host detection at startup, per-host activation. 15 mail tools, DID-signed delivery, board/skill resources, agent-level addressing.",
   "version": "0.9.0",
   "publishConfig": {
     "access": "public",
@@ -90,7 +90,9 @@
     "openclaw.plugin.json",
     "cordis.patch.yml",
     "resources/**",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "dependencies": {},
   "peerDependencies": {
@@ -144,7 +146,7 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": [
     "aimail",
     "agent-mail",

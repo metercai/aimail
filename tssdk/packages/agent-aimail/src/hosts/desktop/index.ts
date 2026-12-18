@@ -46,3 +46,16 @@ export type {
   DesktopInboxSettings,
   DesktopSessionItem,
 } from './inbox.js'
+export {
+  desktopBrokerServiceConfig,
+  startDesktopBrokerPull,
+} from './broker.js'
+export type {
+  DesktopBrokerDeliveryEvent,
+  DesktopBrokerHttpReply,
+  DesktopBrokerHttpRequest,
+  DesktopBrokerPullHandle,
+  DesktopBrokerPullOptions,
+  DesktopBrokerStopEvent,
+  DesktopBrokerVerdict,
+} from './broker.js'

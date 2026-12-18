@@ -173,7 +173,17 @@ export interface DesktopInbox {
     body: unknown
     headers?: Record<string, unknown>
     receivedAt?: number
+    /** The kernel's already-resolved ids, when the host has them (H-07 broker path). */
+    messageId?: string
+    threadRoot?: string
   }) => Promise<DesktopInboxOutcome>
+}
+
+/** Titles carry the root in angle brackets; accept the kernel's bare id as well. */
+function displayThreadRoot(value: unknown): string {
+  const root = text(value)
+  if (!root) return ''
+  return root.startsWith('<') && root.endsWith('>') ? root : `<${root}>`
 }
 
 export function createDesktopInbox(deps: DesktopInboxDeps, config: DesktopInboxSettings): DesktopInbox {
@@ -185,8 +195,8 @@ export function createDesktopInbox(deps: DesktopInboxDeps, config: DesktopInboxS
       const bodyText = mailText(body)
       if (!bodyText) return { ok: false, reason: 'mail-carries-no-text' }
 
-      const messageId = mailMessageId(body, headers)
-      const root = mailThreadRoot(body, headers)
+      const messageId = text(mail.messageId) || mailMessageId(body, headers)
+      const root = displayThreadRoot(mail.threadRoot) || mailThreadRoot(body, headers)
       if (!messageId && !root) return { ok: false, reason: 'mail-carries-no-message-id' }
 
       let sessionId: string | null = null

@@ -47,6 +47,156 @@ pub fn clean_addr(address: &str) -> Option<String> {
     Some(value)
 }
 
+/// A path segment that can never traverse: `.`, `..`, any `..` substring, and both separators.
+fn has_traversal(value: &str) -> bool {
+    value == "."
+        || value == ".."
+        || value.contains("..")
+        || value.contains('/')
+        || value.contains('\\')
+}
+
+/// Whether `value` is safe as one directory component under `systems/` (H-05).
+///
+/// The rule is the one the TypeScript SDK carried before H-05 became kernel-owned: 1–128 characters,
+/// an ASCII alphanumeric first character, then `[A-Za-z0-9._-]`, no trimming, no leading dot, and no
+/// `.`/`..`/path-separator anywhere. `BindingFile::valid_system_id` delegates here; the adapters call
+/// the same predicate through the FFI so the three frontends cannot drift apart.
+#[must_use]
+pub fn is_valid_system_id(value: &str) -> bool {
+    if value.is_empty() || value.len() > 128 || has_traversal(value) {
+        return false;
+    }
+    let mut chars = value.bytes();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
+}
+
+/// Whether `value` is a client reference (`agent_system_id` / `X-Aimail-Client-Id`).
+///
+/// Optional `did:key:` prefix, alphanumeric first character, then `[A-Za-z0-9._-]`, total length at
+/// most 263. This is deliberately *not* the canonical generated-client form
+/// (`normalize_client_id`, which requires a bare `z6Mk…` multibase): host selectors such as
+/// `asid_test_0001` are legitimate references. Traversal, separators and whitespace are refused.
+#[must_use]
+pub fn is_valid_client_ref(value: &str) -> bool {
+    if value.is_empty() || value.len() > 263 || has_traversal(value) {
+        return false;
+    }
+    let body = value.strip_prefix("did:key:").unwrap_or(value);
+    // The bare body is one alphanumeric plus at most 255 more characters (the TS regex bound). The
+    // total-length check above is what bounds a prefixed value (at most 255 after `did:key:`).
+    if body.len() > 256 {
+        return false;
+    }
+    let mut chars = body.bytes();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
+}
+
+/// One character of an RFC 5321 dot-atom local part (the TS `EMAIL_LOCAL_RE` character set).
+fn is_email_atom_char(ch: u8) -> bool {
+    ch.is_ascii_alphanumeric()
+        || matches!(
+            ch,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'/'
+                | b'='
+                | b'?'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'{'
+                | b'|'
+                | b'}'
+                | b'~'
+                | b'-'
+        )
+}
+
+/// One DNS label: `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?` (1–63 characters).
+fn is_email_label(label: &str) -> bool {
+    let bytes = label.as_bytes();
+    if bytes.is_empty() || bytes.len() > 63 {
+        return false;
+    }
+    if !bytes[0].is_ascii_alphanumeric() || !bytes[bytes.len() - 1].is_ascii_alphanumeric() {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|ch| ch.is_ascii_alphanumeric() || *ch == b'-')
+}
+
+/// Whether `value` is an address this SDK accepts (H-05).
+///
+/// Exactly the TypeScript `isValidEmail` rule: non-empty, at most 254 bytes, no whitespace, no
+/// traversal, exactly one `@`, dot-atom local part at most 64 bytes, dot-separated DNS labels
+/// (`[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`) at most 253 bytes. Values are **not trimmed**:
+/// an address with surrounding whitespace is refused rather than silently normalised.
+#[must_use]
+pub fn is_valid_email(value: &str) -> bool {
+    if value.is_empty() || value.len() > 254 {
+        return false;
+    }
+    if value.chars().any(char::is_whitespace) || has_traversal(value) {
+        return false;
+    }
+    let mut parts = value.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if local.is_empty() || domain.is_empty() {
+        return false;
+    }
+    if local.len() > 64 || domain.len() > 253 {
+        return false;
+    }
+    if !local
+        .split('.')
+        .all(|atom| !atom.is_empty() && atom.bytes().all(is_email_atom_char))
+    {
+        return false;
+    }
+    domain.split('.').all(is_email_label)
+}
+
+/// The address directory name: every character outside `[A-Za-z0-9_.-]` becomes `_`, and an empty,
+/// `.` or `..` result falls back to `unnamed`.
+///
+/// ASCII-only on purpose: mail addresses are 7-bit (RFC 5321), so `\w` degrades to
+/// `[A-Za-z0-9_]`, and a non-ASCII byte would otherwise become a filesystem path element.
+#[must_use]
+pub fn address_dir_name(address: &str) -> String {
+    let cleaned: String = address
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "unnamed".to_string()
+    } else {
+        cleaned
+    }
+}
+
 /// The anchor identifier the gateway stores and re-checks (empty when either side is empty).
 ///
 /// `sha256(lower(email) + NUL + anchor)`. The NUL is load-bearing: address and anchor are
@@ -261,6 +411,142 @@ mod tests {
         for bad in ["", "no-at-sign", "@test.local", "alice@", "a@b@c"] {
             assert_eq!(clean_addr(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn system_id_rule_is_the_canonical_one() {
+        assert!(is_valid_system_id("system-1"));
+        assert!(is_valid_system_id("shared_addr_2"));
+        assert!(is_valid_system_id("A"));
+        assert!(is_valid_system_id("a-b_c.d"));
+        assert!(is_valid_system_id(&"a".repeat(128)));
+        for bad in [
+            "", ".", "..", "...", ".hidden", "a..b", "a/b", "/abs", "a\\b", "a b", " a", "a ",
+            "a\nb", "ü", "a@b",
+        ] {
+            assert!(!is_valid_system_id(bad), "{bad:?}");
+        }
+        assert!(!is_valid_system_id(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn client_ref_rule_is_the_ts_rule_and_stays_permissive_for_host_ids() {
+        for good in [
+            "asid_test_0001",
+            "z6MkTestClient",
+            "did:key:z6MkTestClient",
+            "a",
+            "a-b_c.d",
+        ] {
+            assert!(is_valid_client_ref(good), "{good:?}");
+        }
+        // Bare body: 1 + up to 255; with the prefix the 263 total bound is tighter (255 after prefix).
+        assert!(is_valid_client_ref(&"a".repeat(256)));
+        assert!(is_valid_client_ref(&format!("did:key:{}", "a".repeat(255))));
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "a..b",
+            "a/b",
+            "/abs",
+            "a\\b",
+            "a b",
+            " a",
+            "a ",
+            "did:key:",
+            "did:key:.hidden",
+            "ü",
+        ] {
+            assert!(!is_valid_client_ref(bad), "{bad:?}");
+        }
+        assert!(!is_valid_client_ref(&"a".repeat(257)));
+        assert!(!is_valid_client_ref(&"a".repeat(263)));
+        assert!(!is_valid_client_ref(&format!(
+            "did:key:{}",
+            "a".repeat(256)
+        )));
+    }
+
+    #[test]
+    fn email_rule_is_the_ts_rule_without_trimming() {
+        for good in [
+            "agent@example.com",
+            "name.system_name@shared",
+            "a@b",
+            "a+b@c-d.e",
+            "Alice@Test.Local",
+            "a!#$%&'*+-=?^_`{|}~@example.com",
+        ] {
+            assert!(is_valid_email(good), "{good:?}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "no-at-sign",
+            "@example.com",
+            "a@",
+            "a@b@c",
+            " a@example.com",
+            "a@example.com ",
+            "a b@example.com",
+            "a@exa mple.com",
+            "a@example.com\n",
+            "a..b@example.com",
+            ".a@example.com",
+            "a.@example.com",
+            "a@..",
+            "a@example..com",
+            "a@example.com.",
+            "a@.example.com",
+            "a@-example.com",
+            "a@example-.com",
+            "a/b@example.com",
+            "a\\b@example.com",
+            "../a@example.com",
+            "a@example.com/",
+            "ü@example.com",
+        ] {
+            assert!(!is_valid_email(bad), "{bad:?}");
+        }
+        // Local part 64/65, label 63/64, total 254/255.
+        assert!(is_valid_email(&format!("{}@b.c", "a".repeat(64))));
+        assert!(!is_valid_email(&format!("{}@b.c", "a".repeat(65))));
+        assert!(is_valid_email(&format!("a@{}.com", "b".repeat(63))));
+        assert!(!is_valid_email(&format!("a@{}.com", "b".repeat(64))));
+        let domain_252 = [
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63),
+            "d".repeat(60),
+        ]
+        .join(".");
+        assert_eq!(domain_252.len(), 252);
+        assert!(is_valid_email(&format!("a@{domain_252}")));
+        let domain_253 = [
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63),
+            "d".repeat(61),
+        ]
+        .join(".");
+        assert_eq!(domain_253.len(), 253);
+        assert!(!is_valid_email(&format!("a@{domain_253}")));
+    }
+
+    #[test]
+    fn address_dir_name_matches_the_store_rule() {
+        assert_eq!(address_dir_name("Alice@Test.Local"), "Alice_Test.Local");
+        assert_eq!(address_dir_name("a+b@c"), "a_b_c");
+        assert_eq!(address_dir_name("x_y.z-w"), "x_y.z-w");
+        // Python: re.sub(r"[^\w.\-]", "_", addr, flags=re.ASCII) — non-ASCII is not \w.
+        assert_eq!(address_dir_name("ü@x"), "__x");
+        assert_eq!(address_dir_name(""), "unnamed");
+        assert_eq!(address_dir_name("."), "unnamed");
+        assert_eq!(address_dir_name(".."), "unnamed");
+        assert_eq!(address_dir_name("/"), "_");
     }
 
     #[test]

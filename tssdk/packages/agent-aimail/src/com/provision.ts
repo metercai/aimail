@@ -18,11 +18,12 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 
 import { GatewayClient } from './gateway.js'
-import { AIMAIL_HOME, gatewayConfigPath } from './config.js'
+import { AIMAIL_HOME, gatewayConfigPath, systemDir } from './config.js'
 import { POINTER_FILE } from './contract.js'
 import { kernel } from './native.js'
 import { getAgentSystemId } from './agent-system-id.js'
 import { sanitizeSystemGatewayConfig } from './system-config.js'
+import { assertPathWithin, isValidEmail, isValidSystemId } from './identifiers.js'
 
 export interface ActivationPreflight {
   valid: boolean
@@ -112,6 +113,26 @@ export async function preflightActivationCode(
       status === 0,
     )
   }
+  const preflightSid = str(res.system_id)
+  const preflightEmail = str(res.email_address)
+  if (preflightSid && !isValidSystemId(preflightSid)) {
+    return {
+      valid: false,
+      code_type: str(res.code_type),
+      scope: str(res.scope),
+      system_id: preflightSid,
+      error: `preflight returned an invalid system_id: ${preflightSid}`,
+    }
+  }
+  if (preflightEmail && !isValidEmail(preflightEmail)) {
+    return {
+      valid: false,
+      code_type: str(res.code_type),
+      scope: str(res.scope),
+      email_address: preflightEmail,
+      error: `preflight returned an invalid email_address: ${preflightEmail}`,
+    }
+  }
   return {
     valid: res.valid !== false,
     code_type: str(res.code_type),
@@ -163,9 +184,24 @@ export async function activateAddressCode(opts: {
   if (!sid) {
     throw new ProvisionError('activation_failed', 'kernel bind returned no system_id')
   }
+  if (!isValidSystemId(sid)) {
+    throw new ProvisionError('activation_failed', `kernel bind returned an invalid system_id: ${sid}`)
+  }
+  const emailAddress = str(bound.email_address) || email
+  if (!isValidEmail(emailAddress)) {
+    throw new ProvisionError('activation_failed', `kernel bind returned an invalid email_address: ${emailAddress}`)
+  }
   let persisted = asRecord(undefined)
   const bindingPath = str(bound.binding_path)
   if (bindingPath) {
+    try {
+      assertPathWithin(systemDir(sid), bindingPath, 'binding path from activation response')
+    } catch (e) {
+      throw new ProvisionError(
+        'activation_failed',
+        e instanceof Error ? e.message : 'activation binding path escaped the system directory',
+      )
+    }
     try {
       persisted = asRecord(JSON.parse(await fs.readFile(bindingPath, 'utf-8')))
     } catch {
@@ -175,7 +211,7 @@ export async function activateAddressCode(opts: {
   return {
     success: true,
     system_id: sid,
-    email_address: str(bound.email_address) || email,
+    email_address: emailAddress,
     manager_address: str(bound.manager_address) || str(persisted.manager_address) || undefined,
     kind: 'new',
     expires_at: str(bound.expires_at) || str(persisted.expires_at) || undefined,

@@ -25,17 +25,7 @@ from aimail.com import aimail_base as _base
 #: Skip reasons (parity: TS ``PullDeliveryResult`` skip reasons).
 SKIP_PAUSED = "paused"
 SKIP_UNKNOWN = "unknown"
-
-#: The only value a real activation writes into ``binding_source`` (parity: TS
-#: ``BINDING_SOURCE_ACTIVATION``). A binding is a CACHE of the capability the gateway issued at
-#: activation; a hand-written file is useless without that key, and this stamp is what lets the SDK
-#: report the ones that were not produced by ``activate_address_code_persist``.
-BINDING_SOURCE_ACTIVATION = "activate-address-code"
-
-#: The seven fields a V2 binding must carry (contract §7.1).
-REQUIRED_BINDING_FIELDS = ("email", "gateway_url", "domain", "system_id",
-                           "agent_system_id", "did_mail", "agent_id")
-
+SKIP_UNPROVEN = "unproven"
 
 def binding_provenance(cfg) -> tuple:
     """Judge one binding's provenance. Returns ``(ok, reason)``; never raises.
@@ -43,26 +33,11 @@ def binding_provenance(cfg) -> tuple:
     The judgement is unconditional: nothing has shipped yet, so an unstamped binding cannot be a
     legacy artefact — it is hand-written or a writer bug. ``is_armable`` refuses it and says why.
     """
-    if not isinstance(cfg, dict):
+    verdict = _base._binding_verdict(cfg)
+    if verdict is None:
         return (False, "no binding")
-    missing = [f for f in REQUIRED_BINDING_FIELDS if not str(cfg.get(f) or "").strip()]
-    if missing:
-        return (False, "missing required field(s): " + ", ".join(missing))
-    source = str(cfg.get("binding_source") or "").strip()
-    if not source:
-        return (False, "no activation stamp (binding_source) — this file was not written by "
-                       "activate_address_code_persist; re-bind with an activation code")
-    if source != BINDING_SOURCE_ACTIVATION:
-        return (False, "unknown binding_source %r (expected %s)" % (source, BINDING_SOURCE_ACTIVATION))
-    at = str(cfg.get("activated_at") or "").strip()
-    if not at:
-        return (False, "activated_at is missing")
-    try:
-        from datetime import datetime as _dt
-        _dt.fromisoformat(at.replace("Z", "+00:00"))
-    except Exception:  # noqa: BLE001
-        return (False, "activated_at is not a timestamp (%r)" % at)
-    return (True, "")
+    provenance = verdict.get("provenance") or {}
+    return (bool(provenance.get("ok")), str(provenance.get("reason") or ""))
 
 
 def is_v2(cfg: dict) -> bool:
@@ -115,30 +90,45 @@ def reset_gateway_rejections() -> None:
     _REFUSED_BY_GATEWAY.clear()
 
 
+def _report_gateway_refusal(cfg: dict) -> None:
+    """Say it when the gateway already refused this key — a silent skip looks like "mail stopped"."""
+    import logging as _logging
+    _logging.getLogger(__name__).warning(
+        "[aimail] %s: binding REFUSED — the gateway already rejected this key (401/403); "
+        "re-bind with an activation code (aimail_address)", str(cfg.get("email") or ""))
+
+
+def _admission(cfg, agent_system_id: str, field: str) -> bool:
+    """Ask the kernel for ``groupable``/``armable``; keep this module's refusal reporting."""
+    refused = isinstance(cfg, dict) and is_refused_by_gateway(cfg.get("email"))
+    verdict = _base._binding_verdict(cfg, agent_system_id, refused)
+    if verdict is None:
+        return False
+    result = verdict.get(field) or {}
+    if result.get("ok"):
+        return True
+    code = result.get("code")
+    if code == "refused-by-gateway":
+        _report_gateway_refusal(cfg)
+    elif code == "not-provenanced":
+        _report_provenance(cfg, str(result.get("detail") or ""))
+    return False
+
+
+def is_groupable(cfg: dict, agent_system_id: str = "") -> bool:
+    """Can this binding be reported/grouped for *agent_system_id*, regardless of pause?
+
+    Mirrors the TS ``v2Pool`` gate: V2, both DID keys, ASID ownership, not gateway-refused,
+    provenance. The paused bit is separate so an all-paused group can still be reported.
+    """
+    # The admission rules (V2, both keys, ASID ownership, gateway refusal, provenance) are the
+    # kernel's; this only reports the refusal the way the SDK always has.
+    return _admission(cfg, agent_system_id, "groupable")
+
+
 def is_armable(cfg: dict, agent_system_id: str = "") -> bool:
     """Can this binding supply or join an aggregate stream for *agent_system_id*?"""
-    if not is_v2(cfg):
-        return False
-    if not str(cfg.get("did_mail") or "").strip():
-        return False
-    if cfg.get("paused") is True:
-        return False
-    want = str(agent_system_id or "").strip()
-    if want and str(cfg.get("agent_system_id") or "").strip() != want:
-        return False
-    if is_refused_by_gateway(cfg.get("email")):
-        import logging as _logging
-        _logging.getLogger(__name__).warning(
-            "[aimail] %s: binding REFUSED — the gateway already rejected this key (401/403); "
-            "re-bind with an activation code (aimail_address)", str(cfg.get("email") or ""))
-        return False
-    # Provenance is enforced at ARMING, the point where a file turns into "we accept mail for this
-    # address". No switch: an unstamped binding never arms, and the refusal names the reason.
-    ok, reason = binding_provenance(cfg)
-    if not ok:
-        _report_provenance(cfg, reason)
-        return False
-    return True
+    return _admission(cfg, agent_system_id, "armable")
 
 
 def iter_active(agent_system_id: str, gateway_url: str = "",
@@ -157,9 +147,7 @@ def iter_active(agent_system_id: str, gateway_url: str = "",
     seen: Dict[str, dict] = {}
     for cfg in _base.iter_agentmail_configs(system_id):
         if include_paused:
-            ok = (is_v2(cfg) and bool(str(cfg.get("did_mail") or "").strip())
-                  and (not want_asid
-                       or str(cfg.get("agent_system_id") or "").strip() == want_asid))
+            ok = is_groupable(cfg, want_asid)
         else:
             ok = is_armable(cfg, want_asid)
         if not ok:
@@ -233,6 +221,14 @@ def fresh_target(email: str, gateway_url: str = "") -> Tuple[Optional[dict], Opt
     want_gw = str(gateway_url or "").rstrip("/")
     if want_gw and str(cfg.get("gateway_url") or "").rstrip("/") != want_gw:
         return cfg, SKIP_UNKNOWN
+    verdict = _base._binding_verdict(cfg, "", is_refused_by_gateway(cfg.get("email")))
+    if verdict is not None and verdict.get("v2"):
+        if (verdict.get("groupable") or {}).get("code") == "refused-by-gateway":
+            return None, SKIP_UNPROVEN
+        provenance = verdict.get("provenance") or {}
+        if not provenance.get("ok"):
+            _report_provenance(cfg, str(provenance.get("reason") or ""))
+            return None, SKIP_UNPROVEN
     return cfg, None
 
 

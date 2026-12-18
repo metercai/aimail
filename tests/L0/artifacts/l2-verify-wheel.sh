@@ -100,6 +100,48 @@ assert version("agent-aimail") == sys.argv[1], f"{version('agent-aimail')} != {s
 print(f"   OK: installed version {version('agent-aimail')} matches pyproject")
 PY
 
+echo "== license/notice text (audit M-05: wheel and sdist carry Apache-2.0 LICENSE + did-sdk NOTICE)"
+"$PY" - "$WHL" "$REPO" <<'PY'
+import pathlib, sys, tarfile, zipfile
+
+whl, repo = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+APACHE = ("Apache License", "Version 2.0")
+NOTICE = ("did-sdk", "https://github.com/metercai/did-sdk", "Apache License", "Version 2.0")
+
+with zipfile.ZipFile(whl) as z:
+    lic = [n for n in z.namelist()
+           if n.endswith("/LICENSE") or "/licenses/" in n and n.endswith("/LICENSE")]
+    assert lic, f"wheel {whl.name} carries no LICENSE in its dist-info"
+    text = z.read(lic[0]).decode("utf-8", "replace")
+    assert all(t in text for t in APACHE), f"wheel LICENSE is not Apache-2.0: {lic[0]}"
+    notice = [n for n in z.namelist()
+              if n.endswith("/NOTICE") or "/licenses/" in n and n.endswith("/NOTICE")]
+    assert notice, f"wheel {whl.name} carries no NOTICE in its dist-info"
+    text = z.read(notice[0]).decode("utf-8", "replace")
+    assert all(t in text for t in NOTICE), f"wheel NOTICE lacks the did-sdk attribution: {notice[0]}"
+    print(f"   OK: wheel LICENSE at {lic[0]}, NOTICE at {notice[0]}")
+
+sdists = sorted((repo / "dist").glob("agent_aimail-*.tar.gz"))
+if not sdists:
+    print("   (no sdist in dist/ for this local run — sdist check skipped; publish.yml builds it on linux-x64)")
+else:
+    sdist = sdists[-1]
+    with tarfile.open(sdist, "r:gz") as t:
+        names = t.getnames()
+        top = names[0].split("/", 1)[0] if names else ""
+        lic = f"{top}/LICENSE"
+        assert lic in names, f"sdist {sdist.name} has no {lic}"
+        text = t.extractfile(lic).read().decode("utf-8", "replace")
+        assert all(x in text for x in APACHE), f"sdist LICENSE is not Apache-2.0: {lic}"
+        notice = f"{top}/NOTICE"
+        assert notice in names, f"sdist {sdist.name} has no {notice}"
+        text = t.extractfile(notice).read().decode("utf-8", "replace")
+        assert all(x in text for x in NOTICE), f"sdist NOTICE lacks the did-sdk attribution: {notice}"
+        assert any(n.endswith("/pysdk/aimail/resources") or "/aimail/resources/skills/" in n for n in names), \
+            f"sdist {sdist.name} does not carry the staged Python resources (audit H-11)"
+        print(f"   OK: sdist LICENSE at {lic}, NOTICE at {notice} and staged resources present")
+PY
+
 rm -rf "$VENV_DIR"
 echo "== verify-wheel: PASS (wheel at $WHL)"
 echo "   publish with: twine upload $WHL"

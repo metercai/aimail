@@ -88,6 +88,7 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "domain": "example.test",
         "system_id": SID,
         "did_mail": key,
+        "did_api": "did:key:" + key,
         "did_anchor_id": "anchor-" + key,
         # V2 shape: the one pull entry groups by AgentSystemId and refuses an unstamped binding.
         "agent_system_id": ASID,
@@ -388,6 +389,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
     (d / BINDING_FILE).write_text(json.dumps({
         "agent_id": "agent.paused", "email": paused_addr, "gateway_url": "http://127.0.0.1:1",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-2", "paused": True,
+        "did_api": "did:key:test-api-2",
         "agent_system_id": ASID, "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")
@@ -440,6 +442,7 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
     (d / BINDING_FILE).write_text(json.dumps({
         "agent_id": "agent.second", "email": second, "gateway_url": "http://127.0.0.1:2",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-3",
+        "did_api": "did:key:test-api-3",
         "agent_system_id": ASID, "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")

@@ -24,9 +24,21 @@ lands in the repository without anyone copying files around.
 
 ## Rules
 
-1. **No credentials.** `tests/host-acceptance/com/lib/evidence.sh` sanitises `binding.json` before
-   writing; the one file that slipped through (a `webhook_secret`, 2026-11-23) is redacted. Do not
-   paste a raw key here by hand.
+1. **No credentials, databases or logs.** `tests/host-acceptance/com/lib/evidence.sh` sanitises
+   `binding.json` before writing; the one file that slipped through (a `webhook_secret`,
+   2026-11-23) is redacted. Do not paste a raw key here by hand.
+   Audit M-03 (2026-12-18) removed the material that had slipped in: the 4 `binding.json`
+   `api_key` values above are now `<redacted>`, and the `*.system.key`, `aimail.db.admin_key`,
+   `aimail.db*` (SQLCipher DB + WAL + SHM) and 60 `*.log` files under this tree were deleted.
+   `.gitignore` now covers `*.key`, `*.admin_key`, `*.db*` and `*.log`, and
+   `tests/L0/contract/check-no-secrets.py` fails L0 if any of those file types or a
+   high-signal secret value is committed. Logs live in CI artifacts
+   (`l3-<platform>-<agent>-logs`); do not re-add captured logs here.
+   **These values are still in git history.** Owner decision 2026-12-18 (M-03 option A) is to
+   rotate/revoke the affected fixture credentials and retain the history, rather than rewrite
+   shared history in this window; the residual historical exposure is explicitly accepted. If any
+   fixture credential is later found to be trusted by a reachable system, escalate to a coordinated
+   `git filter-repo` operation (rewriting shared history is not part of a regular commit).
 2. **Verdicts live in the logs, not in the summary.** `run.json` says what ran; the `.log` files
    say what passed. A `GAP` in a log is a fixture defect — it is never evidence of a product pass.
 3. **Keep the newest run of each cell.** Older duplicates of the same host can be dropped when a

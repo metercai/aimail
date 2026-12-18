@@ -373,15 +373,16 @@ def _isolate_agent_ctx():
     """Every test here activates an address, and activation injects the agent
     context into the shared core (G2). Snapshot/clear/restore so neither the
     process globals nor the AIMAIL_AGENT_* env can leak into other test files."""
-    saved = (base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER)
+    saved = (base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER)
     saved_env = {k: os.environ.get(k) for k in
                  ("AIMAIL_AGENT_EMAIL", "AIMAIL_AGENT_ID", "AIMAIL_SYSTEM_ID")}
     base._ACTIVE_AGENT_CONFIG = None
     base._CONFIG_LOADER = None
+    base._CONFIG_RESOLVER = None
     for k in saved_env:
         os.environ.pop(k, None)
     yield
-    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = saved
+    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER = saved
     for k, v in saved_env.items():
         if v is None:
             os.environ.pop(k, None)
@@ -413,18 +414,22 @@ def test_binding_omits_manager_when_the_gateway_has_none(hermes_home, gateway):
     assert not json.loads(_binding(hermes_home).read_text()).get("manager_address")
 
 
-# ── 6. generic host: activation wires the shared-core context ─────────────
+# ── 6. activation fires the pull hook, but never rewrites process identity ─
 
-def test_generic_host_gets_agent_context_from_activation(hermes_home, gateway):
-    """A host with no adapter has no other code calling set_agent_context; the
-    documented flow (activate -> pull -> reply) must not need a manual call."""
+def test_activation_fires_pull_hook_without_installing_process_context(hermes_home, gateway):
+    """H-08: activation only starts the pull runtime. It must NOT install the new binding as
+    the process-wide agent context (that would re-point every later multi-profile tool call)."""
     url, _ = gateway
     assert base._load_profile_config() is None
-
-    res = activate_address_code("c", ADDR, gateway_url=url)
+    seen = []
+    base.register_binding_created_hook(seen.append)
+    try:
+        res = activate_address_code("c", ADDR, gateway_url=url)
+    finally:
+        base.unregister_binding_created_hook(seen.append)
 
     assert res["success"] is True
-    cfg = base._load_profile_config()
-    assert cfg is not None and cfg["email"] == ADDR, cfg
-    assert base._ACTIVE_AGENT_CONFIG["system_id"] == AGENT_SCOPE_SID
-    assert os.environ.get("AIMAIL_AGENT_EMAIL") == ADDR
+    assert any(str(c.get("email") or "") == ADDR for c in seen), seen
+    assert base._load_profile_config() is None
+    assert base._CONFIG_LOADER is None
+    assert "AIMAIL_AGENT_EMAIL" not in os.environ

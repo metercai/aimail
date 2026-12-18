@@ -53,6 +53,12 @@ describe('sanitizeMessageId', () => {
   it('maps the full reserved set /\\:*?"<>|@ space', () => {
     expect(sanitizeMessageId('a/b\\c:d*e?f"g<h>i|j k@l')).toBe('a_b_c_d_e_f_g_h_i_j_k_l')
   })
+  it('turns dot-only message ids into the kernel fallback and keeps empty empty', () => {
+    expect(sanitizeMessageId('..')).toBe('unnamed')
+    expect(sanitizeMessageId('.')).toBe('unnamed')
+    expect(sanitizeMessageId('...')).toBe('unnamed')
+    expect(sanitizeMessageId('')).toBe('')
+  })
 })
 
 describe('path sharding', () => {
@@ -166,4 +172,3 @@ describe('saveLocalMeta preserves session ownership (§9.4)', () => {
     expect(meta?.thread_id).toBe('<root@x>')
   })
 })
-

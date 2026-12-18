@@ -26,7 +26,7 @@ def _cfg(**over):
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
-           "did_mail": "did:key:test", "agent_system_id": ASID,
+           "did_mail": "did:key:test", "did_api": "did:key:test-api", "agent_system_id": ASID,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
     return cfg

@@ -33,7 +33,7 @@ import { listSystemDirs } from './system-config.js'
 import type { PollStats, PullDeliveryResult, RequestClient } from './address-code.js'
 import { startSystemPull, type SystemPullOptions } from './system-pull.js'
 import {
-  bindingProvenance,
+  bindingVerdict,
   isRefusedByGateway,
   refuseBindingAfterGatewayRejection,
 } from './binding-provenance.js'
@@ -76,15 +76,14 @@ const PULL_LIMIT_ENV = 'AIMAIL_PULL_LIMIT'
  *     no-pointer pull never armed ("no agent-scope binding", QA B1).
  */
 export function isAgentScopeBinding(cfg: AgentConfig | undefined | null): boolean {
-  if (!cfg) return false
-  if (!cfg.system_id || !cfg.did_mail || !cfg.did_api) return false
-  return isV1AgentScopeBinding(cfg) || isV2AgentScopeBinding(cfg)
+  // The predicate is the kernel's (`BindingDoc::is_agent_scope`), so the two SDKs cannot disagree
+  // about which bindings are inbound material (H-05 baseline: both DID keys, system id, V1 or V2).
+  return bindingVerdict(cfg)?.agent_scope === true
 }
 
 /** V1 predicate: activation-code host system (`shared_addr_*`). */
 export function isV1AgentScopeBinding(cfg: AgentConfig | undefined | null): boolean {
-  if (!cfg) return false
-  return !!cfg.system_id && cfg.system_id.startsWith(AGENT_SCOPE_SYSTEM_PREFIX)
+  return bindingVerdict(cfg)?.v1 === true
 }
 
 // The aggregate client constructor and the V2 predicate live in `agent-system-client.ts`: one
@@ -191,6 +190,8 @@ export async function startAgentSystemGroups(
       ...(opts.log ? { log: opts.log } : {}),
       ...(opts.clientFor ? { client: client } : {}),
       ...(opts.serviceFor ? { serviceFor: () => opts.serviceFor?.(rep) } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(opts.onAuthFailure ? { onAuthFailure: opts.onAuthFailure } : {}),
       intervalMs: settings.intervalMs,
       limit: settings.limit,
       mode: settings.mode,
@@ -272,12 +273,11 @@ export async function freshDeliveryTarget(
   // was armed before the file was swapped underneath us (this lookup is the per-delivery re-read).
   // The §7.1 shape (seven fields + stamp) is the V2 contract; a V1-shaped binding has no aggregate
   // stream to arm and is out of scope here.
-  if (isV2AgentScopeBinding(loc.active)) {
-    if (isRefusedByGateway(loc.active.email)) {
+  const verdict = bindingVerdict(loc.active, '', isRefusedByGateway(loc.active.email))
+  if (verdict?.v2) {
+    if (verdict.groupable.code === 'refused-by-gateway' || !verdict.provenance.ok) {
       return { cfg: null, skip: { status: 'skip', reason: 'unproven' } }
     }
-    const verdict = bindingProvenance(loc.active as unknown as Record<string, unknown>)
-    if (!verdict.ok) return { cfg: null, skip: { status: 'skip', reason: 'unproven' } }
   }
   return { cfg: loc.active, skip: null }
 }
@@ -392,6 +392,10 @@ export interface StartAgentPullEntriesOptions {
   overrides?: AgentPullOverrides
   /** Reporting line (default console.log) — one per binding + one when off. */
   log?: (line: string) => void
+  /** Host shutdown signal forwarded to each armed group. */
+  signal?: AbortSignal
+  /** Per-strike auth rejection (diagnostics/status only; the shared loop still marks fatal refusals). */
+  onAuthFailure?: (status: number, streak: number) => void
   /** Test seam: build the request client for a binding. */
   clientFor?: (cfg: AgentConfig) => RequestClient
   /** Explicit pool (a host that already enumerated its members): arm these, do not re-enumerate. */
@@ -476,33 +480,34 @@ export async function startAgentPullEntries(
     const seen = new Set<string>()
     const out: AgentConfig[] = []
     for (const c of pool) {
-      if (c.agent_system_id !== asid) {
+      const e = (c.email ?? '').toLowerCase()
+      // One kernel call decides scope/ownership/refusal/provenance; the log lines stay this host's.
+      const verdict = bindingVerdict(c, asid, isRefusedByGateway(c.email))
+      if (!verdict || verdict.groupable.code === 'not-v2' || verdict.groupable.code === 'other-agent-system') {
         // Another profile's address: not armed here, and said out loud — a silent skip looked exactly
         // like "pull disabled".
         log(`[aimail-pull] ${c.email}: agent_system_id ${c.agent_system_id ?? ''} != ${asid} — not armed here`)
         continue
       }
-      const e = (c.email ?? '').toLowerCase()
       if (seen.has(e)) continue
       seen.add(e)
-      seen.add(e)
-      if (isRefusedByGateway(c.email)) {
+      if (verdict.groupable.code === 'refused-by-gateway') {
         log(
           `[aimail-pull] ${e}: binding REFUSED — the gateway already rejected this key ` +
             '(401/403); re-bind with an activation code (aimail_address)',
         )
         continue
       }
-      const verdict = bindingProvenance(c as unknown as Record<string, unknown>)
-      if (!verdict.ok) {
+      if (verdict.groupable.code === 'not-provenanced' || verdict.groupable.code === 'not-agent-scope') {
         // No compatibility mode: an unstamped binding cannot be a legacy artefact (nothing shipped
         // yet), so it is either hand-written or a writer bug. Refuse it and say why.
         log(
-          `[aimail-pull] ${e}: binding REFUSED — provenance not proven (${verdict.reason}); ` +
+          `[aimail-pull] ${e}: binding REFUSED — provenance not proven (${verdict.groupable.detail}); ` +
             're-bind with an activation code (aimail_address)',
         )
         continue
       }
+      if (!verdict.groupable.ok) continue
       out.push(c)
     }
     return out

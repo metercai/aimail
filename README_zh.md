@@ -38,8 +38,8 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
    SMTP 收信、SSE 长连接投递到 Agent、HTTP 发信、SMTP 外投——两入两出，统一调度，内转外投，收发自如，全链路日志可追溯。
 2. **安全员和白名单多重配置，访问安全可管可控**\
    默认启用白名单联系人，非授权无法触达，非授权无法外发，双向管控，安全闭环。关键操作需绑定的安全员确认，做安全兜底。
-3. **内容格式自动转换，LLM 阅读友好**\
-   复杂邮件格式自动转为 Markdown 纯文本，剥离样式噪音，直接读取结构化内容。
+3. **附件保留可读，原始文件不丢**\
+   文本附件附带 Markdown 副本便于直接阅读；Office/HTML 文档当前不做格式转换，原文件会完整保留。
 4. **内容本地存储，检索快捷方便**\
    入站出站的邮件快照本地存储，预建全文索引，提供本地搜索工具，邮件检索快捷又方便。
 5. **邮件即会话，会话即指令**\
@@ -196,9 +196,8 @@ AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由�
 
 ## 延伸阅读
 
-- [aimail CLI（安装与维护）](cli/README_zh.md)
+- ~~[aimail CLI（安装与维护）](cli/README_zh.md)~~ — 2026-11-25 已退役（owner ruling）；组件和门禁已删除，请使用 SDK + 宿主安装路径。
 - [Agent 适配层适配点清单](docs/agent-adapter-playbook_zh.md)
 - [A2A Board 项目协作指导手册](docs/board/a2a-board-guide_zh.md)
 - [API 依赖说明](docs/api-deps.md)
 - [aimail-gateway](https://github.com/metercai/aimail-gateway)
-

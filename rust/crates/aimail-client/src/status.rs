@@ -2,6 +2,7 @@
 
 use aimail_host::Keystore as _;
 use aimail_protocol::mail::base64url_encode;
+use aimail_protocol::url::encode_path_segment;
 use aimail_store::binding::BindingFile;
 use aimail_store::keystore::FileKeystore;
 use aimail_store::Store;
@@ -39,7 +40,23 @@ fn anchor(base: &str, anchor_id: &str) -> Option<Value> {
     if anchor_id.is_empty() {
         return None;
     }
-    gateway_json(base, &format!("/api/v1/did/anchor/{}", anchor_id.trim()))
+    gateway_json(base, &anchor_lookup_path(anchor_id))
+}
+
+/// The anchor lookup URL with the id as one encoded path segment.
+fn anchor_lookup_path(anchor_id: &str) -> String {
+    format!(
+        "/api/v1/did/anchor/{}",
+        encode_path_segment(anchor_id.trim())
+    )
+}
+
+/// The domain-control status URL with the domain as one encoded path segment.
+fn domain_control_status_path(domain: &str) -> String {
+    format!(
+        "/api/v1/domain-control/{}/status",
+        encode_path_segment(domain.trim())
+    )
 }
 
 /// Build the local read-only did-status document. No seed, private key or shared secret is
@@ -142,10 +159,8 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
         .unwrap_or("")
         .to_string();
     let domain_control_anchor = anchor(&gateway, &domain_control_anchor_id);
-    let domain_control_status = gateway_json(
-        &gateway,
-        &format!("/api/v1/domain-control/{}/status", binding.domain),
-    );
+    let domain_control_status =
+        gateway_json(&gateway, &domain_control_status_path(&binding.domain));
     let domain_control_state = domain_control_anchor
         .as_ref()
         .map(|record| {
@@ -319,6 +334,46 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
+
+    #[test]
+    fn anchor_lookup_paths_encode_normal_and_hostile_ids() {
+        assert_eq!(
+            anchor_lookup_path("anchor-mail"),
+            "/api/v1/did/anchor/anchor-mail"
+        );
+        assert_eq!(
+            anchor_lookup_path(" anchor-mail "),
+            "/api/v1/did/anchor/anchor-mail"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor:mail"),
+            "/api/v1/did/anchor/anchor%3Amail"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor/../keys/x?purpose=evil#frag\r\nX: y"),
+            "/api/v1/did/anchor/anchor%2F..%2Fkeys%2Fx%3Fpurpose%3Devil%23frag%0D%0AX%3A%20y"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor%2Fmail"),
+            "/api/v1/did/anchor/anchor%252Fmail"
+        );
+    }
+
+    #[test]
+    fn domain_control_status_paths_encode_normal_and_hostile_domains() {
+        assert_eq!(
+            domain_control_status_path("example.com"),
+            "/api/v1/domain-control/example.com/status"
+        );
+        assert_eq!(
+            domain_control_status_path(" example.com "),
+            "/api/v1/domain-control/example.com/status"
+        );
+        assert_eq!(
+            domain_control_status_path("../admin?x=1#frag"),
+            "/api/v1/domain-control/..%2Fadmin%3Fx%3D1%23frag/status"
+        );
+    }
 
     #[test]
     fn status_has_the_diagnostic_shape_and_no_secret_material() {

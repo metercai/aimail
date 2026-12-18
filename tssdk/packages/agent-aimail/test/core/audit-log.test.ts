@@ -10,17 +10,27 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { aimailLogPath, hostLog, levelAllows, logAimailEvent, logLevel } from '../../src/com/log.js'
+import {
+  aimailLogPath,
+  appendSystemLog,
+  hostLog,
+  levelAllows,
+  logAimailEvent,
+  logLevel,
+} from '../../src/com/log.js'
 
 let home: string
 let prevHome: string | undefined
 let prevLevel: string | undefined
+let prevAsid: string | undefined
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'audit-log-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
   prevLevel = process.env.AIMAIL_LOG_LEVEL
+  prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
+  process.env.AIMAIL_AGENT_SYSTEM_ID = 'as-perm-test'
 })
 
 afterEach(async () => {
@@ -28,6 +38,8 @@ afterEach(async () => {
   else process.env.AIMAIL_HOME = prevHome
   if (prevLevel === undefined) delete process.env.AIMAIL_LOG_LEVEL
   else process.env.AIMAIL_LOG_LEVEL = prevLevel
+  if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
+  else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
   await fs.rm(home, { recursive: true, force: true })
 })
 
@@ -95,5 +107,71 @@ describe('AIMAIL_LOG_LEVEL', () => {
     expect(seen.length).toBe(2)
     expect(seen[0]).toContain('SSE reconcile')
     expect(seen[1]).toContain('[aimail-pull]')
+  })
+})
+
+// Audit L-02: both ledger sinks keep their file private (0600) and their direct parent directory
+// private (0700), including when the file/dir already exist with looser modes. Windows has no
+// POSIX mode bits, so the mode assertions run on POSIX only.
+describe.skipIf(process.platform === 'win32')('audit ledger permissions', () => {
+  const modeOf = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o777
+  const systemLogPath = (): string => path.join(home, 'logs', 'aimail-as-perm-test.log')
+
+  it('creates the per-address log file 0600 and its directory 0700', async () => {
+    const email = 'perms@test.local'
+    await logAimailEvent(email, 'ack', { ids: 1, acked: 1 })
+
+    const p = aimailLogPath(email)
+    expect(await modeOf(p)).toBe(0o600)
+    expect(await modeOf(path.dirname(p))).toBe(0o700)
+    const [line] = await ledgerLines(email)
+    expect(line.event).toBe('ack')
+  })
+
+  it('tightens an existing loose per-address log file and directory without losing appends', async () => {
+    const email = 'perms@test.local'
+    const p = aimailLogPath(email)
+    const dir = path.dirname(p)
+    await fs.mkdir(dir, { recursive: true })
+    await fs.chmod(dir, 0o755)
+    const existing = JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', event: 'anchor' }) + '\n'
+    await fs.writeFile(p, existing, 'utf-8')
+    await fs.chmod(p, 0o644)
+
+    await logAimailEvent(email, 'ack', { ids: 1, acked: 1 })
+
+    expect(await modeOf(p)).toBe(0o600)
+    expect(await modeOf(dir)).toBe(0o700)
+    const lines = await ledgerLines(email)
+    expect(lines.map((l) => l.event)).toEqual(['anchor', 'ack'])
+  })
+
+  it('creates the system log file 0600 and its directory 0700', async () => {
+    await appendSystemLog({ event: 'probe', ok: true })
+
+    const p = systemLogPath()
+    expect(await modeOf(p)).toBe(0o600)
+    expect(await modeOf(path.dirname(p))).toBe(0o700)
+    const raw = await fs.readFile(p, 'utf-8')
+    const line = JSON.parse(raw.trim()) as Record<string, unknown>
+    expect(line.src).toBe('sdk')
+    expect(line.event).toBe('probe')
+  })
+
+  it('tightens an existing loose system log file and directory without losing appends', async () => {
+    const p = systemLogPath()
+    const dir = path.dirname(p)
+    await fs.mkdir(dir, { recursive: true })
+    await fs.chmod(dir, 0o755)
+    const existing = JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', src: 'sdk', event: 'anchor' }) + '\n'
+    await fs.writeFile(p, existing, 'utf-8')
+    await fs.chmod(p, 0o644)
+
+    await appendSystemLog({ event: 'probe' })
+
+    expect(await modeOf(p)).toBe(0o600)
+    expect(await modeOf(dir)).toBe(0o700)
+    const raw = await fs.readFile(p, 'utf-8')
+    expect(raw.split('\n').filter((l) => l.trim()).length).toBe(2)
   })
 })

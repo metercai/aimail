@@ -92,6 +92,8 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
       target = path.resolve(cwd)
     }
     const sids = systemId ? [systemId] : await listSystemDirs()
+    let found: AgentConfig | undefined
+    let claimedBy: string | undefined
     for (const sid of sids) {
       let configs: AgentConfig[]
       try {
@@ -100,17 +102,28 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
         continue
       }
       for (const cfg of configs) {
-        if (!cfg.did_mail || !cfg.did_api || cfg.paused || !cfg.workspace_path) continue
+        if (!cfg.workspace_path) continue
         let real: string
         try {
           real = await fs.realpath(cfg.workspace_path)
         } catch {
           continue
         }
-        if (real === target) return cfg
+        if (real !== target) continue
+        const email = String(cfg.email ?? '').trim().toLowerCase()
+        if (claimedBy && claimedBy !== email) {
+          // Migrated/pre-fix data can still have two active mailboxes in one workspace. Never pick
+          // the first: one workspace holds one mailbox (owner 2026-12-19, H-09).
+          throw new Error(
+            `workspace ${target} has more than one active mailbox binding (${claimedBy}, ${email}); ` +
+              'one workspace holds one mailbox — unbind or move one of them',
+          )
+        }
+        claimedBy = email
+        if (cfg.did_mail && cfg.did_api && !cfg.paused) found = cfg
       }
     }
-    return undefined
+    return found
   }
 
   const resolveOrAutoBindSession = async (sessionId: string): Promise<AgentConfig> => {

@@ -469,8 +469,10 @@ DidDocument, Warrant, Delegation, OrgMembership, IssuedVc, GatewayAccess, Custom
 
 ## 7. 建议行动（按优先级）
 
-1. **明确并强制信任模型**：生产环境必须 pin G8 `attestation_trust_root`；没有 trust root 时
-   fail-closed，而不是接受 raw anchor。
+1. **明确并强制信任模型**：必须用预置的 G8 `attestation_trust_root` 验 proof，不能接受 raw anchor。
+   2026-12-19 起 SDK kernel 的 `PRODUCTION_ATTESTATION_TRUST_ROOT` 由发版注入（`attestation-root.py`）；
+   chain-owner 未定版时 `publish.yml` 的 `check-release` 只警告并回退当前测试根，显式非法根失败。
+   定版后设置生产 did:key，可用 `--strict` 改硬校验；不能用网关响应作为信任源。
 2. **收紧公共读取**：chain-owner raw `/anchors/:id` 和 `/anchors/:id/attested` 不应绕过 Gateway
    最小投影暴露完整 anchor；by-id 需要定义公开字段，避免可预测 ID 枚举。
 3. **生命周期的当前/历史分离**：明确“旧锚是否仍可验证新邮件”；DID 轮换、binding renew、

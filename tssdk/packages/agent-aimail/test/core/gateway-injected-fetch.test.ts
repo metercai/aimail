@@ -80,3 +80,37 @@ describe('GatewayClient with an injected transport', () => {
 
 
 })
+
+describe('client signature input (H-07)', () => {
+  it('passes extraHeaders client id and anchor to the kernel signedHeadersJson', async () => {
+    const fetchImpl = vi.fn(async () => reply(200, JSON.stringify({ status: 'ok' })))
+    const real = kernel()
+    const spy = vi.fn(() => JSON.stringify({ 'X-Aimail-Client-Signature': 'sig', 'X-Aimail-Client-Id': 'as-1' }))
+    setKernelForTests({ ...real, signedHeadersJson: spy })
+    try {
+      const client = new GatewayClient('https://gw.example', 30_000, 'agent@example.com', {
+        fetchImpl,
+        pendingPath: '/api/v1/aimail-client/pending',
+        extraHeaders: {
+          'X-Aimail-Client-Id': 'as-1',
+          'X-Aimail-Anchor': 'agent@example.com;abc123',
+        },
+      })
+      await client.request('GET', '/api/v1/aimail-client/pending')
+      expect(spy).toHaveBeenCalledTimes(1)
+      const [identity, anchor, method, path, body, extraJson] = spy.mock.calls[0] as unknown as [
+        string, string, string, string, Buffer | null, string,
+      ]
+      expect(identity).toBe('agent@example.com')
+      expect(anchor).toBe('agent@example.com;abc123')
+      expect(method).toBe('GET')
+      expect(path).toBe('/api/v1/aimail-client/pending')
+      expect(body).toBeNull()
+      const extra = JSON.parse(extraJson) as Record<string, string>
+      expect(extra['X-Aimail-Client-Id']).toBe('as-1')
+      expect(extra['X-Aimail-Anchor']).toBe('agent@example.com;abc123')
+    } finally {
+      setKernelForTests(undefined)
+    }
+  })
+})

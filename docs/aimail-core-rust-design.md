@@ -1004,7 +1004,7 @@ MUST NOT 因打包差异改变判定结果（规范 N32）。
 | 4 | FFI 回调（SessionPort）在 Python 侧重入/GIL 死锁 | 挂死 | 内核线程只做 `allow_threads` 后回调；回调内禁止再调内核（文档 + 运行时断言，`core-reentry` 错误码） |
 | 5 | napi 包数量膨胀、发布脚本复杂 | 发版事故 | `publish-npm.sh` 增加“平台包齐全”预检；`check-version-consistency.sh` 纳入平台包 |
 | 6 | 内核成为新的单点（一处 bug 全军覆没） | 影响面变大 | 向量集 + L2 五宿主矩阵是强制门禁；L0-b 覆盖所有决策分支 |
-| 7 | 开源协议/供应链（GPL-3.0 项目引入 crates） | 合规问题 | 优先 `MIT/Apache-2.0` 且审计 `cargo-deny`；锁文件入库 |
+| 7 | 开源协议/供应链（Apache-2.0 项目引入 crates） | 合规问题 | 依赖许可与仓内 Apache-2.0 兼容且审计 `cargo-deny`；锁文件入库 |
 | 8 | 有人为了“快”在适配层重新实现一段契约 | 漂移回归 | §8.2 门禁 + PR 模板检查项 + playbook 明确“边界画错就重画” |
 
 ---
@@ -1204,7 +1204,7 @@ P1 起追加（内核）：
 | 10 | 单槽与租约 | SSE 与长轮询租约“不同”（契约附 C 未给数值） | 两种租约的**具体秒数**与冲突响应体 | 网关给出数值 → 进常量表 + 契约附 C |
 | 11 | 投递载荷结构 | `{batches:[{body, deliveries:[{id,email,headers}]}]}`，`body` 内字段 | `body` 的**字段清单与必填性**（`references`/`in_reply_to`/`message_id`/`attachments` 形状） | `aimail-types::Delivery` 单源 + `vectors/delivery_payload.json` |
 | 12 | 跨仓共享方式 | 三个仓各自维护常量 | **crates.io 发布 / git tag 依赖 / vendored+向量校验** 三选一 | 建议：`aimail-contract` 与 `aimail-ident`/`aimail-auth` 做成**可独立发布**的 crate（无 SDK 依赖），网关与 CLI 以 git tag 依赖；若网关仓不能引外依赖，则退回 vendored + 双方跑同一向量文件 |
-| 13 | 许可证与元数据 | 本仓 GPL-3.0-or-later；crates 需与网关仓兼容 | 每个 crate 的 `license` 字段与 `cargo-deny` 白名单 | 统一 `GPL-3.0-or-later`（与被依赖方一致），`cargo deny check licenses` 进 CI |
+| 13 | 许可证与元数据 | 本仓 Apache-2.0（owner 2026-12-18 统一决定）；crates 需与网关仓兼容 | 每个 crate 的 `license` 字段与 `cargo-deny` 白名单 | 统一 `Apache-2.0`，`cargo deny check licenses` 进 CI；发布包携带 LICENSE 文本 |
 | 14 | 版本矩阵 | 单一产品版本线（`check-version-consistency.sh`） | gateway 版本 ↔ contract crate 版本 ↔ SDK abi 的**兼容表** | 新增 `COMPATIBILITY.md`（三列一张表），发布前脚本核对 |
 | 15 | tool-spec | SDK 单源（`pysdk/tool-spec.json`）| 明确**不进**网关面（网关不关心工具语义） | 移入 `aimail-contract`，网关不依赖 |
 

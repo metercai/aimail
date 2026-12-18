@@ -11,8 +11,9 @@
 use std::time::Duration;
 
 use aimail_transport::http::{
-    normalise, HttpClient, HttpConfig, CLIENT_ID_HEADER, POLL_TIMEOUT_MS, STREAM_LIFE_MS,
+    normalise, HttpClient, HttpConfig, HttpError, CLIENT_ID_HEADER, POLL_TIMEOUT_MS, STREAM_LIFE_MS,
 };
+use aimail_transport::limits::MAX_HTTP_RESPONSE_BYTES;
 
 /// One-shot server: answers the first request with `body` after `delay`.
 ///
@@ -50,6 +51,29 @@ async fn serve_once(
         );
         let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, head.as_bytes()).await;
         let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, body.as_bytes()).await;
+        let _ = tokio::io::AsyncWriteExt::flush(&mut socket).await;
+        request
+    });
+    (port, handle)
+}
+
+/// One-shot server that announces a body length without sending that body.
+async fn serve_declared_length(declared: usize) -> (u16, tokio::task::JoinHandle<String>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let handle = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept");
+        let mut buffer = vec![0u8; 8192];
+        let read = tokio::io::AsyncReadExt::read(&mut socket, &mut buffer)
+            .await
+            .expect("read");
+        let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n"
+        );
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, head.as_bytes()).await;
         let _ = tokio::io::AsyncWriteExt::flush(&mut socket).await;
         request
     });
@@ -108,6 +132,39 @@ async fn a_rejected_key_is_auth_fatal_not_a_transport_error() {
     assert_eq!(reply.status, 401);
     assert!(reply.is_auth_fatal(), "401/403 stops the whole group");
     assert_eq!(reply.error.as_deref(), Some("invalid signature"));
+}
+
+#[tokio::test]
+async fn a_response_above_the_default_limit_is_refused_before_body_read() {
+    let (port, handle) = serve_declared_length(MAX_HTTP_RESPONSE_BYTES + 1).await;
+    let error = client(port, POLL_TIMEOUT_MS)
+        .request_bytes(reqwest::Method::GET, "/api/v1/pending", None, &[])
+        .await
+        .expect_err("a response above 64 MiB must fail closed");
+    assert!(
+        matches!(
+            error,
+            HttpError::ResponseTooLarge { limit } if limit == MAX_HTTP_RESPONSE_BYTES
+        ),
+        "unexpected error: {error:?}"
+    );
+    let _ = handle.await.expect("join");
+}
+
+#[tokio::test]
+async fn a_caller_supplied_response_limit_is_enforced() {
+    let (port, _handle) = serve_once(
+        200,
+        "application/octet-stream",
+        "0123456789",
+        Duration::ZERO,
+    )
+    .await;
+    let error = client(port, POLL_TIMEOUT_MS)
+        .request_bytes_with_limit(reqwest::Method::GET, "/x", None, &[], 5)
+        .await
+        .expect_err("a 10-byte response must not pass a 5-byte limit");
+    assert!(matches!(error, HttpError::ResponseTooLarge { limit: 5 }));
 }
 
 #[tokio::test]

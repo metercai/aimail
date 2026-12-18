@@ -14,6 +14,8 @@ import type {
 } from 'openclaw/plugin-sdk/plugin-entry'
 import { resolveConfigForAgent } from './identity.js'
 import { setAgentModel } from '../../com/index.js'
+import { hostAnchorArgs } from '../host-anchor.js'
+import { denyForeignLifecycle } from '../host-ownership.js'
 
 function jsonResult(payload: unknown) {
   return {
@@ -49,10 +51,14 @@ export function createMailTools(
       const rawArgs = (params ?? {}) as Record<string, unknown>
       // The anchor (openclaw: the agent workspace dir) must be known AT activation — it is hashed
       // with the address and registered with the gateway, which re-checks it on every pull (§7.1).
-      const args: Record<string, unknown> =
-        tool.name === 'aimail_address' && rawArgs.action === 'bind'
-          ? { ...rawArgs, workspacePath: workspaceRef.path }
-          : rawArgs
+      // Normalize `action` first and drop any model-supplied workspace_path/workspacePath on bind:
+      // the host anchor is the only anchor this adapter can reproduce on a pull (H-09).
+      const { args, action } = hostAnchorArgs(tool.name, rawArgs, workspaceRef.path)
+      if (tool.name === 'aimail_address') {
+        // Ownership is checked against the HOST-computed workspace, never a model-supplied path (H-09).
+        const denied = await denyForeignLifecycle(action, String(args.email ?? ''), { workspace: workspaceRef.path })
+        if (denied) return jsonResult(denied)
+      }
       const needsConfig = tool.name !== 'aimail_address'
       const cfg = needsConfig ? await resolveConfigForAgent(ctx.agentId) : undefined
       const result = await tool.handler(
@@ -70,7 +76,7 @@ export function createMailTools(
           : { systemId: '' },
         args,
       )
-      if (tool.name === 'aimail_address' && result.success && args.action === 'bind' && args.email) {
+      if (tool.name === 'aimail_address' && result.success && action === 'bind' && args.email) {
         await pinWorkspaceToBinding(String(args.email), workspaceRef)
       }
       return jsonResult(result)

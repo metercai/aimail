@@ -12,6 +12,7 @@ the OS home. Never ``os.getcwd()``: the gateway's cwd is not an identity.
 from __future__ import annotations
 
 import os
+import threading
 from typing import Any
 
 from aimail.com import agent_system_id as _asid
@@ -44,3 +45,44 @@ def address_model() -> str:
 def workspace_path(config: Any = None, explicit: str = "") -> str:
     """Fallback routing space when a binding carries none: the host tree."""
     return explicit or resolve_home(config)
+
+
+# ── thread → binding identity ledger ───────────────────────────────────────
+# A DeerFlow tool call carries a thread_id (ToolContext) but not an address. The inbound
+# runtime knows both when it delivers into that thread; it records the mapping here so the
+# tool handler can pin the SAME binding the thread's mail belongs to. Unknown thread ⇒ no
+# identity ⇒ fail closed (never "the process's current agent").
+_THREAD_CONFIGS: dict = {}
+_THREAD_LOCK = threading.Lock()
+
+
+def remember_thread(thread_id: str, cfg: Any = None, email: str = "") -> None:
+    """Record ``thread_id -> cfg/email`` for the life of this process."""
+    tid = str(thread_id or "").strip()
+    if not tid or not isinstance(cfg, dict) or not cfg:
+        return
+    stored = dict(cfg)
+    if email:
+        stored.setdefault("email", str(email))
+    with _THREAD_LOCK:
+        _THREAD_CONFIGS[tid] = stored
+
+
+def config_for_thread(thread_id: str) -> "dict | None":
+    """The binding a thread's tool call must use; ``None`` when unknown (fail closed)."""
+    tid = str(thread_id or "").strip()
+    if not tid:
+        return None
+    with _THREAD_LOCK:
+        cfg = _THREAD_CONFIGS.get(tid)
+    return dict(cfg) if isinstance(cfg, dict) and cfg else None
+
+
+def forget_thread(thread_id: str) -> None:
+    with _THREAD_LOCK:
+        _THREAD_CONFIGS.pop(str(thread_id or "").strip(), None)
+
+
+def reset_threads_for_tests() -> None:
+    with _THREAD_LOCK:
+        _THREAD_CONFIGS.clear()

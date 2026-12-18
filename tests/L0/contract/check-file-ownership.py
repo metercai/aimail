@@ -286,7 +286,13 @@ def _py_hits(text: str, literals: tuple, api_rule: bool) -> tuple:
 
 def _strip_ts(code: str) -> str:
     code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
-    return re.sub(r"//[^\n]*", "", code)
+    # Preserve an explicitly annotated line: the documented escape hatch is an inline
+    # `file-ownership-allowed: <reason>` comment, and stripping it before `_ts_hits` would make
+    # the hatch impossible to use (the parser looked for the marker after stripping it).
+    return "\n".join(
+        line if ALLOW_MARKER in line else re.sub(r"//[^\n]*", "", line)
+        for line in code.split("\n")
+    )
 
 
 def _ts_hits(text: str, literals: tuple) -> tuple:

@@ -25,24 +25,48 @@ name: gate
 on:
   push:
     branches: [main, master]
+    # Audit H-11: every release input is a gate trigger. pysdk/** and resources/** were
+    # missing, so the only SDK source tree and the resource source of truth could change
+    # without any CI run (the staged-resource regression shipped exactly that way).
     paths:
-      - "python/**"
+      - "pysdk/**"
+      - "resources/**"
       - "tssdk/**"
       - "rust/**"
       - "tests/**"
+      - ".github/**"
       - "*.sh"
+      - "attestation-root.py"
       - "pyproject.toml"
-      - ".github/workflows/gate.yml"
+      - ".gitignore"
+      - "README.md"
+      - "README_zh.md"
+      - "LICENSE"
+      - "NOTICE"
   pull_request:
     paths:
-      - "python/**"
+      - "pysdk/**"
+      - "resources/**"
       - "tssdk/**"
       - "rust/**"
       - "tests/**"
+      - ".github/**"
       - "*.sh"
+      - "attestation-root.py"
       - "pyproject.toml"
-      - ".github/workflows/gate.yml"
+      - ".gitignore"
+      - "README.md"
+      - "README_zh.md"
+      - "LICENSE"
+      - "NOTICE"
   workflow_call:   # publish.yml gate job reuses this file (single source)
+    inputs:
+      ref:
+        # Audit M-04: publish.yml re-runs this gate AFTER a version bump, on the release
+        # commit. Empty = the caller's own commit (push / pull_request behavior unchanged).
+        description: "git ref (sha) to check out for this gate run; empty = the event commit"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -52,14 +76,16 @@ jobs:
     name: "sdk-gates (L0: contract + pytest + tssdk)"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: pnpm
@@ -92,7 +118,7 @@ jobs:
           done
           rustup default 1.98.1
           rustc -V; cargo -V
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
       - name: L0 gate (contract · zero-bridge · file-ownership · docs · pytest · tssdk · rust kernel)
@@ -104,11 +130,13 @@ jobs:
     # publish.yml — one file each, instead of a third workflow doing both.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -130,7 +158,7 @@ jobs:
           done
           rustup default 1.98.1
           rustc -V
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
       - name: Build release native addon

@@ -4,7 +4,7 @@
   "domain": "test.local",
   "system_id": "system-0a7e",
   "agent_system_id": "asid_leaseconformance01",
-  "api_key": "b3848bfcad20f684cc51c952a75366b52d2f1e5554af261a9cf279525aabb611",
+  "api_key": "<redacted>",
   "agent_id": "l2lease",
   "expires_at": "2026-12-15T05:07:02.333Z",
   "manager_address": "l2lease-833@example.com",

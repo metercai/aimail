@@ -13,6 +13,7 @@ now stamps ``binding_source`` + ``activated_at``, and ``pysdk/aimail/com/binding
 that lacks them — unconditionally (nothing has shipped yet, so an unstamped file is hand-written or
 a writer bug, never a legacy artefact) — and says why. This suite pins both halves.
 """
+import json
 import os
 import sys
 
@@ -21,6 +22,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk/aimail"))
 
 import aimail.com.binding as B  # noqa: E402
+from aimail.com import _ffi  # noqa: E402
 from _anchor import ANCHOR_PATH  # noqa: E402
 
 
@@ -32,8 +34,9 @@ def _activated(**over):
         "system_id": "sys-1",
         "agent_system_id": "asid_abc",
         "did_mail": "did:key:test",
+        "did_api": "did:key:test-api",
         "agent_id": "agent",
-        "binding_source": B.BINDING_SOURCE_ACTIVATION,
+        "binding_source": "activate-address-code",
         "activated_at": "2026-11-25T10:00:00Z",
         # The anchor this address is bound to (contract §7.1). Its IDENTIFIER is registered with
         # the gateway at activation; nothing about it is judged locally any more.
@@ -74,7 +77,31 @@ def test_stamp_needs_a_real_timestamp():
     assert B.binding_provenance(_activated(activated_at="yesterday"))[0] is False
 
 
-@pytest.mark.parametrize("field", B.REQUIRED_BINDING_FIELDS)
+def test_binding_verdict_ffi_is_the_shared_admission_decision():
+    """The verdict the adapters call: scope, provenance and both admission answers, one FFI."""
+    verdict = json.loads(_ffi.binding_verdict_json(json.dumps(_activated()), "asid_abc", False))
+    assert verdict["v1"] is False
+    assert verdict["v2"] is True
+    assert verdict["agent_scope"] is True
+    assert verdict["provenance"] == {"ok": True, "reason": ""}
+    assert verdict["groupable"] == {"ok": True, "code": "", "detail": ""}
+    assert verdict["armable"] == {"ok": True, "code": "", "detail": ""}
+
+    paused = json.loads(
+        _ffi.binding_verdict_json(json.dumps(_activated(paused=True)), "asid_abc", False))
+    assert paused["groupable"]["ok"] is True
+    assert paused["armable"] == {"ok": False, "code": "paused", "detail": "paused"}
+
+    unproven = json.loads(_ffi.binding_verdict_json(
+        json.dumps(_activated(binding_source="hand-written")), "", False))
+    assert unproven["groupable"]["code"] == "not-provenanced"
+    assert unproven["groupable"]["detail"] == unproven["provenance"]["reason"]
+
+
+@pytest.mark.parametrize("field", (
+    "email", "gateway_url", "domain", "system_id",
+    "agent_system_id", "did_mail", "did_api", "agent_id",
+))
 def test_every_contract_7_1_field_is_required(field):
     cfg = _activated()
     del cfg[field]
@@ -96,6 +123,18 @@ def test_arming_refuses_an_unstamped_binding():
 
 def test_a_stamped_binding_still_arms():
     assert B.is_armable(_activated(), "asid_abc") is True
+
+
+def test_paused_binding_is_groupable_but_not_armable():
+    cfg = _activated(paused=True)
+    assert B.is_groupable(cfg, "asid_abc") is True
+    assert B.is_armable(cfg, "asid_abc") is False
+
+
+def test_paused_but_unproven_binding_is_not_even_groupable():
+    cfg = _activated(paused=True)
+    del cfg["binding_source"]
+    assert B.is_groupable(cfg, "asid_abc") is False
 
 
 def test_no_escape_hatch_in_the_environment(monkeypatch):

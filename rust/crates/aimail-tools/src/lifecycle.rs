@@ -14,6 +14,9 @@
 //!   and the host's own home are the host's business);
 //! * **the host's address model** (`single`) and its binding context (`agent_system_id`,
 //!   `workspace_path`) — declarations a plugin makes;
+//! * **one canonical workspace holds one active mailbox binding** (H-09, owner 2026-12-19) —
+//!   OpenClaw/DSH guarantee one agent per workspace, and this binding layer refuses a second
+//!   address sharing that workspace before a code is spent;
 //! * **the hot-add / hot-remove callbacks** — this module says *when* a binding appeared or went
 //!   away, the host runs its own runtime hook;
 //! * **the transport** — `Activation` is a port, so this crate still owns no socket.
@@ -188,6 +191,69 @@ pub fn other_active_addresses(home: &std::path::Path, email: &str) -> Vec<String
         }
     }
     out
+}
+
+/// The bind refusal for a workspace another active mailbox already holds — or whose claim cannot
+/// be verified. `None` means the workspace is free and the bind may continue.
+fn workspace_refusal(
+    email: &str,
+    workspace: &str,
+    claim: &aimail_store::binding::WorkspaceUse,
+) -> Option<Outcome> {
+    use aimail_store::binding::WorkspaceUse;
+    let (reason, error_code, error, hint, other, claimed) = match claim {
+        WorkspaceUse::Free => return None,
+        WorkspaceUse::Occupied {
+            email: other,
+            workspace_path,
+        } => (
+            "workspace-in-use",
+            "WORKSPACE_IN_USE",
+            format!(
+                "workspace {workspace} already holds active mailbox {other}; one workspace holds \
+                 one mailbox — unbind or move {other} (moving requires re-activation) before \
+                 binding {email}"
+            ),
+            "one workspace holds one mailbox; unbind the occupying mailbox, or move it by \
+             re-activating with a new address code, then bind this address — the activation \
+             code was NOT consumed",
+            other.as_str(),
+            workspace_path.as_str(),
+        ),
+        WorkspaceUse::Unverifiable {
+            email: other,
+            workspace_path,
+        } => (
+            "workspace-unverifiable",
+            "WORKSPACE_UNVERIFIABLE",
+            format!(
+                "cannot verify that workspace {workspace} is free: {other} claims workspace \
+                 {workspace_path}, which cannot be resolved for a canonical comparison — \
+                 refusing rather than risk two mailboxes sharing one workspace"
+            ),
+            "one workspace holds one mailbox; make the occupying binding's workspace path \
+             resolvable (or unbind that mailbox), then bind this address — the activation code \
+             was NOT consumed",
+            other.as_str(),
+            workspace_path.as_str(),
+        ),
+    };
+    Some(Outcome {
+        value: json!({
+            "success": false,
+            "action": "bind",
+            "reason": reason,
+            "error_code": error_code,
+            "error": error,
+            "hint": hint,
+            "retryable": false,
+            "email": email,
+            "existing_email": other,
+            "workspace_path": workspace,
+            "existing_workspace_path": claimed,
+        }),
+        ..Outcome::default()
+    })
 }
 
 /// Write `{profile}/<POINTER_FILE>` = {system_id, email} — the discovery pointer.
@@ -540,6 +606,18 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                     ..Outcome::default()
                 };
             }
+        }
+        // H-09 (owner 2026-12-19): one canonical workspace holds one active mailbox. This is the
+        // binding-layer guarantee behind "one workspace = one agent": a second address must be
+        // refused here, before an archive is restored or an activation code is redeemed. Mode ①
+        // above excludes the address itself, and a paused binding still occupies its workspace.
+        if let Some(refusal) = workspace_refusal(
+            &email,
+            host.workspace_path.trim(),
+            &aimail_store::binding::BindingFile::at(&host.home)
+                .workspace_use(&email, host.workspace_path.trim()),
+        ) {
+            return refusal;
         }
         // Mode ②: an archive is restored by rename — but only the code-less path. A supplied code
         // always wins (contract §13.4): re-activation must redeem it, not silently reuse the old key.
@@ -960,6 +1038,14 @@ mod tests {
         }
     }
 
+    /// A real directory the canonicalizer can resolve; the lifecycle refuses to compare a
+    /// workspace it cannot canonicalize when another binding claims one.
+    fn workspace(space: &Env, name: &str) -> std::path::PathBuf {
+        let dir = space.home.parent().expect("root").join(name);
+        std::fs::create_dir_all(&dir).expect("workspace");
+        dir
+    }
+
     const ADDR: &str = "agent@test.local";
 
     fn write_binding(space: &Env, address: &str, key: &str, extra: Value) -> std::path::PathBuf {
@@ -996,6 +1082,31 @@ mod tests {
         )
         .expect("write");
         path
+    }
+
+    /// A script that succeeds at cloud activation and writes the DID binding it reports.
+    fn activating_script(space: &Env, email: &str, workspace_path: &str) -> Script {
+        let binding_path =
+            aimail_store::binding::BindingFile::at(&space.home).path_for("system-2", email);
+        let document = json!({
+            "agent_id": "agent",
+            "email": email,
+            "gateway_url": "http://gw.test",
+            "domain": "test.local",
+            "system_id": "system-2",
+            "did_mail": "did:key:new",
+            "did_anchor_id": "anchor:new",
+            "did_api": "did:key:api",
+            "workspace_path": workspace_path,
+        });
+        let reply = json!({
+            "success": true,
+            "binding_path": binding_path,
+            "system_id": "system-2",
+            "email_address": email,
+            "expires_at": "",
+        });
+        Script::new(reply).with_binding(binding_path, document)
     }
 
     fn cleanup(space: &Env) {
@@ -1319,6 +1430,244 @@ mod tests {
         assert_eq!(out.value["reason"], json!("already_bound"));
         assert_eq!(out.value["pointer_written"], json!(false));
         assert_eq!(out.value["pointer_path"], json!(""));
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_second_address_in_one_workspace_is_refused_before_the_code_is_spent() {
+        let space = env("workspace-in-use");
+        let ws = workspace(&space, "shared-workspace");
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["success"], json!(false));
+        assert_eq!(out.value["reason"], json!("workspace-in-use"));
+        assert_eq!(out.value["error_code"], json!("WORKSPACE_IN_USE"));
+        assert_eq!(out.value["existing_email"], json!("other@test.local"));
+        assert!(out.value["error"]
+            .as_str()
+            .unwrap()
+            .contains("one workspace"));
+        assert!(out.value["hint"].as_str().unwrap().contains("NOT consumed"));
+        assert!(
+            script.calls.borrow().is_empty(),
+            "the activation code is never consumed"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_different_workspace_may_bind_a_second_address() {
+        let space = env("workspace-different");
+        let ws_a = workspace(&space, "ws-a");
+        let ws_b = workspace(&space, "ws-b");
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws_a.to_string_lossy() }),
+        );
+        let script = activating_script(&space, "second@test.local", &ws_b.to_string_lossy());
+        let mut host = host(&space);
+        host.workspace_path = ws_b.to_string_lossy().to_string();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["reason"], json!("activated"));
+        assert_eq!(script.calls.borrow().len(), 1);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_paused_binding_still_occupies_its_workspace() {
+        let space = env("workspace-paused");
+        let ws = workspace(&space, "occupied");
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy(), "paused": true }),
+        );
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["reason"], json!("workspace-in-use"));
+        assert_eq!(out.value["error_code"], json!("WORKSPACE_IN_USE"));
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_archived_binding_no_longer_occupies_its_workspace() {
+        let space = env("workspace-archived");
+        let ws = workspace(&space, "freed");
+        let active = write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        std::fs::rename(
+            &active,
+            aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
+        )
+        .expect("archive");
+        let script = activating_script(&space, "second@test.local", &ws.to_string_lossy());
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["reason"], json!("activated"));
+        assert_eq!(script.calls.borrow().len(), 1);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_address_does_not_conflict_with_its_own_workspace() {
+        let space = env("workspace-self");
+        let ws = workspace(&space, "self");
+        write_binding(
+            &space,
+            ADDR,
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let out = lifecycle(&ask("bind", "addr-NEW"), &host, &script);
+        assert_eq!(out.value["success"], json!(true));
+        assert_eq!(out.value["reason"], json!("already_bound"));
+        assert!(
+            script.calls.borrow().is_empty(),
+            "a supplied code is not consumed"
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_code_less_restore_works_when_its_workspace_is_free() {
+        let space = env("workspace-restore");
+        let ws = workspace(&space, "restore");
+        let active = write_binding(
+            &space,
+            ADDR,
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        std::fs::rename(
+            &active,
+            aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX),
+        )
+        .expect("archive");
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let out = lifecycle(&ask("bind", ""), &host, &script);
+        assert_eq!(out.value["reason"], json!("restored"));
+        assert_eq!(out.value["gateway_calls"], json!(0));
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_comparison_uses_canonical_paths() {
+        let space = env("workspace-symlink");
+        let real = workspace(&space, "real-ws");
+        let link = space.home.parent().unwrap().join("link-ws");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+
+        for (bound, caller) in [(&real, &link), (&link, &real)] {
+            write_binding(
+                &space,
+                "other@test.local",
+                "k-1",
+                json!({ "workspace_path": bound.to_string_lossy() }),
+            );
+            let script = Script::new(json!({}));
+            let mut host = host(&space);
+            host.workspace_path = caller.to_string_lossy().to_string();
+            let mut request = ask("bind", "addr-1");
+            request.email = "second@test.local".to_string();
+            let out = lifecycle(&request, &host, &script);
+            assert_eq!(out.value["error_code"], json!("WORKSPACE_IN_USE"));
+            assert!(script.calls.borrow().is_empty());
+        }
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_unresolvable_workspace_claim_fails_closed() {
+        let space = env("workspace-unresolvable");
+        let ws = workspace(&space, "existing");
+        let missing = space.home.parent().unwrap().join("missing-workspace");
+
+        // The occupying binding's path is missing: it cannot be compared to the caller's workspace.
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": missing.to_string_lossy() }),
+        );
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = ws.to_string_lossy().to_string();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["reason"], json!("workspace-unverifiable"));
+        assert_eq!(out.value["error_code"], json!("WORKSPACE_UNVERIFIABLE"));
+        assert!(script.calls.borrow().is_empty());
+
+        // The caller's path is missing while another active binding claims a real workspace.
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        host.workspace_path = missing.to_string_lossy().to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["error_code"], json!("WORKSPACE_UNVERIFIABLE"));
+        assert!(script.calls.borrow().is_empty());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn a_host_without_a_workspace_makes_no_claim() {
+        let space = env("workspace-empty");
+        let ws = workspace(&space, "occupied");
+        write_binding(
+            &space,
+            "other@test.local",
+            "k-1",
+            json!({ "workspace_path": ws.to_string_lossy() }),
+        );
+        let script = activating_script(&space, "second@test.local", "");
+        let mut host = host(&space);
+        host.workspace_path = String::new();
+        let mut request = ask("bind", "addr-1");
+        request.email = "second@test.local".to_string();
+        request.gateway_url = "http://gw.test".to_string();
+        let out = lifecycle(&request, &host, &script);
+        assert_eq!(out.value["reason"], json!("activated"));
+        assert_eq!(script.calls.borrow().len(), 1);
         cleanup(&space);
     }
 }

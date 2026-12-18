@@ -17,16 +17,14 @@ import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
 import { indexSnapshotRecord, collectAttachmentsMd, joinAttMd } from './search.js'
 
 /**
- * Sanitize a Message-ID into a filesystem-safe key (must match Python
- * `_sanitize_message_id`: strip all leading < / trailing >, then map the
- * reserved char set to '_').
+ * Sanitize a Message-ID into a filesystem-safe key.
+ *
+ * The rule is the kernel contract's `sanitize_message_id` (strip all leading < / trailing >, map
+ * the reserved character set to `_`, all-dot → `unnamed`); Python reaches the same FFI export, so
+ * the shard/metadata paths cannot drift.
  */
 export function sanitizeMessageId(messageId: string): string {
-  let mid = messageId.trim().replace(/^<+/, '').replace(/>+$/, '')
-  for (const ch of '/\\:*?"<>|@ ') {
-    mid = mid.split(ch).join('_')
-  }
-  return mid
+  return kernel().sanitizeMessageId(messageId)
 }
 
 /** Per-agent mail data leaf: {AIMAIL_HOME}/systems/{sid}/{clean_addr}/mail/

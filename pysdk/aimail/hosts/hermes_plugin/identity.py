@@ -240,6 +240,7 @@ def binding_for_profile(profile: str) -> Optional[dict]:
     from aimail.com.aimail_base import aimail_home  # type: ignore
 
     want = str(profile or "default").strip() or "default"
+    matches: list = []
     for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / "*" / _BINDING_FILE))):
         try:
             with open(path, encoding="utf-8") as fh:
@@ -249,7 +250,43 @@ def binding_for_profile(profile: str) -> Optional[dict]:
         if not isinstance(cfg, dict) or not cfg.get("email"):
             continue
         if route_profile(str(cfg["email"])) == want:
+            matches.append(cfg)
+    # A profile that owns more than one routed address has no single "my address": refuse to
+    # pick the first by directory order (that is the cross-mailbox defect H-08 describes).
+    if len(matches) != 1:
+        return None
+    cfg = matches[0]
+    cfg.setdefault("_config_path", "")
+    return cfg
+
+
+def config_for_email_and_system(email: str, system_id: str) -> Optional[dict]:
+    """Exact binding lookup by (email, system_id) — never a sorted first match.
+
+    A pointer names both facts; the binding must agree on both. The lookup is pinned to the
+    system directory the pointer named, so another system's same-named agent cannot be picked.
+    """
+    from aimail.com import aimail_base as _base  # type: ignore
+
+    want_email = str(email or "").strip().lower()
+    want_sid = str(system_id or "").strip()
+    if not _base._is_safe_email(want_email) or not _base._is_safe_system_id(want_sid):
+        return None
+    # Explicit (email, system_id) lookup first — the pointer names both facts; a binding whose
+    # agent_id is the full address must match without scanning/sorting.
+    cfg = _base.load_agent_config(want_email, want_sid)
+    if isinstance(cfg, dict) and str(cfg.get("email") or "").strip().lower() == want_email:
+        return cfg
+    for cfg in _base.iter_agentmail_configs(want_sid):
+        if str(cfg.get("email") or "").strip().lower() == want_email:
             return cfg
+    # Compatibility with bindings whose agent_id is the address local part: the kernel matches
+    # by agent_id, so the parameters are (agent_id, system_id) — the exact email check above
+    # remains the authority, this only tolerates an old `agent_id` spelling.
+    local = want_email.split("@", 1)[0]
+    cfg = _base.load_agent_config(local, want_sid)
+    if isinstance(cfg, dict) and str(cfg.get("email") or "").strip().lower() == want_email:
+        return cfg
     return None
 
 
@@ -263,9 +300,13 @@ def mail_dir_for(address: str) -> Any:
     """
     import glob
 
-    from aimail.com.aimail_base import aimail_home, aimail_log_path  # type: ignore
+    from aimail.com.aimail_base import (aimail_home, aimail_log_path,
+                                        _is_safe_email, _clean_agent_dir_name)  # type: ignore
 
-    cleaned = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in str(address or ""))
+    if not _is_safe_email(address):
+        return aimail_log_path("").parent / "mail"
+
+    cleaned = _clean_agent_dir_name(str(address or ""))
     if cleaned:
         for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / cleaned / _BINDING_FILE))):
             return os.path.join(os.path.dirname(path), "mail")
@@ -281,10 +322,10 @@ def config_for_address(address: str) -> Optional[dict]:
     import glob
     import json
 
-    from aimail.com.aimail_base import aimail_home  # type: ignore
+    from aimail.com.aimail_base import aimail_home, _is_safe_email  # type: ignore
 
     want = str(address or "").strip().lower()
-    if not want:
+    if not want or not _is_safe_email(want):
         return None
     for path in sorted(glob.glob(str(aimail_home() / "systems" / "*" / "*" / _BINDING_FILE))):
         try:

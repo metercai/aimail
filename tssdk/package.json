@@ -11,11 +11,12 @@
     "pretest": "node packages/agent-aimail/scripts/gen-tool-spec.mjs",
     "test": "vitest run",
     "build": "pnpm --filter agent-aimail build",
-    "publish": "bash ../scripts/publish-npm.sh packages/agent-aimail"
+    "publish": "bash ../publish-npm.sh packages/agent-aimail"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
     "typescript": "^7.0.2",
     "vitest": "^3.0.0"
-  }
+  },
+  "license": "Apache-2.0"
 }

@@ -78,6 +78,11 @@ pub enum Event {
         /// Why, for the ledger.
         reason: String,
     },
+    /// The probe was refused with 401/403: this is an authorisation failure, not "no stream".
+    ProbeAuthFailed {
+        /// Why, for the ledger.
+        reason: String,
+    },
     /// The stream opened with a 200 `text/event-stream`.
     StreamAccepted,
     /// A frame carrying `mails` deliveries arrived (0 = a ping).
@@ -87,6 +92,11 @@ pub enum Event {
     },
     /// The stream ended: server close, read error, proxy.
     StreamDropped {
+        /// Why, for the ledger.
+        reason: String,
+    },
+    /// Opening/reading the stream was refused with 401/403.
+    StreamAuthFailed {
         /// Why, for the ledger.
         reason: String,
     },
@@ -242,9 +252,11 @@ impl PullMachine {
             Event::Start => self.start(),
             Event::ProbeAccepted { content_type } => self.probe_accepted(&content_type, now_ms),
             Event::ProbeRejected { reason } => self.probe_rejected(&reason, now_ms),
+            Event::ProbeAuthFailed { reason } => self.auth_failed(&reason),
             Event::StreamAccepted => self.stream_accepted(now_ms),
             Event::StreamFrame { mails } => self.stream_frame(mails),
             Event::StreamDropped { reason } => self.stream_lost(&reason),
+            Event::StreamAuthFailed { reason } => self.auth_failed(&reason),
             // A rotation is what the client asked for: reopen (and catch up with one poll) but do not
             // touch `stream_failures`, or three healthy rotations would demote a working stream.
             Event::StreamRotated => {
@@ -356,6 +368,17 @@ impl PullMachine {
         effects
     }
 
+    /// A 401/403 from any leg is terminal for this group: the gateway is the authority and it has
+    /// rejected the key/anchor. Never loop on it as if it were a transient network failure.
+    fn auth_failed(&mut self, reason: &str) -> Vec<Effect> {
+        self.state.stream_opened_at = None;
+        if reason.starts_with("anchor") {
+            self.stop(true, "anchor-refused")
+        } else {
+            self.stop(true, "auth-fatal")
+        }
+    }
+
     fn tick(&mut self, now_ms: u64) -> Vec<Effect> {
         match self.state.mode {
             Mode::Stream => {
@@ -434,12 +457,7 @@ impl PullMachine {
             //     moved after arm time). The key is fine; the host must re-arm with the current member
             //     set, and treating it as a dead key would force a pointless re-activation.
             //   * anything else — the key itself was rejected: stop, never retryable.
-            if reason.starts_with("anchor") {
-                // Static marker: the class is what the host acts on (re-arm), the exact gateway code
-                // stays in the gateway log.
-                return self.stop(true, "anchor-refused");
-            }
-            return self.stop(true, "auth-fatal");
+            return self.auth_failed(reason);
         }
         let backoff = self
             .interval_ms
@@ -753,6 +771,34 @@ mod tests {
         assert!(!effects
             .iter()
             .any(|effect| matches!(effect, Effect::Poll { .. })));
+    }
+
+    #[test]
+    fn a_stream_403_stops_the_group_instead_of_backing_off() {
+        let mut machine = PullMachine::new(20, 30_000);
+        machine.on(Event::Start, 0);
+        machine.on(
+            Event::ProbeAccepted {
+                content_type: "text/event-stream".into(),
+            },
+            0,
+        );
+        let effects = machine.on(
+            Event::StreamAuthFailed {
+                reason: "HTTP 403 application/json".into(),
+            },
+            1_000,
+        );
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Stop {
+                fatal: true,
+                why: "auth-fatal"
+            }
+        )));
+        assert!(!effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::OpenStream | Effect::Sleep { .. })));
     }
 
     #[test]

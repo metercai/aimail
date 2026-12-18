@@ -2,11 +2,12 @@
 # L2 pre-release gate for the PI-Desktop plugin (aimail.desktop).
 #
 # The .piplug artifact is what a user installs, so the gate judges the ARTIFACT, not the source:
-#   build → smoke (real bundle, ack rules) → pack (store-only zip) → re-read the archive
+#   build → smoke (real bundle, H-07 scheme-A broker path) → pack (store-only zip) → re-read the archive
 #
-# Every step fails closed. The smoke file has two scenarios and the SECOND one is the data-safety
-# one: a refused delivery must stay pending (no ack). If that scenario is missing or silent, this
-# gate fails — a gate that cannot see the refusal case is not a gate.
+# H-07 scheme A: the old JS pending/ack loop is gone. The bundle starts the kernel
+# BrokerPullService, which moves one poll request through `pi.net.fetch` and keeps
+# verification/routing/ack in the kernel. The smoke proves the 401 fatal path and
+# the absence of session I/O; kernel/native tests prove delivery and ack order.
 #
 # Usage: bash tests/L2/plugin/gate-pi-desktop-plugin.sh [--skip-install]
 set -uo pipefail
@@ -98,13 +99,12 @@ else
   tail -5 /tmp/gate-piplug-build.log
 fi
 
-step "5/6 smoke: real bundle, both scenarios (incl. refused delivery must NOT ack)"
+step "5/6 smoke: real bundle, kernel broker poll (401 stop, no session write, no ack)"
 ( cd "$PLUGIN" && node scripts/smoke.mjs >/tmp/gate-piplug-smoke.log 2>&1 )
 SMOKE_RC=$?
 if [ $SMOKE_RC -eq 0 ] \
-   && grep -q "pulled, imported one session" /tmp/gate-piplug-smoke.log \
-   && grep -qi "refused delivery stays pending" /tmp/gate-piplug-smoke.log; then
-  ok "smoke ok — delivery+ack and refusal+no-ack both observed"
+   && grep -q "kernel broker poll; 401 stops without session I/O or ack" /tmp/gate-piplug-smoke.log; then
+  ok "smoke ok — kernel broker poll, 401 stop, no session I/O, no ack"
 else
   bad "smoke missing an expected scenario (rc=$SMOKE_RC):"
   tail -6 /tmp/gate-piplug-smoke.log
@@ -116,11 +116,23 @@ python3 "$REPO/tests/L2/plugin/pack-piplug.py" --dist "$PLUGIN/dist" --out "$OUT
   --plug-package "$PLUGIN/package.json" \
   --sdk-package "$TSSDK/packages/agent-aimail/package.json" \
   --platform "$PLATFORM" \
-  --dirty-paths "tssdk/packages/aimail-desktop-plugin/src,tssdk/packages/aimail-desktop-plugin/scripts,tssdk/packages/aimail-desktop-plugin/manifest.json,tssdk/packages/aimail-desktop-plugin/package.json,tssdk/packages/agent-aimail/src,tssdk/packages/agent-aimail/scripts,tssdk/packages/agent-aimail/package.json,rust" \
+  --dirty-paths "tssdk/packages/aimail-desktop-plugin/src,tssdk/packages/aimail-desktop-plugin/scripts,tssdk/packages/aimail-desktop-plugin/manifest.json,tssdk/packages/aimail-desktop-plugin/package.json,tssdk/packages/aimail-desktop-plugin/LICENSE,tssdk/packages/aimail-desktop-plugin/NOTICE,tssdk/packages/agent-aimail/src,tssdk/packages/agent-aimail/scripts,tssdk/packages/agent-aimail/package.json,rust" \
   >/tmp/gate-piplug-pack.log 2>&1
 if [ $? -eq 0 ]; then
   ok "$(head -1 /tmp/gate-piplug-pack.log | sed 's/^PACK OK //')"
   sed -n '2,3p' /tmp/gate-piplug-pack.log | sed 's/^/    /'
+  if python3 - "$OUT"/*.piplug <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names = set(z.namelist())
+if not {"LICENSE", "NOTICE"} <= names:
+    sys.exit(1)
+PY
+  then
+    ok "artifact carries LICENSE and NOTICE"
+  else
+    bad "artifact is missing LICENSE or NOTICE"
+  fi
   # the stamp is what makes "which SDK is inside this artifact" answerable without git archaeology
   STAMP_LINE="$(grep '^  stamp:' /tmp/gate-piplug-pack.log | sed 's/^  stamp: //')"
   # Use node from the package dir: Git Bash's /d/... path breaks when interpolated into Python source.

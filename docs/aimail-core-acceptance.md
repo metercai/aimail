@@ -150,7 +150,8 @@
 ```text
 [ ] 日志/台账/异常中无 seed / 私钥 / api_key / 激活码 / 认证头 / 正文
 [ ] 目录 0700、文件 0600（含 did/、rejected/、nonce-index、FTS）
-[ ] `cargo deny` 许可白名单通过；did-sdk（Apache-2.0）归属写入 NOTICE
+[ ] `cargo deny` 许可白名单通过
+[x] did-sdk（Apache-2.0）归属写入 NOTICE（根 NOTICE，随 wheel/sdist、npm 包与 .piplug 分发）
 [ ] 依赖无已知高危漏洞（cargo audit）
 ```
 

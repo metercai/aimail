@@ -57,10 +57,37 @@ def tool_specs() -> List[dict]:
     return out
 
 
-async def _invoke(handler: Callable[..., Any], args: Any, _ctx: Any = None) -> Any:
-    """Host calls ``handler(args, ToolContext)``; the shared handlers take one dict."""
+def _tool_thread_id(ctx: Any) -> str:
+    """Extract the host thread id from a ``ToolContext`` (attribute or mapping)."""
+    if ctx is None:
+        return ""
+    if isinstance(ctx, dict):
+        return str(ctx.get("thread_id") or "").strip()
+    return str(getattr(ctx, "thread_id", "") or "").strip()
+
+
+async def _invoke(handler: Callable[..., Any], args: Any, ctx: Any = None,
+                  tool_name: str = "") -> Any:
+    """Host calls ``handler(args, ToolContext)``; the shared handlers take one dict.
+
+    The thread id in the ToolContext selects the binding this call acts as. It must be one the
+    runtime delivered mail into; an absent/unknown thread has no identity and fails closed.
+    """
+    from aimail.com import aimail_base as _base
+    from aimail.hosts.deerflow_plugin import identity as _identity
+
     payload = dict(args or {}) if not isinstance(args, dict) else dict(args)
-    return handler(payload)
+    thread_id = _tool_thread_id(ctx)
+    cfg = _identity.config_for_thread(thread_id) if thread_id else None
+    if not cfg:
+        action = str(payload.get("action") or "").strip().lower()
+        # Binding a brand-new address is the one lifecycle step with no binding yet; the host
+        # binding-context provider supplies its identity. Everything else fails closed.
+        if tool_name == "aimail_address" and action in ("", "bind"):
+            return handler(payload)
+        return {"ok": False, "error": "aimail identity unresolved for this thread"}
+    with _base.config_scope(cfg):
+        return handler(payload)
 
 
 def register_tools(registry: Any, config: Any = None, *, log: Optional[Callable[[str], None]] = None,
@@ -74,8 +101,9 @@ def register_tools(registry: Any, config: Any = None, *, log: Optional[Callable[
     for spec in specs:
         handler = spec["handler"]
 
-        async def call(args: Any, _ctx: Any = None, _h: Callable[..., Any] = handler) -> Any:
-            return await _invoke(_h, args, _ctx)
+        async def call(args: Any, _ctx: Any = None, _h: Callable[..., Any] = handler,
+                       _name: str = spec["name"]) -> Any:
+            return await _invoke(_h, args, _ctx, _name)
 
         tools.append(ModelTool(
             name=spec["name"],

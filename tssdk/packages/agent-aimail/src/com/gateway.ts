@@ -12,6 +12,7 @@ import {
   AGENT_SYSTEM_PENDING_PATH,
   AGENT_SYSTEM_STREAM_PATH,
 } from './pull-contract.js'
+import { isValidClientId } from './identifiers.js'
 
 export interface GatewayClientOptions {
   /** SSE endpoint override (AgentSystemId aggregation). */
@@ -97,14 +98,23 @@ export class GatewayClient {
 
   private signedHeaders(method: string, path: string, body?: Uint8Array): Record<string, string> {
     if (!this.identity) return {}
+    // The kernel's client signature covers the client id and the anchor claims. Look both up in
+    // `extraHeaders` (case-insensitively) and hand them to the kernel as signing input — a client
+    // that only copied them into the outgoing request after signing would produce headers the
+    // gateway's client-auth layer rejects (H-07). The extra headers themselves are passed as the
+    // kernel's extra JSON so X-Aimail-Client-Id selects the client surface / identity, and the
+    // kernel also resolves the group's current anchor claims from the binding store.
+    const clientId = this.extraHeader('X-Aimail-Client-Id')
+    if (clientId && !isValidClientId(clientId)) return {}
+    const anchor = this.extraHeader('X-Aimail-Anchor')
     try {
       const raw = kernel().signedHeadersJson(
         this.identity,
-        '',
+        anchor,
         method,
         path,
         body ? Buffer.from(body) : null,
-        '{}',
+        JSON.stringify(this.extraHeaders),
       )
       const parsed = JSON.parse(raw) as Record<string, unknown>
       const out: Record<string, string> = {}
@@ -115,6 +125,14 @@ export class GatewayClient {
     } catch {
       return {}
     }
+  }
+
+  private extraHeader(name: string): string {
+    const wanted = name.toLowerCase()
+    for (const [key, value] of Object.entries(this.extraHeaders)) {
+      if (key.toLowerCase() === wanted && typeof value === 'string') return value
+    }
+    return ''
   }
 
   /** Core request — mirrors _request: JSON in/out, status never overwritten. */

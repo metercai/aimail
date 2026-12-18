@@ -7,10 +7,11 @@
 //!
 //! Two things are deliberately different from the Python side, and both are napi realities:
 //!
-//! * **no `ThreadsafeFunction` yet.** One is needed only for a kernel thread that calls *back* into
-//!   JS — the same GIL-shaped hazard the Python side avoids by making the loop host-driven. When a
-//!   host genuinely needs it, the rule is: `ref()` while the loop runs (otherwise Node sees no
-//!   pending handle and exits), `unref()` on the exit path, and a test that proves the process ends.
+//! * **one `ThreadsafeFunction`, on the broker service.** A kernel thread only calls back into JS
+//!   for the host-transport broker (H-07 plan A): `BrokerPullService` moves one HTTP request to the
+//!   host and waits for `resolve(id, …)`, while the loop/verification/routing/ack stay in the
+//!   kernel. The callback stays referenced while the worker runs and is released when it exits, so
+//!   the process can end after `stop()`.
 //! * **`PullSession` is synchronous.** `step()` returns the effects; the host's loop performs them.
 //!   That keeps the binding honest for openclaw/pi, whose runtime is a single-threaded event loop.
 //!
@@ -20,7 +21,14 @@
 
 #![deny(clippy::all)]
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
 use napi::bindgen_prelude::{AsyncTask, Buffer, Task};
+use napi::threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi::Env;
 use napi_derive::napi;
 
@@ -230,6 +238,36 @@ pub fn chat_id(root: String, anchor: String) -> String {
     aimail_ident::chat_id_for(&root, &anchor)
 }
 
+/// H-05: the canonical `system_id` predicate (single segment, no traversal, no trimming).
+#[napi]
+pub fn is_valid_system_id(value: String) -> bool {
+    aimail_ident::is_valid_system_id(&value)
+}
+
+/// H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`).
+#[napi]
+pub fn is_valid_client_ref(value: String) -> bool {
+    aimail_ident::is_valid_client_ref(&value)
+}
+
+/// H-05: the canonical address predicate (dot-atom local part, DNS labels, no trimming).
+#[napi]
+pub fn is_valid_email(value: String) -> bool {
+    aimail_ident::is_valid_email(&value)
+}
+
+/// H-05: the address directory name (non `[A-Za-z0-9_.-]` → `_`, `.`/`..`/empty → `unnamed`).
+#[napi]
+pub fn address_dir_name(address: String) -> String {
+    aimail_ident::address_dir_name(&address)
+}
+
+/// The `Message-ID` → file-name-safe key rule shared with the store's meta/attachments.
+#[napi]
+pub fn sanitize_message_id(message_id: String) -> String {
+    aimail_contract::sanitize_message_id(&message_id)
+}
+
 /// The v1 signature as `[timestamp, signature]`, or `null` when the key is empty.
 #[napi]
 pub fn sign_v1(
@@ -278,6 +316,22 @@ pub fn write_binding_json(
     layout
         .write(&system_id, &address, &doc)
         .map(|path| path.to_string_lossy().to_string())
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// The admission verdict for one binding, as JSON (the one predicate both SDKs ask).
+///
+/// `groupable` / `armable` carry the kernel's refusal tokens (`not-v2`, `not-agent-scope`,
+/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// `v1` / `v2` / `agent_scope` are `BindingDoc`'s predicates and `provenance` is its reason.
+/// `refused_by_gateway` stays the adapter's in-process fact and is passed in, never remembered here.
+#[napi]
+pub fn binding_verdict_json(
+    json_text: String,
+    agent_system_id: String,
+    refused_by_gateway: bool,
+) -> napi::Result<String> {
+    aimail_store::binding::verdict_json(&json_text, &agent_system_id, refused_by_gateway)
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
@@ -402,6 +456,21 @@ pub fn board_upsert_credential(
     aimail_store::board::upsert(&path, &board_id, &gateway_url, &token)
         .map(|written| written.to_string_lossy().to_string())
         .map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+/// Release the SDK's board resources from `source_dir` into `target_dir` (H-10), as JSON.
+///
+/// The content-hash decision (copy / skip / upgrade / never overwrite a user-edited file) and the
+/// manifest live in the kernel; the adapter resolves the two directories and keeps board enumeration
+/// and packaging assertions. Returns `{"copied":n,"updated":n,"skipped":n}`.
+#[napi]
+pub fn release_resource_dir(source_dir: String, target_dir: String) -> napi::Result<String> {
+    let counts = aimail_store::resources::release_dir(
+        std::path::Path::new(&source_dir),
+        std::path::Path::new(&target_dir),
+    )
+    .map_err(|error| napi::Error::from_reason(error.to_string()))?;
+    serde_json::to_string(&counts).map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
 /// Index one mail for local search (idempotent on `mid`). Returns the row count for that `mid`.
@@ -969,6 +1038,8 @@ impl Task for SendMail {
                 .to_string());
                 }
             };
+        let attestation_trust_root =
+            aimail_transport::attestation::effective_attestation_trust_root(None);
         let result = aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {
@@ -1002,6 +1073,7 @@ impl Task for SendMail {
                 signing: Some(&signing),
                 now_unix: self.now_unix,
                 security_level: &self.security_level,
+                attestation_trust_root: Some(attestation_trust_root.as_str()),
             },
         );
         Ok(result.to_string())
@@ -1349,5 +1421,526 @@ impl PullRegistry {
     #[napi]
     pub fn keys(&self) -> Vec<String> {
         self.inner.keys()
+    }
+}
+
+// ── the broker-backed pull service (H-07 plan A) ────────────────────────────────────────────────
+//
+// The message protocol between the kernel worker and the JS host (all one JSON object per callback
+// invocation; `resolve(id, …)` answers exactly the request/delivery with that id):
+//
+//   HTTP request   {"kind":"http","id":N,"method":"POST","url":"https://…",
+//                   "headers":{"X-Aimail-…":"…"},"body":"…"|null,"timeout_ms":65000}
+//   HTTP answer    resolve(N, '{"status":200,"headers":{…},"body_base64":"…"}')
+//                  transport failure: resolve(N, '{"error":"…"}')
+//   Delivery       {"kind":"deliver","id":N,"event":<the advance JSON object>}
+//   Delivery verdict resolve(N, '{"status":"accepted",…}') — the feed_json vocabulary
+//   Log            {"kind":"log","line":"…"}                         (no resolve)
+//   Stop           {"kind":"stop","event":<the advance stop JSON>}    (no resolve)
+//
+// Request bodies are UTF-8 text (the kernel's JSON legs); response bodies are standard base64 so
+// binary attachments survive. Response headers are accepted and ignored. The kernel builds every
+// signed header, parses every reply and decides every ack; JS only moves one request/response and
+// later returns the host's delivery verdict. There is no probe or stream message: the constructor
+// forces `mode: poll`.
+
+type BrokerCallback = ThreadsafeFunction<String, ErrorStrategy::Fatal>;
+type BrokerService = aimail_transport::service::PullService<aimail_transport::broker::BrokerLink>;
+
+/// Lock a mutex, recovering the value after a panic rather than turning a poisoned lock into a
+/// second panic (a worker must still be able to answer or fail closed).
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[derive(Default)]
+struct BrokerState {
+    stopped: bool,
+    /// One sender per in-flight HTTP request or delivery verdict, keyed by its message id.
+    waiters: HashMap<u32, mpsc::Sender<Result<String, String>>>,
+}
+
+/// The bridge between the kernel worker thread(s) and the JS callback.
+///
+/// `HostHttp::exchange` registers a waiter, sends the `http` message through the
+/// ThreadsafeFunction and blocks that thread on its own channel. Attachment downloads run on
+/// several threads, so several ids can be in flight; the JS side answers each with `resolve(id, …)`.
+/// `stop()` fails every waiter, which is what lets `stop` return without waiting for a hung host.
+struct BrokerChannel {
+    callback: Mutex<Option<BrokerCallback>>,
+    state: Mutex<BrokerState>,
+    wake: Condvar,
+    next_id: AtomicU32,
+    stats: Mutex<String>,
+}
+
+impl BrokerChannel {
+    fn new() -> Self {
+        Self {
+            callback: Mutex::new(None),
+            state: Mutex::new(BrokerState::default()),
+            wake: Condvar::new(),
+            next_id: AtomicU32::new(0),
+            stats: Mutex::new("{}".to_string()),
+        }
+    }
+
+    fn is_stopped(&self) -> bool {
+        lock_or_recover(&self.state).stopped
+    }
+
+    /// Idempotent stop: wake every HTTP/delivery wait and every idle sleep, fail-closed.
+    fn stop(&self) {
+        let mut state = lock_or_recover(&self.state);
+        if state.stopped {
+            return;
+        }
+        state.stopped = true;
+        for (_, waiter) in state.waiters.drain() {
+            let _ = waiter.send(Err("broker stopped".to_string()));
+        }
+        drop(state);
+        self.wake.notify_all();
+    }
+
+    fn set_callback(&self, callback: BrokerCallback) -> Result<(), String> {
+        let mut slot = lock_or_recover(&self.callback);
+        if slot.is_some() {
+            return Err("BrokerPullService is already started".to_string());
+        }
+        if lock_or_recover(&self.state).stopped {
+            return Err("BrokerPullService is stopped".to_string());
+        }
+        *slot = Some(callback);
+        Ok(())
+    }
+
+    fn release_callback(&self) {
+        let mut slot = lock_or_recover(&self.callback);
+        let _ = slot.take();
+    }
+
+    fn send_message(&self, message: String) -> Result<(), String> {
+        let status = {
+            let slot = lock_or_recover(&self.callback);
+            let Some(callback) = slot.as_ref() else {
+                return Err("broker callback is not started".to_string());
+            };
+            callback.call(message, ThreadsafeFunctionCallMode::NonBlocking)
+        };
+        if matches!(status, napi::Status::Ok) {
+            return Ok(());
+        }
+        // The JS side is gone (environment teardown, aborted callback): fail closed. Waking every
+        // waiter makes the worker exit without feeding a verdict or acking anything.
+        self.stop();
+        Err(format!("broker callback is unavailable ({status:?})"))
+    }
+
+    fn register_waiter(&self) -> Result<(u32, mpsc::Receiver<Result<String, String>>), String> {
+        let mut state = lock_or_recover(&self.state);
+        if state.stopped {
+            return Err("broker transport stopped".to_string());
+        }
+        let id = loop {
+            let candidate = self.next_id.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            if !state.waiters.contains_key(&candidate) {
+                break candidate;
+            }
+        };
+        let (sender, receiver) = mpsc::channel();
+        state.waiters.insert(id, sender);
+        Ok((id, receiver))
+    }
+
+    fn cancel_waiter(&self, id: u32) {
+        let _ = lock_or_recover(&self.state).waiters.remove(&id);
+    }
+
+    /// Answer one waiter. An unknown/duplicate id has no waiter and is ignored: it cannot ack.
+    fn resolve(&self, id: u32, response_json: String) {
+        let waiter = lock_or_recover(&self.state).waiters.remove(&id);
+        if let Some(waiter) = waiter {
+            let _ = waiter.send(Ok(response_json));
+        }
+    }
+
+    /// Sleep up to `ms`, returning early (true) when stop was requested.
+    fn wait_idle(&self, ms: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(ms);
+        let mut state = lock_or_recover(&self.state);
+        loop {
+            if state.stopped {
+                return true;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let remaining = deadline - now;
+            let (guard, _) = self
+                .wake
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state = guard;
+        }
+    }
+
+    fn publish_stats(&self, stats: String) {
+        *lock_or_recover(&self.stats) = stats;
+    }
+
+    fn stats(&self) -> String {
+        lock_or_recover(&self.stats).clone()
+    }
+}
+
+/// Decode standard base64 (padding optional; the url-safe alphabet is accepted too) so a response
+/// body can carry binary attachments without passing through UTF-8.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut accumulator: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in text.bytes() {
+        if matches!(byte, b'=' | b'\r' | b'\n') {
+            continue;
+        }
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        accumulator = ((accumulator << 6) | u32::from(value)) & 0xFFFF;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((accumulator >> bits) & 0xFF).ok()?);
+        }
+    }
+    // A single leftover sextet, or non-zero padding bits, is not a valid encoding.
+    if bits >= 6 || (bits > 0 && accumulator & ((1 << bits) - 1) != 0) {
+        return None;
+    }
+    Some(out)
+}
+
+fn parse_http_response(text: &str) -> Result<aimail_transport::broker::HostReply, String> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| format!("broker response is not valid JSON: {error}"))?;
+    let Some(object) = value.as_object() else {
+        return Err("broker response is not a JSON object".to_string());
+    };
+    if let Some(error) = object.get("error").and_then(serde_json::Value::as_str) {
+        return Err(error.to_string());
+    }
+    let status = object
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "broker response has no numeric status".to_string())?;
+    let status =
+        u16::try_from(status).map_err(|_| "broker response status is out of range".to_string())?;
+    let body_text = match object.get("body_base64") {
+        None | Some(serde_json::Value::Null) => "",
+        Some(serde_json::Value::String(text)) => text.as_str(),
+        Some(_) => return Err("broker response body_base64 is not a string".to_string()),
+    };
+    let body = base64_decode(body_text)
+        .ok_or_else(|| "broker response body_base64 is not valid base64".to_string())?;
+    if body.len() > aimail_transport::limits::MAX_HTTP_RESPONSE_BYTES {
+        return Err(format!(
+            "broker HTTP response body exceeds the {} byte limit",
+            aimail_transport::limits::MAX_HTTP_RESPONSE_BYTES
+        ));
+    }
+    Ok(aimail_transport::broker::HostReply { status, body })
+}
+
+impl aimail_transport::broker::HostHttp for BrokerChannel {
+    fn exchange(
+        &self,
+        request: &aimail_transport::broker::HostRequest,
+    ) -> Result<aimail_transport::broker::HostReply, String> {
+        let (id, receiver) = self.register_waiter()?;
+        let headers: serde_json::Map<String, serde_json::Value> = request
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), serde_json::Value::String(value.clone())))
+            .collect();
+        let message = serde_json::json!({
+            "kind": "http",
+            "id": id,
+            "method": request.method,
+            "url": request.url,
+            "headers": headers,
+            "body": request.body,
+            "timeout_ms": request.timeout_ms,
+        })
+        .to_string();
+        if let Err(error) = self.send_message(message) {
+            self.cancel_waiter(id);
+            return Err(error);
+        }
+        match receiver.recv() {
+            Ok(Ok(response)) => parse_http_response(&response),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err("broker response channel closed".to_string()),
+        }
+    }
+}
+
+fn emit_log(channel: &BrokerChannel, line: &str) {
+    let message = serde_json::json!({"kind": "log", "line": line}).to_string();
+    let _ = channel.send_message(message);
+}
+
+fn emit_stop(channel: &BrokerChannel, event: &serde_json::Value) {
+    let message = serde_json::json!({"kind": "stop", "event": event}).to_string();
+    let _ = channel.send_message(message);
+}
+
+fn drain_logs(service: &mut BrokerService, channel: &BrokerChannel) {
+    for line in service.drain_ledger() {
+        emit_log(channel, &line);
+    }
+}
+
+/// End the loop fail-closed: ask the kernel for its stop step (no delivery is fed and no ack is
+/// invented), flush its ledger, then answer with the stop event the protocol documents.
+fn finish_stop(service: &mut BrokerService, channel: &BrokerChannel) {
+    service.stop();
+    let stop_json = service.advance_json();
+    drain_logs(service, channel);
+    channel.publish_stats(service.stats_json());
+    let event = serde_json::from_str::<serde_json::Value>(&stop_json).unwrap_or_else(
+        |_| serde_json::json!({"step": "stop", "reason": "broker-error", "fatal": false}),
+    );
+    emit_stop(channel, &event);
+}
+
+fn run_broker_worker(service: &mut BrokerService, channel: &BrokerChannel) {
+    loop {
+        if channel.is_stopped() {
+            finish_stop(service, channel);
+            break;
+        }
+        let step_json = service.advance_json();
+        channel.publish_stats(service.stats_json());
+        drain_logs(service, channel);
+        let step: serde_json::Value = match serde_json::from_str(&step_json) {
+            Ok(step) => step,
+            Err(error) => {
+                emit_log(
+                    channel,
+                    &format!("broker worker: kernel step is not JSON: {error}"),
+                );
+                finish_stop(service, channel);
+                break;
+            }
+        };
+        match step.get("step").and_then(serde_json::Value::as_str) {
+            Some("deliver") => {
+                let (id, receiver) = match channel.register_waiter() {
+                    Ok(waiter) => waiter,
+                    Err(error) => {
+                        emit_log(channel, &format!("broker worker: {error}"));
+                        finish_stop(service, channel);
+                        break;
+                    }
+                };
+                let message =
+                    serde_json::json!({"kind": "deliver", "id": id, "event": step}).to_string();
+                if let Err(error) = channel.send_message(message) {
+                    channel.cancel_waiter(id);
+                    emit_log(channel, &format!("broker worker: {error}"));
+                    finish_stop(service, channel);
+                    break;
+                }
+                match receiver.recv() {
+                    Ok(Ok(verdict_json)) => {
+                        if let Err(error) = service.feed_json(&verdict_json) {
+                            // A malformed or unknown verdict is not an acceptance. Do not feed it
+                            // (nothing is acked) and stop fail-closed.
+                            emit_log(
+                                channel,
+                                &format!("broker worker: rejected delivery verdict: {error}"),
+                            );
+                            finish_stop(service, channel);
+                            break;
+                        }
+                        channel.publish_stats(service.stats_json());
+                        drain_logs(service, channel);
+                    }
+                    Ok(Err(error)) => {
+                        // stop() or callback teardown: never turn a wake-up error into a verdict.
+                        emit_log(
+                            channel,
+                            &format!("broker worker: delivery wait ended: {error}"),
+                        );
+                        finish_stop(service, channel);
+                        break;
+                    }
+                    Err(_) => {
+                        emit_log(channel, "broker worker: delivery verdict channel closed");
+                        finish_stop(service, channel);
+                        break;
+                    }
+                }
+            }
+            Some("idle") => {
+                let ms = step
+                    .get("ms")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                if channel.wait_idle(ms) {
+                    finish_stop(service, channel);
+                    break;
+                }
+            }
+            Some("stop") => {
+                emit_stop(channel, &step);
+                break;
+            }
+            _ => {
+                emit_log(channel, "broker worker: unknown kernel step");
+                finish_stop(service, channel);
+                break;
+            }
+        }
+    }
+    channel.release_callback();
+}
+
+/// The broker-backed inbound service (H-07 plan A).
+///
+/// Poll-only: the constructor forces `mode: poll`; every request goes through the host callback;
+/// verification, routing and ack stay in the kernel. JS only carries one HTTP request/response and
+/// later returns the host's delivery verdict.
+#[napi]
+pub struct BrokerPullService {
+    channel: Arc<BrokerChannel>,
+    service: Mutex<Option<BrokerService>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+#[napi]
+impl BrokerPullService {
+    /// Build the kernel service from the same `ServiceConfig` JSON the existing `PullService` takes.
+    #[napi(constructor)]
+    pub fn new(config_json: String) -> napi::Result<Self> {
+        let mut config = aimail_transport::service::config_from_json(&config_json)
+            .map_err(napi::Error::from_reason)?;
+        // Hard constraint (owner 2026-12-18): this path is poll-only. Nothing the host passes can
+        // re-enable the probe/stream path, which a whole-response broker cannot carry.
+        config.mode = aimail_transport::pull_machine::Mode::Poll;
+        let channel = Arc::new(BrokerChannel::new());
+        let host: Arc<dyn aimail_transport::broker::HostHttp> = channel.clone();
+        let verifier = std::sync::Arc::new(
+            aimail_engine::delivery::HttpDidVerifier::from_service_config(&config)
+                .with_host(host.clone()),
+        );
+        let mut service = aimail_transport::service::PullService::new(
+            config.clone(),
+            aimail_transport::broker::BrokerLink::new(config.clone(), host.clone()),
+        );
+        // The existing service only enables attachments/profiles when it has a home (the store
+        // that decides where they live). Keep that rule, but route the enabled lookups through
+        // the broker instead of the kernel's socket client.
+        if config.home.is_some() {
+            service = service
+                .with_attachments(Box::new(aimail_transport::broker::BrokerAttachments::new(
+                    config.clone(),
+                    host.clone(),
+                )))
+                .with_profiles(Box::new(aimail_transport::broker::BrokerProfiles::new(
+                    config, host,
+                )));
+        }
+        service.set_verifier(verifier);
+        channel.publish_stats(service.stats_json());
+        Ok(Self {
+            channel,
+            service: Mutex::new(Some(service)),
+            worker: Mutex::new(None),
+        })
+    }
+
+    /// Start the kernel worker thread with the host callback.
+    #[napi]
+    pub fn start(&mut self, callback: BrokerCallback) -> napi::Result<()> {
+        let mut worker = lock_or_recover(&self.worker);
+        if worker.is_some() {
+            return Err(napi::Error::from_reason(
+                "BrokerPullService.start has already been called",
+            ));
+        }
+        let service = lock_or_recover(&self.service)
+            .take()
+            .ok_or_else(|| napi::Error::from_reason("BrokerPullService has no service to start"))?;
+        self.channel
+            .set_callback(callback)
+            .map_err(napi::Error::from_reason)?;
+        let channel = Arc::clone(&self.channel);
+        let handle = std::thread::Builder::new()
+            .name("aimail-broker-pull".to_string())
+            .spawn(move || {
+                let mut service = service;
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run_broker_worker(&mut service, &channel);
+                }));
+                if outcome.is_err() {
+                    // A kernel panic must not turn into a silent ack. Report a stop-shaped event
+                    // (best effort) and release the host callback.
+                    let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        service.stop();
+                        service.advance_json()
+                    }))
+                    .ok()
+                    .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+                    .unwrap_or_else(|| {
+                        serde_json::json!({
+                            "step": "stop",
+                            "reason": "worker-panic",
+                            "fatal": false,
+                        })
+                    });
+                    let _ = channel.send_message(
+                        serde_json::json!({"kind": "stop", "event": event}).to_string(),
+                    );
+                    channel.release_callback();
+                }
+            })
+            .map_err(|error| {
+                napi::Error::from_reason(format!("could not start the broker pull worker: {error}"))
+            })?;
+        *worker = Some(handle);
+        Ok(())
+    }
+
+    /// Answer one pending HTTP request or delivery verdict, by the id in its callback message.
+    ///
+    /// A missing, unknown or duplicate id has no waiter and is ignored, so it can never ack. A
+    /// malformed HTTP answer is handed to the waiting kernel thread as a transport failure; a
+    /// malformed delivery verdict is rejected by `feed_json` and stops the loop without an ack.
+    #[napi]
+    pub fn resolve(&self, id: u32, response_json: String) {
+        self.channel.resolve(id, response_json);
+    }
+
+    /// Idempotent stop: wakes every pending HTTP/delivery/idle wait and lets the worker exit
+    /// without feeding a verdict or acking.
+    #[napi]
+    pub fn stop(&self) {
+        self.channel.stop();
+    }
+
+    /// The latest kernel counters, as JSON (best effort while running or stopped).
+    #[napi]
+    pub fn stats(&self) -> String {
+        self.channel.stats()
     }
 }

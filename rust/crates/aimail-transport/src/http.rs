@@ -28,6 +28,7 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::limits::MAX_HTTP_RESPONSE_BYTES;
 use serde_json::{Map, Value};
 
 /// The header the gateway compares to decide who owns the single slot.
@@ -209,12 +210,20 @@ pub enum HttpError {
     Config(String),
     /// The client could not be built (TLS init, bad header value).
     Client(String),
+    /// The response body exceeded the caller's or kernel's byte limit.
+    ResponseTooLarge {
+        /// The enforced upper bound in bytes.
+        limit: usize,
+    },
 }
 
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Config(detail) | Self::Client(detail) => f.write_str(detail),
+            Self::ResponseTooLarge { limit } => {
+                write!(f, "HTTP response body exceeds the {limit} byte limit")
+            }
         }
     }
 }
@@ -291,6 +300,19 @@ impl HttpClient {
         self.send_raw(method, path, body, headers).await
     }
 
+    /// One raw response with an explicit body limit (attachment downloads use the attachment cap).
+    pub async fn request_bytes_with_limit(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, &str)],
+        limit: usize,
+    ) -> Result<(u16, Vec<u8>), HttpError> {
+        self.send_raw_with_limit(method, path, body, headers, limit)
+            .await
+    }
+
     /// The request itself: build, send, read the whole body.
     async fn send_raw(
         &self,
@@ -298,6 +320,18 @@ impl HttpClient {
         path: &str,
         body: Option<&[u8]>,
         headers: &[(&str, &str)],
+    ) -> Result<(u16, Vec<u8>), HttpError> {
+        self.send_raw_with_limit(method, path, body, headers, MAX_HTTP_RESPONSE_BYTES)
+            .await
+    }
+
+    async fn send_raw_with_limit(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, &str)],
+        limit: usize,
     ) -> Result<(u16, Vec<u8>), HttpError> {
         let mut builder = self
             .inner
@@ -318,16 +352,25 @@ impl HttpClient {
             }
             builder = builder.body(bytes.to_vec());
         }
-        let response = builder
+        let mut response = builder
             .send()
             .await
             .map_err(|error| HttpError::Client(error.to_string()))?;
         let status = response.status().as_u16();
-        let bytes = response
-            .bytes()
+        if let Some(length) = response.content_length() {
+            if length > limit as u64 {
+                return Err(HttpError::ResponseTooLarge { limit });
+            }
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|error| HttpError::Client(error.to_string()))?;
-        Ok((status, bytes.to_vec()))
+            .map_err(|error| HttpError::Client(error.to_string()))?
+        {
+            append_body_limited(&mut bytes, &chunk, limit)?;
+        }
+        Ok((status, bytes))
     }
 
     /// `GET`, no body.
@@ -393,6 +436,19 @@ impl HttpClient {
             deadline: std::time::Instant::now() + Duration::from_millis(life_ms),
         })
     }
+}
+
+/// Append one response chunk, refusing a body that would cross `limit`.
+fn append_body_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), HttpError> {
+    let next = buffer
+        .len()
+        .checked_add(chunk.len())
+        .ok_or(HttpError::ResponseTooLarge { limit })?;
+    if next > limit {
+        return Err(HttpError::ResponseTooLarge { limit });
+    }
+    buffer.extend_from_slice(chunk);
+    Ok(())
 }
 
 /// An open SSE response: caller pulls chunks one at a time.
@@ -531,6 +587,24 @@ fn trim_base(base: String) -> String {
     base.trim().trim_end_matches('/').to_string()
 }
 
+/// Join a configured base URL with one gateway path for the broker link (H-07).
+///
+/// Mirrors what `HttpClient::url` builds for an `HttpConfig` created with
+/// `HttpConfig::new(base_url)` (which trims the base): an absolute URL is kept as-is, and a
+/// trailing slash cannot double the separator. Kept separate from `HttpClient::url` so the
+/// existing HTTP link's behaviour is untouched.
+pub(crate) fn join_url(base_url: &str, path: &str) -> String {
+    if path.starts_with("http://") || path.starts_with("https://") {
+        path.to_string()
+    } else {
+        format!(
+            "{}{}",
+            trim_base(base_url.to_string()),
+            ensure_leading_slash(path)
+        )
+    }
+}
+
 fn ensure_leading_slash(path: &str) -> String {
     if path.starts_with('/') {
         path.to_string()
@@ -665,5 +739,14 @@ mod tests {
         let debug = format!("{config:?}");
         assert!(debug.contains("gw.test"));
         assert!(!debug.contains("api_key"));
+    }
+
+    #[test]
+    fn response_chunks_cannot_cross_the_body_limit() {
+        let mut body = Vec::new();
+        append_body_limited(&mut body, b"12345", 5).expect("at the limit");
+        let error = append_body_limited(&mut body, b"6", 5).expect_err("over the limit");
+        assert_eq!(error, HttpError::ResponseTooLarge { limit: 5 });
+        assert_eq!(body, b"12345");
     }
 }

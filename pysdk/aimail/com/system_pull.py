@@ -162,6 +162,7 @@ def _service_config_json(client, resolved: dict) -> str:
         home = str(_base.aimail_home())
     except Exception:  # noqa: BLE001 — an env failure degrades to no routing, as before
         home = ""
+    attestation_trust_root = _base.attestation_trust_root()
     return json.dumps({
         "base_url": getattr(client, "gateway_url", "") or "",
         "identity": getattr(client, "identity", "") or "",
@@ -170,6 +171,7 @@ def _service_config_json(client, resolved: dict) -> str:
         "home": home,
         "system_id": "",
         "system_name": "",
+        "attestation_trust_root": attestation_trust_root,
         "limit": max(1, min(limit, 200)),
         "interval_ms": int(max(0.0, float(interval_s)) * 1000),
         "mode": mode or "auto",
@@ -238,7 +240,10 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str,
     rep = str(representative_email or "").strip()
     resolved = settings or _base.resolve_agent_pull_settings(
         {"system_id": "agent:" + asid,
-         "gateway_url": gw, "agent_system_id": asid, "email": rep}, env=env)
+         "gateway_url": gw, "agent_system_id": asid, "email": rep,
+         # A lower-level group entry is already past admission; these marker DIDs let the shared
+         # settings resolver see the V2 agent-scope shape when no explicit settings were supplied.
+         "did_mail": "group", "did_api": "group"}, env=env)
     key = _supervisor.group_key(asid, gw)
     if not resolved.get("enabled"):
         handle = SystemPullHandle(asid, gw, resolved, key=key)

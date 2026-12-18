@@ -21,21 +21,23 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 /// The ordered field map (`preserve_order` is on, so insertion order survives).
 type JsonObject = Map<String, Value>;
 
 use crate::{create_private_dirs, write_private, StoreError};
 
-/// The seven fields a V2 binding must carry (contract §7.1).
-pub const REQUIRED_FIELDS: [&str; 7] = [
+/// The eight fields a V2 binding must carry (contract §7.1): the address has both its mail and
+/// api-access DID keys; a binding missing `did_api` cannot sign the pull it would arm.
+pub const REQUIRED_FIELDS: [&str; 8] = [
     "email",
     "gateway_url",
     "domain",
     "system_id",
     "agent_system_id",
     "did_mail",
+    "did_api",
     "agent_id",
 ];
 
@@ -77,7 +79,7 @@ impl Refusal {
     #[must_use]
     pub fn detail(&self) -> &str {
         match self {
-            Self::NotAgentScope => "no DID binding or no system_id",
+            Self::NotAgentScope => "no did_mail/did_api binding or no system_id",
             Self::NotV2 => "no agent_system_id (V1 artefact)",
             Self::Paused => "paused",
             Self::OtherAgentSystemId => "owned by another AgentSystemId",
@@ -105,6 +107,32 @@ impl Skip {
             Self::Unknown => "unknown",
         }
     }
+}
+
+/// What comparing one workspace with the other active bindings on disk found.
+///
+/// A workspace is a per-agent anchor: one active mailbox binding per canonical workspace (owner
+/// 2026-12-19, H-09). The comparison is by `realpath` on both sides, so a symlinked or lexical
+/// spelling of the same directory still collides. A side that cannot be resolved is not guessed
+/// at: when another active binding claims a workspace, the check fails closed (`Unverifiable`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceUse {
+    /// No other active binding claims this workspace.
+    Free,
+    /// Another active address holds the same canonical workspace.
+    Occupied {
+        /// The address already holding the workspace (lower-cased).
+        email: String,
+        /// That binding's stored `workspace_path`.
+        workspace_path: String,
+    },
+    /// An active binding claims a workspace, but a path could not be resolved for comparison.
+    Unverifiable {
+        /// The other address whose claim (or the caller's own path) could not be compared.
+        email: String,
+        /// The unresolved workspace path.
+        workspace_path: String,
+    },
 }
 
 /// One binding file, as an ordered JSON document.
@@ -202,10 +230,15 @@ impl BindingDoc {
         !self.text("agent_system_id").is_empty()
     }
 
-    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs a DID and a system.
+    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs both DID keys and a
+    /// system. `did_api` is required because it signs the client pull; a binding without it cannot
+    /// arm even though `did_mail` exists.
     #[must_use]
     pub fn is_agent_scope(&self) -> bool {
-        if self.text("system_id").is_empty() || self.text("did_mail").is_empty() {
+        if self.text("system_id").is_empty()
+            || self.text("did_mail").is_empty()
+            || self.text("did_api").is_empty()
+        {
             return false;
         }
         self.is_v1() || self.is_v2()
@@ -246,16 +279,21 @@ impl BindingDoc {
         Ok(())
     }
 
-    /// May this binding arm for `agent_system_id` (`""` = any)?
-    pub fn armable(&self, agent_system_id: &str, refused_by_gateway: bool) -> Result<(), Refusal> {
+    /// May this binding be grouped/reported for `agent_system_id` (`""` = any), regardless of pause?
+    ///
+    /// The paused bit is a separate fact: an all-paused group still exists and must be reported,
+    /// while an unproven or gateway-refused binding must not. This is the one admission predicate
+    /// both SDKs use; `armable` adds only the pause check on top.
+    pub fn groupable(
+        &self,
+        agent_system_id: &str,
+        refused_by_gateway: bool,
+    ) -> Result<(), Refusal> {
         if !self.is_v2() {
             return Err(Refusal::NotV2);
         }
-        if self.text("did_mail").is_empty() {
+        if self.text("did_mail").is_empty() || self.text("did_api").is_empty() {
             return Err(Refusal::NotAgentScope);
-        }
-        if self.paused() {
-            return Err(Refusal::Paused);
         }
         let want = agent_system_id.trim();
         if !want.is_empty() && self.text("agent_system_id") != want {
@@ -265,6 +303,15 @@ impl BindingDoc {
             return Err(Refusal::RefusedByGateway);
         }
         self.provenance().map_err(Refusal::NotProvenanced)
+    }
+
+    /// May this binding arm for `agent_system_id` (`""` = any)?
+    pub fn armable(&self, agent_system_id: &str, refused_by_gateway: bool) -> Result<(), Refusal> {
+        self.groupable(agent_system_id, refused_by_gateway)?;
+        if self.paused() {
+            return Err(Refusal::Paused);
+        }
+        Ok(())
     }
 
     /// The group key: `(agent_system_id, gateway_url)` with the URL's trailing `/` trimmed.
@@ -307,6 +354,45 @@ impl BindingDoc {
     }
 }
 
+/// The admission verdict for one binding, as JSON for the FFI (the one predicate both SDKs ask).
+///
+/// `groupable` and `armable` answer with the `Refusal` tokens (`not-v2`, `not-agent-scope`,
+/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// on success `code` and `detail` are empty. `v1`/`v2`/`agent_scope` are the same predicates
+/// `BindingDoc` already exposes, so no caller has to decide "is this V2" on its own.
+pub fn verdict_json(
+    json_text: &str,
+    agent_system_id: &str,
+    refused_by_gateway: bool,
+) -> Result<String, StoreError> {
+    let doc = BindingDoc::parse(json_text.as_bytes())?;
+    let provenance = match doc.provenance() {
+        Ok(()) => json!({"ok": true, "reason": ""}),
+        Err(reason) => json!({"ok": false, "reason": reason}),
+    };
+    let verdict = json!({
+        "v1": doc.is_v1(),
+        "v2": doc.is_v2(),
+        "agent_scope": doc.is_agent_scope(),
+        "provenance": provenance,
+        "groupable": refusal_json(doc.groupable(agent_system_id, refused_by_gateway)),
+        "armable": refusal_json(doc.armable(agent_system_id, refused_by_gateway)),
+    });
+    Ok(verdict.to_string())
+}
+
+/// One refusal result as `{ok, code, detail}` — the wire shape of both admission answers.
+fn refusal_json(result: Result<(), Refusal>) -> Value {
+    match result {
+        Ok(()) => json!({"ok": true, "code": "", "detail": ""}),
+        Err(refusal) => json!({
+            "ok": false,
+            "code": refusal.token(),
+            "detail": refusal.detail(),
+        }),
+    }
+}
+
 /// The `shared_addr_` prefix a V1 activation system carries (a gateway-side fact).
 const SYSTEM_PREFIX_AGENT_SCOPE: &str = "shared_addr_";
 
@@ -331,20 +417,42 @@ impl BindingFile {
 
     /// The address directory name: every character outside `[A-Za-z0-9_.-]` becomes `_`.
     ///
-    /// ASCII-only on purpose: mail addresses are 7-bit (RFC 5321), so `\w` degrades to
-    /// `[A-Za-z0-9_]`, and a non-ASCII byte would otherwise become a filesystem path element.
+    /// The rule lives in `aimail-ident` (and is reached from the Python/TypeScript adapters through
+    /// the FFI), so this is a delegation, not a second copy. Empty, `.` and `..` fall back to
+    /// `unnamed`.
     #[must_use]
     pub fn dir_name(address: &str) -> String {
-        address
+        aimail_ident::address_dir_name(address)
+    }
+
+    /// Whether `value` is safe as one directory component under `systems/`.
+    ///
+    /// The gateway supplies `system_id` and it is never allowed to escape the per-system tree. The
+    /// predicate is `aimail-ident`'s canonical H-05 rule (no trimming, alphanumeric first character,
+    /// no traversal), so the adapters calling the same FFI export cannot drift from this check.
+    #[must_use]
+    pub fn valid_system_id(value: &str) -> bool {
+        aimail_ident::is_valid_system_id(value)
+    }
+
+    /// Defense-in-depth form of `system_id` for every path join.
+    pub fn system_dir_name(value: &str) -> String {
+        let cleaned: String = value
+            .trim()
             .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-' {
-                    c
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+                    ch
                 } else {
                     '_'
                 }
             })
-            .collect()
+            .collect();
+        if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+            "invalid".to_string()
+        } else {
+            cleaned
+        }
     }
 
     /// `<home>/systems/<system_id>/<address>/` — the directory every per-address document lives in.
@@ -352,7 +460,7 @@ impl BindingFile {
     pub fn address_dir(&self, system_id: &str, address: &str) -> PathBuf {
         self.home
             .join("systems")
-            .join(system_id)
+            .join(Self::system_dir_name(system_id))
             .join(Self::dir_name(address))
     }
 
@@ -407,7 +515,7 @@ impl BindingFile {
             roots.sort();
             roots
         } else {
-            vec![base.join(system_id)]
+            vec![base.join(Self::system_dir_name(system_id))]
         };
         let mut out = Vec::new();
         for root in roots {
@@ -436,6 +544,60 @@ impl BindingFile {
             }
         }
         out
+    }
+
+    /// Whether another active binding already owns the same canonical workspace.
+    ///
+    /// Paused bindings still count (the mailbox stays bound, contract §13.1); archived bindings
+    /// do not (they are not under the active file name, so [`Self::scan`] never returns them).
+    /// The address itself is excluded so Mode ① and its own re-activation stay idempotent. An
+    /// empty workspace is not a claim and never conflicts. When another binding declares a
+    /// non-empty workspace but either side does not resolve, the answer is `Unverifiable`:
+    /// refusing is the only safe way to keep one workspace from holding two mailboxes.
+    #[must_use]
+    pub fn workspace_use(&self, email: &str, workspace: &str) -> WorkspaceUse {
+        let want = email.trim().to_lowercase();
+        let claimed = workspace.trim();
+        if claimed.is_empty() {
+            return WorkspaceUse::Free;
+        }
+        let mut others: Vec<(String, String)> = Vec::new();
+        for (_path, doc) in self.scan("") {
+            let other = doc.email();
+            let other_workspace = doc.text("workspace_path");
+            if other.is_empty() || other == want || other_workspace.is_empty() {
+                continue;
+            }
+            others.push((other, other_workspace));
+        }
+        if others.is_empty() {
+            return WorkspaceUse::Free;
+        }
+        let Ok(caller) = std::fs::canonicalize(claimed) else {
+            let (email, workspace_path) = others.remove(0);
+            return WorkspaceUse::Unverifiable {
+                email,
+                workspace_path,
+            };
+        };
+        for (other, other_workspace) in others {
+            match std::fs::canonicalize(&other_workspace) {
+                Ok(resolved) if resolved == caller => {
+                    return WorkspaceUse::Occupied {
+                        email: other,
+                        workspace_path: other_workspace,
+                    };
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    return WorkspaceUse::Unverifiable {
+                        email: other,
+                        workspace_path: other_workspace,
+                    };
+                }
+            }
+        }
+        WorkspaceUse::Free
     }
 
     /// The archive name for a binding path: same directory, the shared suffix appended.
@@ -488,10 +650,8 @@ impl BindingFile {
         let mut seen: BTreeMap<String, BindingDoc> = BTreeMap::new();
         for (_path, doc) in self.scan(system_id) {
             let ok = if include_paused {
-                doc.is_v2()
-                    && !doc.text("did_mail").is_empty()
-                    && (agent_system_id.trim().is_empty()
-                        || doc.text("agent_system_id") == agent_system_id.trim())
+                doc.groupable(agent_system_id, refused_by_gateway(&doc.text("email")))
+                    .is_ok()
             } else {
                 doc.armable(agent_system_id, refused_by_gateway(&doc.text("email")))
                     .is_ok()
@@ -635,6 +795,7 @@ mod tests {
             ("system_id", json!("system-1")),
             ("agent_system_id", json!("asid_abc")),
             ("did_mail", json!("did:key:test")),
+            ("did_api", json!("did:key:test-api")),
             ("agent_id", json!("l2dsh")),
             ("binding_source", json!(BINDING_SOURCE_ACTIVATION)),
             ("activated_at", json!("2026-12-02T10:00:00Z")),
@@ -642,6 +803,31 @@ mod tests {
             fields.insert(key.to_string(), value);
         }
         fields
+    }
+
+    #[test]
+    fn system_ids_are_single_safe_segments_and_address_dirs_cannot_escape() {
+        assert!(BindingFile::valid_system_id("system-1"));
+        assert!(BindingFile::valid_system_id("shared_addr_2"));
+        assert!(!BindingFile::valid_system_id(""));
+        assert!(!BindingFile::valid_system_id("."));
+        assert!(!BindingFile::valid_system_id(".."));
+        assert!(!BindingFile::valid_system_id("a/b"));
+        assert!(!BindingFile::valid_system_id("a\\b"));
+        assert!(!BindingFile::valid_system_id(".hidden"));
+        assert!(!BindingFile::valid_system_id("a..b"));
+        assert!(!BindingFile::valid_system_id(" system-1"));
+        assert!(!BindingFile::valid_system_id("system-1 "));
+        assert!(!BindingFile::valid_system_id(&"a".repeat(129)));
+        assert!(BindingFile::valid_system_id(&"a".repeat(128)));
+
+        let home = tempdir("containment");
+        let layout = BindingFile::at(&home);
+        let dir = layout.address_dir("../escape", "..");
+        assert!(dir.starts_with(&home));
+        assert!(!dir
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir)));
     }
 
     fn doc() -> BindingDoc {
@@ -714,6 +900,9 @@ mod tests {
         assert_eq!(BindingFile::dir_name("x_y.z-w"), "x_y.z-w");
         // Python: re.sub(r"[^\w.\-]", "_", addr, flags=re.ASCII) — non-ASCII is not \w.
         assert_eq!(BindingFile::dir_name("ü@x"), "__x");
+        assert_eq!(BindingFile::dir_name(""), "unnamed");
+        assert_eq!(BindingFile::dir_name("."), "unnamed");
+        assert_eq!(BindingFile::dir_name(".."), "unnamed");
     }
 
     #[test]
@@ -929,5 +1118,197 @@ mod tests {
         ] {
             assert!(parse_iso8601_z(bad).is_err(), "{bad:?} must be refused");
         }
+    }
+
+    /// The JSON one FFI call answers: parsed once here so each assertion names one field.
+    fn verdict(doc: &BindingDoc, agent_system_id: &str, refused: bool) -> Value {
+        let text = verdict_json(&doc.render(), agent_system_id, refused).expect("verdict JSON");
+        serde_json::from_str(&text).expect("verdict is JSON")
+    }
+
+    #[test]
+    fn verdict_carries_scope_provenance_and_both_admissions() {
+        let v = verdict(&doc(), "asid_abc", false);
+        assert_eq!(v["v1"], json!(false));
+        assert_eq!(v["v2"], json!(true));
+        assert_eq!(v["agent_scope"], json!(true));
+        assert_eq!(v["provenance"], json!({"ok": true, "reason": ""}));
+        assert_eq!(
+            v["groupable"],
+            json!({"ok": true, "code": "", "detail": ""})
+        );
+        assert_eq!(v["armable"], json!({"ok": true, "code": "", "detail": ""}));
+    }
+
+    #[test]
+    fn verdict_reports_scope_facts_from_the_binding_doc() {
+        let mut v1 = doc();
+        v1.set("agent_system_id", json!(""));
+        v1.set("system_id", json!("shared_addr_abc"));
+        let v = verdict(&v1, "", false);
+        assert_eq!(v["v1"], json!(true));
+        assert_eq!(v["v2"], json!(false));
+        assert_eq!(v["agent_scope"], json!(true));
+        assert_eq!(v["groupable"]["code"], json!("not-v2"));
+
+        let mut no_system = doc();
+        no_system.set("system_id", json!(""));
+        let v = verdict(&no_system, "", false);
+        assert_eq!(v["v1"], json!(false));
+        assert_eq!(v["v2"], json!(true));
+        assert_eq!(v["agent_scope"], json!(false));
+
+        for field in ["did_mail", "did_api"] {
+            let mut keyless = doc();
+            keyless.set(field, json!(""));
+            let v = verdict(&keyless, "", false);
+            assert_eq!(
+                v["agent_scope"],
+                json!(false),
+                "{field} is required for scope"
+            );
+            assert_eq!(
+                v["groupable"]["code"],
+                json!("not-agent-scope"),
+                "{field} is required for admission"
+            );
+        }
+
+        let empty = verdict(&BindingDoc::from_fields(JsonObject::new()), "", false);
+        assert_eq!(empty["v1"], json!(false));
+        assert_eq!(empty["v2"], json!(false));
+        assert_eq!(empty["agent_scope"], json!(false));
+        assert_eq!(empty["groupable"]["code"], json!("not-v2"));
+    }
+
+    #[test]
+    fn verdict_reports_every_refusal_token() {
+        // not-v2
+        let mut not_v2 = doc();
+        not_v2.set("agent_system_id", json!(""));
+        let v = verdict(&not_v2, "", false);
+        assert_eq!(v["groupable"]["ok"], json!(false));
+        assert_eq!(v["groupable"]["code"], json!("not-v2"));
+        assert_eq!(
+            v["groupable"]["detail"],
+            json!("no agent_system_id (V1 artefact)")
+        );
+
+        // not-agent-scope (the V2 flag is present, but a signing key is missing)
+        let mut not_scope = doc();
+        not_scope.set("did_api", json!(""));
+        let v = verdict(&not_scope, "", false);
+        assert_eq!(v["groupable"]["ok"], json!(false));
+        assert_eq!(v["groupable"]["code"], json!("not-agent-scope"));
+        assert_eq!(v["armable"]["code"], json!("not-agent-scope"));
+
+        // other-agent-system
+        let v = verdict(&doc(), "asid_other", false);
+        assert_eq!(v["groupable"]["ok"], json!(false));
+        assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
+        assert_eq!(v["armable"]["code"], json!("other-agent-system"));
+
+        // refused-by-gateway
+        let v = verdict(&doc(), "", true);
+        assert_eq!(v["groupable"]["ok"], json!(false));
+        assert_eq!(v["groupable"]["code"], json!("refused-by-gateway"));
+        assert_eq!(v["armable"]["code"], json!("refused-by-gateway"));
+
+        // not-provenanced (the detail is the provenance reason, not a second wording)
+        let mut unproven = doc();
+        unproven.set("binding_source", json!("hand-written"));
+        let v = verdict(&unproven, "", false);
+        assert_eq!(v["groupable"]["ok"], json!(false));
+        assert_eq!(v["groupable"]["code"], json!("not-provenanced"));
+        assert_eq!(v["groupable"]["detail"], v["provenance"]["reason"]);
+        assert!(v["groupable"]["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("unknown binding_source")));
+    }
+
+    #[test]
+    fn paused_is_groupable_but_not_armable() {
+        let mut paused = doc();
+        paused.set("paused", json!(true));
+        let v = verdict(&paused, "asid_abc", false);
+        assert_eq!(v["groupable"]["ok"], json!(true));
+        assert_eq!(v["armable"]["ok"], json!(false));
+        assert_eq!(v["armable"]["code"], json!("paused"));
+        assert_eq!(v["armable"]["detail"], json!("paused"));
+    }
+
+    #[test]
+    fn verdict_keeps_the_groupable_order_ahead_of_armable() {
+        // A paused binding that is also unproven is not groupable: the pause only decides armable.
+        let mut paused_unproven = doc();
+        paused_unproven.set("paused", json!(true));
+        paused_unproven.set("binding_source", json!("hand-written"));
+        let v = verdict(&paused_unproven, "", false);
+        assert_eq!(v["groupable"]["code"], json!("not-provenanced"));
+        assert_eq!(v["armable"]["code"], json!("not-provenanced"));
+
+        // Ownership and the gateway verdict come before provenance, exactly as BindingDoc says.
+        let mut foreign_refused = doc();
+        foreign_refused.set("binding_source", json!("hand-written"));
+        let v = verdict(&foreign_refused, "asid_other", true);
+        assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
+        assert_eq!(v["armable"]["code"], json!("other-agent-system"));
+
+        let mut paused_refused = doc();
+        paused_refused.set("paused", json!(true));
+        let v = verdict(&paused_refused, "", true);
+        assert_eq!(v["groupable"]["code"], json!("refused-by-gateway"));
+        assert_eq!(v["armable"]["code"], json!("refused-by-gateway"));
+    }
+
+    #[test]
+    fn verdict_reports_provenance_failures_without_reclassifying_them() {
+        let mut missing = doc();
+        missing.set("did_api", json!(""));
+        let v = verdict(&missing, "", false);
+        assert_eq!(v["provenance"]["ok"], json!(false));
+        assert!(v["provenance"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("did_api")));
+
+        let mut no_stamp = doc();
+        no_stamp.set("binding_source", json!(""));
+        let v = verdict(&no_stamp, "", false);
+        assert_eq!(v["provenance"]["ok"], json!(false));
+        assert!(v["provenance"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("no activation stamp")));
+        assert_eq!(v["groupable"]["code"], json!("not-provenanced"));
+
+        let mut unknown = doc();
+        unknown.set("binding_source", json!("register-address"));
+        let v = verdict(&unknown, "", false);
+        assert_eq!(v["provenance"]["ok"], json!(false));
+        assert!(v["provenance"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("unknown binding_source")));
+
+        let mut no_time = doc();
+        no_time.set("activated_at", json!(""));
+        let v = verdict(&no_time, "", false);
+        assert_eq!(v["provenance"]["ok"], json!(false));
+        assert!(v["provenance"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("activated_at is missing")));
+        assert_eq!(v["groupable"]["code"], json!("not-provenanced"));
+
+        let mut bad_time = doc();
+        bad_time.set("activated_at", json!("yesterday"));
+        let v = verdict(&bad_time, "", false);
+        assert_eq!(v["provenance"]["ok"], json!(false));
+        assert!(v["provenance"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("not a timestamp")));
+    }
+
+    #[test]
+    fn verdict_refuses_a_non_object_binding() {
+        assert!(verdict_json("not json", "", false).is_err());
+        assert!(verdict_json("[1, 2]", "", false).is_err());
     }
 }

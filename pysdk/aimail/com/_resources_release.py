@@ -6,22 +6,23 @@ Architecture: resources (board/role_prompt role prompts + skills) are public see
 (pysdk and tssdk runtime same path). Only fill missing/update files, never overwrite content user has already
 personalized in configuration directory.
 
-Same semantics as tssdk mail-core release-resources.ts and the retired CLI's
- release-board-resources.sh; this module is the python implementation for the pip/repo dual form.
+The per-file decision and its `.aimail-resources.json` manifest live in the Rust kernel
+(`aimail_store::resources`, exposed as `release_resource_dir`), the same rule the TypeScript SDK
+calls. This module keeps only the Python-side paths, board validation and system enumeration.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import shutil
 import sys
+
+try:  # package context
+    from . import _ffi as _ffi
+except ImportError:  # checkout context (`pysdk/aimail` on sys.path)
+    from aimail.com import _ffi as _ffi
 
 # Dual-form bootstrap: core directory (containing this module and aimail_base.py) is _CORE
 _CORE = os.path.dirname(os.path.abspath(__file__))
-
-# Release manifest: records the "content hash of the last release of this SDK", used to distinguish between "user has personalized" and "user has not modified"
-_MANIFEST = ".aimail-resources.json"
 
 # Executable guidance when resources missing (repo state = read repo root resources/ directly, packaged state = wheel includes them)
 _RESOURCE_HINT = ("Repo state: resources taken directly from repo root resources/ (no materialization step needed); pip state: reinstall agent-aimail (wheel includes resources)")
@@ -78,30 +79,6 @@ def resources_skills_dir() -> str:
     return os.path.join(resources_root(), "skills")
 
 
-def _sha256(path: str) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _load_manifest(dst_dir: str) -> dict:
-    try:
-        with open(os.path.join(dst_dir, _MANIFEST), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:  # noqa: BLE001 — missing/corrupt manifest equivalent to "no record"
-        return {}
-
-
-def _save_manifest(dst_dir: str, data: dict) -> None:
-    tmp = os.path.join(dst_dir, _MANIFEST + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # carrier-allowed: release-cache manifest mode, a host-local resource
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(tmp, os.path.join(dst_dir, _MANIFEST))
-
-
 def release_resources(system_id: str, board_root: str | None = None) -> dict:
     """Release board resources to ~/.aimail/systems/{sid}/board/ (idempotent).
 
@@ -127,44 +104,16 @@ def release_resources(system_id: str, board_root: str | None = None) -> dict:
             raise RuntimeError(
                 f"Resources incomplete: {src_root} missing subdirectory {missing}({_RESOURCE_HINT})")
     board_dir = os.path.join(agentmail_home(), "systems", system_id, "board")
-    copied = 0
-    updated = 0
-    skipped = 0
+    counts = {"copied": 0, "updated": 0, "skipped": 0}
     for src_name, dst_name in _DIR_MAP:
         src_dir = os.path.join(src_root, src_name)
         if not os.path.isdir(src_dir):
             continue
         dst_dir = os.path.join(board_dir, dst_name)
-        os.makedirs(dst_dir, exist_ok=True)
-        manifest = _load_manifest(dst_dir)
-        dirty = False
-        for fname in sorted(os.listdir(src_dir)):
-            if not fname.endswith(".md"):
-                continue
-            src = os.path.join(src_dir, fname)
-            dst = os.path.join(dst_dir, fname)
-            src_hash = _sha256(src)
-            if os.path.exists(dst):
-                dst_hash = _sha256(dst)
-                if dst_hash == src_hash:
-                    skipped += 1
-                    continue
-                recorded = manifest.get(fname)
-                if recorded and dst_hash == recorded:
-                    shutil.copy2(src, dst)
-                    manifest[fname] = src_hash
-                    updated += 1
-                    dirty = True
-                    continue
-                skipped += 1        # User has personalized (or no record): never overwrite
-                continue
-            shutil.copy2(src, dst)
-            manifest[fname] = src_hash
-            copied += 1
-            dirty = True
-        if dirty or not os.path.exists(os.path.join(dst_dir, _MANIFEST)):
-            _save_manifest(dst_dir, manifest)
-    return {"board_dir": board_dir, "copied": copied, "updated": updated, "skipped": skipped}
+        released = json.loads(_ffi.release_resource_dir(src_dir, dst_dir))
+        for key in counts:
+            counts[key] += int(released.get(key, 0))
+    return {"board_dir": board_dir, **counts}
 
 
 if __name__ == "__main__":

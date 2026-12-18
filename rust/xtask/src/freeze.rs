@@ -287,8 +287,9 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 50] = [
+const FFI_EXPORTS: [&str; 57] = [
     "abi_version",
+    "address_dir_name",
     "anchor_header",
     "anchor_id",
     "append_private_text",
@@ -296,6 +297,7 @@ const FFI_EXPORTS: [&str; 50] = [
     "attachment_copy_from",
     "attachment_save_bytes",
     "bind_address",
+    "binding_verdict_json",
     "board_credential_token",
     "board_creds_path",
     "board_upsert_credential",
@@ -312,16 +314,21 @@ const FFI_EXPORTS: [&str; 50] = [
     "find_binding_by_agent_id",
     "http_request",
     "http_request_bytes",
+    "is_valid_client_ref",
+    "is_valid_email",
+    "is_valid_system_id",
     "leave_client_member",
     "ledger_line",
     "pointer_read",
     "pointer_write_json",
     "preprocess_enrich",
     "rebind_client",
+    "release_resource_dir",
     "revoke_key_encryption",
     "rotate_api_access",
     "rotate_key_encryption",
     "rotate_mail_signing",
+    "sanitize_message_id",
     "scan_agent_scope_bindings",
     "search_index_row",
     "search_mail_json",
@@ -555,7 +562,18 @@ fn versions(root: &Path) -> Finding {
     // bindings, so it is the last one to move and the first whose answer carries host hooks.
     // 19: `signed_headers_json` — the header assembly was the last second copy of a rule in the
     // adapters (identity + signature + the host's own header, in that order).
-    finding.expect("abi minor", "24", &minor.to_string());
+    // 25: the H-05 identifier/message-id/address-directory rules — the five pure validators are
+    // kernel-owned now and both adapters call them, so no frontend can carry a diverging copy.
+    // 26: `binding_verdict_json` — the binding admission decision (scope + provenance + groupable
+    // + armable) is the kernel's now, so TS and Python stop keeping separate copies of the rules.
+    // 27: `release_resource_dir` — the H-10 board-resource release rule (content-hash manifest,
+    // copy / skip / upgrade / never overwrite a personalization) is the kernel's now, so the two
+    // SDKs stop keeping separate copies of the algorithm.
+    // 28: `BrokerPullService` (H-07 plan A) — the additive Node class for the host-transport broker:
+    // the kernel pull loop runs on its own thread over a poll-only broker link, and JS only
+    // carries one HTTP request/response and returns the delivery verdict. No Python export, no
+    // existing `PullService`/`PullRegistry`/`HttpLink` contract changed.
+    finding.expect("abi minor", "28", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

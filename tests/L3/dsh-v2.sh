@@ -447,7 +447,7 @@ web_start_host() {
   # — nondeterministic for a regression cell, and the web API has no approval
   # endpoint. The journey's agent MUST run tools (bind, probes), so the cell uses
   # the product's own no-prompt preset: danger-full-access ⇒ approval=never.
-  DSH_HOME="$DSH_HOME" AIMAIL_HOME="$AIMAIL_HOME" \
+  DSH_HOME="$DSH_HOME" AIMAIL_HOME="$AIMAIL_HOME" AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     DSH_PERMISSION_MODE=danger-full-access \
     LLM_API_KEY="${LLM_API_KEY:-}" DEEPSEEK_API_KEY="${LLM_API_KEY:-}" \
     env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \

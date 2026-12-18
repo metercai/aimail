@@ -2,28 +2,24 @@
  * AIMail mailbox as a PI-Desktop plugin (plan §4 `./desktop` face).
  *
  * The host runs this file in the plugin process and gives it one global: `pi`.
- * Everything below is wiring; the routing rules live in `agent-aimail/desktop`
- * so they are testable without an Electron app.
  *
- * Two host facts shape the file:
- *
- * 1. `pi.net.fetch` answers one whole response, so the plugin cannot hold an SSE
- *    body. It pulls with `mode: 'poll'` through a `GatewayClient` whose
- *    transport is the broker — not Node's `fetch`, which the sandbox does not
- *    put in reach of the permission model.
- * 2. A mail is acknowledged only after the delivery resolved. This loop acks the
- *    ids whose delivery reported ok; a refusal is left pending for the next round.
- *    The loop runs in JS on the broker client: the kernel's own PullService does
- *    its HTTP itself, which the Electron sandbox cannot reach.
+ * H-07 scheme A: receiving runs through the kernel `BrokerPullService`. `pi.net.fetch`
+ * only moves one whole HTTP request/response; the kernel owns sealed-envelope opening,
+ * DID verification, pause/unbind routing, preprocessing and the ack decision. A mail is
+ * acknowledged only after `inbox.deliver` accepts it; a refusal is fed back as `skipped`
+ * (or `failed`) and stays pending for the next poll.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { GatewayClient } from 'agent-aimail/com'
-import type { GatewayClientOptions, GatewayFetchImpl } from 'agent-aimail/com'
 import {
   createDesktopDelivery,
   createDesktopInbox,
+  desktopBrokerServiceConfig,
   resolveDesktopConfig,
+  startDesktopBrokerPull,
+  type DesktopBrokerHttpReply,
+  type DesktopBrokerHttpRequest,
+  type DesktopBrokerPullHandle,
   type DesktopInbox,
   type DesktopInboxSettings,
   type DesktopSessionItem,
@@ -31,11 +27,8 @@ import {
 
 /** Matches `contributes.services[].id` in manifest.json. */
 const SERVICE_ID = 'inbox'
-/** Native kernel bundled at the artifact root; it provides DID request signing. */
+/** Native kernel bundled at the artifact root; it owns the pull loop and signing. */
 const BUNDLED_ADDON = join(__dirname, 'native', 'aimail_node.node')
-if (existsSync(BUNDLED_ADDON)) process.env.AIMAIL_NATIVE_LIB = BUNDLED_ADDON
-/** Upper bound for one pull request; the gateway holds for at most 50s. */
-const PULL_TIMEOUT_MS = 75_000
 /** One page of the plugin's own sessions is enough to find a thread. */
 const SESSION_PAGE = 200
 
@@ -65,43 +58,26 @@ declare const pi: {
       body?: string
       timeoutMs?: number
       responseType?: 'text' | 'base64'
-    }) => Promise<{ status: number; headers: Record<string, string>; bodyText: string }>
+    }) => Promise<{
+      status: number
+      headers: Record<string, string>
+      bodyText: string
+      bodyBase64?: string
+    }>
   }
   ui: {
     showToast: (message: string, level?: 'info' | 'warn' | 'error') => Promise<void>
   }
 }
 
-let handle: { stop: () => void; done: Promise<unknown> } | null = null
+if (existsSync(BUNDLED_ADDON) && !process.env.AIMAIL_NATIVE_LIB) {
+  process.env.AIMAIL_NATIVE_LIB = BUNDLED_ADDON
+}
 
-/**
- * `pi.net.fetch` behind the client's transport seam.
- *
- * Header names come back lower-cased from the broker; lookups are tolerant so a
- * case-sensitive host does not make `streamProbe` misread a content type.
- */
-const brokerFetch: GatewayFetchImpl = async (url, init) => {
-  const res = await pi.net.fetch({
-    url,
-    method: init.method,
-    headers: init.headers,
-    ...(init.body ? { body: new TextDecoder().decode(init.body) } : {}),
-    timeoutMs: PULL_TIMEOUT_MS,
-    responseType: 'text',
-  })
-  return {
-    status: res.status,
-    text: async () => res.bodyText,
-    headers: {
-      get: (name: string) => {
-        const lower = name.toLowerCase()
-        for (const [key, value] of Object.entries(res.headers ?? {})) {
-          if (key.toLowerCase() === lower) return value
-        }
-        return null
-      },
-    },
-  }
+let active: DesktopBrokerPullHandle | null = null
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 async function listSessions(): Promise<readonly DesktopSessionItem[]> {
@@ -111,19 +87,34 @@ async function listSessions(): Promise<readonly DesktopSessionItem[]> {
   return page?.items ?? []
 }
 
-function pullClient(config: DesktopInboxSettings): GatewayClient {
-  const identity = config.address
-  const agentSystemId = config.agentSystemId
-  if (!identity || !agentSystemId) {
-    throw new Error('address and agentSystemId are required for M3 DID pull auth')
+function isAttachment(url: string): boolean {
+  return url.includes('/api/v1/attachments/')
+}
+
+/**
+ * `pi.net.fetch` is the whole transport (never Node's fetch): one request in, one
+ * whole response out. JSON legs are base64-encoded locally for the kernel's
+ * binary-safe callback protocol; attachment bytes arrive base64-encoded when the
+ * host supports `responseType: 'base64'`.
+ */
+async function brokerFetch(request: DesktopBrokerHttpRequest): Promise<DesktopBrokerHttpReply> {
+  const binary = isAttachment(request.url)
+  const response = await pi.net.fetch({
+    url: request.url,
+    method: request.method,
+    headers: request.headers,
+    ...(request.body !== null ? { body: request.body } : {}),
+    timeoutMs: request.timeout_ms,
+    responseType: binary ? 'base64' : 'text',
+  })
+  const bodyBase64 = binary
+    ? response.bodyBase64 ?? response.bodyText ?? ''
+    : Buffer.from(response.bodyText ?? '', 'utf8').toString('base64')
+  return {
+    status: response.status,
+    headers: response.headers ?? {},
+    body_base64: bodyBase64,
   }
-  const opts: GatewayClientOptions = {
-    fetchImpl: brokerFetch,
-    pendingPath: '/api/v1/aimail-client/pending',
-    ackPath: '/api/v1/aimail-client/pending/ack',
-    extraHeaders: { 'X-Aimail-Client-Id': agentSystemId },
-  }
-  return new GatewayClient(config.gatewayUrl, PULL_TIMEOUT_MS, identity, opts)
 }
 
 function makeInbox(config: DesktopInboxSettings, log: (line: string) => void): DesktopInbox {
@@ -138,85 +129,62 @@ function makeInbox(config: DesktopInboxSettings, log: (line: string) => void): D
 }
 
 async function startInbox(ctx: { log: (msg: string) => void }): Promise<void> {
-  const resolved = resolveDesktopConfig(await pi.plugin.getSettings())
-  if (!resolved.ok) {
-    ctx.log(`[aimail] not started: ${resolved.reason}`)
-    await pi.ui.showToast(`AIMail: ${resolved.reason}`, 'warn')
-    return
-  }
-  const config = resolved.config
-  if (!existsSync(BUNDLED_ADDON) && !process.env.AIMAIL_NATIVE_LIB) {
-    ctx.log('[aimail] not started: the bundled DID signer addon is missing')
-    await pi.ui.showToast('AIMail: DID signer addon is missing; reinstall the plugin', 'error')
-    return
-  }
-  const inbox = makeInbox(config, (line) => ctx.log(line))
-
-  const client = pullClient(config)
-  const intervalMs = Math.max(1, config.intervalSeconds ?? 30) * 1000
-  const ctl = new AbortController()
-  const done = (async (): Promise<unknown> => {
-    while (!ctl.signal.aborted) {
-      try {
-        const res = await client.request('GET', client.pendingPath)
-        if (res.status !== 200) {
-          ctx.log(`[aimail] pending answered ${res.status}; retrying next round`)
-        } else {
-          const batches =
-            (res as { batches?: Array<{ body?: string; deliveries?: Array<{ id: number; email?: string }> }> })
-              .batches ?? []
-          const acked: number[] = []
-          for (const batch of batches) {
-            let payload: Record<string, unknown>
-            try {
-              payload = JSON.parse(String(batch.body ?? '{}')) as Record<string, unknown>
-            } catch {
-              ctx.log('[aimail] a batch body was not JSON; left pending')
-              continue
-            }
-            for (const delivery of batch.deliveries ?? []) {
-              const outcome = await inbox.deliver({ body: payload })
-              if (outcome.ok) {
-                acked.push(delivery.id)
-                if (config.address) {
-                  ctx.log(`[aimail] ${config.address}: ${outcome.kind} → ${outcome.sessionId}`)
-                }
-              } else {
-                // Not acked: the gateway offers it again. Acking a refused write loses the mail.
-                ctx.log(`[aimail] delivery ${delivery.id} refused (${outcome.reason}); left pending`)
-              }
-            }
-          }
-          if (acked.length) await client.request('POST', client.ackPath, { ids: acked })
-        }
-      } catch (e) {
-        ctx.log(`[aimail] pull round failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
-      if (ctl.signal.aborted) break
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, intervalMs)
-        ctl.signal.addEventListener('abort', () => {
-          clearTimeout(timer)
-          resolve()
-        }, { once: true })
-      })
+  try {
+    const resolved = resolveDesktopConfig(await pi.plugin.getSettings())
+    if (!resolved.ok) {
+      ctx.log(`[aimail] not started: ${resolved.reason}`)
+      await pi.ui.showToast(`AIMail: ${resolved.reason}`, 'warn')
+      return
     }
-    return 'stopped'
-  })()
-  handle = { stop: () => ctl.abort(), done }
-  void done.then((reason) => {
-    ctx.log(`[aimail] pull loop settled: ${reason === undefined ? 'clean' : String(reason)}`)
-    handle = null
-  })
+    const config = resolved.config
+    const inbox = makeInbox(config, (line) => ctx.log(line))
+    let own: DesktopBrokerPullHandle | null = null
+    const started = startDesktopBrokerPull({
+      serviceConfigJson: desktopBrokerServiceConfig(config),
+      broker: brokerFetch,
+      onDelivery: async (event) => {
+        const outcome = await inbox.deliver({
+          body: event.payload,
+          messageId: event.message_id,
+          threadRoot: event.thread_root,
+        })
+        if (!outcome.ok) {
+          ctx.log(
+            `[aimail] ${event.email}: delivery refused (${outcome.reason}) — mail stays pending`,
+          )
+          // A skip is not an error and is not acked: the gateway offers the mail again.
+          return { status: 'skipped', reason: outcome.reason }
+        }
+        ctx.log(`[aimail] ${event.email}: ${outcome.kind} → ${outcome.sessionId}`)
+        return { status: 'accepted', detail: outcome.kind, session_id: outcome.sessionId }
+      },
+      onLog: (line) => ctx.log(line),
+      onStop: (event) => {
+        const fatal = event.fatal === true ? ' (fatal)' : ''
+        ctx.log(`[aimail] pull stopped: ${String(event.reason ?? 'stopped')}${fatal}`)
+        if (active === own) active = null
+      },
+    })
+    own = started
+    active = started
+    ctx.log(
+      `[aimail] receiving ${config.address ?? ''} on ${config.gatewayUrl} via kernel pull (poll-only)`,
+    )
+  } catch (error) {
+    const reason = errorText(error)
+    ctx.log(`[aimail] not started: ${reason}`)
+    await pi.ui.showToast(`AIMail: ${reason}`, 'error')
+  }
 }
 
 async function stopInbox(): Promise<void> {
-  handle?.stop()
-  handle = null
+  const current = active
+  active = null
+  current?.stop()
 }
 
 async function onLoad(): Promise<void> {
-  // Registration only: the broker starts a declared service itself.
+  // Registration only: the host owns the service lifecycle.
   await pi.services.register({ id: SERVICE_ID, start: startInbox, stop: stopInbox })
 }
 

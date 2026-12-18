@@ -11,6 +11,8 @@ import { AGENT_TOOL_DEFS, toTypeBoxParams, type JsonSchema } from '../../com/ind
 import { piAnchor, resolveConfig } from './identity.js'
 import { setAgentModel } from '../../com/index.js'
 import { pinWorkspaceToBinding } from '../../com/runtime/index.js'
+import { hostAnchorArgs } from '../host-anchor.js'
+import { denyForeignLifecycle } from '../host-ownership.js'
 interface TextBlock {
   type: 'text'
   text: string
@@ -77,10 +79,12 @@ export function buildPiTools(): Array<{
       // with the address and registered with the gateway, which re-checks it on every pull
       // (contract §7.1). It is deliberately NOT the session cwd — a cwd-anchored address would be
       // refused the moment the agent is started from another directory (owner ruling 2026-11-25).
-      const args: Record<string, unknown> =
-        tool.name === 'aimail_address' && rawArgs.action === 'bind'
-          ? { ...rawArgs, workspacePath: piAnchor() }
-          : rawArgs
+      // Normalize `action` first and discard model-supplied workspace spellings on bind (H-09).
+      const { args, action } = hostAnchorArgs(tool.name, rawArgs, piAnchor())
+      if (tool.name === 'aimail_address') {
+        const denied = await denyForeignLifecycle(action, String(args.email ?? ''))
+        if (denied) return toPiResult(denied)
+      }
       // A single-address host is refused by the KERNEL (`aimail-tools::lifecycle`, before a code is
       // spent, `error_code: SINGLE_ADDRESS_HOST`), fed by this SDK's `getAddressModel()`. A local
       // pre-check here returned prose without that code, so S4 could only report "C1 unproven".
@@ -108,7 +112,7 @@ export function buildPiTools(): Array<{
           : { systemId: '' },
         args,
       )
-      if (tool.name === 'aimail_address' && result.success && args.action === 'bind' && args.email) {
+      if (tool.name === 'aimail_address' && result.success && action === 'bind' && args.email) {
         // Pin the SAME anchor that was just registered: a cwd here would make the pull hash a
         // different value than the gateway stored and every pull would be refused (contract §13.3).
         const anchor = piAnchor()

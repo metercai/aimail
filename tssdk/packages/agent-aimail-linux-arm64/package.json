@@ -2,7 +2,7 @@
   "name": "@aimail/agent-aimail-linux-arm64",
   "version": "0.9.0",
   "description": "agent-aimail native kernel addon for linux-arm64",
-  "license": "GPL-3.0-or-later",
+  "license": "Apache-2.0",
   "os": [
     "linux"
   ],
@@ -10,7 +10,9 @@
     "arm64"
   ],
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "NOTICE"
   ],
   "repository": {
     "type": "git",

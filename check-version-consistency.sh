@@ -78,15 +78,35 @@ if tag:
     if t_rc != py_rc:
         fail.append(f'release-type mismatch: tag rc={t_rc} vs PyPI rc={py_rc} (dev=rc, go-live=stable)')
 
-for p in ['agent-aimail']:
+# Audit M-04: the four platform packages (native addons) are part of the same release and
+# must carry exactly the main package's version. agent-aimail's optionalDependencies must
+# point at those exact versions, otherwise `npm i agent-aimail@X` resolves addons that do
+# not exist (or a mismatched one).
+PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'win32-x64']
+for p in ['agent-aimail'] + [f'agent-aimail-{x}' for x in PLATFORMS]:
     d = json.load(open(f'tssdk/packages/{p}/package.json'))
     v = d['version']
     b, rc = base_and_rc(v)
     if not b or rc is None:
         fail.append(f'{p} version {v} is not valid semver')
     VERS[p] = v
-    DEPS[p] = set((d.get('dependencies') or {}).keys())
+    DEPS[p] = set((d.get('dependencies') or {}).keys()) | set((d.get('optionalDependencies') or {}).keys())
     print(f'[L1] {p} {v} (base={b} rc={rc})')
+
+_main = json.load(open('tssdk/packages/agent-aimail/package.json'))
+_main_ver = _main['version']
+_opt = _main.get('optionalDependencies') or {}
+for _plat in PLATFORMS:
+    _dep = f'@aimail/agent-aimail-{_plat}'
+    if _dep not in _opt:
+        fail.append(f'agent-aimail optionalDependencies missing {_dep}')
+    elif _opt[_dep] != _main_ver:
+        fail.append(f'{_dep} optionalDependency {_opt[_dep]} != agent-aimail {_main_ver}')
+    if VERS.get(f'agent-aimail-{_plat}') != _main_ver:
+        fail.append(f'platform package agent-aimail-{_plat} version {VERS.get(f"agent-aimail-{_plat}")} != agent-aimail {_main_ver}')
+_extra = set(_opt) - {f'@aimail/agent-aimail-{x}' for x in PLATFORMS}
+if _extra:
+    fail.append(f'agent-aimail optionalDependencies has unexpected entries: {sorted(_extra)}')
 
 # Audit D8: the workspace root package must stay private (it is not a publishable artifact). If it were
 # mistakenly made publishable, a future `pnpm -r publish` would ship the wrong version and this gate would not catch it.
@@ -126,19 +146,35 @@ PYEOF
 
 echo "[L1] npm dependency-order gate (registry lookups may be slow)"
 # ── Same-batch pending semantics ────────────────────────────────────────────────
-# RELEASE_BATCH="agent-aimail"
+# RELEASE_BATCH="agent-aimail-linux-x64,agent-aimail-linux-arm64,agent-aimail-darwin-arm64,agent-aimail-win32-x64,agent-aimail"
 #   Comma-separated, ordered by **publish order**. Allowing one "dependency not on the registry yet" requires all three:
 #     1) the dependency is in this batch list;
 #     2) the dependency's position in the list is **earlier** than the depender's (publish-npm.sh publishes serially in the same order);
 #     3) the dependency's local workspace version == the version resolved from the dependency declaration.
 #   Missing any one ⇒ still red by the original criterion. **Not setting RELEASE_BATCH = exactly the original strict behavior**,
 #   so CI / third-party callers are unaffected; the batch just makes "published in this same batch" explicit.
-declare -A BATCH_POS=() BATCH_VER=()
+# Bash 3.2 (macOS) has no associative arrays, so the batch is kept in parallel indexed
+# arrays (owner L-03 portability: this script is also run by hand on developer machines).
+BATCH_NAMES=(); BATCH_POS=(); BATCH_VER=()
+batch_pos() {
+  local _n="$1" _i
+  for _i in "${!BATCH_NAMES[@]}"; do
+    if [ "${BATCH_NAMES[$_i]}" = "$_n" ]; then printf '%s' "${BATCH_POS[$_i]}"; return 0; fi
+  done
+  return 1
+}
+batch_ver() {
+  local _n="$1" _i
+  for _i in "${!BATCH_NAMES[@]}"; do
+    if [ "${BATCH_NAMES[$_i]}" = "$_n" ]; then printf '%s' "${BATCH_VER[$_i]}"; return 0; fi
+  done
+  return 1
+}
 BATCH="${RELEASE_BATCH:-}"
 if [ -n "$BATCH" ]; then
   while read -r _bn _bi _bv; do
     [ -n "$_bn" ] || continue
-    BATCH_POS["$_bn"]="$_bi"; BATCH_VER["$_bn"]="$_bv"
+    BATCH_NAMES+=("$_bn"); BATCH_POS+=("$_bi"); BATCH_VER+=("$_bv")
   done < <(python3 - "$BATCH" <<'PY'
 import json, os, sys
 for i, n in enumerate([x.strip() for x in sys.argv[1].split(',') if x.strip()]):
@@ -162,8 +198,13 @@ for p in agent-aimail; do
   fi
   deps=$(python3 -c "
 import json
-d = json.load(open('$dir/package.json')).get('dependencies', {})
-print(' '.join(f'{k}:{v}' for k, v in d.items() if 'aimail' in k))")
+d = json.load(open('$dir/package.json'))
+out = []
+for group in ('dependencies', 'optionalDependencies'):
+    for k, v in (d.get(group) or {}).items():
+        if 'aimail' in k:
+            out.append(f'{k}:{v}')
+print(' '.join(out))")
   for dep in $deps; do
     dname="${dep%%:*}"; dspec="${dep#*:}"
     if [[ "$dspec" == workspace:* ]]; then
@@ -185,8 +226,8 @@ for sub in os.listdir(root):
     fi
     if [ -z "$ok" ]; then
       base="${dname##*/}"
-      if [ -n "${BATCH_POS[$base]+x}" ]; then
-        pos_dep="${BATCH_POS[$base]}"; pos_self="${BATCH_POS[$p]:-}"
+      if pos_dep=$(batch_pos "$base"); then
+        pos_self=$(batch_pos "$p" || true)
         if [ -z "$pos_self" ]; then
           echo "[L1] FAIL: $p@$ver depends on $dname@$dver (declared in batch) but $p itself is not in RELEASE_BATCH"
           exit 1
@@ -195,8 +236,9 @@ for sub in os.listdir(root):
           echo "[L1] FAIL: batch order wrong: $p(pos=$pos_self) depends on $dname(pos=$pos_dep) — dependency must come earlier"
           exit 1
         fi
-        if [ "${BATCH_VER[$base]}" != "$dver" ]; then
-          echo "[L1] FAIL: $p@$ver declares $dname@$dver but the batch has $dname@${BATCH_VER[$base]}"
+        bver=$(batch_ver "$base" || true)
+        if [ "$bver" != "$dver" ]; then
+          echo "[L1] FAIL: $p@$ver declares $dname@$dver but the batch has $dname@$bver"
           exit 1
         fi
         echo "  pending(batch[$pos_dep<$pos_self]): $p deps $dname@$dver (not on registry yet; lands earlier in this batch)"

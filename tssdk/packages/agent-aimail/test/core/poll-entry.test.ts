@@ -305,6 +305,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
       log: () => {},
       onEmail: () => {},
       clientFor: () => new FakeGateway([]),
+      serviceFor: () => scripted([]),
     })
     expect(handles[0]!.intervalMs).toBeGreaterThanOrEqual(1000)
     handles.forEach((h) => h.stop())
@@ -324,6 +325,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
         built += 1
         return new FakeGateway([])
       },
+      serviceFor: () => scripted([]),
     })
     expect(handles).toHaveLength(1)
     expect(built).toBe(1)
@@ -341,6 +343,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
         log: () => {},
         onEmail: () => {},
         clientFor: () => new FakeGateway([]),
+        serviceFor: () => scripted([]),
       })
       expect(handles).toHaveLength(1)
       expect(handles[0]!.email).toBe('agent:as-e2e')
@@ -365,8 +368,33 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
       log: () => {},
       onEmail: () => {},
       clientFor: () => new FakeGateway([]),
+      serviceFor: () => scripted([]),
     })
     expect(handles).toHaveLength(1)
     handles.forEach((h) => h.stop())
+  })
+
+  it('⑧ the explicit-pool entry shares admission and settings (used by the DSH hub)', async () => {
+    const lines: string[] = []
+    const unproven = await startAgentPullEntries({
+      pool: [v2b({ email: 'unproven@e2e.local', binding_source: '' })],
+      env: {},
+      log: (l) => lines.push(l),
+      onEmail: () => {},
+      clientFor: () => new FakeGateway([]),
+      serviceFor: () => scripted([]),
+    })
+    expect(unproven).toHaveLength(0)
+    expect(lines.join('\n')).toContain('provenance not proven')
+
+    const disabled = await startAgentPullEntries({
+      pool: [v2b({ email: 'disabled@e2e.local' })],
+      env: { AIMAIL_PULL: '0' },
+      log: () => {},
+      onEmail: () => {},
+      clientFor: () => new FakeGateway([]),
+      serviceFor: () => scripted([]),
+    })
+    expect(disabled).toHaveLength(0)
   })
 })

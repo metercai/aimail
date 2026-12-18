@@ -13,6 +13,7 @@ use serde_json::Value;
 use aimail_host::Keystore as _;
 use aimail_protocol::recipient_keys::choose_key_with_kid;
 use aimail_protocol::sealed::{seal_message, SealAttachmentInput, SealRecipient, SealRequest};
+use aimail_protocol::url::{encode_path_segment, encode_query_value};
 use aimail_store::{AimailDid, FileKeystore, Store};
 use aimail_types::{KeyPurpose, SecurityLevel};
 
@@ -452,12 +453,10 @@ impl Default for SearchLimits {
 
 /// Resolve attachment references to verified absolute paths.
 ///
-/// The order is the shipped one, and each step is a different question:
-///
-/// 1. an absolute path is taken as given (and must exist);
-/// 2. a relative path is resolved against the process working directory;
-/// 3. a bare filename is searched for under the host's workspace roots — one match resolves, none or
-///    several are errors the model can act on.
+/// Every accepted path must canonicalize to a regular file inside one of the caller's workspace
+/// roots. Absolute paths and `..` are therefore allowed only when they stay inside that boundary;
+/// a symlink target outside the root (or a symlink itself) is refused. A bare filename is searched
+/// for under the roots — one match resolves, none or several are errors the model can act on.
 ///
 /// One implementation, because the two SDKs had grown different ones: different roots, different
 /// "not found" wording, and — the one that mattered — different behaviour when several roots each
@@ -471,23 +470,32 @@ pub fn resolve_attachments(
 ) -> (Vec<String>, Vec<String>) {
     let mut resolved: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
+    let canonical_roots: Vec<std::path::PathBuf> = roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect();
     for reference in raw {
         let reference = reference.trim();
         if reference.is_empty() {
             continue;
         }
         let given = std::path::Path::new(reference);
-        if given.is_absolute() {
-            if given.is_file() {
-                resolved.push(reference.to_string());
-            } else {
-                errors.push(format!("Attachment not found: {reference}"));
+        let candidate = if given.is_absolute() {
+            given.to_path_buf()
+        } else {
+            cwd.join(given)
+        };
+        if candidate.exists() {
+            match contained_regular_file(&candidate, &canonical_roots) {
+                Some(path) => resolved.push(path),
+                None => errors.push(format!(
+                    "Attachment '{reference}' is outside the allowed workspace or is not a regular file"
+                )),
             }
             continue;
         }
-        let relative = cwd.join(given);
-        if relative.is_file() {
-            resolved.push(canonical(&relative));
+        if given.is_absolute() {
+            errors.push(format!("Attachment not found: {reference}"));
             continue;
         }
         let Some(name) = given.file_name().and_then(|name| name.to_str()) else {
@@ -520,6 +528,22 @@ pub fn resolve_attachments(
     (resolved, errors)
 }
 
+/// Canonical path of a regular, non-symlink file that still lies under one of the roots.
+fn contained_regular_file(
+    path: &std::path::Path,
+    canonical_roots: &[std::path::PathBuf],
+) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(path).ok()?;
+    canonical_roots
+        .iter()
+        .any(|root| canonical.starts_with(root))
+        .then(|| canonical.to_string_lossy().to_string())
+}
+
 fn collect_named(
     dir: &std::path::Path,
     name: &str,
@@ -545,12 +569,18 @@ fn collect_named(
         let Some(base) = child.file_name().and_then(|base| base.to_str()) else {
             continue;
         };
-        if child.is_dir() {
+        let Ok(meta) = std::fs::symlink_metadata(&child) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.file_type().is_dir() {
             if SKIP_DIRS.contains(&base) {
                 continue;
             }
             collect_named(&child, name, depth + 1, limits, out);
-        } else if base == name && child.is_file() {
+        } else if base == name && meta.file_type().is_file() {
             let path = canonical(&child);
             if !out.contains(&path) {
                 out.push(path);
@@ -736,12 +766,23 @@ fn fetch_agent_signature(sender: &dyn Sender, email: &str) -> Option<String> {
     }
 }
 
-fn sealed_recipient(sender: &dyn Sender, address: &str) -> Result<SealRecipient, String> {
+fn sealed_recipient(
+    sender: &dyn Sender,
+    address: &str,
+    attestation_trust_root: Option<&str>,
+) -> Result<SealRecipient, String> {
     let address = address.trim().to_ascii_lowercase();
-    let path = format!(
-        "/api/v1/did/keys/{}?purpose=key-encryption",
-        address.replace('@', "%40")
-    );
+    let Some(trust_root) = attestation_trust_root
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+    else {
+        return Err(
+            "kem_no_key: attestation trust root is not pinned; refusing to encrypt to an \
+             unverified recipient key"
+                .to_string(),
+        );
+    };
+    let path = keys_lookup_path(&address);
     let reply = sender.get(&path);
     if reply.status != 200 {
         return Err(format!(
@@ -751,6 +792,98 @@ fn sealed_recipient(sender: &dyn Sender, address: &str) -> Result<SealRecipient,
     }
     let (kid, bytes) = choose_key_with_kid(&address, &reply.body)
         .ok_or_else(|| format!("kem_no_key: no verified KeyEncryption key for {address}"))?;
+    if kid.is_empty()
+        || kid
+            .chars()
+            .any(|ch| matches!(ch, '/' | '\\' | '?' | '#' | '%' | ' ') || ch.is_control())
+    {
+        return Err(format!(
+            "kem_no_key: unsafe KeyEncryption anchor id for {address}"
+        ));
+    }
+    // The key list is self-consistent but still gateway-supplied. Fetch the chain-owner's
+    // attestation with a fresh nonce and verify it against the pinned trust root before any
+    // plaintext/attachment key is wrapped to this public key.
+    let nonce = aimail_protocol::httpsig::fresh_nonce()
+        .ok_or_else(|| "kem_no_key: fresh nonce generation failed".to_string())?;
+    let anchor_path = anchor_lookup_path(&kid, &nonce);
+    let proof_reply = sender.get(&anchor_path);
+    if proof_reply.status != 200 {
+        return Err(format!(
+            "kem_no_key: KeyEncryption attestation lookup failed for {address} (status {})",
+            proof_reply.status
+        ));
+    }
+    let attested: aimail_types::AttestedAnchor = serde_json::from_value(proof_reply.body)
+        .map_err(|_| format!("kem_no_key: malformed attestation for {address}"))?;
+    let record =
+        aimail_protocol::anchor::verify_attested_anchor(&attested, &kid, &nonce, trust_root)
+            .map_err(|error| format!("kem_no_key: attestation failed for {address}: {error}"))?;
+    if record.anchor_type != "KeyEncryption" || record.revoked {
+        return Err(format!(
+            "kem_no_key: KeyEncryption attestation for {address} is not active"
+        ));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(i64::MAX);
+    if record
+        .valid_until
+        .is_some_and(|until| until > 0 && until < now)
+    {
+        return Err(format!(
+            "kem_no_key: KeyEncryption attestation for {address} has expired"
+        ));
+    }
+    let public_payload = record
+        .extra
+        .get("public_payload")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no key payload"))?;
+    let subject = record
+        .extra
+        .get("subject")
+        .and_then(Value::as_object)
+        .and_then(|subject| {
+            let kind = subject.get("kind").and_then(Value::as_str)?;
+            let value = subject.get("value").and_then(Value::as_str)?;
+            (kind == "Email").then_some(value)
+        })
+        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no email subject"))?;
+    if !subject.eq_ignore_ascii_case(&address) {
+        return Err(format!(
+            "kem_no_key: attestation subject does not match {address}"
+        ));
+    }
+    let did = public_payload
+        .get("did")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no DID"))?;
+    let enc_pub = public_payload
+        .get("enc_pub_b64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no public key"))?;
+    let attested_key = aimail_protocol::mail::base64url_decode(enc_pub)
+        .ok_or_else(|| format!("kem_no_key: invalid attested public key for {address}"))?;
+    if attested_key != bytes {
+        return Err(format!(
+            "kem_no_key: attested public key for {address} differs from the key list"
+        ));
+    }
+    let issuer = record
+        .extra
+        .get("issuer_did")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no issuer"))?;
+    let preimage = aimail_protocol::anchor::key_encryption_preimage(did, &address, issuer, enc_pub)
+        .map_err(|error| format!("kem_no_key: invalid attested payload for {address}: {error}"))?;
+    let expected_hash = aimail_protocol::anchor::payload_hash(&preimage);
+    if record.payload_hash.as_deref() != Some(expected_hash.as_str()) {
+        return Err(format!(
+            "kem_no_key: attested payload hash mismatch for {address}"
+        ));
+    }
     let public_key: [u8; 32] = bytes
         .try_into()
         .map_err(|_| format!("kem_no_key: invalid X25519 public key for {address}"))?;
@@ -759,6 +892,24 @@ fn sealed_recipient(sender: &dyn Sender, address: &str) -> Result<SealRecipient,
         public_key,
         kid,
     })
+}
+
+/// The recipient's `KeyEncryption` key-list URL with the address as one encoded path segment.
+fn keys_lookup_path(address: &str) -> String {
+    format!(
+        "/api/v1/did/keys/{}?purpose=key-encryption",
+        encode_path_segment(address)
+    )
+}
+
+/// The attested-anchor URL with the anchor id as one encoded path segment and the nonce encoded
+/// as a query value.
+fn anchor_lookup_path(anchor_id: &str, nonce: &str) -> String {
+    format!(
+        "/api/v1/did/anchor/{}?nonce={}",
+        encode_path_segment(anchor_id),
+        encode_query_value(nonce)
+    )
 }
 
 fn local_sealed_recipient(
@@ -854,6 +1005,11 @@ pub struct Send<'a> {
     pub now_unix: i64,
     /// Explicit content security level (`plain` default; no auto/downgrade).
     pub security_level: &'a str,
+    /// Effective chain-owner attestation signer for recipient KeyEncryption anchors. The bindings
+    /// resolve it from an explicit host pin, `AIMAIL_ATTESTATION_TRUST_ROOT`, or the compiled
+    /// chain-owner default. Absent still means the send fails instead of trusting the gateway's
+    /// key list.
+    pub attestation_trust_root: Option<&'a str>,
 }
 
 /// Send one mail: resolve and upload the attachments, then compose, attempt, and record.
@@ -1020,7 +1176,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             if address.eq_ignore_ascii_case(&local.address) {
                 to_recipients.push(local.clone());
             } else {
-                match sealed_recipient(sender, address) {
+                match sealed_recipient(sender, address, req.attestation_trust_root) {
                     Ok(recipient) => to_recipients.push(recipient),
                     Err(error) => {
                         return serde_json::json!({
@@ -1038,7 +1194,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             if address.eq_ignore_ascii_case(&local.address) {
                 cc_recipients.push(local.clone());
             } else {
-                match sealed_recipient(sender, address) {
+                match sealed_recipient(sender, address, req.attestation_trust_root) {
                     Ok(recipient) => cc_recipients.push(recipient),
                     Err(error) => {
                         return serde_json::json!({
@@ -1669,6 +1825,8 @@ mod tests {
         uploads: RefCell<Vec<Reply>>,
         sends: RefCell<Vec<Reply>>,
         gets: RefCell<Vec<(String, Reply)>>,
+        /// Test-only dynamic G8 response: (anchor id, exact anchor JSON, signer seed).
+        anchor_attestation: RefCell<Option<(String, String, [u8; 32])>>,
         posts: RefCell<Vec<(String, String, Value)>>,
     }
 
@@ -1678,12 +1836,18 @@ mod tests {
                 uploads: RefCell::new(uploads),
                 sends: RefCell::new(sends),
                 gets: RefCell::new(Vec::new()),
+                anchor_attestation: RefCell::new(None),
                 posts: RefCell::new(Vec::new()),
             }
         }
 
         fn with_get(&self, path: &str, reply: Reply) {
             self.gets.borrow_mut().push((path.to_string(), reply));
+        }
+
+        fn with_anchor_attestation(&self, anchor_id: &str, anchor_json: String, seed: [u8; 32]) {
+            *self.anchor_attestation.borrow_mut() =
+                Some((anchor_id.to_string(), anchor_json, seed));
         }
 
         fn next(queue: &RefCell<Vec<Reply>>) -> Reply {
@@ -1701,6 +1865,35 @@ mod tests {
             let mut gets = self.gets.borrow_mut();
             if let Some(position) = gets.iter().position(|(candidate, _)| candidate == path) {
                 return gets.remove(position).1;
+            }
+            if let Some((anchor_id, anchor_json, seed)) = self.anchor_attestation.borrow().clone() {
+                let prefix = format!(
+                    "/api/v1/did/anchor/{}?nonce=",
+                    encode_path_segment(&anchor_id)
+                );
+                if let Some(nonce) = path.strip_prefix(&prefix) {
+                    let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
+                    let signer = did_sdk::crypto::encode_did_key(&public);
+                    let input = format!("AnchorAttestation-v1\n{nonce}\n1700000000\n{anchor_json}");
+                    let signature =
+                        did_sdk::crypto::ed25519::sign_with_seed(&seed, input.as_bytes())
+                            .iter()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect::<String>();
+                    return Reply {
+                        status: 200,
+                        body: serde_json::json!({
+                            "anchor_json": anchor_json,
+                            "proof": {
+                                "version": 1,
+                                "nonce": nonce,
+                                "attested_at": 1_700_000_000u64,
+                                "signer": signer,
+                                "signature": signature
+                            }
+                        }),
+                    };
+                }
             }
             Reply {
                 status: 0,
@@ -1792,6 +1985,7 @@ mod tests {
             signing: Some(&space.signing),
             now_unix: 1_765_144_656,
             security_level: "plain",
+            attestation_trust_root: None,
         }
     }
 
@@ -1997,10 +2191,16 @@ mod tests {
                 "/nope/missing.txt".to_string(),
             ],
             &space.root,
-            &[],
+            std::slice::from_ref(&space.root),
             &SearchLimits::default(),
         );
-        assert_eq!(resolved, vec![present.to_string_lossy().to_string()]);
+        assert_eq!(
+            resolved,
+            vec![std::fs::canonicalize(&present)
+                .expect("canonical")
+                .to_string_lossy()
+                .to_string()]
+        );
         assert_eq!(
             errors,
             vec!["Attachment not found: /nope/missing.txt".to_string()]
@@ -2016,12 +2216,65 @@ mod tests {
         let (resolved, errors) = resolve_attachments(
             &["docs/q3.txt".to_string()],
             &space.root,
-            &[],
+            std::slice::from_ref(&space.root),
             &SearchLimits::default(),
         );
         assert!(errors.is_empty());
         assert_eq!(resolved.len(), 1);
         assert!(resolved[0].ends_with("docs/q3.txt"), "{}", resolved[0]);
+        cleanup(&space);
+    }
+
+    #[test]
+    fn an_absolute_path_outside_the_workspace_root_is_refused() {
+        let space = workspace("outside-root");
+        let outside = std::env::temp_dir().join(format!(
+            "aimail-outside-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        std::fs::write(&outside, b"secret").expect("write outside");
+        let (resolved, errors) = resolve_attachments(
+            &[outside.to_string_lossy().to_string()],
+            &space.root,
+            std::slice::from_ref(&space.root),
+            &SearchLimits::default(),
+        );
+        assert!(resolved.is_empty());
+        assert!(
+            errors[0].contains("outside the allowed workspace"),
+            "{}",
+            errors[0]
+        );
+        std::fs::remove_file(&outside).ok();
+        cleanup(&space);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_inside_the_workspace_is_not_an_attachment() {
+        use std::os::unix::fs::symlink;
+
+        let space = workspace("symlink");
+        let target = space.root.join("real.txt");
+        std::fs::write(&target, b"real").expect("write target");
+        let link = space.root.join("reported.txt");
+        symlink(&target, &link).expect("symlink");
+        let (resolved, errors) = resolve_attachments(
+            &["reported.txt".to_string()],
+            &space.root,
+            std::slice::from_ref(&space.root),
+            &SearchLimits::default(),
+        );
+        assert!(resolved.is_empty());
+        assert!(
+            errors[0].contains("outside the allowed workspace or is not a regular file"),
+            "{}",
+            errors[0]
+        );
         cleanup(&space);
     }
 
@@ -2722,6 +2975,12 @@ mod tests {
                 "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc}
             }]
         });
+        let anchor_json = key_list["keys"][0].to_string();
+        let proof_seed = [0x5au8; 32];
+        let trust_root = did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
+        );
+        let anchor_json_for_script = anchor_json.clone();
         let script = Script::new(
             vec![],
             vec![Reply {
@@ -2736,10 +2995,12 @@ mod tests {
                 body: key_list,
             },
         );
+        script.with_anchor_attestation("anchor-bob", anchor_json_for_script, proof_seed);
         let to = json!("bob@test.local");
         let cc = json!(null);
         let mut req = request(&space, &to, &cc, &[], &quiet);
         req.security_level = "restricted";
+        req.attestation_trust_root = Some(&trust_root);
         let out = send(&script, &req);
         assert_eq!(out["success"], json!(true), "{out}");
         let posts = script.posts.borrow();
@@ -2763,6 +3024,112 @@ mod tests {
         .unwrap();
         assert_eq!(opened.body, "hello");
         cleanup(&space);
+    }
+
+    #[test]
+    fn a_remote_sealed_key_without_a_pinned_attestation_is_refused() {
+        let script = Script::new(vec![], vec![]);
+        let error = sealed_recipient(&script, "bob@test.local", None).unwrap_err();
+        assert!(
+            error.contains("attestation trust root is not pinned"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn lookup_paths_percent_encode_path_and_query_components() {
+        assert_eq!(
+            keys_lookup_path("bob@test.local"),
+            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+        );
+        assert_eq!(
+            keys_lookup_path("bob@test.local/../alice?x=1#frag"),
+            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?purpose=key-encryption"
+        );
+        assert_eq!(
+            keys_lookup_path("bob%40test.local"),
+            "/api/v1/did/keys/bob%2540test.local?purpose=key-encryption"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor-1", "nonce-_AbC123"),
+            "/api/v1/did/anchor/anchor-1?nonce=nonce-_AbC123"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor:test", "nonce-_AbC123"),
+            "/api/v1/did/anchor/anchor%3Atest?nonce=nonce-_AbC123"
+        );
+        assert_eq!(
+            anchor_lookup_path("anchor/../keys/x?x=1#frag\r\n", "n/once?x=1#y"),
+            "/api/v1/did/anchor/anchor%2F..%2Fkeys%2Fx%3Fx%3D1%23frag%0D%0A?nonce=n%2Fonce%3Fx%3D1%23y"
+        );
+    }
+
+    #[test]
+    fn a_hostile_recipient_address_cannot_restructure_the_key_lookup() {
+        let script = Script::new(vec![], vec![]);
+        let hostile = "bob@test.local/../alice?purpose=anything#frag";
+        script.with_get(
+            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fpurpose%3Danything%23frag?purpose=key-encryption",
+            Reply {
+                status: 400,
+                body: json!({}),
+            },
+        );
+        let error = sealed_recipient(&script, hostile, Some("did:key:z6MkRoot")).unwrap_err();
+        assert!(error.contains("status 400"), "{error}");
+        assert!(
+            script.gets.borrow().is_empty(),
+            "the request used the encoded lookup path"
+        );
+    }
+
+    #[test]
+    fn a_sealed_recipient_anchor_lookup_encodes_the_anchor_id() {
+        let bob_seed = [0x2bu8; 32];
+        let bob_public = aimail_protocol::sealed::x25519_public_from_seed(&bob_seed);
+        let enc = aimail_protocol::mail::base64url_encode(&bob_public);
+        let anchor_id = "anchor:bob";
+        let preimage = aimail_protocol::anchor::key_encryption_preimage(
+            "did:key:z6MkBob",
+            "bob@test.local",
+            "did:web:gw.test",
+            &enc,
+        )
+        .unwrap();
+        let hash = aimail_protocol::anchor::payload_hash(&preimage);
+        let key_list = json!({
+            "keys": [{
+                "anchor_id": anchor_id,
+                "anchor_type": {"kind": "KeyEncryption"},
+                "issuer_did": "did:web:gw.test",
+                "payload_hash": hash,
+                "revoked": false,
+                "valid_until": 0,
+                "created_at": 1,
+                "subject": {"kind": "Email", "value": "bob@test.local"},
+                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc}
+            }]
+        });
+        let anchor_json = key_list["keys"][0].to_string();
+        let proof_seed = [0x5au8; 32];
+        let trust_root = did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
+        );
+        let script = Script::new(vec![], vec![]);
+        script.with_get(
+            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption",
+            Reply {
+                status: 200,
+                body: key_list,
+            },
+        );
+        script.with_anchor_attestation(anchor_id, anchor_json, proof_seed);
+        let recipient = sealed_recipient(&script, "bob@test.local", Some(&trust_root)).unwrap();
+        assert_eq!(recipient.kid, anchor_id);
+        assert!(
+            script.gets.borrow().is_empty(),
+            "the fake only answered the encoded anchor path"
+        );
     }
 
     #[test]

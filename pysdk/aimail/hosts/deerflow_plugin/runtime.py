@@ -34,6 +34,7 @@ from aimail.com import binding as _binding
 from aimail.com import outbound as _outbound
 from aimail.com import system_pull as _system_pull
 from aimail.com import thread as _thread
+from aimail.hosts.deerflow_plugin import identity as _identity
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +232,12 @@ class DeerFlowRuntime:
 
     # ── one delivery ─────────────────────────────────────────────────────
     def deliver(self, cfg: Optional[dict], mail: dict) -> dict:
+        from aimail.com import aimail_base as _base
+
+        with _base.config_scope(cfg or {}):
+            return self._deliver(cfg, mail)
+
+    def _deliver(self, cfg: Optional[dict], mail: dict) -> dict:
         cfg = cfg or {}
         payload = mail.get("body") if isinstance(mail.get("body"), dict) else {}
         headers = mail.get("headers") if isinstance(mail.get("headers"), dict) else {}
@@ -250,6 +257,9 @@ class DeerFlowRuntime:
         if not thread_id:
             thread_id = _thread.thread_id_for(
                 gateway_system_id, address, root, cur_anchor)
+        # Remember the binding this host thread belongs to. Every tool call from the thread
+        # must run as this address; an unknown thread fails closed in the tool adapter.
+        _identity.remember_thread(thread_id, cfg, address)
         if str(mail.get("resolution") or "") == "anchor-moved":
             self._log("[aimail-deerflow] anchor-moved: thread %s belongs to another anchor — "
                       "re-ranked inside %s (contract §9.2 I2)"
