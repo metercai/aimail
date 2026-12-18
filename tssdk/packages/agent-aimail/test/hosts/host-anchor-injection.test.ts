@@ -11,6 +11,7 @@ import * as path from 'node:path'
 import { createMailTools } from '../../src/hosts/openclaw/tools.js'
 import { buildPiTools } from '../../src/hosts/pi/tools.js'
 import { piAnchor } from '../../src/hosts/pi/identity.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
 import { kernel, setKernelForTests } from '../../src/com/native.js'
 
 let temp = ''
@@ -104,7 +105,7 @@ function seedBinding(email: string, agentSystemId: string, workspacePath?: strin
     agent_id: 'agent',
   }
   if (workspacePath !== undefined) binding['workspace_path'] = workspacePath
-  fs.writeFileSync(path.join(dir, 'agentmail.json'), JSON.stringify(binding))
+  fs.writeFileSync(path.join(dir, BINDING_FILE), JSON.stringify(binding))
 }
 
 function makeWorkspace(name: string): string {

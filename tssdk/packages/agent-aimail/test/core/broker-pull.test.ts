@@ -20,6 +20,7 @@ import {
   kernel,
   type KernelBrokerPullService,
 } from '../../src/com/native.js'
+import { BINDING_FILE } from '../../src/com/contract.js'
 
 const DEV_ADDON = devAddonPath()
 const HAVE_ADDON = existsSync(DEV_ADDON) || Boolean(process.env.AIMAIL_NATIVE_LIB)
@@ -434,7 +435,7 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
       const bindingDir = join(home, 'systems', 'sys-1', 'a_test.local')
       await mkdir(bindingDir, { recursive: true })
       await writeFile(
-        join(bindingDir, 'agentmail.json'),
+        join(bindingDir, BINDING_FILE),
         JSON.stringify({
           email: 'a@test.local',
           gateway_url: 'https://gw.example',
@@ -527,7 +528,7 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
       const bindingDir = join(home, 'systems', 'sys-1', 'a_test.local')
       await mkdir(bindingDir, { recursive: true })
       await writeFile(
-        join(bindingDir, 'agentmail.json'),
+        join(bindingDir, BINDING_FILE),
         JSON.stringify({
           email: 'a@test.local',
           gateway_url: gw,
