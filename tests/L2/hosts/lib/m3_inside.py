@@ -314,20 +314,20 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
     # in the SDK's recipient store named by this inbound snapshot. Check those exact paths
     # (never the sender's outbound .aimail tree) for the sent hash/canary.
     inbound_attachment_hits = []
-    for path in snapshot_attachments if isinstance(snapshot_attachments, list) else []:
-        if not isinstance(path, str):
+    for att_path in snapshot_attachments if isinstance(snapshot_attachments, list) else []:
+        if not isinstance(att_path, str):
             continue
         try:
-            if os.path.getsize(path) > 40 * 1024 * 1024:
+            if os.path.getsize(att_path) > 40 * 1024 * 1024:
                 continue
-            data = open(path, "rb").read()
+            data = open(att_path, "rb").read()
         except OSError:
             continue
         if (
             (attachment_sha and hashlib.sha256(data).hexdigest() == attachment_sha)
             or (attachment_canary and attachment_canary.encode("utf-8") in data)
         ):
-            inbound_attachment_hits.append(path)
+            inbound_attachment_hits.append(att_path)
     return {
         "inbound_snapshot": bool(doc),
         "snapshot_path": path,
@@ -436,9 +436,28 @@ def stage_s10(args):
     with open(attachment_path, "w", encoding="utf-8") as handle:
         handle.write("attachment payload %s\n" % attachment_canary)
     attachment_sha = hashlib.sha256(open(attachment_path, "rb").read()).hexdigest()
+    # S10 is a self-send driven by a helper process. On hosts whose gateway/agent runs as a
+    # less-privileged user, the helper's root-owned outbound meta/attachment directories under
+    # the shared home block the host from writing its own inbound copy (Hermes: EPERM on
+    # mail/meta/99 and the inbound attachment stays metadata). The production sender and
+    # receiver are separate homes/processes; isolate the sender home the same way. Keep it out
+    # of /tmp so the old plaintext-source scan cannot see the sender's outbound copy.
+    sender_home = "/var/aimail-l2-s10-%s" % token
+    shutil.rmtree(sender_home, ignore_errors=True)
+    os.makedirs(sender_home, mode=0o700)
+    os.chmod(sender_home, 0o700)
+    for name in os.listdir(args.home):
+        if name in ("mail", "logs", "cache", "tmp"):
+            continue
+        src = os.path.join(args.home, name)
+        dst = os.path.join(sender_home, name)
+        if os.path.isdir(src) and not os.path.islink(src):
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
     baseline = ack_count(args.home)
     send = call_driver(args, "send", {
-        "home": args.home,
+        "home": sender_home,
         "dist": args.dist,
         "email": email,
         "to": email,
@@ -448,6 +467,7 @@ def stage_s10(args):
         "security_level": "restricted",
         "cwd": workspace,
     })
+    shutil.rmtree(sender_home, ignore_errors=True)
     # The source file lives in the host workspace (possibly inside a scanned host root). It is
     # known sender-side plaintext, not evidence of decryption; remove it before probing so the
     # host-store canary scan cannot count the attachment we ourselves just wrote.
