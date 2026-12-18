@@ -97,9 +97,9 @@ Python 链接符号。非绑定 workspace 测试已全量通过，绑定 crate �
 ## 4. 发布与最终门禁
 
 - 发布版本：Gateway `v1.3.0`、Advanced `v1.1.0`、AIMail Python `0.7.0`、npm
-  `agent-aimail@0.9.0`、PI-Desktop plugin `0.4.0`（L2 plugin gate 本地通过；未纳入本次 SDK
-  发布）；上游 tag 为 did-sdk `v0.4.0`、chain-sdk `v0.3.2`、chain-owner `v0.3.2`（业务依赖
-  pin 仍是 chain-sdk/chain-owner `v0.3.0`）。
+  `agent-aimail@0.9.0`、PI-Desktop plugin `0.4.0`（`plugin-v0.4.0`，四平台 `.piplug` 已发布）；
+  上游 tag 为 did-sdk `v0.4.0`、chain-sdk `v0.3.2`、chain-owner `v0.3.2`（业务依赖 pin 仍是
+  chain-sdk/chain-owner `v0.3.0`）。
 - L0 最终 gate：run
   [50145871441](https://github.com/metercai/aimail/actions/runs/50145871441)（`b3f2aab`）通过。
 - M3 L2 五宿主 full、C15 lease 与 PI-Desktop plugin gate 结果及 run 链接见

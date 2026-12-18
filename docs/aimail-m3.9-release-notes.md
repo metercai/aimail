@@ -15,7 +15,7 @@
 | AIMail Advanced | `v1.1.0` | standalone ServiceDID root；License v2（ServiceDID + MachineKey 绑定） |
 | AIMail Python SDK | `0.7.0` | PyPI `agent-aimail 0.7.0` |
 | AIMail npm SDK | `0.9.0` | `agent-aimail@0.9.0` 及四个平台包 |
-| PI-Desktop plugin | `0.4.0` | L2 plugin gate 本地通过（darwin-arm64；四平台发布未纳入本次 SDK 发布） |
+| PI-Desktop plugin | `0.4.0` | [plugin-v0.4.0](https://github.com/metercai/aimail/releases/tag/plugin-v0.4.0) 四平台 `.piplug`（含 native addon） |
 
 ## 2. 核心变更
 
@@ -66,9 +66,10 @@
 - M3 C15 lease conformance：run
   [50145879550](https://github.com/metercai/aimail/actions/runs/50145879550)，verdict **PASS**
   （poll TTL 120s / stream TTL 600s）。
-- PI-Desktop plugin gate（本地 mac arm64）：`aimail.pi-desktop-0.4.0-darwin-arm64.piplug`
-  PASS，sha256 `2954fa2f4b6ecb681dffc3c12e8aa106aeea9361f87f0c33974267599151b496`；四平台发布
-  未纳入本次 SDK 发布。
+- PI-Desktop plugin 0.4.0：本地 L2 plugin gate（darwin-arm64）PASS；发布矩阵
+  [50188617713](https://github.com/metercai/aimail/actions/runs/50188617713) 四平台构建成功，
+  [plugin-v0.4.0](https://github.com/metercai/aimail/releases/tag/plugin-v0.4.0) 已发布
+  darwin-arm64 / linux-arm64 / linux-x64 / win32-x64 四个 `.piplug` 与 `.sha256`。
 - M3 L2 宿主矩阵与 C15 的固定 pin 在 `tests/env/pins.env`（Gateway v1.3.0）；deer-flow
   fixture 使用公开 `ghcr.io/bytedance/deer-flow-backend:v2.1.0` 作为 runtime floor 重建
   pinned source，不替换被测源码。

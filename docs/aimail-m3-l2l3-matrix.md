@@ -17,8 +17,8 @@
   [deerflow](https://github.com/metercai/aimail/actions/runs/50141367790)。
 - C15 lease conformance PASS（run
   [50145879550](https://github.com/metercai/aimail/actions/runs/50145879550)，full TTL）。
-- PI-Desktop plugin gate（0.4.0，darwin-arm64）本地 PASS；四平台 plugin 发布未纳入本次 SDK
-  发布。
+- PI-Desktop plugin 0.4.0：本地 plugin gate PASS；[plugin-v0.4.0](https://github.com/metercai/aimail/releases/tag/plugin-v0.4.0)
+  四平台 `.piplug` 已发布（run [50188617713](https://github.com/metercai/aimail/actions/runs/50188617713)）。
 - L3 4 平台 × 4 宿主结果见下方 §M3.9-L3（发布后手动复验）。
 
 ### M3.9-L3（发布后复验）
