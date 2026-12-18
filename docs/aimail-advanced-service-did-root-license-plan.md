@@ -1,7 +1,9 @@
 # Advanced ServiceDID 根密钥与 standalone License 绑定目标方案
 
 日期：2026-12-18  
-状态：目标方案（按最终评审决定重构）；**未改代码**。  
+状态：目标方案已扩展：base Gateway、Advanced Gateway、Advanced/standalone 三种形态
+由 base 的共享 ServiceDID bootstrap 使用同一根实现；实现与代码关系见
+[ServiceDID runtime root](aimail-service-did-runtime-root.md)。本次不迁移旧版数据。  
 关联：
 
 - [Advanced 根密钥/DB 派生调研](aimail-advanced-root-key-did-research.md)
@@ -12,8 +14,10 @@
 
 本方案的目标态是：
 
-1. **ServiceDID 是 Advanced/standalone 运行期密钥的唯一根**：DB、Seal、Code、admin、system
-   五类密钥全部由 ServiceDID 派生，不再存在与 DID 无关的随机部署根。
+1. **ServiceDID 是 base Gateway、Advanced Gateway、Advanced/standalone 运行期密钥的唯一根**：
+   DB、Seal、Code、admin、system 五类密钥全部由 ServiceDID 派生，不再存在与 DID 无关的
+   随机部署根。base 是所有形态内嵌的共享实现，见
+   [ServiceDID runtime root](aimail-service-did-runtime-root.md)。
 2. **standalone 有本地 ServiceDID 和机器身份 MachineKey**，由内置 chain-sdk 初始化/加载
    ServiceDID；License 强制绑定这两个身份。
 3. **License 的签发者是 Advanced ServiceID 的 IssuerDID**。License 证明 Advanced 的
@@ -29,6 +33,8 @@
 明确不在本方案范围：
 
 - 不迁移旧 License 文件；新方案只定义新的绑定 License；
+- 不迁移旧 admin-key 根数据；base/Advanced/standalone 的直接重装使用 ServiceDID 根初始化
+  （本次明确不做旧版在线迁移）；
 - 不提供不绑定 ServiceDID/MachineKey 的通用 License；
 - 不把 License 设计成 DB 解密的密码学门禁；License 是启动授权和绑定证明；
 - 不移除 admin/system API-key 鉴权；Operator DID/请求签名及 API-key 退役按 D14 独立立项；
@@ -45,6 +51,7 @@
 |---|---|---|---|
 | chain-owner root/governance SS58 | chain-owner 权威 | 长期信任锚；授权 platform authority；最终 IssuerDID 轮换权威 | 否 |
 | platform authority SS58 | root 批准的平台管理 authority | 在 root 授权范围内签发 issuer rotation/管理服务绑定 | 否 |
+| base Gateway ServiceDID | base Gateway 实例 | base 实例身份；本地 DB/Seal/Code/admin/system 派生根 | 否 |
 | Advanced ServiceID IssuerDID | Advanced ServiceID | LicenseIssuerDID；也作 anchor issuer | 是 |
 | Advanced ServiceDID | Advanced 实例 | 高级服务实例身份；本地 DB/Seal/Code/admin/system 派生根 | 否 |
 | standalone ServiceDID | standalone 实例 | License subject；本地 DB/Seal/Code/admin/system 派生根 | 否 |
