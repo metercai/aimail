@@ -390,6 +390,43 @@ def test_mcp_agent_ctx_ignores_caller_supplied_id(tmp_path, monkeypatch):
     assert base._ACTIVE_AGENT_CONFIG["email"] == "a@test.local"
 
 
+def test_host_first_bind_uses_binding_context_without_a_binding(home, tmp_path, monkeypatch):
+    """H-08's first-bind exception must survive the shared connection-identity wrapper.
+
+    Hermes and DeerFlow register the shared HANDLERS in-process. A brand-new mailbox has no
+    binding and no connection config yet; their host runtime installs the binding-context
+    provider with the new binding's system/workspace identity. Without this exception the
+    wrapper returns "aimail identity unresolved for this connection" and the model cannot
+    bind at all (observed by L2 DeerFlow on 2026-12-19).
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": "asid_test_first_bind",
+        "workspace_path": str(workspace),
+        "address_model": "multi",
+    })
+    called = []
+
+    def fake_aimail_address(**kwargs):
+        called.append(kwargs)
+        return {"success": True, "action": "bind", "email": kwargs.get("email")}
+
+    monkeypatch.setattr(tools, "aimail_address", fake_aimail_address)
+    out = mcp.HANDLERS["aimail_address"]({
+        "action": "bind", "code": "code-1", "email": "new@test.local",
+        "gateway_url": "http://gw",
+    })
+    assert out.get("success") is True, out
+    assert called and called[0]["email"] == "new@test.local"
+
+    # Only the brand-new bind is exempt; an existing-binding lifecycle action must still fail
+    # closed when there is no connection/binding config.
+    called.clear()
+    out = mcp.HANDLERS["aimail_address"]({"action": "pause", "email": "new@test.local"})
+    assert out.get("ok") is False and not called
+
+
 # ── H-03: ServiceConfig carries the attestation trust root; activation pins the env ──
 
 

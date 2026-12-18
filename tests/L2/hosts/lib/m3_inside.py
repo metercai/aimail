@@ -405,7 +405,14 @@ def stage_s10(args):
     subject = "L2 s10 sealed %s" % token
     body_canary = "s10-body-canary-%s" % token
     attachment_canary = "s10-attachment-canary-%s" % token
-    attachment_path = os.path.join(args.out, "s10_attachment_%s.txt" % token)
+    # H-05: outbound attachments resolve only under the active binding's workspace (falling
+    # back to the process cwd when the binding has none). The old fixture wrote the source
+    # under /out, which is deliberately outside that boundary and now fails before send.
+    host_cfg = (find_binding(args.home, args.email) or ({}, None))[0]
+    workspace = str(host_cfg.get("workspace_path") or "").strip()
+    workspace = os.path.abspath(workspace) if workspace else args.out
+    os.makedirs(workspace, exist_ok=True)
+    attachment_path = os.path.join(workspace, "s10_attachment_%s.txt" % token)
     with open(attachment_path, "w", encoding="utf-8") as handle:
         handle.write("attachment payload %s\n" % attachment_canary)
     attachment_sha = hashlib.sha256(open(attachment_path, "rb").read()).hexdigest()
@@ -419,7 +426,15 @@ def stage_s10(args):
         "body": "sealed body %s" % body_canary,
         "attachment": attachment_path,
         "security_level": "restricted",
+        "cwd": workspace,
     })
+    # The source file lives in the host workspace (possibly inside a scanned host root). It is
+    # known sender-side plaintext, not evidence of decryption; remove it before probing so the
+    # host-store canary scan cannot count the attachment we ourselves just wrote.
+    try:
+        os.unlink(attachment_path)
+    except OSError:
+        pass
     result = (send.get("json") or {}).get("result") or {}
     mid = result.get("message_id")
     evidence = {

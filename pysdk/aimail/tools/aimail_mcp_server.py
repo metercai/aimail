@@ -120,7 +120,7 @@ def _connection_config() -> dict | None:
     return cfg if isinstance(cfg, dict) and cfg else None
 
 
-def _with_connection_identity(handler):
+def _with_connection_identity(handler, name=""):
     """Every MCP tool call resolves and pins the connection's own binding.
 
     ``main`` scopes the call too; this makes direct ``HANDLERS[…]`` calls (the same
@@ -130,6 +130,16 @@ def _with_connection_identity(handler):
         if _base._CONFIG_SCOPE.get():
             return handler(args)
         cfg = _connection_config()
+        # A host plugin calls these handlers in-process. A brand-new address has no binding
+        # yet, so there is no connection config to pin; the host's binding-context provider
+        # supplies the identity/workspace for that one lifecycle step. An MCP server process
+        # has no such provider and stays fail-closed, as H-08 requires.
+        if not cfg and _base.has_binding_context_provider():
+            action = str(args.get("action") or "").strip().lower() if isinstance(args, dict) else ""
+            if name == "activate_address_code" or (
+                name == "aimail_address" and action in ("", "bind")
+            ):
+                return handler(args)
         if not cfg:
             return {"ok": False, "error": "aimail identity unresolved for this connection"}
         with _base.config_scope(cfg):
@@ -308,7 +318,7 @@ HANDLERS = {
     "aimail_address": tool_aimail_address,
     "activate_address_code": tool_activate_address_code,
 }
-HANDLERS = {name: _with_connection_identity(handler)
+HANDLERS = {name: _with_connection_identity(handler, name)
             for name, handler in HANDLERS.items()}
 
 # ── MCP main loop ──────────────────────────────────────────────────

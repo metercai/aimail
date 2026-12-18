@@ -1271,6 +1271,17 @@ def get_binding_context() -> dict:
     return dict(got) if isinstance(got, dict) else {}
 
 
+def has_binding_context_provider() -> bool:
+    """True when an in-process host installed the first-bind identity seam.
+
+    This is deliberately about the host being present, not about the provider's current
+    values: a brand-new mailbox has no binding yet, and the host owns the identity/workspace
+    the activation must use. An MCP server process installs no provider and remains
+    fail-closed for connection identity (H-08).
+    """
+    return callable(_BINDING_CONTEXT_PROVIDER)
+
+
 def _binding_verdict(cfg, agent_system_id: str = "", refused_by_gateway: bool = False):
     """The kernel's admission verdict for one binding, or ``None`` when *cfg* is not a binding.
 
