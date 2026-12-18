@@ -310,6 +310,24 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         scan_roots_for(host_roots, attachment_canary) if attachment_canary else []
     )
     snapshot_attachments = (doc or {}).get("attachments")
+    # H-04 removed the old system-temp plaintext write, so the delivered attachment now lives
+    # in the SDK's recipient store named by this inbound snapshot. Check those exact paths
+    # (never the sender's outbound .aimail tree) for the sent hash/canary.
+    inbound_attachment_hits = []
+    for path in snapshot_attachments if isinstance(snapshot_attachments, list) else []:
+        if not isinstance(path, str):
+            continue
+        try:
+            if os.path.getsize(path) > 40 * 1024 * 1024:
+                continue
+            data = open(path, "rb").read()
+        except OSError:
+            continue
+        if (
+            (attachment_sha and hashlib.sha256(data).hexdigest() == attachment_sha)
+            or (attachment_canary and attachment_canary.encode("utf-8") in data)
+        ):
+            inbound_attachment_hits.append(path)
     return {
         "inbound_snapshot": bool(doc),
         "snapshot_path": path,
@@ -326,6 +344,8 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         "primary_keys": primary_keys,
         "snapshot_gateway_results": did.get("results"),
         "snapshot_attachments": snapshot_attachments if isinstance(snapshot_attachments, list) else [],
+        "inbound_attachment_decrypted_hits": inbound_attachment_hits,
+        "inbound_attachment_decrypted": bool(inbound_attachment_hits),
         "sdk_gateway_status": status,
         "sdk_gateway_status_path": status_path,
         "sdk_slots_status": slots,
@@ -337,7 +357,7 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         "temp_attachment_sha_hits": temp_hits,
         "temp_attachment_decrypted": bool(temp_hits),
         "host_attachment_canary_hits": attachment_host_hits,
-        "attachment_decrypted": bool(temp_hits or attachment_host_hits),
+        "attachment_decrypted": bool(temp_hits or attachment_host_hits or inbound_attachment_hits),
         "ack_count": ack_count(home),
         "inbound_count_for_subject": inbound_count(home, subject),
         "ledger_events": [

@@ -62,6 +62,15 @@ else:
 if p.get("snapshot_body_is_sealed"):
     level = (p.get("snapshot_did_enc") or {}).get("level")
     print("OK\tgateway delivered a sealed outer envelope (level=%s)" % level)
+elif (
+    p.get("snapshot_body_is_canary")
+    and (p.get("sdk_slots_status") or {}).get("last_seen_level") == "restricted"
+    and (p.get("sdk_slots_status") or {}).get("last_decrypt_at")
+):
+    # H-01/H-02: the SDK opens the sealed envelope and stores the verified plaintext body in
+    # the inbound snapshot. The restricted-level decrypt fact proves the outer envelope was
+    # present; requiring the old sealed bytes in the delivered snapshot would be outdated.
+    print("OK\tthe SDK opened the sealed restricted envelope and stored the verified plaintext body")
 else:
     print("FAIL\tthe sealed send arrived as a plaintext body — no sealed outer envelope")
 
@@ -100,6 +109,8 @@ else:
 if p.get("attachment_decrypted"):
     if p.get("temp_attachment_decrypted"):
         print("OK\tthe decrypted attachment bytes exist (hash matches the sent attachment)")
+    elif p.get("inbound_attachment_decrypted"):
+        print("OK\tthe decrypted attachment is stored in the SDK inbound mailbox store (hash/canary matches)")
     else:
         print("OK\tthe decrypted attachment canary reached the host's own store")
 else:
