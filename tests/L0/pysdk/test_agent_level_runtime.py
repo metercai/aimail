@@ -44,12 +44,12 @@ def clean_env(monkeypatch, tmp_path):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     for name in PULL_ENVS:
         monkeypatch.delenv(name, raising=False)
-    saved = (base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER)
+    saved = (base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER)
     # set_agent_context writes these with setdefault ⇒ snapshot + restore them,
     # otherwise the ids leak into later tests (deerflow mcp env asserts default).
     saved_env = {k: os.environ.get(k) for k in
                  ("AIMAIL_AGENT_EMAIL", "AIMAIL_AGENT_ID", "AIMAIL_SYSTEM_ID")}
-    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = None, None
+    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER = None, None, None
     monkeypatch.setattr(A._asid, "get_agent_system_id", lambda *_a, **_k: ASID, raising=False)
     # The live-handle registry is process-wide and keyed by (asid, gateway): a handle an earlier
     # test armed with its own fake client would be "reused" here, so this test's client never
@@ -57,7 +57,7 @@ def clean_env(monkeypatch, tmp_path):
     _sp.reset_for_tests()
     yield
     _sp.reset_for_tests()
-    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER = saved
+    base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER = saved
     for k, v in saved_env.items():
         if v is None:
             os.environ.pop(k, None)
