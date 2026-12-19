@@ -1147,6 +1147,16 @@ mod email_binding_vc_tests {
                 "test-anchor",
             )
             .is_err());
+        let mut did_web = vc.clone();
+        did_web.issuer = "did:web:gw.test".into();
+        assert!(signer
+            .store_email_binding_vc_json(
+                &serde_json::to_value(&did_web).unwrap(),
+                "alice@example.com",
+                Some("did:web:gw.test"),
+                "test-anchor",
+            )
+            .is_err());
         let hash = signer
             .store_email_binding_vc_json(
                 &value,
