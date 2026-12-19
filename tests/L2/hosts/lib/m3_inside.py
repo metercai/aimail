@@ -440,34 +440,37 @@ def stage_s10(args):
     # less-privileged user, the helper's root-owned outbound meta/attachment directories under
     # the shared home block the host from writing its own inbound copy (Hermes: EPERM on
     # mail/meta/99 and the inbound attachment stays metadata). The production sender and
-    # receiver are separate homes/processes; isolate the sender home the same way. Keep it out
-    # of /tmp so the old plaintext-source scan cannot see the sender's outbound copy.
-    sender_home = "/var/aimail-l2-s10-%s" % token
+    # receiver are separate homes/processes; isolate the sender home the same way. The helper
+    # may run as the host's less-privileged user (OpenClaw does), so /var is not a writable
+    # choice; /tmp is, and the sender home is removed before the probe scans /tmp.
+    sender_home = "/tmp/aimail-s10-sender-%s" % token
     shutil.rmtree(sender_home, ignore_errors=True)
     os.makedirs(sender_home, mode=0o700)
     os.chmod(sender_home, 0o700)
-    for name in os.listdir(args.home):
-        if name in ("mail", "logs", "cache", "tmp"):
-            continue
-        src = os.path.join(args.home, name)
-        dst = os.path.join(sender_home, name)
-        if os.path.isdir(src) and not os.path.islink(src):
-            shutil.copytree(src, dst)
-        else:
-            shutil.copy2(src, dst)
-    baseline = ack_count(args.home)
-    send = call_driver(args, "send", {
-        "home": sender_home,
-        "dist": args.dist,
-        "email": email,
-        "to": email,
-        "subject": subject,
-        "body": "sealed body %s" % body_canary,
-        "attachment": attachment_path,
-        "security_level": "restricted",
-        "cwd": workspace,
-    })
-    shutil.rmtree(sender_home, ignore_errors=True)
+    try:
+        for name in os.listdir(args.home):
+            if name in ("mail", "logs", "cache", "tmp"):
+                continue
+            src = os.path.join(args.home, name)
+            dst = os.path.join(sender_home, name)
+            if os.path.isdir(src) and not os.path.islink(src):
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+        baseline = ack_count(args.home)
+        send = call_driver(args, "send", {
+            "home": sender_home,
+            "dist": args.dist,
+            "email": email,
+            "to": email,
+            "subject": subject,
+            "body": "sealed body %s" % body_canary,
+            "attachment": attachment_path,
+            "security_level": "restricted",
+            "cwd": workspace,
+        })
+    finally:
+        shutil.rmtree(sender_home, ignore_errors=True)
     # The source file lives in the host workspace (possibly inside a scanned host root). It is
     # known sender-side plaintext, not evidence of decryption; remove it before probing so the
     # host-store canary scan cannot count the attachment we ourselves just wrote.
