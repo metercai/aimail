@@ -5,6 +5,7 @@
 //! through them without importing the AIMail keystore internals.
 
 use std::fs;
+use std::path::PathBuf;
 
 use async_trait::async_trait;
 use did_sdk::keyvault_core::{
@@ -13,6 +14,15 @@ use did_sdk::keyvault_core::{
 
 use crate::{FileKeystore, KeyMeta, KeyPurpose, KeyRef, StoreError};
 use aimail_host::{HostError, Keystore};
+use did_sdk::server_request::{
+    AuthorizationRequest, AuthorizationResponse, RequestHandler, SignatureRequest,
+    SignatureResponse, VcIssueRequest, VpRequest, VpResponse,
+};
+use did_sdk::DidSdkError;
+use did_sdk::{
+    CredentialStatus, CredentialStatusResolver, VcVerificationResult, VerifiableCredential,
+    VerificationReason,
+};
 
 /// Host `KeyVault` adapter over AIMail's address-scoped [`FileKeystore`].
 #[derive(Debug, Clone)]
@@ -236,8 +246,11 @@ impl AimailClientKeyVault {
 
     fn client_keys(&self) -> Result<Vec<KeyRef>, KeyVaultError> {
         let keys_dir = self.keystore.store().root().join("did").join("keys");
-        let entries =
-            fs::read_dir(&keys_dir).map_err(|error| KeyVaultError::IoError(error.to_string()))?;
+        let entries = match fs::read_dir(&keys_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(KeyVaultError::IoError(error.to_string())),
+        };
         let mut keys = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|error| KeyVaultError::IoError(error.to_string()))?;
@@ -394,10 +407,157 @@ impl KeyVault for AimailClientKeyVault {
     }
 }
 
+/// RequestHandler that approves only the exact signing request AIMail is about
+/// to make (signer DID, purpose, digest, length, requestor). Everything else,
+/// including VP, authorization and VC issuance confirmations, is denied.
+struct ExpectedMailSignaturePolicy {
+    signer_did: String,
+    purpose: String,
+    message_digest: String,
+    message_len: usize,
+    requestor: Option<String>,
+}
+
+#[async_trait::async_trait]
+impl RequestHandler for ExpectedMailSignaturePolicy {
+    async fn on_challenge(
+        &self,
+        request: &SignatureRequest<'_>,
+    ) -> Result<SignatureResponse, DidSdkError> {
+        let approved = request.signer_did == self.signer_did
+            && request.purpose == self.purpose
+            && request.message_digest == self.message_digest
+            && request.message_len == self.message_len
+            && request.requestor == self.requestor.as_deref();
+        Ok(SignatureResponse {
+            approved,
+            reason: (!approved)
+                .then(|| "signing request does not match the AIMail operation".into()),
+        })
+    }
+
+    async fn on_vp_request(&self, _request: &VpRequest<'_>) -> Result<VpResponse, DidSdkError> {
+        Ok(VpResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not present VPs".into()),
+        })
+    }
+
+    async fn on_authorization_request(
+        &self,
+        _request: &AuthorizationRequest<'_>,
+    ) -> Result<AuthorizationResponse, DidSdkError> {
+        Ok(AuthorizationResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not sign authorization objects".into()),
+        })
+    }
+
+    async fn on_vc_issue(
+        &self,
+        _request: &VcIssueRequest<'_>,
+    ) -> Result<AuthorizationResponse, DidSdkError> {
+        Ok(AuthorizationResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not issue VCs".into()),
+        })
+    }
+}
+
+struct DenyAllRequestPolicy;
+
+#[async_trait::async_trait]
+impl RequestHandler for DenyAllRequestPolicy {
+    async fn on_challenge(
+        &self,
+        _request: &SignatureRequest<'_>,
+    ) -> Result<SignatureResponse, DidSdkError> {
+        Ok(SignatureResponse {
+            approved: false,
+            reason: Some("no AIMail signing operation is active".into()),
+        })
+    }
+
+    async fn on_vp_request(&self, _request: &VpRequest<'_>) -> Result<VpResponse, DidSdkError> {
+        Ok(VpResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not present VPs".into()),
+        })
+    }
+
+    async fn on_authorization_request(
+        &self,
+        _request: &AuthorizationRequest<'_>,
+    ) -> Result<AuthorizationResponse, DidSdkError> {
+        Ok(AuthorizationResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not sign authorization objects".into()),
+        })
+    }
+
+    async fn on_vc_issue(
+        &self,
+        _request: &VcIssueRequest<'_>,
+    ) -> Result<AuthorizationResponse, DidSdkError> {
+        Ok(AuthorizationResponse {
+            approved: false,
+            reason: Some("AIMail address signer does not issue VCs".into()),
+        })
+    }
+}
+
+/// Local R2 state of the address's EmailBindingVC(s).
+///
+/// `Missing` is the no-VC path: AIMail keeps working while no EmailBindingVC has
+/// been delivered. Once one or more matching credentials exist, `sign` accepts
+/// only a `Valid` credential; invalid, expired, revoked or unverifiable
+/// credentials are refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailBindingVcState {
+    /// No matching EmailBindingVC is stored for this address DID.
+    Missing,
+    /// At least one matching credential has a valid proof and host-verified status.
+    Valid,
+    /// No valid credential exists; at least one is expired.
+    Expired,
+    /// No valid credential exists; at least one is revoked.
+    Revoked,
+    /// No valid credential exists; at least one proof/credential is invalid.
+    Invalid,
+    /// No valid credential exists and the host status could not be determined.
+    Unknown,
+}
+
+impl EmailBindingVcState {
+    /// Whether a stored EmailBindingVC authorizes mail signing.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        matches!(self, Self::Valid)
+    }
+}
+
+/// Run a did-sdk future that may use Tokio's blocking pool (did-sdk's
+/// FileCredentialStore calls `spawn_blocking`). AIMail's calling APIs are
+/// synchronous, so provide a current-thread runtime when the caller has none.
+fn run_did_future<F: std::future::Future>(future: F) -> Result<F::Output, HostError> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(_) => Ok(futures_executor::block_on(future)),
+        Err(_) => {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| HostError::failed(format!("did-sdk runtime: {error}")))?;
+            Ok(runtime.block_on(future))
+        }
+    }
+}
+
 /// Address-scoped did-sdk handle for AIMail mail signing.
 pub struct AimailDid {
     sdk: std::sync::Arc<did_sdk::DidSdk>,
     did: String,
+    vc_root: PathBuf,
+    sign_lock: std::sync::Mutex<()>,
 }
 
 impl AimailDid {
@@ -410,20 +570,23 @@ impl AimailDid {
     ) -> Result<Self, HostError> {
         let keystore = FileKeystore::new(root);
         let vault = AimailKeyVault::new(keystore.clone());
+        let vc_root = root.join("did").join("vc");
         let config = did_sdk::DidSdkConfig {
-            vc_storage_path: root.join("did").join("vc"),
+            vc_storage_path: vc_root.clone(),
             ..Default::default()
         };
         let sdk = did_sdk::build_did_sdk_with_vault(&config, std::sync::Arc::new(vault))
             .map_err(|error| HostError::failed(format!("did-sdk: {error}")))?;
         let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
-        sdk.attach_did_key(did, key_id, label)
+        futures_executor::block_on(sdk.attach_did_key(did, key_id, label))
             .map_err(|error| HostError::failed(format!("attach mail key: {error}")))?;
         sdk.set_active_did(did)
             .map_err(|error| HostError::failed(format!("activate mail did: {error}")))?;
         Ok(Self {
             sdk,
             did: did.to_string(),
+            vc_root,
+            sign_lock: std::sync::Mutex::new(()),
         })
     }
 
@@ -431,6 +594,138 @@ impl AimailDid {
     #[must_use]
     pub fn did(&self) -> &str {
         &self.did
+    }
+
+    /// Install the host credential-status resolver used for R2. The did-sdk base
+    /// never queries a chain itself; the host supplies the status decision.
+    pub fn set_credential_status_resolver(
+        &self,
+        resolver: std::sync::Arc<dyn CredentialStatusResolver>,
+    ) {
+        self.sdk.set_credential_status_resolver(resolver);
+    }
+
+    /// Store an EmailBindingVC in this address's did-sdk credential store.
+    ///
+    /// Only structural checks run here; proof, expiry and credentialStatus are
+    /// checked by [`Self::email_binding_vc_state`] (and therefore by `sign` when
+    /// a matching credential exists). The returned key is did-sdk's content hash.
+    pub fn store_email_binding_vc(&self, vc: VerifiableCredential) -> Result<String, HostError> {
+        if !Self::is_email_binding_vc(&vc) {
+            return Err(HostError::refused(
+                "credential is not an EmailBindingVC for this address DID",
+            ));
+        }
+        let has_anchor_status = vc
+            .credential_status
+            .as_ref()
+            .and_then(|status| status.get("anchorId"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|anchor| !anchor.trim().is_empty());
+        if !has_anchor_status {
+            return Err(HostError::refused(
+                "EmailBindingVC must carry credentialStatus.anchorId",
+            ));
+        }
+        run_did_future(self.sdk.store_vc(vc))?
+            .map_err(|error| HostError::failed(format!("store EmailBindingVC: {error}")))
+    }
+
+    /// List EmailBindingVCs for this address DID from the local credential store.
+    pub fn list_email_binding_vcs(&self) -> Result<Vec<VerifiableCredential>, HostError> {
+        let vcs = run_did_future(self.sdk.list_vcs())?
+            .map_err(|error| HostError::failed(format!("list VCs: {error}")))?;
+        Ok(vcs
+            .into_iter()
+            .filter(|vc| Self::is_email_binding_vc_for(vc, &self.did))
+            .collect())
+    }
+
+    /// R2 read/verify path for the address's EmailBindingVC(s).
+    ///
+    /// This is local verification plus the installed host status resolver. A
+    /// host that has not installed a resolver cannot produce `Valid`.
+    pub fn email_binding_vc_state(&self) -> Result<EmailBindingVcState, HostError> {
+        if !self.has_credential_files()? {
+            return Ok(EmailBindingVcState::Missing);
+        }
+        let vcs = self.list_email_binding_vcs()?;
+        if vcs.is_empty() {
+            return Ok(EmailBindingVcState::Missing);
+        }
+        let mut states = Vec::with_capacity(vcs.len());
+        for vc in vcs {
+            let verification: VcVerificationResult = run_did_future(self.sdk.verify_vc(&vc))?
+                .map_err(|error| HostError::failed(format!("verify EmailBindingVC: {error}")))?;
+            if !verification.verified {
+                states.push(
+                    if matches!(verification.reason, Some(VerificationReason::Expired)) {
+                        EmailBindingVcState::Expired
+                    } else {
+                        EmailBindingVcState::Invalid
+                    },
+                );
+                continue;
+            }
+            let status =
+                run_did_future(self.sdk.check_credential_status(&vc))?.map_err(|error| {
+                    HostError::failed(format!("resolve credential status: {error}"))
+                })?;
+            states.push(match status {
+                Some(CredentialStatus::Valid) => EmailBindingVcState::Valid,
+                Some(CredentialStatus::Revoked) => EmailBindingVcState::Revoked,
+                Some(CredentialStatus::Unknown) | None => EmailBindingVcState::Unknown,
+            });
+        }
+        // A renewed, valid credential may coexist with an old revoked/expired one.
+        if states.contains(&EmailBindingVcState::Valid) {
+            return Ok(EmailBindingVcState::Valid);
+        }
+        Ok(if states.contains(&EmailBindingVcState::Revoked) {
+            EmailBindingVcState::Revoked
+        } else if states.contains(&EmailBindingVcState::Expired) {
+            EmailBindingVcState::Expired
+        } else if states.contains(&EmailBindingVcState::Invalid) {
+            EmailBindingVcState::Invalid
+        } else {
+            EmailBindingVcState::Unknown
+        })
+    }
+
+    fn has_credential_files(&self) -> Result<bool, HostError> {
+        let entries = match fs::read_dir(&self.vc_root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => {
+                return Err(HostError::failed(format!(
+                    "read EmailBindingVC store: {error}"
+                )))
+            }
+        };
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                HostError::failed(format!("read EmailBindingVC store entry: {error}"))
+            })?;
+            if entry.path().extension().and_then(|ext| ext.to_str()) == Some("json") {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn subject_did(vc: &VerifiableCredential) -> Option<&str> {
+        vc.credential_subject
+            .get("id")
+            .or_else(|| vc.credential_subject.get("did"))
+            .and_then(serde_json::Value::as_str)
+    }
+
+    fn is_email_binding_vc(vc: &VerifiableCredential) -> bool {
+        vc.types.iter().any(|kind| kind == "EmailBindingVC")
+    }
+
+    fn is_email_binding_vc_for(vc: &VerifiableCredential, did: &str) -> bool {
+        Self::is_email_binding_vc(vc) && Self::subject_did(vc) == Some(did)
     }
 
     /// Sign mail bytes through did-sdk's `sign_with_did`.
@@ -441,15 +736,40 @@ impl AimailDid {
         payload_summary: &str,
         requestor: Option<String>,
     ) -> Result<Vec<u8>, HostError> {
+        let _guard = self
+            .sign_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let credential_state = self.email_binding_vc_state()?;
+        if !matches!(
+            credential_state,
+            EmailBindingVcState::Missing | EmailBindingVcState::Valid
+        ) {
+            return Err(HostError::refused(format!(
+                "email binding credential is {credential_state:?}"
+            )));
+        }
+        let digest = did_sdk::crypto::blake2b256(message);
+        let policy = ExpectedMailSignaturePolicy {
+            signer_did: self.did.clone(),
+            purpose: purpose.to_string(),
+            message_digest: hex::encode(digest),
+            message_len: message.len(),
+            requestor: requestor.clone(),
+        };
+        self.sdk.set_request_handler(std::sync::Arc::new(policy));
         let context = did_sdk::SigningContext {
             purpose: purpose.to_string(),
             payload_summary: payload_summary.to_string(),
             requestor,
         };
         let signature =
-            futures_executor::block_on(self.sdk.sign_with_did(&self.did, message, context))
-                .map_err(|error| HostError::failed(format!("did-sdk sign: {error}")))?;
-        Ok(signature.0)
+            futures_executor::block_on(self.sdk.sign_with_did(&self.did, message, context));
+        self.sdk
+            .set_request_handler(std::sync::Arc::new(DenyAllRequestPolicy));
+        signature
+            .map_err(|error| HostError::failed(format!("did-sdk sign: {error}")))
+            .map(|signature| signature.0)
     }
 }
 
@@ -471,6 +791,81 @@ mod tests {
     }
 
     #[test]
+    fn scoped_mail_confirmation_checks_did_purpose_digest_and_length() {
+        let message = b"mail bytes";
+        let digest = hex::encode(did_sdk::crypto::blake2b256(message));
+        let policy = ExpectedMailSignaturePolicy {
+            signer_did: "did:key:test-signer".into(),
+            purpose: "mail".into(),
+            message_digest: digest.clone(),
+            message_len: message.len(),
+            requestor: None,
+        };
+        let matching = SignatureRequest {
+            signer_did: "did:key:test-signer",
+            purpose: "mail",
+            payload_summary: "outbound mail",
+            message_digest: &digest,
+            message_len: message.len(),
+            requestor: None,
+        };
+        let approved = futures_executor::block_on(policy.on_challenge(&matching)).unwrap();
+        assert!(
+            approved.approved,
+            "matching mail signature must be confirmed"
+        );
+
+        let wrong_digest = SignatureRequest {
+            message_digest: "00",
+            ..matching.clone()
+        };
+        let rejected = futures_executor::block_on(policy.on_challenge(&wrong_digest)).unwrap();
+        assert!(!rejected.approved, "a different digest must be rejected");
+
+        let wrong_did = SignatureRequest {
+            signer_did: "did:key:another",
+            ..matching
+        };
+        let rejected = futures_executor::block_on(policy.on_challenge(&wrong_did)).unwrap();
+        assert!(
+            !rejected.approved,
+            "a different signer DID must be rejected"
+        );
+    }
+
+    #[test]
+    fn raw_did_sdk_does_not_sign_when_no_handler_is_installed() {
+        let root = temp_root("no-handler");
+        let keystore = FileKeystore::new(&root);
+        let vault = AimailKeyVault::new(keystore.clone());
+        let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let config = DidSdkConfig {
+            vc_storage_path: root.join("vc"),
+            ..Default::default()
+        };
+        let sdk = build_did_sdk_with_vault(&config, std::sync::Arc::new(vault)).unwrap();
+        let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
+        futures_executor::block_on(sdk.attach_did_key(&did, key_id, Some("mail-signing".into())))
+            .unwrap();
+        let error = futures_executor::block_on(sdk.sign_with_did(
+            &did,
+            b"mail",
+            did_sdk::SigningContext {
+                purpose: "mail".into(),
+                payload_summary: "test".into(),
+                requestor: None,
+            },
+        ))
+        .expect_err("did-sdk 0.5 must fail closed without a handler");
+        assert!(matches!(
+            error,
+            did_sdk::DidSdkError::ConfirmationUnavailable
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn injection_attaches_rotates_and_signs_through_did_sdk() {
         let root = temp_root("did-sdk");
         let keystore = FileKeystore::new(&root);
@@ -482,10 +877,14 @@ mod tests {
             ..Default::default()
         };
         let sdk = build_did_sdk_with_vault(&config, std::sync::Arc::new(vault.clone())).unwrap();
+        sdk.set_request_handler(std::sync::Arc::new(did_sdk::AutoConfirmHandler));
         let first_key_id = KeyId::new(KeyNamespace::ClientDid, &first.0);
-        let local = sdk
-            .attach_did_key(&first_did, first_key_id, Some("mail-signing".into()))
-            .unwrap();
+        let local = futures_executor::block_on(sdk.attach_did_key(
+            &first_did,
+            first_key_id,
+            Some("mail-signing".into()),
+        ))
+        .unwrap();
         assert_eq!(local.did, first_did);
 
         let rotated = keystore.generate(KeyPurpose::MailSigning).unwrap();
@@ -493,8 +892,7 @@ mod tests {
         let keys = futures_executor::block_on(vault.list_keys(None)).unwrap();
         assert_eq!(keys.len(), 2);
         let rotated_key_id = KeyId::new(KeyNamespace::ClientDid, &rotated.0);
-        sdk.attach_did_key(&rotated_did, rotated_key_id, None)
-            .unwrap();
+        futures_executor::block_on(sdk.attach_did_key(&rotated_did, rotated_key_id, None)).unwrap();
         sdk.set_active_did(&rotated_did).unwrap();
         let signature = futures_executor::block_on(sdk.sign_with_did(
             &rotated_did,
@@ -512,6 +910,216 @@ mod tests {
             &signature.0
         ))
         .unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod email_binding_vc_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+    use super::*;
+    use did_sdk::{
+        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, ServiceCredentialRequest,
+        Signature as DidSignature,
+    };
+
+    fn temp_root(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "aimail-ebvc-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    struct TestIssuer {
+        vault: AimailKeyVault,
+        key: KeyId,
+        did: String,
+    }
+
+    #[async_trait::async_trait]
+    impl CredentialIssuer for TestIssuer {
+        fn issuer_did(&self) -> &str {
+            &self.did
+        }
+
+        async fn sign_credential(&self, signing_input: &[u8]) -> Result<DidSignature, DidSdkError> {
+            let signature = self
+                .vault
+                .sign_checked(
+                    &self.key,
+                    signing_input,
+                    KeyNamespace::ClientDid,
+                    KeyAlgorithm::Ed25519,
+                )
+                .await
+                .map_err(|error| DidSdkError::SigningFailed(error.to_string()))?;
+            Ok(DidSignature(signature.0))
+        }
+    }
+
+    struct StaticStatusResolver(CredentialStatus);
+
+    #[async_trait::async_trait]
+    impl CredentialStatusResolver for StaticStatusResolver {
+        async fn resolve(
+            &self,
+            _vc: &VerifiableCredential,
+        ) -> Result<CredentialStatus, DidSdkError> {
+            Ok(self.0)
+        }
+    }
+
+    fn address_signer(root: &std::path::Path) -> (AimailDid, FileKeystore) {
+        let keystore = FileKeystore::new(root);
+        let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let signer = AimailDid::for_address(root, &did, &key, Some("mail-signing".into())).unwrap();
+        (signer, keystore)
+    }
+
+    async fn email_binding_vc(
+        client_did: &str,
+        expiration_date: Option<&str>,
+    ) -> VerifiableCredential {
+        let issuer_root = temp_root("issuer");
+        let keystore = FileKeystore::new(&issuer_root);
+        let vault = AimailKeyVault::new(keystore.clone());
+        let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let did = keystore.key_did(&key).unwrap();
+        let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
+        let config = did_sdk::DidSdkConfig {
+            vc_storage_path: issuer_root.join("did").join("vc"),
+            ..Default::default()
+        };
+        let sdk = build_did_sdk_with_vault(
+            &config,
+            std::sync::Arc::new(AimailKeyVault::new(keystore.clone())),
+        )
+        .unwrap();
+        sdk.set_request_handler(std::sync::Arc::new(AutoConfirmHandler));
+        let issuer = TestIssuer {
+            vault,
+            key: key_id,
+            did,
+        };
+        let issued = sdk
+            .issue_service_vc(
+                std::sync::Arc::new(issuer),
+                ServiceCredentialRequest {
+                    credential_type: "EmailBindingVC".into(),
+                    credential_subject: serde_json::json!({
+                        "id": client_did,
+                        "did": client_did,
+                        "email": "alice@example.com",
+                    }),
+                    disclosable: vec![],
+                    expiration_date: expiration_date.map(str::to_string),
+                    credential_status: Some(serde_json::json!({
+                        "id": "chain:test",
+                        "type": "AnchorStatus",
+                        "anchorId": "test-anchor",
+                    })),
+                },
+                None,
+            )
+            .await
+            .expect("issue EmailBindingVC");
+        let _ = std::fs::remove_dir_all(&issuer_root);
+        issued.credential
+    }
+
+    #[test]
+    fn stored_email_binding_vc_is_verified_and_revocation_blocks_signing() {
+        let root = temp_root("valid");
+        let (signer, _keystore) = address_signer(&root);
+        let vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        let hash = signer.store_email_binding_vc(vc).expect("store VC");
+        assert!(
+            root.join("did")
+                .join("vc")
+                .join(format!("{hash}.json"))
+                .is_file(),
+            "VC must use did-sdk's did/vc/<vc_hash>.json layout"
+        );
+        assert_eq!(
+            signer.email_binding_vc_state().expect("state"),
+            EmailBindingVcState::Unknown,
+            "without a host resolver the local VC cannot be called Valid"
+        );
+        let refused_without_resolver = signer
+            .sign(b"mail", "mail", "test", None)
+            .expect_err("a VC without a host status resolver must not be trusted");
+        assert_eq!(refused_without_resolver.code, "refused");
+        assert!(refused_without_resolver.detail.contains("Unknown"));
+        signer.set_credential_status_resolver(std::sync::Arc::new(StaticStatusResolver(
+            CredentialStatus::Valid,
+        )));
+        assert_eq!(
+            signer.email_binding_vc_state().expect("state"),
+            EmailBindingVcState::Valid
+        );
+        assert!(!signer
+            .sign(b"mail", "mail", "test", None)
+            .unwrap()
+            .is_empty());
+        signer.set_credential_status_resolver(std::sync::Arc::new(StaticStatusResolver(
+            CredentialStatus::Revoked,
+        )));
+        let refused = signer
+            .sign(b"mail", "mail", "test", None)
+            .expect_err("revoked VC must block signing");
+        assert_eq!(refused.code, "refused");
+        assert!(refused.detail.contains("Revoked"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tampered_email_binding_vc_blocks_signing() {
+        let root = temp_root("tampered");
+        let (signer, _keystore) = address_signer(&root);
+        let mut vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        vc.credential_subject["email"] = serde_json::json!("mallory@example.com");
+        signer.store_email_binding_vc(vc).expect("store VC");
+        assert_eq!(
+            signer.email_binding_vc_state().expect("state"),
+            EmailBindingVcState::Invalid
+        );
+        signer.set_credential_status_resolver(std::sync::Arc::new(StaticStatusResolver(
+            CredentialStatus::Valid,
+        )));
+        let refused = signer
+            .sign(b"mail", "mail", "test", None)
+            .expect_err("tampered VC must block signing");
+        assert_eq!(refused.code, "refused");
+        assert!(refused.detail.contains("Invalid"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn expired_email_binding_vc_blocks_signing() {
+        let root = temp_root("expired");
+        let (signer, _keystore) = address_signer(&root);
+        let vc = futures_executor::block_on(email_binding_vc(
+            signer.did(),
+            Some("2001-01-01T00:00:00Z"),
+        ));
+        signer.store_email_binding_vc(vc).expect("store VC");
+        assert_eq!(
+            signer.email_binding_vc_state().expect("state"),
+            EmailBindingVcState::Expired
+        );
+        signer.set_credential_status_resolver(std::sync::Arc::new(StaticStatusResolver(
+            CredentialStatus::Valid,
+        )));
+        let refused = signer
+            .sign(b"mail", "mail", "test", None)
+            .expect_err("expired VC must block signing");
+        assert_eq!(refused.code, "refused");
+        assert!(refused.detail.contains("Expired"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

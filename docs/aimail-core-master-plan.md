@@ -57,7 +57,7 @@
 邮件 DID-Signature.vc ──► chain:<EmailBinding anchor_id>（事实锚引用）
 ```
 
-**当前实现状态**：代码只完成了事实锚定一侧，尚无真实的 EmailBindingVC 签发、交付、保存与 R2 校验；`vc` 字段当前是事实锚引用。**本轮升级必须把 EmailBindingVC 做实**，以真实验证 did-sdk 的 VC/钱包基础框架；不得继续把 anchor 引用当作最终凭证形态。
+**当前实现状态（2026-12-20）**：AIMail 已具备 EmailBindingVC 的本地 did/vc 存储、proof/有效期校验和 R2 拒绝路径（见 `aimail-did-sdk-0.5-migration.md`）；gateway 签发与绑定响应交付仍属阶段 5，`vc` 字段仍只作为事实锚引用。本轮升级继续把 EmailBindingVC 做实，不得把 anchor 引用当作最终凭证形态。
 
 #### 1.1.1.1 与 did-sdk / chain-sdk / chain-owner 的职责边界
 

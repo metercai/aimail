@@ -21,11 +21,13 @@ sha2 = "0.10"
 aimail-host.workspace = true
 aimail-protocol.workspace = true
 did-sdk.workspace = true
+hex = "0.4"
 getrandom = "0.4"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 async-trait = "0.1"
 futures-executor = "0.3"
+tokio.workspace = true
 # FTS: the same engine the shipped Python uses (sqlite3), bundled so the kernel does not
 # depend on whatever sqlite a host happens to ship.
 rusqlite = { version = "0.31", features = ["bundled"] }

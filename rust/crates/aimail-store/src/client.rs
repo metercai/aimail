@@ -11,7 +11,7 @@ use std::sync::Arc;
 use aimail_host::HostError;
 use aimail_types::{KeyPurpose, KeyRef};
 use did_sdk::keyvault_core::{KeyAlgorithm, KeyId, KeyNamespace, KeyVault as _};
-use did_sdk::SelfIdentityManager;
+use did_sdk::{FileSelfIdentityStateStore, SelfIdentityManager};
 use sha2::{Digest, Sha256};
 
 use crate::{create_private_dirs, write_private, AimailClientKeyVault, FileKeystore};
@@ -101,17 +101,30 @@ fn write_current(home: &Path, client_id: &str) -> Result<(), HostError> {
         .map_err(|error| HostError::failed(format!("client pointer: {error}")))
 }
 
-fn client_manager(ks: FileKeystore) -> SelfIdentityManager {
+fn client_identity_state_path(root: &Path) -> PathBuf {
+    root.join("did").join("self-identity.json")
+}
+
+fn client_manager(ks: FileKeystore, root: &Path) -> Option<SelfIdentityManager> {
     let vault = Arc::new(AimailClientKeyVault::new(ks));
-    SelfIdentityManager::new(vault, KeyNamespace::ClientDid, None)
+    let state = Arc::new(FileSelfIdentityStateStore::new(client_identity_state_path(
+        root,
+    )));
+    futures_executor::block_on(SelfIdentityManager::open(
+        vault,
+        KeyNamespace::ClientDid,
+        None,
+        state,
+    ))
+    .ok()
 }
 
 fn load_client_at(root: &Path, client_id: &str) -> Option<(String, KeyRef)> {
     let client_id = normalize_client_id(client_id)?;
     let ks = FileKeystore::new(root);
-    let manager = client_manager(ks.clone());
+    let manager = client_manager(ks.clone(), root)?;
     let did = format!("did:key:{client_id}");
-    let identity = manager.load(&did).ok()??;
+    let identity = futures_executor::block_on(manager.load(&did)).ok()??;
     let key = KeyRef::new(identity.key_id.local_id()?);
     ks.store().read_seed(&key).ok()?.as_ref()?;
     Some((client_id, key))
@@ -160,8 +173,16 @@ fn generate_client(
     let temp = root.join(format!(".pending-client-{}-{stamp}", std::process::id()));
     create_private_dirs(&temp)
         .map_err(|error| HostError::failed(format!("client temp: {error}")))?;
+    create_private_dirs(&temp.join("did"))
+        .map_err(|error| HostError::failed(format!("client did dir: {error}")))?;
     let ks = FileKeystore::new(&temp);
-    let manager = client_manager(ks.clone());
+    let manager = match client_manager(ks.clone(), &temp) {
+        Some(manager) => manager,
+        None => {
+            let _ = fs::remove_dir_all(&temp);
+            return Err(HostError::failed("open client did-sdk lifecycle"));
+        }
+    };
     let identity = match futures_executor::block_on(manager.generate(None)) {
         Ok(identity) => identity,
         Err(error) => {
@@ -511,6 +532,25 @@ mod tests {
         let (again, again_key) = ensure_client_identity(&home).expect("again");
         assert_eq!(again, id);
         assert_eq!(again_key, key);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn client_identity_state_is_persisted_and_legacy_keys_are_not_adopted() {
+        let home = temp_home("legacy");
+        let (id, key) = ensure_client_identity(&home).expect("client");
+        let state = client_identity_state_path(&client_dir(&home, &id));
+        assert!(state.is_file(), "client state must be persisted");
+        assert!(client_key_dir(&home, &id)
+            .join(&key.0)
+            .join("seed")
+            .is_file());
+        std::fs::remove_file(current_client_path(&home)).expect("remove pointer");
+        std::fs::remove_file(&state).expect("remove state");
+        assert!(
+            current_client_identity(&home).is_none(),
+            "pre-v0.5 client keys without self-identity state must not be adopted"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 
