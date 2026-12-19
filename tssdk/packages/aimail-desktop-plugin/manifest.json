@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "aimail.pi-desktop",
   "name": "AIMail",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "AIMail PI-Desktop plugin. Receiving runs through the kernel pull service over the host net.fetch broker (H-07 scheme A).",
   "author": "AIMail",
   "homepage": "https://github.com/metercai/aimail",
