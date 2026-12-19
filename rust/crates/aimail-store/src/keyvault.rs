@@ -611,7 +611,7 @@ impl AimailDid {
     /// checked by [`Self::email_binding_vc_state`] (and therefore by `sign` when
     /// a matching credential exists). The returned key is did-sdk's content hash.
     pub fn store_email_binding_vc(&self, vc: VerifiableCredential) -> Result<String, HostError> {
-        if !Self::is_email_binding_vc(&vc) {
+        if !Self::is_email_binding_vc_for(&vc, &self.did) {
             return Err(HostError::refused(
                 "credential is not an EmailBindingVC for this address DID",
             ));
@@ -629,6 +629,81 @@ impl AimailDid {
         }
         run_did_future(self.sdk.store_vc(vc))?
             .map_err(|error| HostError::failed(format!("store EmailBindingVC: {error}")))
+    }
+
+    /// Parse, bind-check, and store an EmailBindingVC delivered inline by activation.
+    ///
+    /// The checks bind the credential to the local address DID, email, gateway
+    /// issuer (when known), and the fact anchor in the response. If any check
+    /// fails the credential is not stored; the caller may surface the warning
+    /// without losing the activation result.
+    pub fn store_email_binding_vc_json(
+        &self,
+        value: &serde_json::Value,
+        expected_email: &str,
+        expected_issuer: Option<&str>,
+        expected_anchor_id: &str,
+    ) -> Result<String, HostError> {
+        let vc: VerifiableCredential = serde_json::from_value(value.clone())
+            .map_err(|error| HostError::refused(format!("invalid EmailBindingVC JSON: {error}")))?;
+        if !Self::is_email_binding_vc_for(&vc, &self.did) {
+            return Err(HostError::refused(
+                "credential is not an EmailBindingVC for this address DID",
+            ));
+        }
+        if !vc.issuer.starts_with("did:key:") {
+            return Err(HostError::refused(
+                "EmailBindingVC issuer must be a did:key; AIMail has no host did:web resolver",
+            ));
+        }
+        let expected_email = expected_email.trim();
+        if expected_email.is_empty()
+            || vc
+                .credential_subject
+                .get("email")
+                .and_then(serde_json::Value::as_str)
+                .is_none_or(|email| !email.eq_ignore_ascii_case(expected_email))
+        {
+            return Err(HostError::refused(
+                "EmailBindingVC email does not match the activated address",
+            ));
+        }
+        if expected_anchor_id.trim().is_empty()
+            || vc
+                .credential_status
+                .as_ref()
+                .and_then(|status| status.get("anchorId"))
+                .and_then(serde_json::Value::as_str)
+                != Some(expected_anchor_id)
+        {
+            return Err(HostError::refused(
+                "EmailBindingVC anchor does not match the binding response",
+            ));
+        }
+        if let Some(issuer) = expected_issuer.filter(|issuer| !issuer.trim().is_empty()) {
+            if vc.issuer != issuer {
+                return Err(HostError::refused(
+                    "EmailBindingVC issuer does not match the binding response",
+                ));
+            }
+        }
+        if let Some(issuer_did) = vc
+            .credential_subject
+            .get("issuer_did")
+            .and_then(serde_json::Value::as_str)
+        {
+            if issuer_did != vc.issuer {
+                return Err(HostError::refused(
+                    "EmailBindingVC subject issuer does not match the credential issuer",
+                ));
+            }
+        }
+        if vc.anchor_id.is_some() {
+            return Err(HostError::refused(
+                "EmailBindingVC must not carry a top-level anchor_id",
+            ));
+        }
+        self.store_email_binding_vc(vc)
     }
 
     /// List EmailBindingVCs for this address DID from the local credential store.
@@ -1030,6 +1105,58 @@ mod email_binding_vc_tests {
             .expect("issue EmailBindingVC");
         let _ = std::fs::remove_dir_all(&issuer_root);
         issued.credential
+    }
+
+    #[test]
+    fn checked_store_rejects_mismatched_delivery_bindings() {
+        let root = temp_root("checked");
+        let (signer, _keystore) = address_signer(&root);
+        let vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        let value = serde_json::to_value(&vc).unwrap();
+        assert!(signer
+            .store_email_binding_vc_json(
+                &value,
+                "other@example.com",
+                Some(&vc.issuer),
+                "test-anchor"
+            )
+            .is_err());
+        assert!(signer
+            .store_email_binding_vc_json(
+                &value,
+                "alice@example.com",
+                Some(&vc.issuer),
+                "other-anchor"
+            )
+            .is_err());
+        assert!(signer
+            .store_email_binding_vc_json(
+                &value,
+                "alice@example.com",
+                Some("did:key:zOtherIssuer"),
+                "test-anchor",
+            )
+            .is_err());
+        let mut wrong_subject = vc.clone();
+        wrong_subject.credential_subject["id"] = serde_json::json!("did:key:zOtherSubject");
+        assert!(signer
+            .store_email_binding_vc_json(
+                &serde_json::to_value(&wrong_subject).unwrap(),
+                "alice@example.com",
+                Some(&vc.issuer),
+                "test-anchor",
+            )
+            .is_err());
+        let hash = signer
+            .store_email_binding_vc_json(
+                &value,
+                "alice@example.com",
+                Some(&vc.issuer),
+                "test-anchor",
+            )
+            .expect("matching delivery stores");
+        assert!(!hash.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

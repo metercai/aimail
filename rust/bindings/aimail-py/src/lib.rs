@@ -1000,6 +1000,11 @@ fn tool_send_mail(
     };
     let attestation_trust_root =
         aimail_transport::attestation::effective_attestation_trust_root(None);
+    aimail_transport::credential_status::install_gateway_status_resolver(
+        &signing.signer,
+        base_url,
+        Some(&attestation_trust_root),
+    );
     let result = py.allow_threads(|| {
         aimail_tools::send::send(
             &sender,

@@ -386,6 +386,11 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
     let did_api_anchor_id = text(&reply.fields, "did_api_anchor_id");
     let key_encryption_anchor_id = text(&reply.fields, "key_encryption_anchor_id");
     let issuer_did = text(&reply.fields, "issuer_did");
+    let email_binding_vc = reply
+        .fields
+        .get("email_binding_vc")
+        .cloned()
+        .filter(|value| !value.is_null());
     let domain_control_anchor_id = text(&reply.fields, "domain_control_anchor_id");
     let domain_control_txt_value = text(&reply.fields, "domain_control_txt_value");
 
@@ -471,7 +476,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         binding_source: Some("activate-address-code".to_string()),
         activated_at: Some(request.now.to_string()),
         system_name: None,
-        did_mail: Some(adopted),
+        did_mail: Some(adopted.clone()),
         did_api: api_did,
         did_mail_primary: Some(true),
         key_encryption_ref,
@@ -484,6 +489,29 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "error": "the binding could not be written after activation",
             "detail": error.to_string(),
         });
+    }
+    let mut email_binding_vc_hash = None;
+    let mut email_binding_vc_error = None;
+    if let Some(value) = email_binding_vc {
+        match AimailDid::for_address(
+            &leaf,
+            &adopted,
+            &KeyRef::new(mail_key.clone()),
+            Some("mail-signing".to_string()),
+        ) {
+            Ok(signer) => {
+                match signer.store_email_binding_vc_json(
+                    &value,
+                    &email_address,
+                    (!issuer_did.is_empty()).then_some(issuer_did.as_str()),
+                    &did_anchor_id,
+                ) {
+                    Ok(hash) => email_binding_vc_hash = Some(hash),
+                    Err(error) => email_binding_vc_error = Some(error.detail),
+                }
+            }
+            Err(error) => email_binding_vc_error = Some(error.detail),
+        }
     }
 
     json!({
@@ -499,6 +527,8 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "did_api_anchor_id": did_api_anchor_id,
         "did_state": if did_anchor_id.is_empty() { "absent" } else { "bound" },
         "issuer_did": issuer_did,
+        "email_binding_vc_hash": email_binding_vc_hash,
+        "email_binding_vc_error": email_binding_vc_error,
         "domain_control_anchor_id": domain_control_anchor_id,
         "domain_control_txt_value": domain_control_txt_value,
         "binding_path": leaf.join(aimail_contract::naming::BINDING_FILE).to_string_lossy(),
@@ -542,6 +572,98 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn activation_stores_the_inline_email_binding_vc() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let root = std::env::temp_dir().join(format!(
+            "aimail-client-bind-vc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("aimail");
+        std::fs::create_dir_all(&home).expect("home");
+        let email = "alice@test.local";
+        let (pending_did, _) = pending_identity(&home, email, unix_now()).expect("pending DID");
+        let anchor = "anchor-mail";
+        let vc = json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "id": "urn:uuid:email-binding-test",
+            "type": ["VerifiableCredential", "EmailBindingVC"],
+            "issuer": "did:key:z6MkTestIssuer",
+            "issuanceDate": "2026-12-20T00:00:00Z",
+            "credentialSubject": {
+                "id": pending_did,
+                "did": pending_did,
+                "email": email,
+                "issuer_did": "did:key:z6MkTestIssuer",
+            },
+            "credentialStatus": {
+                "id": format!("chain:{anchor}"),
+                "type": "AnchorStatus",
+                "anchorId": anchor,
+            },
+        });
+        let response = json!({
+            "success": true,
+            "system_id": "sys1",
+            "email_address": email,
+            "did_anchor_id": anchor,
+            "did_api_anchor_id": "anchor-api",
+            "issuer_did": "did:key:z6MkTestIssuer",
+            "email_binding_vc": vc,
+        })
+        .to_string();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response.len(),
+                response
+            );
+            stream.write_all(reply.as_bytes()).expect("reply");
+        });
+        let gateway_url = format!("http://{address}");
+        let request = BindRequest {
+            gateway_url: &gateway_url,
+            code: "code-vc",
+            email,
+            home: &home,
+            agent_id: "",
+            agent_system_id: "",
+            workspace_path: "",
+            now: "2026-12-20T00:00:00Z",
+            timeout_ms: 2_000,
+        };
+        let out = bind_address(&request);
+        server.join().expect("server");
+        assert_eq!(out["success"], json!(true), "{out}");
+        let hash = out["email_binding_vc_hash"].as_str().expect("VC hash");
+        let binding_path = std::path::PathBuf::from(out["binding_path"].as_str().expect("binding"));
+        let vc_file = binding_path
+            .parent()
+            .expect("address leaf")
+            .join("did")
+            .join("vc")
+            .join(format!("{hash}.json"));
+        assert!(
+            vc_file.is_file(),
+            "stored VC missing at {}",
+            vc_file.display()
+        );
+        assert!(out["email_binding_vc_error"].is_null(), "{out}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_second_address_in_one_workspace_is_refused_before_the_gateway() {

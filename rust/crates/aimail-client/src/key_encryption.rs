@@ -62,6 +62,11 @@ pub fn rotate_key_encryption(home: &std::path::Path, email: &str) -> Value {
                 return json!({"success": false, "error": error.detail, "code": "did_unavailable"});
             }
         };
+    aimail_transport::credential_status::install_gateway_status_resolver(
+        &mail_signer,
+        &binding.gateway_url,
+        None,
+    );
     let new_key = match keystore.generate(KeyPurpose::KeyEncryption) {
         Ok(key) => key,
         Err(error) => {

@@ -1040,6 +1040,11 @@ impl Task for SendMail {
             };
         let attestation_trust_root =
             aimail_transport::attestation::effective_attestation_trust_root(None);
+        aimail_transport::credential_status::install_gateway_status_resolver(
+            &signing.signer,
+            &self.base_url,
+            Some(&attestation_trust_root),
+        );
         let result = aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {

@@ -67,6 +67,11 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let expected_issuer = binding
+        .extra
+        .get("did_issuer")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
     let new_key = match keystore.generate_additional(KeyPurpose::MailSigning) {
         Ok(key) => key,
@@ -129,6 +134,11 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
     let Some(anchor_id) = reply.fields.get("anchor_id").and_then(Value::as_str) else {
         return json!({"success": false, "error": "enrollment response carried no anchor_id", "code": "did_binding_failed"});
     };
+    let email_binding_vc = reply
+        .fields
+        .get("email_binding_vc")
+        .cloned()
+        .filter(|value| !value.is_null());
     let primary = json!({
         "did": new_did,
         "address": email,
@@ -168,11 +178,26 @@ pub fn rotate_mail_signing(home: &std::path::Path, email: &str) -> Value {
     if let Err(error) = store.write_binding(&binding) {
         return json!({"success": false, "error": error.to_string(), "code": "binding_write_failed", "anchor_id": anchor_id});
     }
+    let mut email_binding_vc_hash = None;
+    let mut email_binding_vc_error = None;
+    if let Some(value) = email_binding_vc {
+        match signer.store_email_binding_vc_json(
+            &value,
+            &email,
+            expected_issuer.as_deref(),
+            anchor_id,
+        ) {
+            Ok(hash) => email_binding_vc_hash = Some(hash),
+            Err(error) => email_binding_vc_error = Some(error.detail),
+        }
+    }
     json!({
         "success": true,
         "did": new_did,
         "anchor_id": anchor_id,
         "previous_did": old_did,
+        "email_binding_vc_hash": email_binding_vc_hash,
+        "email_binding_vc_error": email_binding_vc_error,
     })
 }
 
@@ -265,10 +290,41 @@ mod tests {
                         break;
                     }
                 }
-                let response = if String::from_utf8_lossy(&request).contains("/bindings/primary") {
-                    r#"{"success":true}"#
+                let request_text = String::from_utf8_lossy(&request).to_string();
+                let response = if request_text.contains("/bindings/primary") {
+                    r#"{"success":true}"#.to_string()
                 } else {
-                    r#"{"success":true,"anchor_id":"anchor-new"}"#
+                    let body = request_text
+                        .split_once("\r\n\r\n")
+                        .map(|(_, body)| body)
+                        .unwrap_or("");
+                    let enroll: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                    let did = enroll["did"].as_str().unwrap_or("");
+                    let address = enroll["address"].as_str().unwrap_or(email);
+                    let vc = serde_json::json!({
+                        "@context": ["https://www.w3.org/ns/credentials/v2"],
+                        "id": "urn:uuid:mail-rotation-vc",
+                        "type": ["VerifiableCredential", "EmailBindingVC"],
+                        "issuer": "did:key:z6MkTestIssuer",
+                        "issuanceDate": "2026-12-20T00:00:00Z",
+                        "credentialSubject": {
+                            "id": did,
+                            "did": did,
+                            "email": address,
+                            "issuer_did": "did:key:z6MkTestIssuer",
+                        },
+                        "credentialStatus": {
+                            "id": "chain:anchor-new",
+                            "type": "AnchorStatus",
+                            "anchorId": "anchor-new",
+                        },
+                    });
+                    serde_json::json!({
+                        "success": true,
+                        "anchor_id": "anchor-new",
+                        "email_binding_vc": vc,
+                    })
+                    .to_string()
                 };
                 write!(
                     stream,
@@ -284,6 +340,16 @@ mod tests {
         server.join().unwrap();
         assert_eq!(result["success"], true, "{result}");
         assert_eq!(result["did"], ks.key_did(&keystore_primary(&leaf)).unwrap());
+        let vc_hash = result["email_binding_vc_hash"]
+            .as_str()
+            .expect("rotation stores the EmailBindingVC");
+        assert!(
+            leaf.join("did")
+                .join("vc")
+                .join(format!("{vc_hash}.json"))
+                .is_file(),
+            "rotated DID must have its own local VC"
+        );
         let binding = Store::at(&leaf).read_binding().unwrap().unwrap();
         assert_eq!(binding.did_mail, result["did"].as_str().map(str::to_string));
         assert_eq!(

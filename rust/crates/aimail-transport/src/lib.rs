@@ -20,6 +20,7 @@ pub mod aggregate;
 pub mod attestation;
 pub mod blocking;
 pub mod broker;
+pub mod credential_status;
 pub mod http;
 pub mod limits;
 pub mod pull;

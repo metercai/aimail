@@ -20,7 +20,12 @@ aimail-store.workspace = true
 did-sdk.workspace = true
 sha2.workspace = true
 aimail-types.workspace = true
+async-trait = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+futures-executor = "0.3"
+hex = "0.4"

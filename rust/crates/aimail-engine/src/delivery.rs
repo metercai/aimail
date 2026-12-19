@@ -479,6 +479,11 @@ impl HttpDidVerifier {
         else {
             return;
         };
+        aimail_transport::credential_status::install_gateway_status_resolver(
+            &signer,
+            &self.base_url,
+            self.attestation_trust_root.as_deref(),
+        );
         let message_id = envelope.message_id.trim().to_string();
         if !self.receipt_allowed(&local, &from, &message_id) {
             return;
