@@ -1,6 +1,6 @@
 {
-  "why": "Tool semantics contract. Regenerated after removing role_calibrator, the code-less restore path, and anchor_id; a supplied bind code now always reaches the Gateway. Includes the 409 workspace-binding-conflict client class and the mandatory Host/workspace provenance fields (new cases are kernel-owned).",
-  "generated_by": "pysdk/aimail/aimail_tools.py + pysdk/aimail/aimail_board.py",
+  "why": "Tool semantics contract. Python-computable cases are regenerated from the current shipped Python and kernel APIs by gen-vectors.py; kinds whose pure implementation moved into Rust and is no longer exposed by Python are preserved verbatim from rust-only-tools-vectors.json (see its `source`). A drift here changes what a user's tool call does; cases whose value depends on the clock or randomness are fed fixed values rather than skipped.",
+  "generated_by": "pysdk/aimail current public/kernel APIs + rust/crates/aimail-tools/scripts/rust-only-tools-vectors.json (frozen Rust-only cases)",
   "cases": [
     {
       "kind": "sanitize_message_id",

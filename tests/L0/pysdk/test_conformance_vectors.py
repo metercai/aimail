@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,8 +62,10 @@ DECLARED_GAPS = {
         "(the kernel's Rust vectors still cover the gateway/admin signing crate)"
     ),
     "tools.json": (
-        "L5: the 14 agent tool semantics still live in pysdk/aimail/tools/aimail_tools.py; the Python side "
-        "recomputes them here once R5-L5 moves the semantics behind the kernel"
+        "mixed coverage: the generator (rust/crates/aimail-tools/scripts/gen-vectors.py) recomputes "
+        "the Python-computable cases from the current SDK/kernel and runs under the generator test; "
+        "15 pure kinds moved into the kernel with no Python implementation and are frozen in "
+        "rust-only-tools-vectors.json. The Rust executor still checks all 151 cases"
     ),
     "pull_timing.json": (
         "S4/S7: the pull loop's judgement is now aimail-transport::pull_machine; the Python SDK still "
@@ -126,6 +129,28 @@ def test_declared_gaps_are_printed() -> None:
     """A gap that only exists in a document is a gap nobody budgeted for."""
     for name, why in sorted(DECLARED_GAPS.items()):
         print(f"[I5-py] GAP {name}: {why}")
+
+
+def test_tools_vector_generator_matches_the_committed_vector() -> None:
+    """The legacy generator must stay runnable against the current SDK and reproduce tools.json."""
+    script = _REPO / "rust" / "crates" / "aimail-tools" / "scripts" / "gen-vectors.py"
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=str(_REPO),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"{script.name} failed with rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    generated = json.loads(proc.stdout)
+    committed = _load("tools.json")
+    assert generated == committed, (
+        "tools.json is stale: run rust/crates/aimail-tools/scripts/gen-vectors.py and commit its "
+        "output (the generator must use current Python/kernel APIs plus the frozen Rust-only cases)"
+    )
 
 
 def test_ident_vectors() -> None:
