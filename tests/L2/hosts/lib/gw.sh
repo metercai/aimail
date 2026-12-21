@@ -116,6 +116,15 @@ initial_backoff_secs = 1
 TOML
   if [ "${L2_M3:-0}" = "1" ]; then
     m3_gateway_extra_config "$work"
+  else
+    # Base Gateway requires a non-empty stable ServiceID even when the
+    # chain-owner anchor is disabled.  L2 is a throwaway test environment,
+    # so pin one here; the M3 fixture supplies its own service_id instead.
+    cat >>"$work/config.toml" <<TOML
+
+[chain_anchor]
+service_id = "svc:l2"
+TOML
   fi
   python3 "$AIMAIL_ROOT/tests/env/lib/smtp_sink.py" --port "$smtp" --spool "$work/mail.spool" >"$work/smtp.log" 2>&1 &
   GW_SINK_PID=$!
