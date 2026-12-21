@@ -9,6 +9,7 @@
  * the aggregate/pull client is a poll-only fake via the startInboundPull
  * clientFor seam.
  */
+import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { ACTIVATION_STAMP } from '../helpers/anchor.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -180,8 +181,7 @@ let prevAimailHome: string | undefined
 beforeEach(() => {
   prevHome = process.env.HOME
   prevAimailHome = process.env.AIMAIL_HOME
-  process.env.AIMAIL_AGENT_SYSTEM_ID = ASID
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
 })
 afterEach(async () => {
   if (prevHome === undefined) delete process.env.HOME

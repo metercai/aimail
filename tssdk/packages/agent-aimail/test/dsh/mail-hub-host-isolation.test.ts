@@ -44,7 +44,7 @@ vi.mock('../../src/com/index.js', async (importOriginal) => {
 
 import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
-import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
 const OWN = 'asid_own_host_profile'
 const FOREIGN = 'asid_other_host_profile'
@@ -90,8 +90,7 @@ beforeEach(async () => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   process.env.DSH_HOME = dsh
-  process.env.AIMAIL_AGENT_SYSTEM_ID = OWN
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: OWN })
   h.calls.length = 0
   h.starts.length = 0
   h.startAgentPull.mockClear()

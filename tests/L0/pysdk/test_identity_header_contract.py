@@ -149,22 +149,6 @@ def test_no_identity_emits_no_signature_headers():
 # ── 2. Agent-scope call sites must pass identity=email ───────────────────────
 
 
-def test_role_calibrator_passes_identity_email(monkeypatch, tmp_path):
-    """The identity rides on the welcome request (the L3 S1-11 fix)."""
-    cfg = _agent_cfg(tmp_path)
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    monkeypatch.setattr(T, "_load_profile_config", lambda: cfg)
-    seen = {}
-    monkeypatch.setattr(
-        T._ffi, "tool_role_calibrator",
-        lambda base_url, identity, anchor, configured, timeout_ms: (
-            seen.update(identity=identity)
-            or '{"success": true, "email_id": "e-1", "message_id": "<m1@a1.local>", "cc": []}'))
-    res = T.role_calibrator()
-    assert res["success"] is True
-    assert seen["identity"] == cfg["email"]
-
-
 def test_mcp_send_mail_forwards_security_level(monkeypatch):
     """The MCP surface is a second entry to the same tool; it must not drop security_level."""
     from aimail.tools import aimail_mcp_server as mcp

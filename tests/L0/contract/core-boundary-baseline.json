@@ -8,15 +8,10 @@
   },
   "signing": {
    "pysdk/aimail/com/aimail_base.py": 2,
-   "pysdk/aimail/com/anchor.py": 2,
-   "pysdk/aimail/com/pull_client.py": 1,
    "pysdk/aimail/com/thread.py": 2,
    "pysdk/aimail/hosts/deerflow_plugin/tools.py": 1,
    "pysdk/aimail/tools/aimail_board.py": 3,
-   "pysdk/aimail/tools/aimail_tools.py": 1,
-   "tssdk/packages/agent-aimail/src/com/address-code.ts": 1,
-   "tssdk/packages/agent-aimail/src/com/agent-system-client.ts": 2,
-   "tssdk/packages/agent-aimail/src/com/anchor-id.ts": 1,
+   "tssdk/packages/agent-aimail/src/com/agent-system-client.ts": 1,
    "tssdk/packages/agent-aimail/src/hosts/openclaw/inbound.ts": 1,
    "tssdk/packages/agent-aimail/src/tools/board.ts": 3
   },
@@ -27,10 +22,10 @@
   }
  },
  "sizes": {
-  "py-core": 6024,
+  "py-core": 5806,
   "py-plugins": 1472,
-  "ts-core": 7887,
+  "ts-core": 7602,
   "ts-runtime": 207,
-  "ts-hosts": 5139
+  "ts-hosts": 5158
  }
 }

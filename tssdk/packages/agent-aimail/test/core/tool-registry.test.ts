@@ -64,11 +64,10 @@ const EXPECTED_NAMES = [
   'board_members',
   'board_roles',
   'aimail_address',
-  'role_calibrator',
 ] as const
 
 describe('AGENT_TOOL_DEFS structure', () => {
-  it('registers exactly the 15 bare tool names, in order', () => {
+  it('registers exactly the 14 bare tool names, in order', () => {
     expect(AGENT_TOOL_DEFS.map(t => t.name)).toEqual([...EXPECTED_NAMES])
   })
 
@@ -106,9 +105,9 @@ describe('grouped tool definitions', () => {
     expect(MAIL_TOOLS).toHaveLength(7)
   })
 
-  it('MAIL_BOARD is the 7 board/agent tools', () => {
+  it('MAIL_BOARD is the 6 board/agent tools', () => {
     expect(MAIL_BOARD.map(t => t.name)).toEqual([...MAIL_BOARD_NAMES])
-    expect(MAIL_BOARD).toHaveLength(7)
+    expect(MAIL_BOARD).toHaveLength(6)
   })
 
   it('MAIL_ADMIN is the address binding tool; system onboarding is DSH-only', () => {
@@ -128,7 +127,7 @@ describe('AGENT_TOOL_DEFS ↔ spec JSON (flat projection)', () => {
     return
   }
 
-  it('has the same 15 tools with identical names and descriptions', () => {
+  it('has the same 14 tools with identical names and descriptions', () => {
     expect(AGENT_TOOL_DEFS.map(t => t.name)).toEqual(spec.map(t => t.name))
     spec.forEach((st, i) => {
       const tt = AGENT_TOOL_DEFS[i] as MailToolDef

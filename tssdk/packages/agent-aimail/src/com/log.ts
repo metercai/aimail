@@ -12,6 +12,7 @@
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
+import { getAgentSystemId } from './agent-system-id.js'
 import { kernel } from './native.js'
 
 // ── level switch ────────────────────────────────────────────────────────────────────────────
@@ -80,7 +81,7 @@ async function appendPrivateLedgerLine(p: string, line: string): Promise<void> {
  */
 export async function appendSystemLog(entry: Record<string, unknown>): Promise<void> {
   try {
-    const asid = String(process.env.AIMAIL_AGENT_SYSTEM_ID ?? '').trim() || 'unknown'
+    const asid = String(await getAgentSystemId()).trim() || 'unknown'
     const p = path.join(AIMAIL_HOME(), 'logs', `aimail-${asid.replace(/[/\\ ]/g, '_')}.log`)
     await appendPrivateLedgerLine(
       p,

@@ -339,6 +339,14 @@ impl KeyVault for AimailClientKeyVault {
         if meta.purpose != KeyPurpose::Client {
             return Err(KeyVaultError::Unsupported);
         }
+        let seed = self
+            .keystore
+            .store()
+            .read_seed(&key)
+            .map_err(map_store_error)?;
+        if seed.is_none_or(|bytes| bytes.is_empty()) {
+            return Err(KeyVaultError::KeyNotFound(key.0.clone()));
+        }
         let public = self
             .keystore
             .public(&key)

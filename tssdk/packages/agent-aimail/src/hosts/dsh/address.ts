@@ -23,7 +23,7 @@ import {
 import { AIMAIL_HOME, aimailAddress, loadAgentConfig, listSystemDirs, saveAgentConfig, updateAgentConfig, isValidEmail } from '../../com/index.js'
 import type { AgentConfig } from '../../com/index.js'
 import { currentWorkspacePath, ensureWorkspace } from './workspace.js'
-import { getAgentSystemId } from '../../com/agent-system-id.js'
+import { getAgentSystemId, getHostId } from '../../com/agent-system-id.js'
 import { kernel } from '../../com/native.js'
 import { findExistingSystem } from './system-core.js'
 
@@ -48,11 +48,16 @@ function fail(errorCode: string, error: string, retryable = false): Record<strin
 export async function findBinding(email: string): Promise<{ sid: string; cfg: AgentConfig } | undefined> {
   const target = email.trim().toLowerCase()
   const hostId = await getAgentSystemId()
+  const stableHostId = await getHostId()
   for (const sid of await listSystemDirs()) {
     const cfg = await loadAgentConfig(sid, target)
     // Only this host/profile's own bindings are visible to its lifecycle tool. A same-email
     // binding under another host/profile must not be paused, unbound or re-anchored from here.
-    if (cfg && String(cfg.agent_system_id ?? '').trim() === hostId) return { sid, cfg }
+    if (
+      cfg
+      && String(cfg.agent_system_id ?? '').trim() === hostId
+      && String(cfg.host_id ?? '').trim() === stableHostId
+    ) return { sid, cfg }
   }
   return undefined
 }
@@ -123,12 +128,21 @@ async function verifyCallerOwns(
     }
   }
   const hostId = await getAgentSystemId()
+  const stableHostId = await getHostId()
   const boundHost = String(found.cfg.agent_system_id ?? '').trim()
   if (!boundHost || boundHost !== hostId) {
     return {
       ok: false,
       errorCode: 'not_owner',
       error: `${email} is not held by this host/profile (agent_system_id mismatch)`,
+    }
+  }
+  const boundStableHost = String(found.cfg.host_id ?? '').trim()
+  if (!boundStableHost || boundStableHost !== stableHostId) {
+    return {
+      ok: false,
+      errorCode: 'not_owner',
+      error: `${email} is not held by this host/profile (host_id mismatch)`,
     }
   }
   const bound = String(found.cfg.workspace_path ?? '').trim()

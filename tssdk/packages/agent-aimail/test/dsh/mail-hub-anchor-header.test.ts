@@ -16,11 +16,12 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
-import { anchorHeader, anchorId } from '../../src/com/anchor-id.js'
+import { workspaceBindingHeader } from '../../src/com/workspace-binding.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
-import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
 const ASID = 'as-dsh-hub'
+const BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 
 let home = ''
 let dsh = ''
@@ -61,8 +62,7 @@ beforeEach(async () => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = ASID
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
   await seedBinding('a@test.local', '/work/a')
 })
 
@@ -83,10 +83,10 @@ afterEach(async () => {
 describe('dsh stream carries the anchor claims and reports a 403', () => {
   it('builds the anchor claim dsh hands the kernel', async () => {
     // The stream request is the kernel's now, so what dsh owes it is the claim itself: the same
-    // `email;sha256(workspace)` string the aggregate client used to send. Getting this wrong is the
+    // `email;<workspace_binding>` string the aggregate client sends. Getting this wrong is the
     // L2 defect (dsh pulled zero mail and said nothing), so it stays pinned — one level up.
-    const claim = anchorHeader([{ email: 'a@test.local', workspace_path: '/work/a' }])
-    expect(claim).toBe(`a@test.local;${anchorId('a@test.local', '/work/a')}`)
+    const claim = workspaceBindingHeader([{ email: 'a@test.local', workspace_binding: BINDING }])
+    expect(claim).toBe(`a@test.local;${BINDING}`)
   })
 
 })

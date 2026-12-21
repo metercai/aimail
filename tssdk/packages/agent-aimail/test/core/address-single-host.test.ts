@@ -7,6 +7,7 @@ import { BINDING_FILE } from '../../src/com/contract.js'
 import { aimailAddress } from '../../src/com/address-code.js'
 import { setAddressModel } from '../../src/com/host-capabilities.js'
 import { setProfileDirResolver } from '../../src/com/index.js'
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
 /**
  * Contract §11.3 / C1 — a single-address host must REFUSE a second address
@@ -20,6 +21,8 @@ import { setProfileDirResolver } from '../../src/com/index.js'
 const SID = 'system-s1'
 const FIRST = 'first@test.local'
 const SECOND = 'second@test.local'
+const HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+const HOST_DID = 'z6MkTestSingleHost'
 
 let home: string
 let prevHome: string | undefined
@@ -34,7 +37,16 @@ function seedActive(email: string, extra: Record<string, unknown> = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
     file,
-    JSON.stringify({ email, system_id: SID, gateway_url: 'http://gw.invalid', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', ...extra }),
+    JSON.stringify({
+      email,
+      system_id: SID,
+      gateway_url: 'http://gw.invalid',
+      did_mail: 'did:key:test-mail',
+      did_api: 'did:key:test-api',
+      agent_system_id: HOST_DID,
+      host_id: HOST_ID,
+      ...extra,
+    }),
     'utf-8',
   )
 }
@@ -46,6 +58,7 @@ beforeEach(() => {
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   setProfileDirResolver(undefined)
+  setHostIdentityForTests({ host_id: HOST_ID, host_did: HOST_DID })
 })
 
 afterEach(() => {
@@ -55,6 +68,7 @@ afterEach(() => {
   else process.env.AIMAIL_HOME = prevAimail
   setAddressModel(undefined)
   setProfileDirResolver(undefined)
+  resetAgentSystemIdForTests()
   fs.rmSync(home, { recursive: true, force: true })
 })
 

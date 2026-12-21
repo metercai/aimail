@@ -90,7 +90,7 @@ def test_install_registers_one_enabled_contribution_with_the_shared_toolset(home
     assert c.namespace == "aimail" and c.title == "AIMail"
     assert c.enabled is True, "a disabled contribution is silently dropped by the host"
     names = {t.name for t in c.tools}
-    assert "aimail_address" in names and len(names) == 15
+    assert "aimail_address" in names and len(names) == 14
     assert all(t.group == tools_mod.TOOL_GROUP for t in c.tools)
 
 

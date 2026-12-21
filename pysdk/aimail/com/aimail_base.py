@@ -1399,15 +1399,11 @@ write_binding_config = _write_binding_config
 
 
 # ═══════════════════════════════════════════════════════════════
-# Address-level local lifecycle (pause / resume / unbind-archive /
-# re-bind restore) — owner rulings 2026-10-27.
+# Address-level local lifecycle (pause / resume / local binding helpers).
 #
-# Purely local: the cloud key stays `active` the whole time (hash-only
-# storage server-side; the plaintext key exists ONLY in this binding
-# file). "Unbinding" therefore CANNOT destroy the file — it ARCHIVES
-# it (same-directory rename, 0600 preserved) so the key bytes survive
-# and a code-less re-bind restores receiving. No gateway call, no new
-# endpoint.
+# The authoritative unbind now calls the Gateway release route before archiving; an archived
+# binding is never a code-less restore source. The cloud key stays `active` (hash-only storage
+# server-side; the plaintext key exists ONLY in this binding file).
 # ═══════════════════════════════════════════════════════════════
 
 #: Suffix that archives a binding out of the active scan (D2 ruling).
@@ -1468,88 +1464,6 @@ def _binding_email_matches(p, email: str) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return isinstance(d, dict) and str(d.get("email") or "") == email
-
-
-def archive_binding(cfg, email: str = "") -> dict:
-    """Unbind (D2): rename the binding file in place to the archived copy
-    (binding file name + ``BINDING_ARCHIVED_SUFFIX``; atomic same-directory
-    rename; 0600 preserved).
-
-    The key bytes survive — that is what makes a code-less re-bind
-    possible (cloud hash is one-way, the activation code is consumed).
-    Refuses (``reason="not-bound"``) when no active file exists; when an
-    archive already exists, ``reason="already-archived"`` (idempotent).
-    ``email`` given ⇒ the file's own email field must match first (R2).
-    No gateway request is made.
-    """
-    src = cfg if isinstance(cfg, dict) else {}
-    p = binding_config_path(src)
-    if p is None:
-        return {"success": False, "reason": "not-bound",
-                "path": "", "archived": ""}
-    p = Path(p)
-    a = archived_binding_path(p)
-    if a.is_file() and not p.is_file():
-        return {"success": True, "reason": "already-archived",
-                "path": str(p), "archived": str(a)}
-    if not p.is_file():
-        return {"success": False, "reason": "not-bound",
-                "path": str(p), "archived": str(a)}
-    if email and not _binding_email_matches(p, email):
-        return {"success": False, "reason": "email-mismatch",
-                "path": str(p), "archived": str(a)}
-    try:
-        os.rename(p, a)
-    except Exception as e:  # noqa: BLE001
-        return {"success": False, "reason": "rename-failed",
-                "path": str(p), "archived": str(a),
-                "detail": e.__class__.__name__}
-    return {"success": True, "reason": "archived",
-            "path": str(p), "archived": str(a)}
-
-
-def restore_binding(cfg, email: str = "") -> dict:
-    """Re-bind (D2): rename the archived copy (binding file name +
-    ``BINDING_ARCHIVED_SUFFIX``) back to the active binding file and
-    clear the ``paused`` flag — 0 gateway calls, cloud key untouched.
-
-    Refuses when no archive exists (``reason="not-archived"``); when the
-    binding is already active, ``reason="already-active"`` (idempotent).
-    ``email`` given ⇒ the archive's own email field must match first (R2).
-    """
-    src = cfg if isinstance(cfg, dict) else {}
-    p = binding_config_path(src)
-    if p is None:
-        return {"success": False, "reason": "not-bound",
-                "path": "", "archived": ""}
-    p = Path(p)
-    a = archived_binding_path(p)
-    if p.is_file() and not a.is_file():
-        return {"success": True, "reason": "already-active",
-                "path": str(p), "archived": str(a)}
-    if not a.is_file():
-        return {"success": False, "reason": "not-archived",
-                "path": str(p), "archived": str(a)}
-    if email and not _binding_email_matches(a, email):
-        return {"success": False, "reason": "email-mismatch",
-                "path": str(p), "archived": str(a)}
-    try:
-        os.rename(a, p)
-    except Exception as e:  # noqa: BLE001
-        return {"success": False, "reason": "rename-failed",
-                "path": str(p), "archived": str(a),
-                "detail": e.__class__.__name__}
-    # Clear the paused flag so the restored mailbox receives again
-    # (pause state never survives an unbind/re-bind cycle).
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(d, dict) and d.get("paused") is True:
-            d.pop("paused", None)
-            write_binding_config(p, d)
-    except Exception:  # noqa: BLE001 — restore succeeded; a stale paused flag is loud via the pull decision
-        pass
-    return {"success": True, "reason": "restored",
-            "path": str(p), "archived": str(a)}
 
 
 def set_binding_paused(cfg, paused: bool, email: str = "") -> dict:

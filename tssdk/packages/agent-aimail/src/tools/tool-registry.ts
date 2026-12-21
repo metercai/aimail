@@ -46,7 +46,7 @@ import {
   type BoardMembersArgs,
   type BoardRolesArgs,
 } from './board.js'
-import { aimailAddressTool, roleCalibrator, type AimailAddressToolArgs } from './tools.js'
+import { aimailAddressTool, type AimailAddressToolArgs } from './tools.js'
 import { TOOL_SPEC, type ToolSpecEntry } from '../generated/tool-spec.js'
 import { MAIL_TOOL_NAMES, MAIL_BOARD_NAMES, MAIL_ADMIN_NAMES } from './agent-tools.js'
 
@@ -85,7 +85,6 @@ const HANDLERS: Record<string, (ctx: ToolCtx, args: Record<string, unknown>) => 
   board_members: (ctx, args) => boardMembers(ctx, args as unknown as BoardMembersArgs),
   board_roles: (ctx, args) => boardRoles(ctx, args as unknown as BoardRolesArgs),
   aimail_address: (_ctx, args) => aimailAddressTool(args as unknown as AimailAddressToolArgs),
-  role_calibrator: (ctx) => roleCalibrator(ctx),
 }
 
 /** Flatten one spec entry (JSON Schema form) into the adapter-facing shape. */
@@ -115,7 +114,7 @@ export const MAIL_TOOLS: readonly MailToolDef[] = ALL_DEFS.filter((t) =>
   HAS(MAIL_TOOL_NAMES, t.name),
 )
 
-/** Board membership/A2A tools, including role_calibrator (7). */
+/** Board membership/A2A tools (6). */
 export const MAIL_BOARD: readonly MailToolDef[] = ALL_DEFS.filter((t) =>
   HAS(MAIL_BOARD_NAMES, t.name),
 )
@@ -125,5 +124,5 @@ export const MAIL_ADMIN: readonly MailToolDef[] = ALL_DEFS.filter((t) =>
   HAS(MAIL_ADMIN_NAMES, t.name),
 )
 
-/** All 15 spec-backed tools exposed by the adapters, in SSOT order. */
+/** All 14 spec-backed tools exposed by the adapters, in SSOT order. */
 export const AGENT_TOOL_DEFS: readonly MailToolDef[] = ALL_DEFS

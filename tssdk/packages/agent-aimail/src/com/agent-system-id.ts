@@ -1,105 +1,95 @@
 /**
- * Stable client identity for one Agent-system instance.
+ * Stable Client Host identity for one Agent-system instance.
  *
- * The host selector is derived from the agent home directory plus a machine hardware
- * fingerprint, and selects the kernel-generated Ed25519 client key. The public client ID is the
- * bare did:key multibase value (the `did:key:` method prefix is implicit). It is intentionally
- * NOT a Gateway system id.
+ * The Host home is the host adapter's profile home (e.g. ~/.dsh/profiles/web, ~/.pi,
+ * ~/.openclaw). The kernel derives the stable HostID (`host_` + 64 hex) from the canonical
+ * Host home and the did-sdk machine fingerprint, and stores the did-sdk SelfIdentity under
+ * `AIMAIL_HOME/hosts/<HostID>/`. The current HostDID is the client key used in protocol
+ * fields (`agent_system_id`, `X-Aimail-Client-Id`); rotating it leaves the HostID unchanged.
  */
 import { kernel } from '../com/native.js'
 import { AIMAIL_HOME } from '../com/config.js'
-import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
+import * as path from 'node:path'
 
-export interface AgentSystemIdInputs {
-  /** Stable host/agent home (e.g. ~/.dsh, ~/.openclaw, ~/.pi). */
-  agentHome: string
-  /** Machine hardware fingerprint; must be stable for the same machine. */
-  hardwareFingerprint: string
+export interface HostIdentity {
+  host_id: string
+  host_did: string
 }
 
-/** Pure derivation, exposed for tests and host-specific fingerprint seams. */
-// S7-L1: the derivation is the kernel's. What stays here is the host seam: which home and which
-// fingerprint to use (`AIMAIL_AGENT_HOME`, `AIMAIL_HARDWARE_FINGERPRINT`, the machine id) — that is host
-// introspection, and the kernel is not allowed to do I/O for it.
-export const deriveAgentSystemId = (inputs: AgentSystemIdInputs): string =>
-  kernel().deriveAgentSystemId(inputs.agentHome, inputs.hardwareFingerprint)
-
-
-async function readMachineId(): Promise<string> {
-  for (const p of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
-    try {
-      const v = (await fs.readFile(p, 'utf8')).trim()
-      if (v) return v
-    } catch {
-      /* try next */
-    }
-  }
-  return ''
-}
-
-/**
- * Best-effort hardware fingerprint. It must not contain secrets; hostname +
- * platform + arch + machine-id is stable across restarts and distinguishes
- * machines. AIMAIL_HARDWARE_FINGERPRINT is a test/enterprise seam.
- */
-export async function hardwareFingerprint(): Promise<string> {
-  const override = process.env.AIMAIL_HARDWARE_FINGERPRINT?.trim()
-  if (override) return override
-  const machine = await readMachineId()
-  return [
-    os.hostname(),
-    os.platform(),
-    os.arch(),
-    machine || 'no-machine-id',
-  ].join('|')
-}
-
-let cached: string | undefined
+let cached: HostIdentity | undefined
 let cachedKey = ''
+let testOverride: HostIdentity | undefined
 let agentHomeResolver: (() => string | undefined) | undefined
 
-/**
- * Host seam: the AgentSystemId is derived from the AGENT home (e.g.
- * ~/.dsh/profiles/web, ~/.pi, ~/.openclaw), not the OS user's home. Without
- * this, DSH + Pi + OpenClaw (and multiple DSH profiles) on one machine share
- * one identity and the Gateway aggregates their mailboxes together.
- */
+function expandHome(dir: string): string {
+  const value = String(dir || '').trim()
+  if (value === '~') return os.homedir()
+  if (value.startsWith('~/')) return path.join(os.homedir(), value.slice(2))
+  return path.resolve(value)
+}
+
+/** Host seam: which agent-profile home owns this Host identity. */
 export function setAgentHomeResolver(fn: (() => string | undefined) | undefined): void {
   agentHomeResolver = fn
   cached = undefined
   cachedKey = ''
 }
 
-/** Resolve the host selector from the agent home and hardware fingerprint. */
-export async function currentClientSelector(): Promise<string> {
+/** Resolve the host profile home (the directory whose real path seeds the HostID). */
+export async function currentHostHome(): Promise<string> {
   let resolved = ''
   try {
     resolved = String(agentHomeResolver?.() ?? '').trim()
   } catch {
     /* a broken resolver degrades to the OS home, never breaks the host */
   }
-  const agentHome = process.env.AIMAIL_AGENT_HOME?.trim() || resolved || os.homedir()
-  return deriveAgentSystemId({
-    agentHome,
-    hardwareFingerprint: await hardwareFingerprint(),
-  })
+  const home = process.env.AIMAIL_AGENT_HOME?.trim() || resolved || os.homedir()
+  return expandHome(home)
 }
 
-/** Cached process-level AgentSystemId (derivation is deterministic anyway). */
-export async function getAgentSystemId(): Promise<string> {
-  const override = process.env.AIMAIL_AGENT_SYSTEM_ID?.trim()
-  if (override) return override
-  const selector = await currentClientSelector()
-  const cacheKey = `${AIMAIL_HOME()}\u0000${selector}`
+/** Derive the stable HostID for a host home (diagnostics/tests; uses the kernel's collector). */
+export function deriveHostId(hostHome: string): string {
+  return kernel().deriveHostId(hostHome)
+}
+
+/** Resolve and cache this process's HostID + current HostDID. */
+export async function getHostIdentity(): Promise<HostIdentity> {
+  if (testOverride) return testOverride
+  const hostHome = await currentHostHome()
+  const cacheKey = `${AIMAIL_HOME()}\u0000${hostHome}`
   if (cached && cachedKey === cacheKey) return cached
-  cached = kernel().ensureClientIdentity(AIMAIL_HOME(), selector)
+  const identity = JSON.parse(
+    kernel().ensureHostIdentity(AIMAIL_HOME(), hostHome),
+  ) as HostIdentity
+  if (!identity || typeof identity.host_id !== 'string' || typeof identity.host_did !== 'string') {
+    throw new Error('kernel returned no Host identity')
+  }
+  cached = identity
   cachedKey = cacheKey
-  return cached
+  return identity
+}
+
+/** Stable HostID. */
+export async function getHostId(): Promise<string> {
+  return (await getHostIdentity()).host_id
+}
+
+/** Current HostDID (the client id carried by protocol headers and binding fields). */
+export async function getAgentSystemId(): Promise<string> {
+  return (await getHostIdentity()).host_did
+}
+
+/** Test seam: pin the process identity without touching disk (pair with resetAgentSystemIdForTests). */
+export function setHostIdentityForTests(identity: HostIdentity | undefined): void {
+  testOverride = identity
+  cached = undefined
+  cachedKey = ''
 }
 
 /** Test seam: clear the process cache after changing env/resolver. */
 export function resetAgentSystemIdForTests(): void {
+  testOverride = undefined
   cached = undefined
   cachedKey = ''
 }

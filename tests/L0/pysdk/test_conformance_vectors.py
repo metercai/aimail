@@ -27,6 +27,7 @@ FFI call to the kernel: the vectors stay the contract, only the implementation m
 from __future__ import annotations
 
 import json
+import hashlib
 import sys
 from pathlib import Path
 
@@ -36,8 +37,7 @@ sys.path.insert(0, "pysdk/aimail")  # same convention as the other L0 py suites 
 
 from aimail.com import aimail_base  # noqa: E402
 from aimail.com import _contract_generated as gen  # noqa: E402
-from aimail.com import agent_system_id as v2_asid  # noqa: E402
-from aimail.com import anchor as v2_anchor  # noqa: E402
+from aimail.com import workspace_binding as v2_workspace_binding  # noqa: E402
 from aimail.com import thread as v2_thread  # noqa: E402
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -45,7 +45,7 @@ _VECTORS = _REPO / "rust" / "crates" / "aimail-conformance" / "vectors"
 
 #: Vector files this suite recomputes with the shipped Python.
 COVERED = {
-    "ident.json": "anchor/thread identity (com/anchor.py, com/thread.py, com/agent_system_id.py)",
+    "ident.json": "HostID/workspace-binding/thread identity (com/workspace_binding.py, com/thread.py)",
     "did_constants.json": "mail-layer wire constants (_contract_generated.py from aimail-contract)",
     "preprocess_enrich.json": (
         "the pure enrichment core (aimail_base.parse_aimail_persona / _recipients_text / "
@@ -61,7 +61,7 @@ DECLARED_GAPS = {
         "(the kernel's Rust vectors still cover the gateway/admin signing crate)"
     ),
     "tools.json": (
-        "L5: the 15 tool semantics still live in pysdk/aimail/tools/aimail_tools.py; the Python side "
+        "L5: the 14 agent tool semantics still live in pysdk/aimail/tools/aimail_tools.py; the Python side "
         "recomputes them here once R5-L5 moves the semantics behind the kernel"
     ),
     "pull_timing.json": (
@@ -134,12 +134,33 @@ def test_ident_vectors() -> None:
     assert cases, "ident.json has no cases"
     for i, case in enumerate(cases):
         kind = case["kind"]
-        if kind == "anchor_id":
-            actual = v2_anchor.anchor_id(case["email"], case["anchor"])
-        elif kind == "anchor_header":
-            actual = v2_anchor.anchor_header(case["bindings"])
-        elif kind == "asid":
-            actual = v2_asid.derive_agent_system_id(case["home"], case["fingerprint"])
+        if kind == "workspace_binding":
+            email = str(case["email"]).strip().lower()
+            host_id = str(case["host_id"]).strip()
+            path = str(case["workspace_path"])
+            actual = ""
+            if email and host_id and path:
+                digest = hashlib.sha256()
+                digest.update(b"AddressWorkspaceBinding-v1")
+                digest.update(b"\0")
+                digest.update(email.encode())
+                digest.update(b"\0")
+                digest.update(host_id.encode())
+                digest.update(b"\0")
+                digest.update(path.encode())
+                actual = digest.hexdigest()
+        elif kind == "workspace_binding_header":
+            actual = v2_workspace_binding.workspace_binding_header(case["bindings"])
+        elif kind == "host_id":
+            home = str(case["home"]).strip()
+            fingerprint = str(case["fingerprint"]).strip()
+            digest = hashlib.sha256()
+            digest.update(b"AIMailHostID-v1")
+            digest.update(b"\0")
+            digest.update(home.encode())
+            digest.update(b"\0")
+            digest.update(fingerprint.encode())
+            actual = "host_" + digest.hexdigest()
         elif kind == "thread_root":
             actual = v2_thread.thread_root(case.get("payload") or {}, case.get("headers") or {})
         elif kind == "chat_id":

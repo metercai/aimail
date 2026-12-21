@@ -42,6 +42,8 @@ pub struct Host {
     pub address_model: String,
     /// Host binding context, written into a new binding.
     pub agent_system_id: String,
+    /// Stable Client HostID for this host/profile.
+    pub host_id: String,
     /// The workspace this binding anchors to, written into a new binding.
     pub workspace_path: String,
     /// `AIMAIL_GW_URL`, used only when the call passed no gateway.
@@ -62,8 +64,30 @@ pub trait Activation {
         email: &str,
         gateway_url: &str,
         agent_system_id: &str,
+        host_id: &str,
         workspace_path: &str,
     ) -> Value;
+
+    /// Release one address's active workspace binding on the gateway.
+    ///
+    /// The default refuses every release; a host that wires the owner-release route overrides
+    /// this. The lifecycle never archives a binding unless this returns `success: true`.
+    fn release(
+        &self,
+        _email: &str,
+        _system_id: &str,
+        _gateway_url: &str,
+        _host_id: &str,
+        _client_id: &str,
+        _workspace_binding: &str,
+    ) -> Value {
+        json!({
+            "success": false,
+            "error": "address release is unavailable",
+            "status": 0,
+            "retryable": false,
+        })
+    }
 }
 
 /// The tool's answer plus the two host hooks the adapter may fire.
@@ -388,49 +412,6 @@ fn archive(
     }
 }
 
-/// Restore the archived binding and clear the `paused` flag (pause never survives a re-bind).
-fn restore(active: &std::path::Path, email: &str) -> (bool, String, Option<String>) {
-    let archived = aimail_store::binding::BindingFile::archived_path(active, ARCHIVED_SUFFIX);
-    let active_exists = active.is_file();
-    let archived_exists = archived.is_file();
-    if active_exists && !archived_exists {
-        return (true, "already-active".to_string(), None);
-    }
-    if !archived_exists {
-        return (false, "not-archived".to_string(), None);
-    }
-    if file_email(&archived).as_deref() != Some(email) {
-        return (false, "email-mismatch".to_string(), None);
-    }
-    if let Err(error) = std::fs::rename(&archived, active) {
-        return (
-            false,
-            "rename-failed".to_string(),
-            Some(error.kind().to_string()),
-        );
-    }
-    clear_paused(active);
-    (true, "restored".to_string(), None)
-}
-
-fn clear_paused(active: &std::path::Path) {
-    let Ok(bytes) = std::fs::read(active) else {
-        return;
-    };
-    let Ok(mut document) = serde_json::from_slice::<Value>(&bytes) else {
-        return;
-    };
-    if document.get("paused").and_then(Value::as_bool) != Some(true) {
-        return;
-    }
-    if let Some(object) = document.as_object_mut() {
-        object.remove("paused");
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&document) {
-        let _ = aimail_store::private::write_text(active, format!("{text}\n").as_bytes());
-    }
-}
-
 /// Flip the local `paused` flag. Reads the file fresh so a concurrent writer is not clobbered.
 fn set_paused(
     active: &std::path::Path,
@@ -578,33 +559,63 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                 };
             }
         }
-        // Mode ①: a local DID-bound identity exists. Nothing is called, nothing is rotated.
-        if let Some((document, path)) = traces.active.as_ref() {
-            let has_did = ["did_mail", "did_anchor_id"].iter().any(|field| {
-                document
-                    .get(*field)
-                    .and_then(Value::as_str)
-                    .map(|value| !value.trim().is_empty())
-                    .unwrap_or(false)
-            });
-            if has_did {
-                let system_id = document
-                    .get("system_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut value = crate::address::already_bound(
-                    &email,
-                    &system_id,
-                    &path.to_string_lossy(),
-                    false,
-                    "",
-                );
-                pointer_write(host, &system_id, &email, &mut value);
-                return Outcome {
-                    value,
-                    ..Outcome::default()
-                };
+        // No-code bind: a local DID-bound identity is the idempotent short-circuit. A supplied
+        // code always goes to the Gateway, even when an active local binding exists, because
+        // renewal, address-key rotation and the authoritative binding state are Gateway facts.
+        if request.code.trim().is_empty() {
+            if let Some((document, path)) = traces.active.as_ref() {
+                let has_did = ["did_mail", "did_anchor_id"].iter().any(|field| {
+                    document
+                        .get(*field)
+                        .and_then(Value::as_str)
+                        .map(|value| !value.trim().is_empty())
+                        .unwrap_or(false)
+                });
+                if has_did {
+                    let bound_host = document
+                        .get("host_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let bound_client = document
+                        .get("agent_system_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if host.host_id.trim().is_empty()
+                        || bound_host != host.host_id.trim()
+                        || host.agent_system_id.trim().is_empty()
+                        || bound_client != host.agent_system_id.trim()
+                    {
+                        return Outcome {
+                            value: json!({
+                                "success": false,
+                                "action": "bind",
+                                "reason": "not-owner",
+                                "error_code": "HOST_ID_MISMATCH",
+                                "email": email,
+                                "error": "this address binding belongs to another HostID or HostDID",
+                                "retryable": false,
+                            }),
+                            ..Outcome::default()
+                        };
+                    }
+                    let system_id = document
+                        .get("system_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let mut value = crate::address::already_bound(
+                        &email,
+                        &system_id,
+                        &path.to_string_lossy(),
+                        false,
+                        "",
+                    );
+                    pointer_write(host, &system_id, &email, &mut value);
+                    return Outcome {
+                        value,
+                        ..Outcome::default()
+                    };
+                }
             }
         }
         // H-09 (owner 2026-12-19): one canonical workspace holds one active mailbox. This is the
@@ -619,69 +630,24 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         ) {
             return refusal;
         }
-        // Mode ②: an archive is restored by rename — but only the code-less path. A supplied code
-        // always wins (contract §13.4): re-activation must redeem it, not silently reuse the old key.
-        if request.code.trim().is_empty() {
-            if let Some(archived) = traces.archived.as_ref() {
-                let active = aimail_store::binding::BindingFile::archived_path(archived, "");
-                // `archived_path(path, "")` returns the archive name; the active name strips the
-                // suffix, which is what this inverse needs.
-                let active = active.with_file_name(
-                    archived
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or_default()
-                        .trim_end_matches(ARCHIVED_SUFFIX),
-                );
-                let (success, reason, detail) = restore(&active, &email);
-                if !success {
-                    let mut value =
-                        crate::address::restore_failed(&email, &reason, &active.to_string_lossy());
-                    if let Some(detail) = detail {
-                        value["detail"] = json!(detail);
-                    }
-                    return Outcome {
-                        value,
-                        ..Outcome::default()
-                    };
-                }
-                let document: Value = std::fs::read(&active)
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                    .unwrap_or(Value::Null);
-                let found = document
-                    .get("email")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_lowercase();
-                if found != email {
-                    return Outcome {
-                        value: crate::address::restore_email_mismatch(
-                            &email,
-                            &active.to_string_lossy(),
-                        ),
-                        ..Outcome::default()
-                    };
-                }
-                let system_id = document
-                    .get("system_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut value = crate::address::restored(
-                    &email,
-                    &system_id,
-                    &active.to_string_lossy(),
-                    false,
-                    "",
-                );
-                pointer_write(host, &system_id, &email, &mut value);
-                return Outcome {
-                    value,
-                    added: Some(document),
-                    ..Outcome::default()
-                };
-            }
+        // An archived binding is never a code-less restore source. Re-binding needs an activation
+        // code from the manager so the Gateway can restore the same mapping authoritatively.
+        if request.code.trim().is_empty() && traces.archived.is_some() {
+            return Outcome {
+                value: json!({
+                    "success": false,
+                    "action": "bind",
+                    "reason": "code_required",
+                    "error_code": "CODE_REQUIRED",
+                    "email": email,
+                    "error": "this address is unbound locally; request an activation code from \
+                              the manager and bind again — archived bindings cannot be restored \
+                              without the Gateway",
+                    "retryable": false,
+                    "gateway_calls": 0,
+                }),
+                ..Outcome::default()
+            };
         }
         // Mode ③: cloud activation.
         if request.code.trim().is_empty() {
@@ -691,8 +657,8 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                     "action": "bind",
                     "reason": "not-bound",
                     "error_code": "NO_ACTIVATION_CONTEXT",
-                    "error": "no local binding (active or archived) for this address and no \
-                              activation code given",
+                        "error": "no local binding (active or archived) for this address and no \
+                                  activation code given",
                     "hint": "binding happens during install; nothing to do in this conversation",
                     "retryable": false,
                     "email": email,
@@ -722,6 +688,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
             &email,
             &gateway,
             host.agent_system_id.trim(),
+            host.host_id.trim(),
             host.workspace_path.trim(),
         );
         return activate(&email, &gateway, host, &reply);
@@ -730,7 +697,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
     // pause / resume / unbind (and move) all need an ACTIVE local binding.
     let Some((document, active)) = traces.active.as_ref() else {
         let extra = if traces.archived.is_some() {
-            " (an archived binding exists — use bind to restore it)"
+            " (an archived binding exists — an activation code is required to re-bind)"
         } else {
             ""
         };
@@ -763,10 +730,11 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                 "reason": "re-activation-required",
                 "email": email,
                 "error": format!(
-                    "this address is bound to {} and the gateway keeps that anchor; moving it \
-                     requires re-activation (a new address code) — editing the binding locally only \
-                     makes the pull fail with anchor_mismatch",
-                    if registered.is_empty() { "(no anchor)" } else { &registered }
+                    "this address is bound to workspace {} in the Gateway's AddressWorkspaceBinding; \
+                     moving it requires an owner unbind and then re-activation with a new address code \
+                     — editing the binding locally only makes the pull fail with \
+                     workspace_binding_mismatch",
+                    if registered.is_empty() { "(none)" } else { &registered }
                 ),
                 "system_id": document.get("system_id").cloned().unwrap_or(Value::Null),
                 "workspace_path": registered,
@@ -808,7 +776,89 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         };
     }
 
-    // unbind
+    // Authoritative owner release: the Gateway must confirm before anything is archived locally.
+    // A failed network/4xx call leaves the active binding and the pointer untouched.
+    let host_id = host.host_id.trim();
+    let client_id = host.agent_system_id.trim();
+    let bound_host = document
+        .get("host_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let bound_client = document
+        .get("agent_system_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let workspace_binding = document
+        .get("workspace_binding")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let system_id = document
+        .get("system_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let gateway_url = document
+        .get("gateway_url")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if host_id.is_empty()
+        || client_id.is_empty()
+        || bound_host != host_id
+        || bound_client != client_id
+        || !aimail_store::client::valid_workspace_binding(&workspace_binding)
+        || !aimail_store::binding::BindingFile::valid_system_id(&system_id)
+        || gateway_url.is_empty()
+    {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": "unbind",
+                "reason": "not-owner",
+                "error_code": "HOST_ID_MISMATCH",
+                "email": email,
+                "error": "this binding cannot be released by this HostID/HostDID or carries no \
+                          valid workspace binding",
+                "retryable": false,
+            }),
+            ..Outcome::default()
+        };
+    }
+    let release = activation.release(
+        &email,
+        &system_id,
+        &gateway_url,
+        host_id,
+        client_id,
+        &workspace_binding,
+    );
+    if release.get("success").and_then(Value::as_bool) != Some(true) {
+        return Outcome {
+            value: json!({
+                "success": false,
+                "action": "unbind",
+                "reason": "release_failed",
+                "error_code": "GATEWAY_RELEASE_FAILED",
+                "email": email,
+                "error": release
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("gateway did not release the workspace binding"),
+                "status": release.get("status").cloned().unwrap_or(Value::Null),
+                "retryable": release.get("retryable").cloned().unwrap_or(json!(false)),
+                "local_binding_retained": true,
+                "gateway_release": release,
+            }),
+            ..Outcome::default()
+        };
+    }
+
     let (success, reason, archived, detail) = archive(active, &email);
     let mut value = {
         let (cleared, path, _why) = if success && reason == "archived" {
@@ -830,6 +880,8 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         )
     };
     value["archived"] = json!(archived.to_string_lossy());
+    value["binding_state"] = json!("unbound");
+    value["gateway_release"] = release;
     Outcome {
         value,
         removed: if success && reason == "archived" {
@@ -963,6 +1015,7 @@ mod tests {
         calls: RefCell<Vec<(String, String, String)>>,
         /// Simulates the kernel bind flow writing a DID binding during activation.
         binding: Option<(std::path::PathBuf, Value)>,
+        release: Option<Value>,
     }
 
     impl Script {
@@ -971,11 +1024,17 @@ mod tests {
                 reply,
                 calls: RefCell::new(Vec::new()),
                 binding: None,
+                release: None,
             }
         }
 
         fn with_binding(mut self, path: std::path::PathBuf, document: Value) -> Self {
             self.binding = Some((path, document));
+            self
+        }
+
+        fn with_release(mut self, reply: Value) -> Self {
+            self.release = Some(reply);
             self
         }
     }
@@ -987,6 +1046,7 @@ mod tests {
             email: &str,
             gateway_url: &str,
             agent_system_id: &str,
+            _host_id: &str,
             workspace_path: &str,
         ) -> Value {
             self.calls.borrow_mut().push((
@@ -1004,6 +1064,25 @@ mod tests {
                 );
             }
             self.reply.clone()
+        }
+
+        fn release(
+            &self,
+            _email: &str,
+            _system_id: &str,
+            _gateway_url: &str,
+            _host_id: &str,
+            _client_id: &str,
+            _workspace_binding: &str,
+        ) -> Value {
+            self.release.clone().unwrap_or_else(|| {
+                json!({
+                    "success": true,
+                    "status": "released",
+                    "binding_state": "unbound",
+                    "mapping_version": 1,
+                })
+            })
         }
     }
 
@@ -1032,6 +1111,7 @@ mod tests {
             profile_dir: space.profile.to_string_lossy().to_string(),
             address_model: String::new(),
             agent_system_id: "asid_1".to_string(),
+            host_id: HOST_ID.to_string(),
             workspace_path: "/work/ws".to_string(),
             env_gateway_url: String::new(),
             now: "2026-12-03T10:00:00Z".to_string(),
@@ -1047,6 +1127,9 @@ mod tests {
     }
 
     const ADDR: &str = "agent@test.local";
+    const HOST_ID: &str = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const WORKSPACE_BINDING: &str =
+        "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
 
     fn write_binding(space: &Env, address: &str, key: &str, extra: Value) -> std::path::PathBuf {
         write_binding_for(space, "system-1", address, key, extra)
@@ -1068,6 +1151,9 @@ mod tests {
             "gateway_url": "http://127.0.0.1:9",
             "domain": "test.local",
             "system_id": system,
+            "agent_system_id": "asid_1",
+            "host_id": HOST_ID,
+            "workspace_binding": WORKSPACE_BINDING,
             "did_mail": did,
             "did_anchor_id": format!("anchor:{did}"),
         });
@@ -1094,6 +1180,9 @@ mod tests {
             "gateway_url": "http://gw.test",
             "domain": "test.local",
             "system_id": "system-2",
+            "agent_system_id": "asid_1",
+            "host_id": HOST_ID,
+            "workspace_binding": WORKSPACE_BINDING,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new",
             "did_api": "did:key:api",
@@ -1141,15 +1230,12 @@ mod tests {
         let space = env("idempotent");
         write_binding(&space, ADDR, "k-1", json!({}));
         let script = Script::new(json!({}));
-        let out = lifecycle(&ask("bind", "addr-NEW"), &host(&space), &script);
+        let out = lifecycle(&ask("bind", ""), &host(&space), &script);
         assert_eq!(out.value["success"], json!(true));
         assert_eq!(out.value["reason"], json!("already_bound"));
         assert_eq!(out.value["gateway_calls"], json!(0));
         assert_eq!(out.value["pointer_written"], json!(true));
-        assert!(
-            script.calls.borrow().is_empty(),
-            "a supplied code is not consumed"
-        );
+        assert!(script.calls.borrow().is_empty(), "no code was supplied");
         let pointer = space.profile.join(aimail_contract::naming::POINTER_FILE);
         let document: Value =
             serde_json::from_slice(&std::fs::read(&pointer).expect("pointer")).expect("json");
@@ -1159,24 +1245,18 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_is_restored_without_a_code_and_pause_does_not_survive() {
+    fn an_archived_binding_requires_a_code_and_is_not_restored() {
         let space = env("restore");
         let active = write_binding(&space, ADDR, "k-1", json!({ "paused": true }));
         let archived = aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX);
         std::fs::rename(&active, &archived).expect("archive");
         let script = Script::new(json!({}));
         let out = lifecycle(&ask("bind", ""), &host(&space), &script);
-        assert_eq!(out.value["reason"], json!("restored"));
+        assert_eq!(out.value["reason"], json!("code_required"));
+        assert_eq!(out.value["error_code"], json!("CODE_REQUIRED"));
         assert_eq!(out.value["gateway_calls"], json!(0));
-        assert_eq!(out.value["pointer_written"], json!(true));
-        assert!(active.is_file());
-        let document: Value =
-            serde_json::from_slice(&std::fs::read(&active).expect("binding")).expect("json");
-        assert_eq!(
-            document.get("paused"),
-            None,
-            "restore clears the receive flag"
-        );
+        assert!(!active.is_file(), "the archive is not a restore source");
+        assert!(archived.is_file());
         assert!(script.calls.borrow().is_empty());
         cleanup(&space);
     }
@@ -1195,7 +1275,9 @@ mod tests {
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
-            "system_id": "system-2", "did_mail": "did:key:new",
+            "system_id": "system-2", "agent_system_id": "asid_1",
+            "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING,
+            "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
         });
         let script = Script::new(json!({
@@ -1420,6 +1502,31 @@ mod tests {
     }
 
     #[test]
+    fn unbind_keeps_the_local_binding_when_gateway_release_fails() {
+        let space = env("release-failed");
+        let active = write_binding(&space, ADDR, "k-1", json!({}));
+        let script = Script::new(json!({})).with_release(json!({
+            "success": false,
+            "status": 409,
+            "error": "workspace_binding_conflict",
+            "retryable": false,
+        }));
+        let out = lifecycle(&ask("unbind", ""), &host(&space), &script);
+        assert_eq!(out.value["success"], json!(false));
+        assert_eq!(out.value["reason"], json!("release_failed"));
+        assert_eq!(out.value["error_code"], json!("GATEWAY_RELEASE_FAILED"));
+        assert_eq!(out.value["local_binding_retained"], json!(true));
+        assert!(
+            active.is_file(),
+            "a failed release must not archive locally"
+        );
+        assert!(out.removed.is_none(), "the host must keep the loop armed");
+        let archived = aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX);
+        assert!(!archived.is_file());
+        cleanup(&space);
+    }
+
+    #[test]
     fn no_profile_directory_means_no_pointer_side_effect() {
         let space = env("noprofile");
         write_binding(&space, ADDR, "k-1", json!({}));
@@ -1550,18 +1657,15 @@ mod tests {
         let script = Script::new(json!({}));
         let mut host = host(&space);
         host.workspace_path = ws.to_string_lossy().to_string();
-        let out = lifecycle(&ask("bind", "addr-NEW"), &host, &script);
+        let out = lifecycle(&ask("bind", ""), &host, &script);
         assert_eq!(out.value["success"], json!(true));
         assert_eq!(out.value["reason"], json!("already_bound"));
-        assert!(
-            script.calls.borrow().is_empty(),
-            "a supplied code is not consumed"
-        );
+        assert!(script.calls.borrow().is_empty(), "no code was supplied");
         cleanup(&space);
     }
 
     #[test]
-    fn a_code_less_restore_works_when_its_workspace_is_free() {
+    fn a_code_less_bind_refuses_an_archive_even_when_its_workspace_is_free() {
         let space = env("workspace-restore");
         let ws = workspace(&space, "restore");
         let active = write_binding(
@@ -1579,7 +1683,7 @@ mod tests {
         let mut host = host(&space);
         host.workspace_path = ws.to_string_lossy().to_string();
         let out = lifecycle(&ask("bind", ""), &host, &script);
-        assert_eq!(out.value["reason"], json!("restored"));
+        assert_eq!(out.value["reason"], json!("code_required"));
         assert_eq!(out.value["gateway_calls"], json!(0));
         assert!(script.calls.borrow().is_empty());
         cleanup(&space);

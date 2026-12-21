@@ -6,6 +6,7 @@
  * here. They exist because the L2/L3 fixtures had to poll the gateway database or grep the host's
  * stderr to answer the same questions, and both of those miss the event window.
  */
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
@@ -30,7 +31,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = home
   prevLevel = process.env.AIMAIL_LOG_LEVEL
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
-  process.env.AIMAIL_AGENT_SYSTEM_ID = 'as-perm-test'
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-perm-test' })
 })
 
 afterEach(async () => {
@@ -40,6 +41,7 @@ afterEach(async () => {
   else process.env.AIMAIL_LOG_LEVEL = prevLevel
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
+  resetAgentSystemIdForTests()
   await fs.rm(home, { recursive: true, force: true })
 })
 

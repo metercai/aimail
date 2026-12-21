@@ -21,7 +21,7 @@ describe('pi-aimail tool registration', () => {
     expect(built.length).toBe(AGENT_TOOL_DEFS.length)
     expect(built.map(t => t.name).sort()).toEqual(AGENT_TOOL_DEFS.map(t => t.name).sort())
     expect(built.some(t => t.name === 'aimail_system')).toBe(false)
-    expect(built.length).toBe(15)
+    expect(built.length).toBe(14)
   })
 
   it('package.json declares a pi manifest whose extensions resolve', () => {

@@ -2,8 +2,8 @@
 
 The tool is the one place a user sees "the agent cannot edit a whitelist itself": `add` is a mail to
 the manager carrying the exact command the gateway's handler parses. Both halves — the refusal
-wording and the approval body — are the kernel's now, so these tests split the same way as the
-`role_calibrator` ones: the kernel's own tests pin the bodies and the envelopes, and here we check
+ wording and the approval body — are the kernel's now, so these tests split the same way:
+the kernel's own tests pin the bodies and the envelopes, and here we check
 the order (refuse before calling) plus what the adapter hands over.
 """
 from aimail.com import aimail_base as ab

@@ -2288,7 +2288,7 @@ fn client_signature_headers(
     let client_id = aimail_store::client::normalize_client_id(config.agent_system_id.trim())?;
     let client_id = client_id.as_str();
     let home = config.home.as_ref()?;
-    aimail_store::client::client_identity_for(home, client_id)?;
+    let host_id = aimail_store::client::host_id_for_any_client(home, client_id)?;
     let rows = resolved_memberships(config);
     if rows.is_empty() {
         return None;
@@ -2311,7 +2311,11 @@ fn client_signature_headers(
         "AIMail-ClientSig-v1\n{}\n{path}\n{timestamp}\n{nonce}\n{body_hash}\n{client_id}\n{membership_hash}\n{anchor_hash}\n",
         method.to_ascii_uppercase()
     );
-    let signature = aimail_store::client::client_sign(home, client_id, input.as_bytes()).ok()?;
+    // Signing resolves the Host through the local binding's stable HostID; the historical
+    // lookup keeps the old HostDID leg authenticated during a Rebind after rotation.
+    let signature =
+        aimail_store::client::host_sign_historical(home, &host_id, client_id, input.as_bytes())
+            .ok()?;
     Some(vec![
         (
             "X-Aimail-Client-Signature".to_string(),
@@ -3321,16 +3325,15 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
                 continue;
             }
             let email = document.text("email").trim().to_lowercase();
-            let anchor = document.text("workspace_path").trim().to_string();
-            if email.is_empty() || anchor.is_empty() {
+            let workspace_binding = document.text("workspace_binding");
+            if email.is_empty()
+                || !aimail_store::client::valid_workspace_binding(&workspace_binding)
+            {
                 continue;
             }
-            // The ANCHOR goes into the header, not its hash: `anchor_header` applies `anchor_id`
-            // itself, so hashing here hashed twice — the claim we sent was
-            // sha256(email+NUL+sha256(email+NUL+workspace)) and the gateway answered
-            // `403 anchor_mismatch` on every leg, forever (measured 2026-12-04: deerflow/hermes
-            // claimed cf6cbb65/7c892c22 while their bindings registered 39e2b0fc/f0818e73).
-            claims.push((email, anchor));
+            // The workspace binding digest is already the claim value; wrapping it in the old
+            // address+workspace hash would present a digest the Gateway never registered.
+            claims.push((email, workspace_binding));
         }
     }
     if claims.is_empty() {
@@ -3341,7 +3344,7 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
         .iter()
         .map(|(e, h)| (e.as_str(), h.as_str()))
         .collect();
-    Some(aimail_ident::anchor_header(pairs))
+    Some(aimail_ident::workspace_binding_header(pairs))
 }
 
 /// Append one kernel record for this AgentSystemId (`<home>/logs/aimail-<asid>.log`).
@@ -4792,8 +4795,12 @@ mod scenarios {
                 .unwrap()
                 .as_nanos()
         ));
-        let (client_id, _) =
-            aimail_store::client::ensure_client_identity_for(&home, "profile-a").unwrap();
+        let profile = home.with_file_name("profile-a");
+        std::fs::create_dir_all(&profile).unwrap();
+        let host =
+            aimail_store::client::ensure_host_identity_with_fingerprint(&home, &profile, "fp-pull")
+                .unwrap();
+        let client_id = host.host_did.clone();
         let email = "alice@test.local";
         let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);
         std::fs::create_dir_all(&leaf).unwrap();
@@ -4809,6 +4816,8 @@ mod scenarios {
                 "system_id": "sys1",
                 "did_api": did,
                 "agent_system_id": client_id,
+                "host_id": host.host_id,
+                "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
                 "workspace_path": "/work/alice",
             })
             .to_string()

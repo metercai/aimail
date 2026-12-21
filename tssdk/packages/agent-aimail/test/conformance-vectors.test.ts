@@ -14,14 +14,14 @@
  * left rotting).
  */
 import { readFileSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { kernel } from '../src/com/native.js'
-import { deriveAgentSystemId } from '../src/com/agent-system-id.js'
-import { anchorHeader, anchorId } from '../src/com/anchor-id.js'
+import { workspaceBindingHeader } from '../src/com/workspace-binding.js'
 import * as gen from '../src/com/contract-generated.js'
 import { normalizeMessageId } from '../src/tools/tools.js'
 
@@ -46,7 +46,7 @@ function cases(name: string): Case[] {
 
 /** Vector files this suite recomputes with the shipped TypeScript. */
 const COVERED: Record<string, string> = {
-  'ident.json': 'anchor/thread identity (core/anchor-id.ts, core/agent-system-id.ts, runtime/session-router.ts)',
+  'ident.json': 'HostID/workspace-binding/thread identity (com/workspace-binding.ts, com/agent-system-id.ts)',
   'did_constants.json': 'mail-layer wire constants (src/core/contract-generated.ts)',
 }
 
@@ -54,7 +54,7 @@ const COVERED: Record<string, string> = {
 const DECLARED_GAPS: Record<string, string> = {
   'hmac_v1.json': 'retired with M3 DID-only auth: the TS SDK no longer computes v1 HMAC signatures',
   'tools.json':
-    'L5: the 15 tool semantics still live in src/core/tools.ts; the TS side recomputes them here ' +
+    'L5: the 14 agent tool semantics still live in src/core/tools.ts; the TS side recomputes them here ' +
     'once R5-L5 moves the semantics behind the kernel',
   'preprocess_enrich.json':
     'S5: src/core/preprocess.ts keeps the pipeline inline (parseAimailPersona is exported, the ' +
@@ -168,12 +168,24 @@ describe('I5 conformance vectors (TypeScript side)', () => {
 
 function computeIdentCase(c: Case, index: number): unknown {
   switch (c.kind) {
-    case 'anchor_id':
-      return anchorId(String(c.email), String(c.anchor))
-    case 'anchor_header':
-      return anchorHeader(c.bindings as never)
-    case 'asid':
-      return deriveAgentSystemId({ agentHome: String(c.home), hardwareFingerprint: String(c.fingerprint) })
+    case 'workspace_binding': {
+      const email = String(c.email ?? '').trim().toLowerCase()
+      const hostId = String(c.host_id ?? '').trim()
+      const workspacePath = String(c.workspace_path ?? '')
+      if (!email || !hostId || !workspacePath) return ''
+      return createHash('sha256')
+        .update(`AddressWorkspaceBinding-v1\0${email}\0${hostId}\0${workspacePath}`)
+        .digest('hex')
+    }
+    case 'workspace_binding_header':
+      return workspaceBindingHeader(c.bindings as never)
+    case 'host_id': {
+      const home = String(c.home ?? '').trim()
+      const fingerprint = String(c.fingerprint ?? '').trim()
+      return 'host_' + createHash('sha256')
+        .update(`AIMailHostID-v1\0${home}\0${fingerprint}`)
+        .digest('hex')
+    }
     case 'thread_root':
       // The pair the SDK applies: the kernel answers the root, the SDK normalises it for its own use.
       return normalizeMessageId(

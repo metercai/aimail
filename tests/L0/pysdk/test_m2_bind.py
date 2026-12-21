@@ -12,8 +12,20 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
+
+from aimail.com import agent_system_id as _asid
 from aimail.com.aimail_contract import BINDING_FILE
 from aimail.tools import aimail_tools as T
+
+
+@pytest.fixture(autouse=True)
+def _reset_host_identity():
+    _asid.set_agent_home_resolver(None)
+    _asid.reset_for_tests()
+    yield
+    _asid.set_agent_home_resolver(None)
+    _asid.reset_for_tests()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -22,11 +34,23 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 — http.server API
         length = int(self.headers.get("content-length") or 0)
         type(self).body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path.endswith("/public/activation-code/preflight"):
+            data = json.dumps({"valid": True, "system_id": "sys1"}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         payload = {
             "success": True,
             "raw_key": "k" * 64,
             "system_id": "sys1",
             "email_address": self.body["email_address"],
+            "host_id": self.body.get("host_id"),
+            "workspace_binding": self.body.get("workspace_binding"),
+            "mapping_version": 1,
+            "binding_state": "active",
             "expires_at": "",
             "manager_address": "",
             "did_anchor_id": "a" * 64,
@@ -48,13 +72,17 @@ def test_bind_carries_did_proof_and_writes_the_address_leaf(monkeypatch, tmp_pat
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("AIMAIL_HOME", str(home))
+    host_home = tmp_path / "host"
+    host_home.mkdir()
+    monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
-        result = client.activate_address_code_persist("code-1", "alice@test.local")
+        result = client.activate_address_code_persist(
+            "code-1", "alice@test.local", workspace_path=str(home))
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -81,15 +109,30 @@ def test_bind_refuses_an_unsafe_system_id_from_the_gateway(monkeypatch, tmp_path
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("AIMAIL_HOME", str(home))
+    host_home = tmp_path / "host"
+    host_home.mkdir()
+    monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
 
     class _UnsafeHandler(_Handler):
         def do_POST(self):  # noqa: N802 — http.server API
             length = int(self.headers.get("content-length") or 0)
             type(self).body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path.endswith("/public/activation-code/preflight"):
+                data = json.dumps({"valid": True, "system_id": "sys1"}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             payload = {
                 "success": True,
                 "system_id": "../../escape",
                 "email_address": self.body["email_address"],
+                "host_id": self.body.get("host_id"),
+                "workspace_binding": self.body.get("workspace_binding"),
+                "mapping_version": 1,
+                "binding_state": "active",
                 "did_anchor_id": "a" * 64,
                 "did_state": "bound",
                 "issuer_did": "did:web:gw.test",
@@ -106,7 +149,8 @@ def test_bind_refuses_an_unsafe_system_id_from_the_gateway(monkeypatch, tmp_path
     thread.start()
     try:
         client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
-        result = client.activate_address_code_persist("code-2", "alice@test.local")
+        result = client.activate_address_code_persist(
+            "code-2", "alice@test.local", workspace_path=str(home))
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -122,15 +166,30 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("AIMAIL_HOME", str(home))
+    host_home = tmp_path / "host"
+    host_home.mkdir()
+    monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
 
     class _PinInjectingHandler(_Handler):
         def do_POST(self):  # noqa: N802 — http.server API
             length = int(self.headers.get("content-length") or 0)
             type(self).body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path.endswith("/public/activation-code/preflight"):
+                data = json.dumps({"valid": True, "system_id": "sys1"}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             payload = {
                 "success": True,
                 "system_id": "sys1",
                 "email_address": self.body["email_address"],
+                "host_id": self.body.get("host_id"),
+                "workspace_binding": self.body.get("workspace_binding"),
+                "mapping_version": 1,
+                "binding_state": "active",
                 "did_anchor_id": "a" * 64,
                 "did_state": "bound",
                 "issuer_did": "did:web:gw.test",
@@ -148,7 +207,8 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
     thread.start()
     try:
         client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
-        result = client.activate_address_code_persist("code-3", "alice@test.local")
+        result = client.activate_address_code_persist(
+            "code-3", "alice@test.local", workspace_path=str(home))
     finally:
         server.shutdown()
         thread.join(timeout=5)

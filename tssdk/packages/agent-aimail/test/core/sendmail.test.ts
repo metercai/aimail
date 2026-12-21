@@ -25,6 +25,9 @@ const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
 
 let home: string
+let hostProfile = ''
+let hostId = ''
+let hostDid = ''
 let server: Server
 let gateway = ''
 /** Every request the kernel made, as the test wants to inspect it. */
@@ -62,7 +65,7 @@ async function bindIdentity(): Promise<void> {
   await kernel().bindAddress(
     // H-06: this test's attachment fixture lives under the test home, so bind that directory as
     // the mailbox workspace (the TS attachment allow-list no longer includes AIMAIL_HOME).
-    gateway, 'test-code', EMAIL, home, 'agent1', 'asid-test', home,
+    gateway, 'test-code', EMAIL, home, 'agent1', hostDid, hostId, home,
     new Date().toISOString(), 30_000,
   )
 }
@@ -97,9 +100,13 @@ beforeAll(async () => {
       }
       calls.push({ path: req.url ?? '', body })
       const answer: [number, Record<string, unknown>] =
-        (req.url ?? '').includes('/activate-address-code')
+        (req.url ?? '').includes('/public/activation-code/preflight')
+          ? [200, { valid: true, system_id: SYSTEM_ID }]
+          : (req.url ?? '').includes('/activate-address-code')
           ? [200, {
-              system_id: SYSTEM_ID, email_address: EMAIL,
+              success: true, system_id: SYSTEM_ID, email_address: EMAIL,
+              host_id: body['host_id'], workspace_binding: body['workspace_binding'],
+              mapping_version: 1, binding_state: 'active',
               did_anchor_id: 'a'.repeat(64), did_api_anchor_id: 'b'.repeat(64), issuer_did: 'did:web:test.local',
             }]
           : (req.url ?? '').includes('/api/v1/send')
@@ -113,6 +120,7 @@ beforeAll(async () => {
   const address = server.address()
   gateway = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-'))
+  hostProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-host-'))
   process.env.AIMAIL_HOME = home
 })
 
@@ -120,6 +128,12 @@ beforeEach(async () => {
   await fs.rm(home, { recursive: true, force: true })
   await fs.mkdir(home, { recursive: true })
   process.env.AIMAIL_HOME = home
+  const host = JSON.parse(kernel().ensureHostIdentity(home, hostProfile)) as {
+    host_id: string
+    host_did: string
+  }
+  hostId = host.host_id
+  hostDid = host.host_did
   calls = []
   sendAnswers = []
   await bindIdentity()
@@ -129,6 +143,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await new Promise<void>(resolve => { server.close(() => resolve()) })
   await fs.rm(home, { recursive: true, force: true })
+  await fs.rm(hostProfile, { recursive: true, force: true })
   delete process.env.AIMAIL_HOME
 })
 

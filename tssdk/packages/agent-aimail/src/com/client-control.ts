@@ -6,19 +6,16 @@
  */
 import { kernel } from './native.js'
 import { AIMAIL_HOME } from './config.js'
-import { currentClientSelector, resetAgentSystemIdForTests } from './agent-system-id.js'
+import { currentHostHome, resetAgentSystemIdForTests } from './agent-system-id.js'
 
-/** Host-driven single-system Client Rebind. The next pull reads the new local selector pointer. */
+/** Host-driven single-system Client Rebind. The stable HostID and local bindings stay in place. */
 export async function rebindClient(
   gatewayUrl: string,
   timeoutMs = 30_000,
 ): Promise<Record<string, unknown>> {
-  if (process.env.AIMAIL_AGENT_SYSTEM_ID?.trim()) {
-    return { success: false, error: 'AIMAIL_AGENT_SYSTEM_ID override has no managed client key' }
-  }
-  const selector = await currentClientSelector()
+  const hostHome = await currentHostHome()
   const result = JSON.parse(
-    kernel().rebindClient(gatewayUrl, AIMAIL_HOME(), selector, timeoutMs),
+    kernel().rebindClient(gatewayUrl, AIMAIL_HOME(), hostHome, timeoutMs),
   ) as Record<string, unknown>
   if (result.success) resetAgentSystemIdForTests()
   return result
@@ -31,8 +28,8 @@ export async function leaveClientMember(
   systemId: string,
   timeoutMs = 30_000,
 ): Promise<Record<string, unknown>> {
-  const selector = await currentClientSelector()
+  const hostHome = await currentHostHome()
   return JSON.parse(
-    kernel().leaveClientMember(gatewayUrl, address, systemId, AIMAIL_HOME(), selector, timeoutMs),
+    kernel().leaveClientMember(gatewayUrl, address, systemId, AIMAIL_HOME(), hostHome, timeoutMs),
   ) as Record<string, unknown>
 }

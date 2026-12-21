@@ -10,6 +10,7 @@
  * without stream methods goes straight to the long-poll path in startPolling)
  * + bindings on disk under a temp AIMAIL_HOME.
  */
+import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { ACTIVATION_STAMP } from '../helpers/anchor.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -52,8 +53,7 @@ function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     agent_id: email.split('@')[0],
     agent_system_id: ASID,
     // The anchor (contract §7.1): the address ↔ workspace relation the routing edges are judged in.
-    // Its identifier is registered with the gateway at activation (core/anchor-id.ts); nothing is
-    // kept locally any more.
+    // Its digest is registered with the gateway at activation; nothing local is required now.
     workspace_id: WS,
     workspace_path: WS,
     // Provenance stamp (what activateAddressCodePersist writes) — an unstamped V2 binding is
@@ -149,8 +149,7 @@ beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-v2grp-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
-  process.env.AIMAIL_AGENT_SYSTEM_ID = ASID
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
 })
 afterEach(async () => {
   if (prevHome === undefined) delete process.env.AIMAIL_HOME

@@ -3,7 +3,7 @@
  *
  * Same capability surface as dsh-aimail / openclaw-aimail, adapted to pi's
  * extension API:
- * - 15 mail/board tools via AGENT_TOOL_DEFS (single TS semantic source), bare
+ * - 14 mail/board tools via AGENT_TOOL_DEFS (single TS semantic source), bare
  *   names, registered with pi.registerTool (TypeBox parameters).
  * - Inbound: no HTTP route and no local listener (retired 2026-11-25); the
  *   extension pulls the gateway SSE stream, lets the kernel decide the route,
@@ -423,7 +423,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   }
   log.info(`[agent-aimail] identity ${agentIdentity()}`)
 
-  // ── 15 mail/board tools (bare names, AGENT_TOOL_DEFS single source) ──
+  // ── 14 mail/board tools (bare names, AGENT_TOOL_DEFS single source) ──
   const registeredToolNames: string[] = []
   for (const tool of buildPiTools()) {
     pi.registerTool({

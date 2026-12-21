@@ -56,8 +56,7 @@ except ImportError as exc:  # pragma: no cover - depends on the build state
 # dict, a bare string, a tuple), so a wrapper here would be the place where a shape drifts back into
 # two versions. `# type: ignore[attr-defined]` because `_core` is a runtime extension module and is
 # invisible to the type checker — the ABI check above is what makes that safe.
-anchor_id = _core.anchor_id
-anchor_header = _core.anchor_header
+workspace_binding_header = _core.workspace_binding_header
 thread_root = _core.thread_root
 chat_id = _core.chat_id
 is_valid_system_id = _core.is_valid_system_id
@@ -66,8 +65,8 @@ is_valid_email = _core.is_valid_email
 address_dir_name = _core.address_dir_name
 sanitize_message_id = _core.sanitize_message_id
 sign_v1 = _core.sign_v1
-derive_agent_system_id = _core.derive_agent_system_id
-ensure_client_identity = _core.ensure_client_identity
+derive_host_id = _core.derive_host_id
+ensure_host_identity = _core.ensure_host_identity
 rebind_client = _core.rebind_client
 leave_client_member = _core.leave_client_member
 write_binding_json = _core.write_binding_json
@@ -92,7 +91,6 @@ PullRegistry = getattr(_core, "PullRegistry", None)
 http_request = _core.http_request
 http_request_bytes = _core.http_request_bytes
 ledger_line = _core.ledger_line
-tool_role_calibrator = _core.tool_role_calibrator
 tool_manage_contacts = _core.tool_manage_contacts
 tool_send_mail = _core.tool_send_mail
 bind_address = _core.bind_address

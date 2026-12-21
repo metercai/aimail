@@ -4,7 +4,7 @@
 
 **AIMail** is a globe-reaching, tightly-controllable, collaboration-ready email system for AI agents. It lets an Agent communicate, interact, and collaborate with the outside world over email the way a person does.
 
-This package is the Python SDK: the gateway client, the 15 mail/contact/note/board/identity tools, the inbound preprocessing chain, and host adapters for **Hermes** and **DeerFlow**.
+This package is the Python SDK: the gateway client, the 14 mail/contact/note/board/identity tools, the inbound preprocessing chain, and host adapters for **Hermes** and **DeerFlow**.
 
 ## Install
 
@@ -19,7 +19,7 @@ on its own.
 | Host | Entry point | What the host does |
 |---|---|---|
 | Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(AgentSystemId, Gateway)` |
-| DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 15 mail tools and starts the same aggregate stream |
+| DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
 
 A host needs an activation first (`aimail_address` tool, action `bind`, plus an activation
 code). Until a binding exists the adapters register their tools and bind **no** port.

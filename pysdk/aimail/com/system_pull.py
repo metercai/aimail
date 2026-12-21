@@ -305,13 +305,12 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str,
 
         try:
             from aimail.com import events as _events
-            from aimail.com import anchor as _anchor_mod
             for _m in members:
                 _addr = str(_m.get("email") or "").lower()
-                _id = _anchor_mod.anchor_id(_addr, str(_m.get("workspace_path") or ""))
-                if _addr and _id:
-                    _events.log_event(_addr, "anchor", sent=_id[:12],
-                                      workspace=str(_m.get("workspace_path") or ""))
+                _workspace_binding = str(_m.get("workspace_binding") or "").strip()
+                if _addr and len(_workspace_binding) == 64:
+                    _events.log_event(_addr, "anchor", sent=_workspace_binding[:12],
+                                      workspace=_workspace_binding)
         except Exception:  # noqa: BLE001 - evidence only
             pass
 

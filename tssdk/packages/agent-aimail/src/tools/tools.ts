@@ -15,61 +15,7 @@ import { agentMailDir, stampSessionMeta } from '../com/meta.js'
 import { kernel } from '../com/native.js'
 import { logAimailOutbound } from '../com/log.js'
 import type { AgentConfig } from '../com/types.js'
-import { activateAddressCodePersist, aimailAddress } from '../com/address-code.js'
-
-export interface ActivateAddressCodeArgs {
-  code: string
-  address: string
-  gatewayUrl: string
-  /**
-   * Wire-level parameter name (what the LLM/registry passes; identical to the
-   * Python MCP tool's property — the cross-language parity gate compares the
-   * parameter key sets verbatim, so this name is contract, not style).
-   */
-  profile_home?: string
-  /** Programmatic alias for direct callers (same semantics as profile_home). */
-  platformHome?: string
-}
-
-/**
- * Expand a leading `~` and make the path absolute: a relative
- * `platform home` must never be landed on disk (it would resolve against
- * whatever cwd the agent process happens to have).
- */
-function resolvePlatformHome(dir: string): string {
-  const expanded = dir === '~' || dir.startsWith('~/')
-    ? path.join(os.homedir(), dir.slice(1))
-    : dir
-  return path.resolve(expanded)
-}
-
-/**
- * Activate the AIMail mailbox you were given (address-level self-service,
- * type 3). Exchanges the one-time code for YOUR OWN DID binding, persists it
- * locally (0600, register-isomorphic fields + expires_at) and makes the other
- * mail tools work. No CLI, no admin key.
- *
- * `profile_home` = the caller's own platform home (the dir holding the
- * discovery pointer). A leading `~` is expanded and a relative path is
- * absolutised before landing — a relative home would otherwise resolve
- * against whatever cwd the agent process happens to have. Omitted ⇒ the
- * binding is still written, only the pointer (and with it discovery / log
- * naming) is skipped, which is what the Python twin does.
- */
-export async function activateAddressCode(
-  args: ActivateAddressCodeArgs,
-): Promise<ToolResult> {
-  const client = new GatewayClient(args.gatewayUrl, 30_000)
-  const home = args.profile_home ?? args.platformHome
-  const res = await activateAddressCodePersist(client, args.code, args.address, {
-    gatewayUrl: args.gatewayUrl,
-    ...(home ? { platformHome: resolvePlatformHome(home) } : {}),
-    // NOTE: the anchor is NOT a tool parameter (the tool schema is parity-checked against the Python
-    // MCP surface). Host adapters that know the workspace pass it into `aimailAddress(...)` instead,
-    // which registers the anchor with the gateway at activation.
-  })
-  return res as unknown as ToolResult
-}
+import { aimailAddress } from '../com/address-code.js'
 
 /**
  * Wire-shaped args for the `aimail_address` tool. The snake_case keys are
@@ -122,37 +68,6 @@ export async function aimailAddressTool(
     ...(args.profile_home ?? args.profileHome ? { profileHome: args.profile_home ?? args.profileHome } : {}),
   })
   return res as unknown as ToolResult
-}
-
-/**
- * Trigger the identity-calibration welcome mail for the caller's OWN address.
- * One gateway call, no local state: the unified `POST /api/v1/system/welcome`
- * runs its agent branch — the recipient is derived from this key's own bound
- * address (the body `to` is ignored), the mail carries the
- * persona/signature/current_time reply instructions, and the manager is cc'd
- * for approval. Requires activation first (agent-scope binding present).
- */
-export async function roleCalibrator(
-  ctx: ToolCtx,
-): Promise<ToolResult> {
-  const cfg = await requireConfig(ctx.systemId, ctx.email)
-  const client = new GatewayClient(cfg.gateway_url, 30_000, cfg.email)
-  const res = await client.request('POST', '/api/v1/system/welcome', { to: [] })
-  const status = Number(res.status)
-  if (status >= 200 && status < 300) {
-    return {
-      success: true,
-      email_id: (res as Record<string, unknown>).email_id ?? '',
-      message_id: (res as Record<string, unknown>).message_id ?? '',
-      cc: (res as Record<string, unknown>).cc ?? [],
-    }
-  }
-  return {
-    success: false,
-    error:
-      (res as Record<string, unknown>).error as string
-        ?? `welcome request failed (status ${status})`,
-  }
 }
 
 export interface ToolResult {

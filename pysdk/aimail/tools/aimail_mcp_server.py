@@ -174,12 +174,6 @@ def tool_send_mail(args: dict) -> dict:
     return _safe(fn)
 
 
-def tool_role_calibrator(args: dict) -> dict:
-    def fn():
-        return _tools.role_calibrator()
-    return _safe(fn)
-
-
 def tool_aimail_address(args: dict) -> dict:
     def fn():
         return _tools.aimail_address(
@@ -314,7 +308,6 @@ HANDLERS = {
     "board_heartbeat": tool_board_heartbeat,
     "board_members": tool_board_members,
     "board_roles": tool_board_roles,
-    "role_calibrator": tool_role_calibrator,
     "aimail_address": tool_aimail_address,
     "activate_address_code": tool_activate_address_code,
 }

@@ -124,8 +124,7 @@ def _seed(tmp_path, monkeypatch, cfgs):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     for cfg in cfgs:
         base.save_agent_config(str(cfg["email"]).split("@")[0], cfg, cfg["system_id"])
-        # activation records the anchor relation next to the binding (pysdk/aimail/com/anchor.py);
-        # without it the binding is refused at arming — which is the point of the rule.
+        # activation records host_id + workspace_binding in the binding; the Gateway is the witness.
         
 
 

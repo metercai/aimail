@@ -7,6 +7,14 @@
 本文是一份完整、独立的契约。读者实现一个宿主只需本文 + 附 A（Gateway 实发的激活 prompt）即可。
 所有断言以**代码**为准，出处标在句末；凡"宿主必须自己决定"的地方明确写出边界，不用含糊措辞掩盖。
 
+> **2026-12-21 客户端协议更新**：Host 身份改为稳定 `HostID` + 可轮换 `HostDID`，地址绑定改为
+> `AddressWorkspaceBinding-v1`，激活使用 `AIMail-ClientJoin-v2`，Client Rebind 使用
+> `AIMail-ClientRebind-v2`，owner unbind 走 Gateway release，welcome 由 Gateway 自动触发且
+> `role_calibrator` 已移除。以下涉及旧 `anchor_id` / `X-Agent-System-Id` / `role_calibrator` /
+> 旧 `/activate-address` 的段落仅保留历史说明；实现与验收以
+> [Client Host Identity & AddressWorkspaceBinding](./aimail-host-identity-address-binding-client.md)
+> 为准（当前客户端实际发送 `X-Aimail-Client-Id` 与下文新增字段）。
+
 **传输模型一句话**：以 SSE 为主、长轮询为回退（`auto` 探测降级），两者投递与 ack 语义相同；文件名里的
 "SSE" 是历史名称，不代表只有 SSE。见 §8。
 
@@ -93,14 +101,27 @@ Gateway
 `aimail_address(action=bind)` → 宿主 `POST {gateway_url}/api/v1/activate-address-code`：
 
 ```json
-{ "code": "addr-…", "email_address": "lower-cased@example.com" }
+{
+  "code": "addr-…",
+  "email_address": "lower-cased@example.com",
+  "host_id": "host_<64 lowercase hex>",
+  "workspace_binding": "<64 lowercase hex AddressWorkspaceBinding-v1>",
+  "client_proof_nonce": "…",
+  "client_proof_ts": 1790000000,
+  "client_proof_signature": "<base64url AIMail-ClientJoin-v2>"
+}
 ```
 
-- 请求头 MUST 带 `X-Agent-System-Id: asid_…`：网关**只在激活事务里**建立聚合归属，事后没有补报接口；
-  漏带 ⇒ 该地址永远不会投给这个实例，唯一补救是重新激活（§5.2）；
+- 当前客户端以 `X-Aimail-Client-Id: <HostDID>` 标识 Host；旧 `X-Agent-System-Id` / `asid_…` 写法
+  为历史术语。稳定 `HostID` 与 `AddressWorkspaceBinding-v1` 同时进入客户端签名与 Gateway 绑定；
+- 客户端证明格式为 `AIMail-ClientJoin-v2`（system_id、HostDID、host_id、lower(email)、did_api、
+  sha256(code)、workspace_binding、nonce、timestamp，逐行换行）。Gateway **只在激活事务里**建立
+  Host 成员归属，旧 `anchor_id` 字段与 `ClientJoin-v1` 不再接受；
 - 该端点无鉴权：**激活码本身就是凭据**；
 - 响应（成功）：`raw_key`、`system_id`、`email_address`、`expires_at`、`manager_address`、`kind`
-  （`new` | `rotation`），另有 `success`。
+  （`new` | `rotation`）、`host_id`、`workspace_binding`、`mapping_version`、`binding_state`
+  （`active`），另有 `success` 与 EmailBindingVC 相关字段。客户端 MUST 校验回显的 host_id /
+  workspace_binding 并写入本地 binding。
 
 本地随后 MUST 依次完成：
 
@@ -434,7 +455,9 @@ agent 内部命名面只有四个值。除此之外没有别的"契约常量"，
 
 ## 10. Welcome / manager
 
-- Welcome 由**客户端主动触发**：`POST /api/v1/system/welcome`（宿主侧由 `role_calibrator` 调用）；
+- Welcome 由 **Gateway 在首次新地址激活后自动触发**；客户端不再调用 `role_calibrator` 或
+  `POST /api/v1/system/welcome`。只有首次新地址激活且 manager/persona 未完成时自动触发；
+  `POST /api/v1/system/welcome` 的 system/platform/admin 分支仅保留为运维重发入口；
 - 主题个性化（`Welcome to AIMail World, {agent}, since {date}!`），正文占位 `{domain}`/`{timestamp}`；
 - cc 由网关按 `manager_address` 自动补齐（内/外部地址分别处理）；
 - Welcome 的**回信**是普通 inbound，走 pending/SSE，与其它邮件同一条链路；
@@ -568,28 +591,25 @@ M ⟺ L1 == stable ∧ L2 == yes ∧ 唤起 == stable ∧ 入站可达
 - 仅当 pointer 指向该地址时清除 pointer；
 - 远端凭据不自动删除（远端注销是独立操作）；pending 不 ack，保持可诊断。
 
-### 13.3 换锚点（同 AgentSystemId）：必须重新激活
+### 13.3 换 workspace（同 Host）：owner unbind + 新 code 重新激活
 
-锚点关系由**网关见证**：激活时登记锚点标识，之后每次拉取校验。因此"就地改锚点"不成立。
+锚点关系现在是 Gateway 权威的 **AddressWorkspaceBinding**：激活时登记
+`workspace_binding = lowerhex(SHA256("AddressWorkspaceBinding-v1" || NUL || lower(email) ||
+NUL || host_id || NUL || canonical_workspace_path))`。摘要包含稳定 `HostID`，不包含可轮换的
+`HostDID`；原始 workspace 路径永不出宿主。
 
-- 改锚点 MUST 走**重新激活**（新 address code）：本地改写 `workspace_id`/`workspace_path` 而不重新激活，
-  MUST 表现为该地址在拉取时被网关拒绝（403 `anchor_mismatch`），实现 MUST NOT 把它当成成功；
-- 不新建投递（同一 AgentSystemId、同一 Gateway）；
-- 已投递 Session 不迁移（映射记录按 §9.3 处理）；
-- **锚点标识**：锚点是**宿主侧**概念（dsh 为绑定 workspace，openclaw 为 agent workspace，
-  **pi 为整个 agent（`~/.pi/agent`）**，hermes 为 profile home），网关不理解它。实现 MUST 以
-  `sha256(lowercase(email) + "\0" + 锚点)` 作为**不透明标识**，在激活时登记（`activate-address-code`
-  请求体 `anchor_id`，响应回显该值），并在**每次拉取**（SSE 连接 / 长轮询 / ack）以
-  `X-Aimail-Anchor: <email>;<hash>[,<email>;<hash>…]` 提交。
-- **强制（v2.5，owner 2026-11-25）**：拉取 MUST 带锚点声明，**没有"未登记就放行"这一档**——尚无生产
-  部署，不存在需要兼容的合法无锚点客户端。网关 MUST 拒绝且**不投递任何邮件**，三种原因分别返回 403：
-  `anchor_required`（请求完全没带声明）、`anchor_unregistered`（该 AgentSystemId 名下某地址从未登记
-  锚点，即激活时没带 `anchor_id`）、`anchor_mismatch`（声明与登记值不一致，或漏了该组某个地址）。
-  实现 MUST NOT 把 403 当成暂时故障静默退避，MUST 留一行可见日志并指向重新激活。
-  **锚点本身永不出宿主**；新增宿主类型无需网关改动，只需定义自己的锚点字符串，且该字符串 MUST 稳定
-  （MUST NOT 含 cwd / 会话 id / 会话文件路径），MUST 取 realpath。
-- 宿主适配层回填锚点 MUST 只填空值，MUST NOT 覆盖已确立的锚点（覆盖只会让拉取被拒）；激活时 MUST
-  把"参与哈希的那个锚点值"一并写进绑定（否则拉取侧算不出同一个 hash）。
+- 当前 active binding 不可换 workspace；`409 workspace_binding_conflict` 表示请求摘要或
+  holder 与现有 active binding 不同，必须先由 owner session 调 Gateway release
+  (`POST /api/v1/address/workspace-binding/release`) 再使用新 activation code；
+- `aimail_address(action="unbind")` MUST 先完成 Gateway release，成功后才允许归档本地 binding；
+  失败 MUST 保留本地并返回错误。无 code 的本地 restore 路径已删除，归档 binding 不是恢复来源；
+- 拉取 MUST 带 `X-Aimail-Anchor: <email>;<workspace_binding>[,<email>;<digest>…]`；缺失、过期、
+  摘要不符分别由 Gateway 以 403 `workspace_binding_required` / `workspace_binding_inactive` /
+  `workspace_binding_mismatch` 拒绝，不投递任何邮件；实现 MUST NOT 把 403 当成暂时故障退避；
+- 同一 `HostID` 的 HostDID 轮换（Client Rebind v2）不改变 workspace binding 摘要，不需重新激活；
+- “一个 workspace 只能绑定一个 Address”仍由 Host 本地 H-09 校验强制（激活和 bind 前拒绝），
+  Gateway 强制的是“一个 Address 至多一个 active binding”；
+- 新激活写入 `host_id`、`workspace_binding`、`mapping_version`；本地 binding 不再有 `anchor_id`。
 
 ### 13.4 move：换 GatewaySystemId / Gateway
 
@@ -610,15 +630,16 @@ M ⟺ L1 == stable ∧ L2 == yes ∧ 唤起 == stable ∧ 入站可达
 
 ## 14. 工具面
 
-一个逻辑 toolset（名字 `agentmail`，单一来源 `pysdk/aimail_contract.py`）包含 15 个工具：  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
+一个逻辑 toolset（名字 `agentmail`，单一来源 `pysdk/aimail_contract.py`）包含 14 个工具：  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
 
 | 组 | 工具 |
 |---|---|
 | 邮件 | `send_mail`、`email_summary`、`set_email_summary`、`search_mail`、`manage_contacts`、`contact_profile`、`set_contact_profile` |
 | board / A2A | `board_status`、`board_task_list`、`board_task_show`、`board_heartbeat`、`board_members`、`board_roles` |
-| 地址与身份 | `aimail_address`、`role_calibrator`（无参） |
+| 地址 | `aimail_address` |
 
-不包含：独立 `aimail_system` 工具；系统激活码专用工具；任何接受 raw key 的工具。
+不包含：独立 `aimail_system` 工具；`role_calibrator`（已随自动 welcome 移除）；系统激活码专用
+工具；任何接受 raw key 的工具。
 
 ---
 
@@ -717,7 +738,7 @@ Use `aimail_address` to activate and bind the dedicated AIMail mailbox {address}
 激活后的链路：
 
 1. `aimail_address(action="bind", email, code, gateway_url)` → 宿主兑换 → 写 binding；
-2. `role_calibrator()` → 触发 welcome（§10）；
+2. 首次新地址激活后 Gateway 自动发出 welcome（§10）；不要调用 `role_calibrator`；
 3. 用户/Agent 按 welcome 指示回复；
 4. 等到 `[AIMail] Persona applied` 才算校准完成；
 5. 之后进入常规收发。
@@ -730,7 +751,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 
 | SKILL | 名称（frontmatter） | 触发 | 职责 |
 |---|---|---|---|
-| 地址激活/生命周期 | `agentmail-activation` | `aimail_address` | bind、身份校准、pause/resume/unbind/move |  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
+| 地址激活/生命周期 | `agentmail-activation` | `aimail_address` | bind、等待自动 welcome 后校准、pause/resume/unbind；move 仅提示 owner unbind + 新 code |  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
 | 邮件收发 | `agentmail` | 邮件/收发意图 | 收发、回复、联系人、摘要、搜索 |  <!-- contract-allowed: skill/toolset name, single source = pysdk/aimail_contract.py -->
 | board 协作（未发布） | `agentmail-board`（planned） | board/A2A 意图 | board 任务与角色协作 |
 
@@ -752,8 +773,8 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 
 | 项 | 值 | 出处 |
 |---|---|---|
-| 激活（地址码） | `POST /api/v1/activate-address-code`，body `{code, email_address}`，头 `X-Agent-System-Id` 可选 | gateway `activation.rs` |
-| 激活（旧地址端点） | `POST /api/v1/activate-address`（返回 `api_key_id`，无 manager） | gateway `activation.rs` |
+| 激活（地址码） | `POST /api/v1/activate-address-code`，body `{code, email_address, host_id, workspace_binding, client_proof_*}`，头 `X-Aimail-Client-Id` | gateway `activation.rs` |
+| owner release | `POST /api/v1/address/workspace-binding/release`，HostDID 签名 `AIMail-AddressRelease-v1` | gateway `activation.rs` |
 | 激活码 TTL | 24 小时（地址码） | gateway `activation.rs` |
 | 系统激活（宿主不得暴露） | `POST /api/v1/activate-system`，发行 system 作用域密钥 | gateway `activation.rs` |
 | 长轮询体 | `{limit(默认 20；SDK 上限 200), emails[], filter[], timeout_ms}` | gateway `http.rs`；循环在 `aimail-transport`（SDK 无 `pullList` 实现） |

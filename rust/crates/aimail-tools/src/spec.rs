@@ -29,7 +29,7 @@ pub struct Parameters {
     /// Parameter schemas, keyed by parameter name.
     #[serde(default)]
     pub properties: serde_json::Map<String, Value>,
-    /// Required parameter names. Empty is legal (`role_calibrator`).
+    /// Required parameter names. Empty is legal (an argument-less tool).
     #[serde(default)]
     pub required: Vec<String>,
 }
@@ -49,7 +49,7 @@ impl fmt::Display for SpecError {
 
 impl std::error::Error for SpecError {}
 
-/// The 15 tools, in spec order.
+/// The 14 agent tools, in spec order.
 ///
 /// The order is load-bearing: hosts register in this order and the parity gates compare
 /// lists, so a reordering here is a registration-order change everywhere at once.
@@ -81,15 +81,13 @@ pub enum Tool {
     BoardMembers,
     /// Board role table.
     BoardRoles,
-    /// Mailbox lifecycle: bind / pause / resume / unbind.
+    /// Mailbox lifecycle: bind / pause / resume / unbind / move.
     AimailAddress,
-    /// Identity-calibration welcome mail.
-    RoleCalibrator,
 }
 
 impl Tool {
     /// Every tool, in spec order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 14] = [
         Self::SendMail,
         Self::ManageContacts,
         Self::ContactProfile,
@@ -104,7 +102,6 @@ impl Tool {
         Self::BoardMembers,
         Self::BoardRoles,
         Self::AimailAddress,
-        Self::RoleCalibrator,
     ];
 
     /// The bare name the hosts register.
@@ -125,7 +122,6 @@ impl Tool {
             Self::BoardMembers => "board_members",
             Self::BoardRoles => "board_roles",
             Self::AimailAddress => "aimail_address",
-            Self::RoleCalibrator => "role_calibrator",
         }
     }
 
@@ -157,7 +153,7 @@ pub fn definitions() -> Result<Vec<ToolDefinition>, SpecError> {
     Ok(definitions)
 }
 
-/// The 15 bare names, in spec order.
+/// The 14 bare names, in spec order.
 ///
 /// # Errors
 ///
@@ -196,7 +192,7 @@ mod tests {
             names, expected,
             "a tool added to the spec without a Tool variant (or reordered) would never dispatch"
         );
-        assert_eq!(names.len(), 15);
+        assert_eq!(names.len(), 14);
         let unique: BTreeSet<&String> = names.iter().collect();
         assert_eq!(unique.len(), names.len(), "duplicate tool name in the spec");
     }
@@ -234,10 +230,11 @@ mod tests {
 
     #[test]
     fn definitions_carry_the_required_arrays_the_python_layer_trusts() {
-        // `send_mail` requires to/subject/body; `role_calibrator` requires nothing.
+        // `send_mail` requires to/subject/body; `aimail_address` requires action/email.
         let send = definition(Tool::SendMail).expect("send_mail in spec");
         assert_eq!(send.parameters.required, ["to", "subject", "body"]);
-        let calibrator = definition(Tool::RoleCalibrator).expect("role_calibrator in spec");
-        assert!(calibrator.parameters.required.is_empty());
+        let address = definition(Tool::AimailAddress).expect("aimail_address in spec");
+        assert_eq!(address.parameters.required, ["action", "email"]);
+        assert!(Tool::from_name("role_calibrator").is_none());
     }
 }

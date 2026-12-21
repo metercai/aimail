@@ -287,11 +287,9 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 57] = [
+const FFI_EXPORTS: [&str; 55] = [
     "abi_version",
     "address_dir_name",
-    "anchor_header",
-    "anchor_id",
     "append_private_text",
     "archived_binding_path",
     "attachment_copy_from",
@@ -305,9 +303,9 @@ const FFI_EXPORTS: [&str; 57] = [
     "chat_id",
     "compute_api_signature",
     "contacts_path",
-    "derive_agent_system_id",
+    "derive_host_id",
     "did_status",
-    "ensure_client_identity",
+    "ensure_host_identity",
     "ensure_private_dir",
     "evidence_line",
     "fill_template",
@@ -338,10 +336,10 @@ const FFI_EXPORTS: [&str; 57] = [
     "tool_aimail_address",
     "tool_email_summary",
     "tool_manage_contacts",
-    "tool_role_calibrator",
     "tool_send_mail",
     "tool_set_email_summary",
     "tool_spec_json",
+    "workspace_binding_header",
     "write_binding_config_json",
     "write_binding_json",
     "write_private_text",
@@ -552,8 +550,7 @@ fn versions(root: &Path) -> Finding {
     // instead of spelling it out (and drifting).
     // 14: the first two tool entries (`email_summary` read/write) — the tool semantics are the
     // kernel's now, and each tool lands as one export.
-    // 15: `role_calibrator` — one signed welcome call composed in the binding from the transport's
-    // one signing rule and the tool crate's envelope; the host keeps only its config.
+    // 15: `role_calibrator` — later removed at 29 together with its Agent-side welcome trigger.
     // 16: `manage_contacts` — the crate now also says which request each intent issues and what
     // its answer means (`call_for`/`finish`), so both bindings only move bytes.
     // 17: `send_mail` — the last tool to leave the adapters, and the only one whose composition
@@ -573,7 +570,9 @@ fn versions(root: &Path) -> Finding {
     // the kernel pull loop runs on its own thread over a poll-only broker link, and JS only
     // carries one HTTP request/response and returns the delivery verdict. No Python export, no
     // existing `PullService`/`PullRegistry`/`HttpLink` contract changed.
-    finding.expect("abi minor", "28", &minor.to_string());
+    // 29: stable Host SelfIdentity/workspace-binding surfaces replace the old anchor/selector
+    // exports and `role_calibrator` is removed; the Gateway now sends the welcome automatically.
+    finding.expect("abi minor", "29", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

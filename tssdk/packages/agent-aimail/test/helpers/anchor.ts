@@ -4,7 +4,7 @@
  * `binding_source` + `activated_at` are written by `activateAddressCodePersist` and judged by
  * `core/binding-provenance.ts` at arming (an unstamped V2 binding never arms). The ANCHOR relation
  * is not judged locally any more — the gateway holds the anchor identifier and checks it on every
- * pull (see `core/anchor-id.ts`), so fixtures do not need to write any anchor file.
+ * pull (the binding carries workspace_binding), so fixtures do not need to write any anchor file.
  */
 
 /** Fields the activation stamp needs (spread into a fixture's binding object). */

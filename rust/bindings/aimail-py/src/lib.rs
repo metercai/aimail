@@ -125,19 +125,13 @@ fn revoke_key_encryption(email: &str, home: Option<&str>) -> String {
     .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
-/// The anchor identifier the gateway stores and re-checks (`sha256(lower(email) + NUL + anchor)`).
+/// The `X-Aimail-Anchor` value for a set of `(email, workspace_binding)` pairs.
 #[pyfunction]
-fn anchor_id(email: &str, anchor: &str) -> String {
-    aimail_ident::anchor_id(email, anchor)
-}
-
-/// The `X-Aimail-Anchor` value for a set of `(email, workspace_path)` pairs.
-#[pyfunction]
-fn anchor_header(bindings: Vec<(String, String)>) -> String {
-    aimail_ident::anchor_header(
+fn workspace_binding_header(bindings: Vec<(String, String)>) -> String {
+    aimail_ident::workspace_binding_header(
         bindings
             .iter()
-            .map(|(email, anchor)| (email.as_str(), anchor.as_str())),
+            .map(|(email, binding)| (email.as_str(), binding.as_str())),
     )
 }
 
@@ -149,40 +143,42 @@ fn thread_root(payload_json: &str, headers_json: &str) -> PyResult<String> {
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
-/// `asid_<32 hex>` from the agent home and the machine fingerprint.
-///
-/// Raises instead of degrading on an empty input: two hosts that derived the same id would aggregate
-/// each other's mail, which is the exact failure this identity exists to prevent.
+/// Derive the stable HostID from the host profile home and the did-sdk machine fingerprint.
 #[pyfunction]
-fn derive_agent_system_id(agent_home: &str, hardware_fingerprint: &str) -> PyResult<String> {
-    aimail_ident::derive_agent_system_id(agent_home, hardware_fingerprint).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("agent system id: {error}"))
-    })
+fn derive_host_id(host_home: &str) -> PyResult<String> {
+    aimail_store::client::host_id_for(std::path::Path::new(host_home))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
 }
 
-/// Ensure the host's AIMail Client key exists and return its `did:key` id.
+/// Ensure the Host SelfIdentity exists. Returns `{"host_id", "host_did"}` JSON.
 #[pyfunction]
-#[pyo3(signature = (home=None, selector=None))]
-fn ensure_client_identity(home: Option<&str>, selector: Option<&str>) -> PyResult<String> {
+#[pyo3(signature = (home=None, host_home=""))]
+fn ensure_host_identity(home: Option<&str>, host_home: &str) -> PyResult<String> {
     let home = default_aimail_home(home);
-    let result = match selector.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(selector) => aimail_store::client::ensure_client_identity_for(&home, selector),
-        None => aimail_store::client::ensure_client_identity(&home),
-    };
-    result
-        .map(|(id, _key)| id)
-        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
+    let identity =
+        aimail_store::client::ensure_host_identity(&home, std::path::Path::new(host_home))
+            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+    Ok(serde_json::json!({
+        "host_id": identity.host_id,
+        "host_did": identity.host_did,
+    })
+    .to_string())
 }
 
 /// Host-driven single-system Client Rebind. Returns the kernel JSON result.
 #[pyfunction]
-#[pyo3(signature = (gateway_url, home=None, selector="", timeout_ms=30_000))]
-fn rebind_client(gateway_url: &str, home: Option<&str>, selector: &str, timeout_ms: u64) -> String {
+#[pyo3(signature = (gateway_url, home=None, host_home="", timeout_ms=30_000))]
+fn rebind_client(
+    gateway_url: &str,
+    home: Option<&str>,
+    host_home: &str,
+    timeout_ms: u64,
+) -> String {
     let home = default_aimail_home(home);
     let request = aimail_client::client_rebind::ClientRebindRequest {
         gateway_url,
         home: &home,
-        selector,
+        host_home: std::path::Path::new(host_home),
         timeout_ms,
     };
     serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
@@ -191,20 +187,20 @@ fn rebind_client(gateway_url: &str, home: Option<&str>, selector: &str, timeout_
 
 /// Host-driven Client member leave. Returns the kernel JSON result.
 #[pyfunction]
-#[pyo3(signature = (gateway_url, address, system_id, home=None, selector="", timeout_ms=30_000))]
+#[pyo3(signature = (gateway_url, address, system_id, home=None, host_home="", timeout_ms=30_000))]
 fn leave_client_member(
     gateway_url: &str,
     address: &str,
     system_id: &str,
     home: Option<&str>,
-    selector: &str,
+    host_home: &str,
     timeout_ms: u64,
 ) -> String {
     let home = default_aimail_home(home);
     let request = aimail_client::client_leave::ClientLeaveRequest {
         gateway_url,
         home: &home,
-        selector,
+        host_home: std::path::Path::new(host_home),
         address,
         system_id,
         timeout_ms,
@@ -707,7 +703,7 @@ fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
 
 /// Bind one address: pending key + proof, activation HTTP, adoption, binding file (one kernel call).
 #[pyfunction]
-#[pyo3(signature = (gateway_url, code, email, home, agent_id="", agent_system_id="", workspace_path="", now="", timeout_ms=30_000))]
+#[pyo3(signature = (gateway_url, code, email, home, agent_id="", agent_system_id="", host_id="", workspace_path="", now="", timeout_ms=30_000))]
 fn bind_address(
     py: Python<'_>,
     gateway_url: &str,
@@ -716,6 +712,7 @@ fn bind_address(
     home: &str,
     agent_id: &str,
     agent_system_id: &str,
+    host_id: &str,
     workspace_path: &str,
     now: &str,
     timeout_ms: u64,
@@ -728,6 +725,7 @@ fn bind_address(
             home: std::path::Path::new(home),
             agent_id,
             agent_system_id,
+            host_id,
             workspace_path,
             now,
             timeout_ms,
@@ -746,8 +744,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rotate_key_encryption, m)?)?;
     m.add_function(wrap_pyfunction!(revoke_key_encryption, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
-    m.add_function(wrap_pyfunction!(anchor_id, m)?)?;
-    m.add_function(wrap_pyfunction!(anchor_header, m)?)?;
+    m.add_function(wrap_pyfunction!(workspace_binding_header, m)?)?;
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;
     m.add_function(wrap_pyfunction!(chat_id, m)?)?;
     m.add_function(wrap_pyfunction!(is_valid_system_id, m)?)?;
@@ -755,8 +752,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_valid_email, m)?)?;
     m.add_function(wrap_pyfunction!(address_dir_name, m)?)?;
     m.add_function(wrap_pyfunction!(sanitize_message_id, m)?)?;
-    m.add_function(wrap_pyfunction!(derive_agent_system_id, m)?)?;
-    m.add_function(wrap_pyfunction!(ensure_client_identity, m)?)?;
+    m.add_function(wrap_pyfunction!(derive_host_id, m)?)?;
+    m.add_function(wrap_pyfunction!(ensure_host_identity, m)?)?;
     m.add_function(wrap_pyfunction!(rebind_client, m)?)?;
     m.add_function(wrap_pyfunction!(leave_client_member, m)?)?;
     m.add_function(wrap_pyfunction!(bind_address, m)?)?;
@@ -782,7 +779,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(attachment_save_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(attachment_copy_from, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_line, m)?)?;
-    m.add_function(wrap_pyfunction!(tool_role_calibrator, m)?)?;
     m.add_function(wrap_pyfunction!(tool_manage_contacts, m)?)?;
     m.add_function(wrap_pyfunction!(tool_send_mail, m)?)?;
     m.add_function(wrap_pyfunction!(signed_headers_json, m)?)?;
@@ -803,37 +799,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "AIMail kernel: ABI, capability surface and the contract entry points",
     )?;
     Ok(())
-}
-
-/// `role_calibrator`: the identity-calibration welcome mail.
-///
-/// Composition, not behaviour: the signing headers are `aimail-transport`'s one rule, the request is
-/// its client, and the envelope is `aimail-tools::calibrator`. A profile with no key answers
-/// "not activated" without touching the network — that order is the tool's contract.
-#[pyfunction]
-#[pyo3(signature = (base_url, identity, anchor="", configured=true, timeout_ms=30_000))]
-fn tool_role_calibrator(
-    py: Python<'_>,
-    base_url: &str,
-    identity: &str,
-    anchor: &str,
-    configured: bool,
-    timeout_ms: u64,
-) -> String {
-    if !aimail_tools::calibrator::may_call(configured) {
-        return aimail_tools::calibrator::not_activated().to_string();
-    }
-    let path = aimail_tools::calibrator::WELCOME_PATH;
-    let body = aimail_tools::calibrator::welcome_body();
-    let headers = aimail_transport::service::signed_headers_for(
-        base_url, identity, anchor, "POST", path, &body,
-    );
-    let config = aimail_transport::http::HttpConfig::new(base_url).with_timeout_ms(timeout_ms);
-    let reply = py.allow_threads(|| {
-        aimail_transport::blocking::request(config, "POST", path, Some(&body), &headers)
-    });
-    let fields = serde_json::Value::Object(reply.fields.clone());
-    aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string()
 }
 
 /// `manage_contacts`: the whitelist tool, composed from the tool crate's plan.
@@ -1040,10 +1005,9 @@ fn tool_send_mail(
 
 /// The one signed activation POST the lifecycle needs.
 ///
-/// The body and the header are the shipped ones (`{code, email_address, anchor_id?}` plus
-/// `X-Aimail-Client-Id`); the signature and the request are the transport's. `anchor_id` is claimed
-/// only when the host gave a workspace: `sha256(email + NUL + anchor)` from `aimail-ident`, so the
-/// gateway never sees the anchor itself.
+/// The body and the header are the v2 ones (`host_id`, `workspace_binding`, ClientJoin-v2 proof,
+/// `X-Aimail-Client-Id`); the signature and the request are the transport's. The raw workspace
+/// path never leaves the host.
 struct ActivateCode {
     home: std::path::PathBuf,
     now: String,
@@ -1057,6 +1021,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         email: &str,
         gateway_url: &str,
         agent_system_id: &str,
+        host_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
         let request = aimail_client::bind::BindRequest {
@@ -1066,11 +1031,34 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
             home: &self.home,
             agent_id: "",
             agent_system_id,
+            host_id,
             workspace_path,
             now: &self.now,
             timeout_ms: self.timeout_ms,
         };
         aimail_client::bind::bind_address(&request)
+    }
+
+    fn release(
+        &self,
+        email: &str,
+        system_id: &str,
+        gateway_url: &str,
+        host_id: &str,
+        client_id: &str,
+        workspace_binding: &str,
+    ) -> serde_json::Value {
+        let request = aimail_client::release::ReleaseRequest {
+            gateway_url,
+            home: &self.home,
+            host_id,
+            client_id,
+            system_id,
+            email,
+            workspace_binding,
+            timeout_ms: self.timeout_ms,
+        };
+        aimail_client::release::release_address(&request)
     }
 }
 
@@ -1083,7 +1071,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
 /// hot-stop hook.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (action, email, code="", gateway_url="", home="", profile_dir="", address_model="", agent_system_id="", workspace_path="", env_gateway_url="", now="", timeout_ms=30_000))]
+#[pyo3(signature = (action, email, code="", gateway_url="", home="", profile_dir="", address_model="", agent_system_id="", host_id="", workspace_path="", env_gateway_url="", now="", timeout_ms=30_000))]
 fn tool_aimail_address(
     py: Python<'_>,
     action: &str,
@@ -1094,6 +1082,7 @@ fn tool_aimail_address(
     profile_dir: &str,
     address_model: &str,
     agent_system_id: &str,
+    host_id: &str,
     workspace_path: &str,
     env_gateway_url: &str,
     now: &str,
@@ -1104,6 +1093,7 @@ fn tool_aimail_address(
         profile_dir: profile_dir.to_string(),
         address_model: address_model.to_string(),
         agent_system_id: agent_system_id.to_string(),
+        host_id: host_id.to_string(),
         workspace_path: workspace_path.to_string(),
         env_gateway_url: env_gateway_url.to_string(),
         now: now.to_string(),

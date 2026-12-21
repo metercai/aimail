@@ -38,7 +38,7 @@ def _contribution_class():
 
 
 def tool_specs() -> List[dict]:
-    """Normalised specs from the shared tool-spec (single source, 15 tools)."""
+    """Normalised specs from the shared tool-spec (single source, 14 tools)."""
     from aimail.tools import aimail_agent as _agent
 
     out: List[dict] = []

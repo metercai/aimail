@@ -589,11 +589,14 @@ fn run_ident(json: &serde_json::Value) -> (usize, usize) {
         let kind = case.get("kind").and_then(|v| v.as_str()).unwrap_or("");
         let want = case.get("expected").and_then(|v| v.as_str()).unwrap_or("");
         let got = match kind {
-            "anchor_id" => aimail_ident::anchor_id(
+            "workspace_binding" => aimail_ident::workspace_binding(
                 case.get("email").and_then(|v| v.as_str()).unwrap_or(""),
-                case.get("anchor").and_then(|v| v.as_str()).unwrap_or(""),
+                case.get("host_id").and_then(|v| v.as_str()).unwrap_or(""),
+                case.get("workspace_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
             ),
-            "anchor_header" => {
+            "workspace_binding_header" => {
                 let pairs: Vec<(String, String)> = case
                     .get("bindings")
                     .and_then(|v| v.as_array())
@@ -606,7 +609,7 @@ fn run_ident(json: &serde_json::Value) -> (usize, usize) {
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("")
                                         .to_string(),
-                                    b.get("workspace_path")
+                                    b.get("workspace_binding")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("")
                                         .to_string(),
@@ -615,9 +618,11 @@ fn run_ident(json: &serde_json::Value) -> (usize, usize) {
                             .collect()
                     })
                     .unwrap_or_default();
-                aimail_ident::anchor_header(pairs.iter().map(|(e, a)| (e.as_str(), a.as_str())))
+                aimail_ident::workspace_binding_header(
+                    pairs.iter().map(|(e, a)| (e.as_str(), a.as_str())),
+                )
             }
-            "asid" => aimail_ident::derive_agent_system_id(
+            "host_id" => aimail_store::client::host_id_from_parts(
                 case.get("home").and_then(|v| v.as_str()).unwrap_or(""),
                 case.get("fingerprint")
                     .and_then(|v| v.as_str())
@@ -700,7 +705,7 @@ fn run_entry_results(json: &serde_json::Value) -> (usize, usize) {
     (ran, bad)
 }
 
-/// `tools.json`: the 15 mail tools' argument semantics (M1.9).
+/// `tools.json`: the 14 agent tools' argument semantics (M1.9).
 ///
 /// The dispatch lives in `aimail_tools::conformance` rather than here, because the same table
 /// must serve a Rust host and, later, a TypeScript one — the vectors are the contract, this

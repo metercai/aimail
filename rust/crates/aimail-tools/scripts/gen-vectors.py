@@ -473,21 +473,6 @@ for stored, current, approved in [(None, None, False),
          "current_persona": current, "persona_approved": approved},
         value(expected))
 
-# role_calibrator: success and failure envelopes, transport injected
-tools._load_profile_config = lambda: PROFILE
-tools._GatewayClient = _SendClient
-for status, response in [(202, {"email_id": "e1", "message_id": "m1",
-                               "cc": ["manager@example.com"]}),
-                         (200, {"email_id": "e1", "message_id": "m1"}),
-                         (403, {"error": "not an agent scope"}),
-                         (0, {})]:
-    tools._GatewayClient._request = lambda self, *a, **k: dict(response, status=status)
-    out = tools.role_calibrator()
-    add("welcome_envelope", {"status": status, "response": response}, value(out))
-
-tools._load_profile_config = lambda: None
-add("welcome_envelope", {"status": None, "response": {}}, value(tools.role_calibrator()))
-
 # ── aimail_address: every branch of the lifecycle table ─────────────────────────────────
 import aimail_base as base  # noqa: E402
 
@@ -520,9 +505,7 @@ def _patch_base(active, archived_path, single, others, store, store_side_effects
             return result
         return call
 
-    base.restore_binding = touched("restore", store.get("restore", {}))
     base.set_binding_paused = touched("pause", store.get("paused", {}))
-    base.archive_binding = touched("archive", store.get("archive", {}))
     base.clear_pointer_if_email_match = touched(
         "pointer", store.get("pointer", {"cleared": False, "reason": "no-profile"}))
     base.set_agent_context = lambda l, s: None
@@ -569,55 +552,11 @@ def address_case(name, *, action, email, code="", gateway_url="", env_gateway_ur
                 "path": (store or {}).get("outcome", {}).get("path", ""),
                 "archived": (store or {}).get("outcome", {}).get("archived", ""),
                 "detail": (store or {}).get("outcome", {}).get("detail"),
-                # what the restored binding file will say; the Rust side is told, the Python
-                # side re-reads the file it wrote (see _patch_base)
-                "restored_email": (store or {}).get("restore", {}).get("restored_email", email),
-                "system_id": (store or {}).get("restore", {}).get("system_id", "sid1"),
             },
         },
     })
 
 
-RESTORE_DIR = Path(HOME) / "restore"
-
-
-def _write_binding_file(email: str, system_id: str = "sid1") -> str:
-    """A real binding file: the shipped restore path re-reads it, so a fixture must exist."""
-    RESTORE_DIR.mkdir(parents=True, exist_ok=True)
-    path = RESTORE_DIR / f"agentmail-{email.split('@')[0]}.json"
-    path.write_text(json.dumps({"email": email, "system_id": system_id,
-                                "api_key": "key-1"}), encoding="utf-8")
-    return str(path)
-
-
-RESTORE_PATH = _write_binding_file("a@test.local")
-RESTORE_MISMATCH_PATH = _write_binding_file("other@test.local")
-
-address_case("bad-action", action="move", email="a@test.local")
-address_case("missing-email", action="pause", email="  ")
-address_case("already-bound", action="bind", email="A@Test.Local", code="unused",
-             active=ACTIVE)
-address_case("already-bound-upper", action="BIND ", email="a@test.local",
-             active=dict(ACTIVE, email="a@test.local"))
-address_case("restore", action="bind", email="a@test.local", archived_path=ARCHIVED,
-             store={"restore": {"success": True, "reason": "restored",
-                                "path": RESTORE_PATH,
-                                "restored_email": "a@test.local", "system_id": "sid1"},
-                    "outcome": {"success": True, "reason": "restored",
-                                "path": RESTORE_PATH}})
-address_case("restore-failed", action="bind", email="a@test.local", archived_path=ARCHIVED,
-             store={"restore": {"success": False, "reason": "rename-failed",
-                                "path": RESTORE_PATH},
-                    "outcome": {"success": False, "reason": "rename-failed",
-                                "path": RESTORE_PATH}})
-address_case("restore-email-mismatch", action="bind", email="a@test.local",
-             archived_path=ARCHIVED,
-             store={"restore": {"success": True, "reason": "restored",
-                                "path": RESTORE_MISMATCH_PATH,
-                                "restored_email": "other@test.local",
-                                "system_id": "sid1"},
-                    "outcome": {"success": True, "reason": "restored",
-                                "path": RESTORE_MISMATCH_PATH}})
 address_case("second-address", action="bind", email="a@test.local", code="CODE-1",
              single=True, others=["b@test.local"])
 address_case("no-context", action="bind", email="a@test.local")
@@ -672,17 +611,10 @@ for case in ADDRESS_CASES:
     store_side_effects = []
     _patch_base(spec["active"], spec["archived_path"], spec["single_address_host"],
                 spec["other_active_emails"], {
-                    "restore": dict(case["input"]["store"], **{
-                        "restored_email": case["input"]["store"]["restored_email"],
-                        "system_id": case["input"]["store"]["system_id"],
-                    }),
                     # `detail` only exists on real write failures; a null in the fixture would
                     # put `"detail": null` in the envelope and no shipped path ever does that.
                     "paused": {k: v for k, v in case["input"]["store"].items()
                                if k in ("success", "reason", "path", "detail") and v is not None},
-                    "archive": {k: v for k, v in case["input"]["store"].items()
-                                if k in ("success", "reason", "path", "archived", "detail")
-                                and v is not None},
                     "pointer": case["input"]["pointer_clear"],
                 }, store_side_effects)
     if spec["env_gateway_url"]:
@@ -714,6 +646,6 @@ doc = {
     "cases": cases,
 }
 
-# The restore fixtures live in a temporary mailbox; pin the root so regenerating the file is
+# Clock/temp-root cases live under one pinned temporary home so regenerating the file is
 # byte-identical instead of churning on a random suffix.
 print(json.dumps(doc, ensure_ascii=False, indent=2).replace(HOME, "<home>"))

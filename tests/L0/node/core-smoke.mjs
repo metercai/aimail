@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 const REPO = fileURLToPath(new URL('../../..', import.meta.url))
 const CANDIDATES = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll', 'libaimail_node.dll'].map((name) => join(REPO, 'rust', 'target', 'debug', name))
 const CDYLIB = CANDIDATES.find((path) => existsSync(path)) ?? CANDIDATES[0]
-const EXPECTED_ANCHOR = 'dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337'
+const EXPECTED_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 
 function fail(message) {
   console.error(`[node-smoke] FAIL: ${message}`)
@@ -43,16 +43,16 @@ try {
 }
 
 const abi = native.abiVersion()
-if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 28) {
-  fail(`abiVersion() = ${JSON.stringify(abi)}, expected [1, 28]`)
+if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 29) {
+  fail(`abiVersion() = ${JSON.stringify(abi)}, expected [1, 29]`)
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)
 
-const anchor = native.anchorId('Alice@Test.Local', '/work')
-if (anchor !== EXPECTED_ANCHOR) {
-  fail(`anchorId() = ${anchor}, expected the conformance vector ${EXPECTED_ANCHOR}`)
+const binding = native.workspaceBindingHeader([['Alice@Test.Local', EXPECTED_BINDING]])
+if (binding !== `alice@test.local;${EXPECTED_BINDING}`) {
+  fail(`workspaceBindingHeader() = ${binding}, expected the conformance vector`)
 }
-console.log('  ✓ anchorId() matches the conformance vector')
+console.log('  ✓ workspaceBindingHeader() matches the conformance vector')
 
 if (native.threadRoot('{"references": ["<r1>"]}', '{}') !== 'r1') {
   fail('threadRoot() did not reduce the reference to its bare id')
@@ -109,10 +109,10 @@ console.log('  ✓ releaseResourceDir(): copies once, skips the identical second
 
 const spec = JSON.parse(native.toolSpecJson())
 const tools = Array.isArray(spec) ? spec : spec.tools
-if (!Array.isArray(tools) || tools.length !== 15) {
-  fail(`toolSpecJson() carries ${tools?.length}, expected 15`)
+if (!Array.isArray(tools) || tools.length !== 14) {
+  fail(`toolSpecJson() carries ${tools?.length}, expected 14`)
 }
-console.log('  ✓ toolSpecJson() parses and carries 15 tools')
+console.log('  ✓ toolSpecJson() parses and carries 14 tools')
 
 const signed = native.signV1('k-1', 'GET', '/api/v1/whoami', '', 1765144656000)
 if (!Array.isArray(signed) || signed[1] !== '830931c09eaad5d1417f9c964ccb908fbce8da57105bcb0fbf53921fd87ed1d8') {

@@ -3,6 +3,7 @@
  * spelling with the host anchor on bind. A case-mismatched action used to skip injection; a
  * snake_case workspace_path used to beat the camelCase host anchor in the handler wrapper.
  */
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -19,6 +20,7 @@ let prevHome: string | undefined
 let prevAimail: string | undefined
 let prevAsid: string | undefined
 let calls: unknown[][] = []
+const HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 
 function stubToolAddress(): void {
   const real = kernel()
@@ -38,7 +40,7 @@ beforeEach(() => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = temp
   process.env.AIMAIL_HOME = path.join(temp, 'aimail-home')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = 'asid_host_anchor_test'
+  setHostIdentityForTests({ host_id: HOST_ID, host_did: 'asid_host_anchor_test' })
   calls = []
   stubToolAddress()
 })
@@ -51,6 +53,7 @@ afterEach(() => {
   else process.env.AIMAIL_HOME = prevAimail
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
+  resetAgentSystemIdForTests()
   fs.rmSync(temp, { recursive: true, force: true })
 })
 
@@ -69,7 +72,7 @@ describe('openclaw bind anchor injection', () => {
     expect(calls.length).toBe(1)
     const args = calls[0]!
     expect(args[0]).toBe('bind')
-    expect(args[8]).toBe(anchor)
+    expect(args[9]).toBe(anchor)
   })
 })
 
@@ -87,7 +90,7 @@ describe('pi bind anchor injection', () => {
     expect(calls.length).toBe(1)
     const args = calls[0]!
     expect(args[0]).toBe('bind')
-    expect(args[8]).toBe(piAnchor())
+    expect(args[9]).toBe(piAnchor())
   })
 })
 
@@ -100,6 +103,7 @@ function seedBinding(email: string, agentSystemId: string, workspacePath?: strin
     domain: 'test.local',
     system_id: 'sys-1',
     agent_system_id: agentSystemId,
+    host_id: HOST_ID,
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: 'agent',

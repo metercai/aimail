@@ -81,10 +81,8 @@ export interface KernelNative {
   abiVersion(): [number, number]
   /** Feature bits as `name=value` strings (F24); all `false` in M1. */
   capabilities(): string[]
-  /** The anchor identifier: the anchor hash of (lower-cased address, NUL, anchor). */
-  anchorId(email: string, anchor: string): string
-  /** `X-Aimail-Anchor` value for `[[email, workspace_path], …]`. */
-  anchorHeader(bindings: string[][]): string
+  /** `X-Aimail-Anchor` value for `[[email, workspace_binding], …]`. */
+  workspaceBindingHeader(bindings: string[][]): string
   /**
    * DID-signed HTTP headers for one request, JSON object. The kernel resolves the address binding
    * under `AIMAIL_HOME`, signs with its api-access DID, and merges the optional extra headers.
@@ -111,11 +109,12 @@ export interface KernelNative {
   addressDirName(address: string): string
   /** `Message-ID` → file-name-safe key (strip brackets, replace unsafe chars, dot-only → `unnamed`). */
   sanitizeMessageId(messageId: string): string
-  /** `asid_<32 hex>` from the agent home and the machine fingerprint. */
-  deriveAgentSystemId(agentHome: string, hardwareFingerprint: string): string
-  ensureClientIdentity(home?: string, selector?: string): string
-  rebindClient(gatewayUrl: string, home?: string, selector?: string, timeoutMs?: number): string
-  leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, selector?: string, timeoutMs?: number): string
+  /** Stable HostID for a host profile home (did-sdk machine fingerprint). */
+  deriveHostId(hostHome: string): string
+  /** Ensure the Host SelfIdentity exists. Returns `{"host_id","host_did"}` JSON. */
+  ensureHostIdentity(home?: string, hostHome?: string): string
+  rebindClient(gatewayUrl: string, home?: string, hostHome?: string, timeoutMs?: number): string
+  leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, hostHome?: string, timeoutMs?: number): string
   /** The binding file path for one address, as the layout decides it. */
   bindingPath(home: string, systemId: string, address: string): string
   /** Write one binding file through the kernel (`0700` parent, `0600` at creation, atomic rename). */
@@ -210,6 +209,7 @@ export interface KernelNative {
     profileDir: string,
     addressModel: string,
     agentSystemId: string,
+    hostId: string,
     workspacePath: string,
     envGatewayUrl: string,
     now: string,
@@ -226,6 +226,7 @@ export interface KernelNative {
     home: string,
     agentId: string,
     agentSystemId: string,
+    hostId: string,
     workspacePath: string,
     now: string,
     timeoutMs: number,

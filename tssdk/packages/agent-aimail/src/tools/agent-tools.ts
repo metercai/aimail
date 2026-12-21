@@ -28,7 +28,6 @@ export const MAIL_BOARD_NAMES = [
   'board_heartbeat',
   'board_members',
   'board_roles',
-  'role_calibrator',
 ] as const
 
 export const MAIL_ADMIN_NAMES = [

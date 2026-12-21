@@ -5,9 +5,12 @@ signing interfaces and must not expose a private-key export path.
 
 ## What is backed up
 
-- `AIMAIL_HOME/clients/<AimailClientId>/did/keys/`
-- local selector pointers that name this client (`clients/.hosts/...`)
-- the current pointer when it names this client
+- `AIMAIL_HOME/hosts/<HostID>/self-identity.json` (the did-sdk SelfIdentity state)
+- `AIMAIL_HOME/hosts/<HostID>/did/keys/` (current and historical Host keys)
+
+The bundle records the stable HostID and the current HostDID and refuses to restore under a
+different identity. The old `clients/<AimailClientId>` directory and selector/current pointers are
+not part of the bundle.
 
 Address DIDs (`did_mail`, `did_api`, KeyEncryption) are separate files and must be backed up
 independently. They are not included in a client-key backup.
@@ -26,10 +29,10 @@ The passphrase is read only from `AIMAIL_CLIENT_BACKUP_PASSWORD`, never from arg
 ```sh
 export AIMAIL_CLIENT_BACKUP_PASSWORD='use a long independent passphrase'
 ../rust/target/debug/aimail-client-backup backup \
-  --home "$AIMAIL_HOME" --client "$CLIENT_ID" --out /offline/client.backup
+  --home "$AIMAIL_HOME" --host-id "$HOST_ID" --out /offline/host.backup
 
 ../rust/target/debug/aimail-client-backup restore \
-  --home "$AIMAIL_HOME" --in /offline/client.backup
+  --home "$AIMAIL_HOME" --in /offline/host.backup
 ```
 
 The backup file is written with mode `0600`. It uses Argon2id key derivation and
@@ -37,13 +40,17 @@ XChaCha20-Poly1305 authenticated encryption. A restore journal is not created in
 
 ## Restore rules
 
-- The backup must reproduce the original client `did:key` (the canonical ID is the bare multibase form; `did:key:` is reconstructed for verification); a different key is rejected.
-- An existing `clients/<AimailClientId>/did/keys/` directory is not overwritten.
-- The restored selector/current pointers are written only when absent.
-- A restore does not create a new client identity and does not touch address DIDs, anchors, system
-  memberships, or pending mail.
-- If the old client key is irrecoverable, use the platform-approved Client Rebind / administrator
-  recovery path; do not invent a new identity and silently replace the old one.
+- The backup must reproduce the same stable HostID and the recorded HostDID; a different identity
+  is rejected.
+- An existing `hosts/<HostID>/` directory is not overwritten.
+- A restore does not touch address DIDs, workspace bindings, HostDID memberships, or pending mail.
+- The backup is for the same host/machine profile: the HostID is derived from the canonical host
+  home and the did-sdk machine fingerprint, so restoring onto another machine/path produces a
+  HostID that the host bootstrap will not select.
+- If the current HostDID key is missing/corrupt while the HostID state remains, the local bootstrap
+  uses did-sdk `rekey` to mint a fresh HostDID under the same HostID. That is local key recovery,
+  not authorization transfer: old HostDID memberships still require a safety-officer activation
+  code before pull/send works again. An Active key is never silently replaced.
 
 ## Operational guidance
 
@@ -65,8 +72,8 @@ POST /api/v1/admin/aimail-client/rebind
 ```
 
 - Authenticated with a platform-scope Gateway management API key (HMAC `X-Api-*` headers).
-- The request carries old/new client IDs, `system_ids`, `membership_hash`, a fresh nonce/timestamp,
-  the new client key's `AIMail-ClientRebind-v1` proof, and a required `reason`.
+- The request carries old/new client IDs, `system_ids`, `membership_hash`, `host_id`, a fresh
+  nonce/timestamp, the new client key's `AIMail-ClientRebind-v2` proof, and a required `reason`.
 - The old client key signature is not required for this recovery path; the platform key is the
   approval. The audit row records `platform:<key id> reason=<reason>`.
 - The same transactional checks apply: membership hash and system IDs must still match, the new

@@ -20,18 +20,24 @@ from __future__ import annotations
 import json
 import os
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import threading
 
 import pytest
 
 from aimail.com import aimail_base as base
+from aimail.com import agent_system_id as _asid
 from aimail.com.aimail_base import (
     BINDING_FILE,
     POINTER_FILE,
 )
 
 ADDR = "agent.demo@example.test"
-ASID = "asid_lifecycle_0001"
+ASID = ""
+HOST_ID = ""
+WORKSPACE_BINDING = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+RELEASE_URL = ""
 SID = "shared_addr_example.test"
 
 
@@ -50,6 +56,49 @@ def env_home(tmp_path, monkeypatch):
     saved_resolver = base._PROFILE_DIR_RESOLVER
     base._PROFILE_DIR_RESOLVER = None
     saved_ctx = base._ACTIVE_AGENT_CONFIG
+    saved_provider = base._BINDING_CONTEXT_PROVIDER
+    host_home = tmp_path / "host-profile"
+    workspace = tmp_path / "workspace"
+    host_home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
+    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-lifecycle")
+    _asid.set_agent_home_resolver(None)
+    _asid.reset_for_tests()
+    aimail_home.mkdir()
+    host = _asid.get_host_identity(str(host_home))
+    global ASID, HOST_ID, RELEASE_URL
+    ASID = host["host_did"]
+    HOST_ID = host["host_id"]
+
+    class _ReleaseHandler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            length = int(self.headers.get("content-length") or 0)
+            self.rfile.read(length)
+            payload = json.dumps({
+                "status": "released",
+                "binding_state": "unbound",
+                "mapping_version": 1,
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args):
+            pass
+
+    release_server = ThreadingHTTPServer(("127.0.0.1", 0), _ReleaseHandler)
+    release_thread = threading.Thread(target=release_server.serve_forever, daemon=True)
+    release_thread.start()
+    RELEASE_URL = f"http://127.0.0.1:{release_server.server_address[1]}"
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": host["host_did"],
+        "host_id": host["host_id"],
+        "workspace_path": str(workspace),
+        "address_model": "multi",
+    })
     base._ACTIVE_AGENT_CONFIG = None
     saved_loader = base._CONFIG_LOADER
     base._CONFIG_LOADER = None
@@ -60,7 +109,13 @@ def env_home(tmp_path, monkeypatch):
     saved_env = {k: os.environ.get(k) for k in _CTX_ENV}
     for k in _CTX_ENV:
         os.environ.pop(k, None)
-    yield {"aimail": aimail_home, "a": prof_a, "b": prof_b}
+    yield {"aimail": aimail_home, "a": prof_a, "b": prof_b, "workspace": workspace}
+    base._BINDING_CONTEXT_PROVIDER = saved_provider
+    _asid.set_agent_home_resolver(None)
+    _asid.reset_for_tests()
+    release_server.shutdown()
+    release_server.server_close()
+    release_thread.join(timeout=5)
     for k, v in saved_env.items():
         if v is None:
             os.environ.pop(k, None)
@@ -84,7 +139,7 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
     cfg = {
         "agent_id": "agent.demo",
         "email": ADDR,
-        "gateway_url": "http://127.0.0.1:1",
+        "gateway_url": RELEASE_URL or "http://127.0.0.1:1",
         "domain": "example.test",
         "system_id": SID,
         "did_mail": key,
@@ -92,6 +147,9 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "did_anchor_id": "anchor-" + key,
         # V2 shape: the one pull entry groups by AgentSystemId and refuses an unstamped binding.
         "agent_system_id": ASID,
+        "host_id": HOST_ID,
+        "workspace_binding": WORKSPACE_BINDING,
+        "mapping_version": 1,
         "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }
@@ -123,14 +181,14 @@ class _NoNetwork:
 
 
 def test_bind_idempotent_never_calls_gateway(env_home):
-    """D3 mode ①: an existing active binding ⇒ already_bound, 0 gateway
-    calls, a supplied code is NOT consumed, the key is untouched."""
+    """An existing active binding without a code ⇒ already_bound, 0 gateway
+    calls, the key is untouched."""
     from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     p = _write_binding(home, key="sk-keep-me")
     before = p.read_text()
 
-    res = aimail_address("bind", code="addr-NEW-CODE", email=ADDR)
+    res = aimail_address("bind", email=ADDR)
 
     assert res["success"] is True, res
     assert res["reason"] == "already_bound", res
@@ -140,30 +198,32 @@ def test_bind_idempotent_never_calls_gateway(env_home):
     assert not (p.parent / (BINDING_FILE + base.BINDING_ARCHIVED_SUFFIX)).exists()
 
 
-def test_bind_restores_archive_without_code(env_home):
-    """D3 mode ②: unbound (archived) + no code ⇒ restore by rename,
-    0 gateway calls, pointer written to the executing profile."""
+def test_bind_archive_requires_a_new_activation_code(env_home):
+    """An archived binding is not a local restore source."""
     from aimail.tools.aimail_tools import aimail_address
     home = env_home["aimail"]
     a = _write_binding(home, key="sk-restored", archive=True)
     assert a.is_file() and not a.with_name(BINDING_FILE).is_file()
 
-    res = aimail_address("bind", email=ADDR,
-                         profile_home=str(env_home["a"]))
+    res = aimail_address("bind", email=ADDR, profile_home=str(env_home["a"]))
 
-    assert res["success"] is True, res
-    assert res["reason"] == "restored", res
-    assert res["gateway_calls"] == 0
-    assert res["system_id"] == SID
-    p = a.with_name(BINDING_FILE)
-    assert p.is_file() and not a.is_file()
-    cfg = json.loads(p.read_text())
-    assert cfg["did_mail"] == "sk-restored"
-    assert cfg.get("paused") is not True
-    # pointer landed at the executing profile
-    ptr = _pointer_file(env_home["a"])
-    assert ptr.is_file()
-    assert json.loads(ptr.read_text()) == {"system_id": SID, "email": ADDR}
+    assert res["success"] is False, res
+    assert res["reason"] == "code_required", res
+    assert res["error_code"] == "CODE_REQUIRED", res
+    assert a.is_file() and not a.with_name(BINDING_FILE).is_file()
+    assert not _pointer_file(env_home["a"]).exists()
+
+
+def test_a_supplied_code_reaches_the_gateway_even_when_bound(env_home):
+    from aimail.tools.aimail_tools import aimail_address
+    p = _write_binding(env_home["aimail"], key="sk-keep-me")
+    before = p.read_text()
+    res = aimail_address("bind", code="addr-RENEW", email=ADDR)
+    # No gateway URL was supplied, so the code path reaches the gateway step and stops there —
+    # it must NOT be short-circuited as already_bound.
+    assert res["success"] is False, res
+    assert res["reason"] == "gateway-url-required", res
+    assert p.read_text() == before
 
 
 def test_bind_cloud_activation_requires_code_and_gateway(env_home):
@@ -273,24 +333,6 @@ def test_unbind_clears_pointer_only_on_email_match(env_home):
     assert r["success"] is True
     assert r["pointer_cleared"] is False
     assert ptr.is_file(), "email-mismatched pointer must stay"
-
-
-def test_pointer_belongs_to_executing_profile_via_resolver(env_home,
-                                                           monkeypatch):
-    """The agent-visible schema has NO profile parameter: the pointer goes
-    to the executing profile resolved by the injected resolver
-    (hermes: HERMES_PROFILE_DIR → get_hermes_home() → ~/.hermes)."""
-    from aimail.tools.aimail_tools import aimail_address
-    home = env_home["aimail"]
-    _write_binding(home, key="sk-resolver", archive=True)
-
-    monkeypatch.setattr(base, "_PROFILE_DIR_RESOLVER",
-                        lambda: str(env_home["b"]))
-    res = aimail_address("bind", email=ADDR)  # NO profile_home passed
-
-    assert res["success"] is True, res
-    assert _pointer_file(env_home["b"]).is_file()
-    assert not _pointer_file(env_home["a"]).exists()
 
 
 def test_bad_action_and_missing_email(env_home):

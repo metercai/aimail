@@ -574,6 +574,9 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         did_mail_primary: None,
         key_encryption_ref: None,
         did_binding_id: None,
+        host_id: None,
+        workspace_binding: None,
+        mapping_version: None,
         extra,
     };
     Store::at(&leaf)

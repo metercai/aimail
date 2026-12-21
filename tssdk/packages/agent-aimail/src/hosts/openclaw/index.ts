@@ -1,7 +1,7 @@
 /**
  * openclaw-aimail — AIMail plugin for OpenClaw.
  *
- * definePluginEntry: 15 tools (factory form, iterating AGENT_TOOL_DEFS) + the
+ * definePluginEntry: 14 tools (factory form, iterating AGENT_TOOL_DEFS) + the
  * SSE pull entry. No plugin-level config schema — identity stays pointer +
  * agentmail.json (single source of truth).
  */
@@ -47,7 +47,7 @@ function definePluginEntry<T extends object & { configSchema?: unknown }>(entry:
 // short-lived `openclaw agent --local` turn that only needs the tools. Arming it in the agent turn
 // created a SECOND client id on the same (AgentSystemId, Gateway); the gateway's probe then got 409
 // (`occupied`) and slept the 120 s poll lease, so S3/S9 never delivered (measured 2026-12-06:
-// step#1 was `idle 120000`). The agent turn still registers the 15 tools; it just must not own the
+// step#1 was `idle 120000`). The agent turn still registers the 14 tools; it just must not own the
 // stream.
 const _hostArgv = process.argv.slice(1).join(' ').toLowerCase()
 const _embeddedAgentTurn = /\bagent\b/.test(_hostArgv) && !/\bgateway\b/.test(_hostArgv)
@@ -56,7 +56,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
   id: 'agent-aimail',
   name: 'AIMail',
   description:
-    'AIMail email capability for OpenClaw: 15 mail/board tools, inbound email delivery with DID verification, register/deregister/status commands.',
+    'AIMail email capability for OpenClaw: 14 mail/board tools, inbound email delivery with DID verification, register/deregister/status commands.',
   register(api) {
     // Host identification (#5): this entry is loaded by OpenClaw's plugin
     // loader; verify the environment matches before activating.
@@ -168,7 +168,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
       console.error(`[agent-aimail] skill release failed: ${String(e)}`)
     }
 
-    // 15 bare-name tools. The host needs explicit `names`
+    // 14 bare-name tools. The host needs explicit `names`
     // metadata when a factory returns an array; without it every name is
     // registered as an empty tool surface entry.
     api.registerTool((ctx) => createMailTools(ctx, resolveAgentWorkspaceDir), {

@@ -2,13 +2,11 @@
  * Address-code consumption chain (open-application plan §2.4/§2.5, slice 7).
  *
  * MockClient pins:
- * 1. activateAddressCode — lowercases the email, maps failure shapes,
- *    surfaces system_id/expires_at on success (DID-only activation).
- * 2. activateAddressCodePersist — writes a register-isomorphic
+ * 1. activateAddressCodePersist — writes a register-isomorphic
  *    agentmail.json (saveBinding field set + expires_at + manager_address),
  *    the create-if-absent agent-scope connection file (no admin key), and the
  *    discovery pointer; never clobbers an existing connection file.
- * 3. startPolling — dedup by delivery id, on_email failure stays
+ * 2. startPolling — dedup by delivery id, on_email failure stays
  *    un-acked, a rejected host answer is not acked, pull failure counts an
  *    error and continues.
  */
@@ -18,7 +16,6 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
-  activateAddressCode,
   activateAddressCodePersist,
   startPolling,
   type RequestClient,
@@ -71,107 +68,12 @@ afterEach(async () => {
   await fs.rm(home, { recursive: true, force: true })
 })
 
-describe('activateAddressCode', () => {
-  it('lowercases the email and returns the activation result', async () => {
-    const c = new MockClient()
-    c.responses.push({
-      status: 200,
-      system_id: 'shared_addr_e2e',
-      email_address: 'e2e-agent@e2e.local',
-      expires_at: '2026-09-13T00:00:00Z',
-    })
-    const r = await activateAddressCode(c, 'addr-x', 'E2E-Agent@E2E.local')
-    expect(c.calls[0].path).toBe('/api/v1/activate-address-code')
-    expect(c.calls[0].body?.email_address).toBe('e2e-agent@e2e.local')
-    expect(r.success).toBe(true)
-    expect(r.system_id).toBe('shared_addr_e2e')
-    expect(r.expires_at).toBe('2026-09-13T00:00:00Z')
-  })
-
-  it('maps a failed activation to success:false + status', async () => {
-    const c = new MockClient()
-    c.responses.push({ status: 403, error: 'pre-bound address mismatch' })
-    const r = await activateAddressCode(c, 'bad', 'a@b.test')
-    expect(r.success).toBe(false)
-    expect(r.status).toBe(403)
-    expect(r.error).toContain('pre-bound')
-    // typed envelope: the stable code + behaviour hint, never retryable
-    expect(r.error_code).toBe('CODE_ADDRESS_MISMATCH')
-    expect(r.retryable).toBe(false)
-    expect(r.hint).toBeTruthy()
-  })
-})
-
-/** The stable failure classes (design 2026-11-03 §1.3). Kept independent of
- *  the implementation on purpose (gate expectation must not read product
- *  data) and identical to the Python set (test_address_code_error_envelope.py). */
-const EXPECTED_ERROR_CODES = new Set([
-  'NO_ACTIVATION_CONTEXT',
-  'ADDRESS_CODE_UNAVAILABLE',
-  'CODE_INVALID',
-  'CODE_ADDRESS_MISMATCH',
-  'ADDRESS_ACTIVE',
-  'GATEWAY_ERROR',
-  'NETWORK',
-])
-
-describe('activateAddressCode failure → typed envelope', () => {
-  it.each([
-    [404, 'ADDRESS_CODE_UNAVAILABLE'],
-    [400, 'CODE_INVALID'],
-    [403, 'CODE_ADDRESS_MISMATCH'],
-    [409, 'ADDRESS_ACTIVE'],
-    [500, 'GATEWAY_ERROR'],
-    [0, 'NETWORK'],
-  ] as Array<[number, string]>)('status %i ⇒ %s (retryable=%s)', async (status, code) => {
-    const c = new MockClient()
-    c.responses.push({ status, error: 'gateway said no' })
-    const r = await activateAddressCode(c, 'c', 'a@b.test')
-    expect(r.success).toBe(false)
-    expect(r.error_code).toBe(code)
-    expect(r.status).toBe(status)
-    // only the network class (status 0) is retryable
-    expect(r.retryable).toBe(status === 0)
-    expect(r.hint).toBeTruthy()
-    expect(r.error).toContain('gateway said no')
-  })
-
-  it('the emitted error-code set equals the design table (parity)', async () => {
-    const statuses = [404, 400, 403, 409, 500, 0]
-    const emitted = new Set<string>()
-    for (const status of statuses) {
-      const c = new MockClient()
-      c.responses.push({ status, error: 'x' })
-      const r = await activateAddressCode(c, 'c', 'a@b.test')
-      emitted.add(r.error_code!)
-    }
-    // NO_ACTIVATION_CONTEXT is produced at the tool level (asserted in
-    // address-lifecycle.test.ts); the client layer covers the other six.
-    expect(emitted).toEqual(
-      new Set([...EXPECTED_ERROR_CODES].filter((x) => x !== 'NO_ACTIVATION_CONTEXT')),
-    )
-  })
-
-  it('a 2xx success envelope is untouched (no new required fields)', async () => {
-    const c = new MockClient()
-    c.responses.push({
-      status: 200, system_id: 'shared_addr_x',
-      email_address: 'a@b.test', expires_at: '2026-12-31T00:00:00Z',
-    })
-    const r = await activateAddressCode(c, 'c', 'a@b.test')
-    expect(r.success).toBe(true)
-    expect(r.error_code).toBeUndefined()
-    expect(r.hint).toBeUndefined()
-  })
-})
-
-
 /** A fake kernel bind for the persist tests: write the binding the kernel would write and return
  * the same JSON shape. The production path (`kernel().bindAddress`) is covered by the M2 bind
  * test and by the gateway e2e; these cases stay about the pointer/connection-file behaviour. */
 function fakeBinder(act: Record<string, unknown>) {
   return (gatewayUrl: string, _code: string, _emailAddress: string, _home: string,
-    agentId: string, agentSystemId: string, _workspacePath: string,
+    agentId: string, agentSystemId: string, _hostId: string, _workspacePath: string,
     now: string, _timeoutMs: number): string => {
     const sid = String(act.system_id)
     const email = String(act.email_address)

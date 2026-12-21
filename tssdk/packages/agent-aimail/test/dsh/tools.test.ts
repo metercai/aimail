@@ -27,7 +27,7 @@ describe('dsh-aimail tool registration', () => {
     }
     apply(ctx as never)
     expect(registered.length).toBe(AGENT_TOOL_DEFS.length)
-    expect(registered.length).toBe(15)
+    expect(registered.length).toBe(14)
     expect([...registered].sort()).toEqual([...AGENT_TOOL_DEFS.map(t => t.name)].sort())
   })
 

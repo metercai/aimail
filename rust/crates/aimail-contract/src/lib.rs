@@ -6,7 +6,7 @@
 //! codes), the reserved audit templates, and the capability-bit names. These are values the
 //! kernel, the gateway and the four frontends must agree on byte for byte.
 //!
-//! OWNS: the tool spec (`tool-spec.json`, M1.9). The 15 tool definitions used to live in
+//! OWNS: the tool spec (`tool-spec.json`, M1.9). The 14 tool definitions used to live in
 //! `pysdk/aimail/tool-spec.json` and were projected by hand into four registration surfaces;
 //! the file now sits here and is embedded at compile time, so the Python copy is generated
 //! (`cargo xtask gen`) exactly like the naming shim, and the TypeScript codegen reads the
@@ -23,7 +23,7 @@
 /// ABI major: a change here means the four frontends must ship in the same release.
 pub const ABI_MAJOR: u16 = 1;
 /// ABI minor: additive only (new optional fields, new enum variants with defaults, new templates).
-pub const ABI_MINOR: u16 = 28;
+pub const ABI_MINOR: u16 = 29;
 
 /// Mail-layer protocol version (M2). The third version line the M1 freeze record registers as a
 /// GAP: bumps only when `Content-v1` / the signing object / the header grammar changes
@@ -214,11 +214,11 @@ pub const AUDIT_TEMPLATES_DID: [&str; 6] = [
     "[aimail-did] rotate addr={addr} purpose={purpose} from={old8} to={new8}",
 ];
 
-/// The shared tool spec: the 15 mail-tool definitions, byte for byte (M1.9).
+/// The shared tool spec: the 14 agent-tool definitions, byte for byte (M1.9).
 ///
 /// Parsing is deliberately *not* here: this crate has no dependencies, and the spec is a
 /// JSON document whose consumers all already speak JSON. `aimail-tools` parses it and
-/// asserts the 15 entries match its `Tool` enum one for one.
+/// asserts the 14 entries match its `Tool` enum one for one.
 pub const TOOL_SPEC_JSON: &str = include_str!("../tool-spec.json");
 
 /// The tool spec as text — the value the generator writes back to the Python copy.
@@ -236,10 +236,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn abi_version_is_one_twenty_eight() {
+    fn abi_version_is_one_twenty_nine() {
         assert_eq!(
             abi_version(),
-            (1, 28),
+            (1, 29),
             "S7: additive exports ⇒ minor, never major"
         );
     }
@@ -327,7 +327,7 @@ mod tests {
     /// `aimail-tools` (its `Tool` enum must equal them one for one); here we only assert
     /// what every consumer depends on: 15 entries, unique non-empty names, object schemas.
     #[test]
-    fn the_tool_spec_carries_fifteen_well_formed_entries() {
+    fn the_tool_spec_carries_fourteen_well_formed_entries() {
         let spec = TOOL_SPEC_JSON;
         assert!(
             spec.starts_with("[\n  {\n    \"name\": "),
@@ -346,7 +346,7 @@ mod tests {
                 rest.strip_suffix("\",")
             })
             .collect();
-        assert_eq!(names.len(), 15, "the tool surface is 15 tools: {names:?}");
+        assert_eq!(names.len(), 14, "the tool surface is 14 tools: {names:?}");
         let unique: BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len(), "duplicate tool name");
         for name in &names {

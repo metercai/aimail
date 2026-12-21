@@ -100,7 +100,8 @@ def test_system_id_paths_reject_traversal(home, tmp_path, bad):
         client = _GatewayClient("http://gw")
         res = client.activate_address_code_persist(
             "code", "a@test.local", profile_dir=str(tmp_path / "profile"),
-            agent_system_id="asid_1")
+            agent_system_id="asid_1",
+            host_id="host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         assert res.get("success") is False, res
     finally:
         monkeypatch.undo()

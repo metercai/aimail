@@ -20,7 +20,7 @@
 #   [4] host restart (a plugin install applies on the next boot — dsh-hmr)
 #   [5] turn 2: the user says "installed, continue"; the agent binds via
 #       aimail_address → ownership row + binding files + SSE streams
-#   [6] welcome closed loop: the agent calibrates (role_calibrator), the
+#   [6] welcome closed loop: the Gateway queues the welcome automatically, the agent calibrates, the
 #       applicant (= default manager, gateway v1.0.11 applicant→manager wiring)
 #       approves via SMTP [CMD] approve persona → persona applied
 #   [7] query-mail signature assertion (whoami readback)
@@ -830,9 +830,9 @@ if [ -z "$BINDING" ]; then
   # Count TOOL CALLS from the record itself: grepping the transcript text also matches the
   # prompt, which made an earlier verdict report "aimail_address=8" for a turn that never
   # called it.
-  _counts="$(python3 - "$WORK/transcript-turn2.txt" <<'PYCOUNT' 2>/dev/null || echo "0 0 0 0 0"
+  _counts="$(python3 - "$WORK/transcript-turn2.txt" <<'PYCOUNT' 2>/dev/null || echo "0 0 0 0"
 import json, sys
-calls = addr = skill = send = calibr = 0
+calls = addr = skill = send = 0
 try:
     for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
         line = line.strip()
@@ -854,18 +854,16 @@ try:
             skill += 1
         if name == "send_mail":
             send += 1
-        if name == "role_calibrator":
-            calibr += 1
 except Exception:
     pass
-print(calls, addr, skill, send, calibr)
+print(calls, addr, skill, send)
 PYCOUNT
 )"
   set -- $_counts
-  _calls="${1:-0}"; _addr="${2:-0}"; _skill="${3:-0}"; _send="${4:-0}"; _calib="${5:-0}"
+  _calls="${1:-0}"; _addr="${2:-0}"; _skill="${3:-0}"; _send="${4:-0}"
   _streams=$(grep -ac 'stream start' "$WORK/dsh-host.log" 2>/dev/null | head -1 | tr -d '\r' || true)
   [ -n "$_streams" ] || _streams=0
-  bad "L3 stages: [1] aimail_address-calls=$_addr of total-calls=$_calls [2] activation-skill-loads=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=not-reached [6] role_calibrator-calls=$_calib [7] send_mail-calls=$_send [8] approval=not-reached"
+  bad "L3 stages: [1] aimail_address-calls=$_addr of total-calls=$_calls [2] activation-skill-loads=$_skill [3] binding=absent [4] pull-stream-start=$_streams [5] welcome=not-reached [6] send_mail-calls=$_send [7] approval=not-reached"
   die "the agent never bound: no complete $BINDING_FILE within ${TURN_WINDOW}s (llmMs: $(llm_ms_total); host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '))"
 fi
 say "binding landed: $BINDING"
@@ -998,16 +996,10 @@ ok "SSE streams up (mode=sse, streams non-empty)"
 l3cp_pass C9 "SSE streams established"
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
-# SKILL §3: every activated address must be calibrated — the agent calls
-# role_calibrator() → the gateway queues the welcome for the address → SSE →
-# the agent's next real turn replies with the persona/signature tags.
-# Grace period first: a strong model calibrates inside the bind turn itself.
-# If the welcome has not been queued, the USER (this script, over the web API
-# — exactly what a user who read the activation SKILL would say) nudges the
-# agent to run the calibration. The nudge is a USER TURN; the script never
-# calls the gateway's welcome API itself (D2: the agent must drive its own
-# tools; measured with mimo-v2.6-flash: the bind turn closes without
-# calibration, the nudge turn is what makes the loop deterministic).
+# SKILL §3: the Gateway queues the welcome automatically after the first successful
+# new-address activation. The client no longer triggers a welcome call. Wait for that
+# welcome row; it arrives over SSE and the agent's next real turn replies with the
+# persona/signature tags.
 DB="$GW_HOME/data/aimail.db"
 dbq() { python3 - "$DB" <<PY
 import sqlite3, sys
@@ -1036,22 +1028,14 @@ wait_welcome() { # $1=iterations — returns 0 when a welcome row exists
   done
   return 0
 }
-wait_welcome 22   # ~44s grace: the bind turn may still be calibrating
+wait_welcome 22   # ~44s grace for the automatic welcome after activation
 if [ -z "$WELCOME_ROW" ]; then
-  say "welcome not queued yet — user nudge: run the identity calibration (SKILL §3)"
-  cat > "$WORK/turn3-prompt.txt" <<PROMPT
-The activation finished, but I think the identity calibration step from the
-AIMail activation guide is still pending: every activated address must be
-calibrated so it gets its welcome email. Please run the role_calibrator tool
-for my address now.
-PROMPT
-  web_send_prompt "$SID2" "$WORK/turn3-prompt.txt" || die "calibration nudge injection failed"
-  wait_welcome 150   # the nudge turn + calibration must queue the welcome
+  die "no automatic welcome in the delivery ledger for $ADDR — the Gateway must queue it after first activation (host log: $(tail -15 "$WORK/dsh-host.log" | tr '
+' ' '))"
 fi
-[ -n "$WELCOME_ROW" ] || die "no welcome in the delivery ledger for $ADDR (role_calibrator never ran even after the user nudge — host log: $(tail -15 "$WORK/dsh-host.log" | tr '\n' ' '); nudge session: $SID2)"
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
 l3cp_welcome 1
-l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
+l3cp_pass C11 "automatic welcome queued for the agent"
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).

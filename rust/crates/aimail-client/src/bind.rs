@@ -41,7 +41,9 @@ pub struct BindRequest<'a> {
     pub agent_id: &'a str,
     /// AgentSystemId, when the host has one.
     pub agent_system_id: &'a str,
-    /// Workspace path (also the address-anchor source).
+    /// Stable Client HostID from the Host SelfIdentity.
+    pub host_id: &'a str,
+    /// Workspace path (local value; only its canonical digest leaves the host).
     pub workspace_path: &'a str,
     /// ISO timestamp for `activated_at` (the caller's clock).
     pub now: &'a str,
@@ -103,6 +105,70 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
                 "existing_workspace_path": workspace_path,
             });
         }
+    }
+    let host_id = request.host_id.trim().to_string();
+    if !aimail_ident::is_valid_host_id(&host_id) {
+        return json!({
+            "success": false,
+            "error": "host_id must be host_ followed by 64 lowercase hex characters",
+            "code": "bad_args",
+            "retryable": false,
+        });
+    }
+    let canonical_workspace = match aimail_ident::canonical_workspace_path(request.workspace_path) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "success": false,
+                "error": error,
+                "code": "workspace_unavailable",
+                "retryable": false,
+            });
+        }
+    };
+    let workspace_binding = aimail_ident::workspace_binding(&email, &host_id, &canonical_workspace);
+    if workspace_binding.is_empty() {
+        return json!({
+            "success": false,
+            "error": "workspace binding could not be derived",
+            "code": "workspace_unavailable",
+            "retryable": false,
+        });
+    }
+    let host_identity = match client::host_identity_for(request.home, &host_id) {
+        Some(identity) => identity,
+        None => {
+            return json!({
+                "success": false,
+                "error": "Host identity is not available for this HostID",
+                "code": "host_key_unavailable",
+                "retryable": false,
+            });
+        }
+    };
+    let requested_client = request.agent_system_id.trim();
+    let client_id = if requested_client.is_empty() {
+        host_identity.host_did.clone()
+    } else {
+        match client::normalize_client_id(requested_client) {
+            Some(value) => value,
+            None => {
+                return json!({
+                    "success": false,
+                    "error": "agent_system_id is not an AIMail HostDID",
+                    "code": "client_key_unavailable",
+                    "retryable": false,
+                });
+            }
+        }
+    };
+    if client_id != host_identity.host_did {
+        return json!({
+            "success": false,
+            "error": "agent_system_id is not the current HostDID for this HostID",
+            "code": "client_key_unavailable",
+            "retryable": false,
+        });
     }
     let ts = unix_now();
     let (did, mail_key) = match pending_identity(request.home, &email, ts) {
@@ -217,10 +283,11 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
-    let anchor = aimail_ident::anchor_id(&email, request.workspace_path);
     let mut body = json!({
         "code": request.code,
         "email_address": email,
+        "host_id": host_id,
+        "workspace_binding": workspace_binding,
         "scopes": ["agent"],
         "did": did,
         "proof_ts": ts,
@@ -232,94 +299,76 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "enc_pub_proof": enc_proof,
         "enc_pub_ts": ts,
     });
-    if !anchor.is_empty() {
-        body["anchor_id"] = Value::String(anchor.clone());
+    let preflight = aimail_transport::blocking::request(
+        HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
+        "POST",
+        "/api/v1/public/activation-code/preflight",
+        Some(json!({"code": request.code}).to_string().as_bytes()),
+        &[("Content-Type".to_string(), "application/json".to_string())],
+    );
+    let system_id = preflight
+        .fields
+        .get("system_id")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if preflight.status != 200
+        || !preflight
+            .fields
+            .get("valid")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        || system_id.is_empty()
+    {
+        return json!({
+            "success": false,
+            "error": "activation preflight failed; the bind was not attempted",
+            "detail": preflight.error.clone().or_else(|| preflight.fields.get("error").and_then(|value| value.as_str()).map(str::to_string)),
+            "status": preflight.status,
+            "retryable": preflight.status == 0,
+        });
     }
-    let client_id = request.agent_system_id.trim();
-    if client::is_client_id(client_id) {
-        if client::client_identity_for(request.home, client_id).is_none() {
+    let nonce = match aimail_protocol::httpsig::fresh_nonce() {
+        Some(value) => value,
+        None => {
             return json!({
                 "success": false,
-                "error": "client key is not available",
+                "error": "client join nonce generation failed",
                 "code": "client_key_unavailable",
                 "retryable": false,
             });
         }
-        let preflight = aimail_transport::blocking::request(
-            HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
-            "POST",
-            "/api/v1/public/activation-code/preflight",
-            Some(json!({"code": request.code}).to_string().as_bytes()),
-            &[("Content-Type".to_string(), "application/json".to_string())],
-        );
-        let system_id = preflight
-            .fields
-            .get("system_id")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if preflight.status != 200
-            || !preflight
-                .fields
-                .get("valid")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            || system_id.is_empty()
-        {
+    };
+    let code_hash = format!("{:x}", Sha256::digest(request.code.as_bytes()));
+    let join_proof = match client::client_join_proof(
+        request.home,
+        &host_id,
+        &client_id,
+        &system_id,
+        &email,
+        &did_api,
+        &code_hash,
+        &workspace_binding,
+        &nonce,
+        ts,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
             return json!({
                 "success": false,
-                "error": "activation preflight failed; the bind was not attempted",
-                "detail": preflight.error.clone().or_else(|| preflight.fields.get("error").and_then(|value| value.as_str()).map(str::to_string)),
-                "status": preflight.status,
-                "retryable": preflight.status == 0,
+                "error": "client membership proof failed; the bind was not attempted",
+                "code": "client_key_unavailable",
+                "detail": error.detail,
             });
         }
-        let nonce = match aimail_protocol::httpsig::fresh_nonce() {
-            Some(value) => value,
-            None => {
-                return json!({
-                    "success": false,
-                    "error": "client join nonce generation failed",
-                    "code": "client_key_unavailable",
-                    "retryable": false,
-                });
-            }
-        };
-        let code_hash = format!("{:x}", Sha256::digest(request.code.as_bytes()));
-        let join_proof = match client::client_join_proof(
-            request.home,
-            client_id,
-            &system_id,
-            &email,
-            &did_api,
-            &code_hash,
-            &anchor,
-            &nonce,
-            ts,
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                return json!({
-                    "success": false,
-                    "error": "client membership proof failed; the bind was not attempted",
-                    "code": "client_key_unavailable",
-                    "detail": error.detail,
-                });
-            }
-        };
-        body["client_proof_signature"] = Value::String(join_proof);
-        body["client_proof_ts"] = Value::Number(ts.into());
-        body["client_proof_nonce"] = Value::String(nonce);
-    }
+    };
+    body["client_proof_signature"] = Value::String(join_proof);
+    body["client_proof_ts"] = Value::Number(ts.into());
+    body["client_proof_nonce"] = Value::String(nonce);
 
     let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
-    if !request.agent_system_id.trim().is_empty() {
-        headers.push((
-            "X-Aimail-Client-Id".to_string(),
-            request.agent_system_id.trim().to_string(),
-        ));
-    }
+    headers.push(("X-Aimail-Client-Id".to_string(), client_id.clone()));
     let bytes = body.to_string();
     let reply = aimail_transport::blocking::request(
         HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
@@ -343,6 +392,32 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
                 .or_else(|| reply.fields.get("detail").and_then(|value| value.as_str()).map(str::to_string)),
             "status": reply.status,
             "retryable": reply.status == 0,
+        });
+    }
+    let response_host_id = text(&reply.fields, "host_id");
+    let response_workspace_binding = text(&reply.fields, "workspace_binding");
+    let mapping_version = reply.fields.get("mapping_version").and_then(Value::as_u64);
+    let binding_state = text(&reply.fields, "binding_state");
+    if response_host_id != host_id
+        || response_workspace_binding != workspace_binding
+        || mapping_version.is_none_or(|version| version == 0)
+        || binding_state != "active"
+    {
+        return json!({
+            "success": false,
+            "error": "activation response did not confirm the requested HostID/workspace binding",
+            "code": "activation_failed",
+            "retryable": false,
+            "host_id": {
+                "requested": host_id,
+                "returned": response_host_id,
+            },
+            "workspace_binding": {
+                "requested": workspace_binding,
+                "returned": response_workspace_binding,
+            },
+            "mapping_version": mapping_version,
+            "binding_state": binding_state,
         });
     }
     let system_id = text(&reply.fields, "system_id");
@@ -466,7 +541,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         gateway_url: request.gateway_url.trim_end_matches('/').to_string(),
         domain,
         system_id: system_id.clone(),
-        agent_system_id: request.agent_system_id.trim().to_string(),
+        agent_system_id: client_id.clone(),
         agent_id,
         expires_at: optional(&reply.fields, "expires_at"),
         manager_address: optional(&reply.fields, "manager_address"),
@@ -481,6 +556,9 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         did_mail_primary: Some(true),
         key_encryption_ref,
         did_binding_id: None,
+        host_id: Some(host_id.clone()),
+        workspace_binding: Some(workspace_binding.clone()),
+        mapping_version,
         extra,
     };
     if let Err(error) = Store::at(&leaf).write_binding(&binding) {
@@ -522,6 +600,10 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "expires_at": binding.expires_at,
         "manager_address": binding.manager_address,
         "agent_system_id": binding.agent_system_id,
+        "host_id": host_id,
+        "workspace_binding": workspace_binding,
+        "mapping_version": mapping_version,
+        "binding_state": binding_state,
         "did_mail": binding.did_mail,
         "did_anchor_id": did_anchor_id,
         "did_api_anchor_id": did_api_anchor_id,
@@ -588,8 +670,17 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         let home = root.join("aimail");
-        std::fs::create_dir_all(&home).expect("home");
+        let profile = root.join("profile");
+        let workspace = root.join("workspace");
         let email = "alice@test.local";
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(&profile).expect("profile");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        let host = client::ensure_host_identity_with_fingerprint(&home, &profile, "fp-bind")
+            .expect("host");
+        let workspace_path = workspace.to_str().expect("utf-8 workspace");
+        let canonical = aimail_ident::canonical_workspace_path(workspace_path).expect("canonical");
+        let workspace_binding = aimail_ident::workspace_binding(email, &host.host_id, &canonical);
         let (pending_did, _) = pending_identity(&home, email, unix_now()).expect("pending DID");
         let anchor = "anchor-mail";
         let vc = json!({
@@ -614,24 +705,31 @@ mod tests {
             "success": true,
             "system_id": "sys1",
             "email_address": email,
+            "host_id": host.host_id,
+            "workspace_binding": workspace_binding,
+            "mapping_version": 1,
+            "binding_state": "active",
             "did_anchor_id": anchor,
             "did_api_anchor_id": "anchor-api",
             "issuer_did": "did:key:z6MkTestIssuer",
             "email_binding_vc": vc,
         })
         .to_string();
+        let preflight = r#"{"valid":true,"system_id":"sys1"}"#.to_string();
         let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
         let address = listener.local_addr().expect("listener address");
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let mut buffer = [0u8; 2048];
-            let _ = stream.read(&mut buffer);
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                response.len(),
-                response
-            );
-            stream.write_all(reply.as_bytes()).expect("reply");
+            for body in [preflight, response] {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(reply.as_bytes()).expect("reply");
+            }
         });
         let gateway_url = format!("http://{address}");
         let request = BindRequest {
@@ -640,14 +738,19 @@ mod tests {
             email,
             home: &home,
             agent_id: "",
-            agent_system_id: "",
-            workspace_path: "",
+            agent_system_id: &host.host_did,
+            host_id: &host.host_id,
+            workspace_path,
             now: "2026-12-20T00:00:00Z",
             timeout_ms: 2_000,
         };
         let out = bind_address(&request);
         server.join().expect("server");
         assert_eq!(out["success"], json!(true), "{out}");
+        assert_eq!(out["host_id"], json!(host.host_id));
+        assert_eq!(out["workspace_binding"], json!(workspace_binding));
+        assert_eq!(out["mapping_version"], json!(1));
+        assert_eq!(out["binding_state"], json!("active"));
         let hash = out["email_binding_vc_hash"].as_str().expect("VC hash");
         let binding_path = std::path::PathBuf::from(out["binding_path"].as_str().expect("binding"));
         let vc_file = binding_path
@@ -694,6 +797,7 @@ mod tests {
             home: &home,
             agent_id: "",
             agent_system_id: "",
+            host_id: "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             workspace_path: workspace.to_str().expect("utf-8 workspace"),
             now: "2026-12-19T00:00:00Z",
             timeout_ms: 100,

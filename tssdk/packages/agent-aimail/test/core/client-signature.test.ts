@@ -10,12 +10,13 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { GatewayClient } from '../../src/com/gateway.js'
-import { anchorHeader } from '../../src/com/anchor-id.js'
+import { workspaceBindingHeader } from '../../src/com/workspace-binding.js'
 import { saveAgentConfig } from '../../src/com/index.js'
 import { kernel } from '../../src/com/native.js'
 
 const EMAIL = 'client@test.local'
 const GW = 'https://gw.example'
+const WORKSPACE_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 let home = ''
 let prevAimail: string | undefined
 
@@ -33,7 +34,13 @@ afterEach(async () => {
 
 describe('real kernel client signature (H-07)', () => {
   it('signs /api/v1/aimail-client/* with the client key and anchor claims', async () => {
-    const clientId = kernel().ensureClientIdentity(home, 'desktop-profile')
+    const profile = path.join(home, 'profile')
+    await fs.mkdir(profile, { recursive: true })
+    const host = JSON.parse(kernel().ensureHostIdentity(home, profile)) as {
+      host_id: string
+      host_did: string
+    }
+    const clientId = host.host_did
     expect(clientId).toMatch(/^z6Mk/)
     await saveAgentConfig({
       email: EMAIL,
@@ -41,12 +48,14 @@ describe('real kernel client signature (H-07)', () => {
       domain: 'test.local',
       system_id: 'sys-1',
       agent_system_id: clientId,
+      host_id: host.host_id,
+      workspace_binding: WORKSPACE_BINDING,
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
       agent_id: 'client',
       workspace_path: '/work/client',
     }, 'sys-1')
-    const anchor = anchorHeader([{ email: EMAIL, workspace_path: '/work/client' }])
+    const anchor = workspaceBindingHeader([{ email: EMAIL, workspace_binding: WORKSPACE_BINDING }])
     let captured: Record<string, string> | undefined
     const client = new GatewayClient(GW, 30_000, EMAIL, {
       pendingPath: '/api/v1/aimail-client/pending',

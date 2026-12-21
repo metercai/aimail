@@ -56,8 +56,8 @@ export const DEFAULT_AGENT_ID = 'agent'
  *   * EXISTENCE-INDEPENDENT: computed from the home dir, so activation (possibly before the agent
  *     dir is created) and every later pull agree by construction.
  *
- * It is also what lands in the binding's `workspace_path`, which is what `anchorHeader()` hashes —
- * one value, one source.
+ * It is also what lands in the binding's `workspace_path`; activation hashes its canonical path
+ * into the AddressWorkspaceBinding-v1 digest, which pull claims present — one value, one source.
  */
 export function piAnchor(): string {
   let home = ''

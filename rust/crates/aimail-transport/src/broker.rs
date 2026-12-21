@@ -535,11 +535,15 @@ mod tests {
     #[test]
     fn broker_link_resolves_the_binding_anchor_claim_like_http() {
         let home = temp_home("anchor");
+        let host_id = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let workspace_binding = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
         write_binding(
             &home,
             "a@test.local",
             serde_json::json!({
                 "agent_system_id": "z6MkTestClient",
+                "host_id": host_id,
+                "workspace_binding": workspace_binding,
                 "workspace_path": "/work/a",
                 "system_id": "sys-1",
             }),
@@ -551,7 +555,8 @@ mod tests {
         let link = BrokerLink::new(config, host.clone());
         assert_eq!(link.poll(20), PollAnswer::Empty);
         let requests = host.requests();
-        let expected = aimail_ident::anchor_header([("a@test.local", "/work/a")]);
+        let expected =
+            aimail_ident::workspace_binding_header([("a@test.local", workspace_binding)]);
         assert_eq!(
             header(&requests[0], "X-Aimail-Anchor"),
             Some(expected.as_str()),

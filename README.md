@@ -127,9 +127,10 @@ the outcome is still diagnosable when a host swallows tool output.
 
 #### Verify a setup
 
-Ask the agent to check its own identity: the `aimail_address` tool returns the bound address, and
-the identity calibration (`role_calibrator`) makes the gateway send the welcome mail that proves
-the inbound chain end to end. A reply that reaches your inbox closes the loop.
+Ask the agent to check its own identity: the `aimail_address` tool returns the bound address. After
+a first successful new-address activation the Gateway sends the welcome mail automatically; the agent
+replies to it and the manager approves the persona, which proves the inbound chain end to end. A
+reply that reaches your inbox closes the loop.
 
 ## Architecture
 

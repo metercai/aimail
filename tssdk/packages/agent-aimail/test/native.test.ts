@@ -45,19 +45,23 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
       const spec = JSON.parse(native.toolSpecJson());
       process.stdout.write(JSON.stringify({
         abi: native.abiVersion(),
-        anchor: native.anchorId('Alice@Test.Local', '/work'),
+        binding: native.workspaceBindingHeader([
+          ['Alice@Test.Local', '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'],
+        ]),
         root: native.threadRoot('{"references": "<root@x> <second@x>"}', '{}'),
         tools: (spec.tools ?? spec).length,
       }));
-    `) as { abi: number[]; anchor: string; root: string; tools: number }
+    `) as { abi: number[]; binding: string; root: string; tools: number }
     // Major is the compatibility promise; the minor only ever grows additively (S7: 1.3 added the
     // pointer and board documents). Pinning the minor here would turn every additive export into a
     // test edit, which is exactly the churn the freeze's named list already prevents.
     expect(facts.abi[0]).toBe(1)
     expect(facts.abi[1]).toBeGreaterThanOrEqual(2)
-    expect(facts.anchor).toBe('dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337')
+    expect(facts.binding).toBe(
+      'alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4',
+    )
     expect(facts.root).toBe('root@x')
-    expect(facts.tools).toBe(15)
+    expect(facts.tools).toBe(14)
   })
 
   it('a pinned library that is missing is an error, not a fallback', () => {

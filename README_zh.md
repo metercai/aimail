@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/
 
 #### 验证安装
 
-让 Agent 自查身份：`aimail_address` 工具返回已绑定的地址；身份校准（`role_calibrator`）会让网关发出 welcome 邮件，端到端验证入站链路。你收到它的回复，闭环就完成了。
+让 Agent 自查身份：`aimail_address` 工具返回已绑定的地址。首次新地址激活成功后，网关会自动发出 welcome 邮件；Agent 回复该邮件、安全员批准 persona，即端到端验证了入站链路。你收到它的回复，闭环就完成了。
 
 ***
 

@@ -130,6 +130,7 @@ def fake_gateway(monkeypatch):
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv(identity_mod.ENV_PROFILE_HOME[0], str(tmp_path / "profile"))
+    (tmp_path / "profile").mkdir()
     monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-test")
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     return tmp_path / "profile"
@@ -138,6 +139,7 @@ def home(tmp_path, monkeypatch):
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv(identity_mod.ENV_PROFILE_HOME[0], str(tmp_path / "profile"))
+    (tmp_path / "profile").mkdir()
     monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-test")
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.setattr("gateway.platforms.base", types.SimpleNamespace(), raising=False)

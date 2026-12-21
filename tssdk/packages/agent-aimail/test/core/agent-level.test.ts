@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import {
   AGENT_TOOL_NAMES,
   agentTools,
@@ -45,7 +45,7 @@ beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-level-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = path.join(tmp, 'aimail')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = 'as-e2e'
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
 })
 
 afterEach(async () => {

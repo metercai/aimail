@@ -1,66 +1,81 @@
 {
-  "why": "M1.5 byte-compatibility: these expectations were produced by the SHIPPED Python (pysdk/aimail/com/*.py) before the Rust port. The Rust implementation must reproduce them exactly — a drift here moves a user's mail into a new session after an upgrade. The two string-form references cases (2026-12-02) exist because the kernel did not split them: `\"<a@x> <b@x>\"` was returned whole, which sends every reply into a new thread.",
-  "generated_by": "pysdk/aimail/com/{anchor,agent_system_id,thread}.py",
+  "why": "HostID/workspace-binding and legacy thread identity vectors. HostID and AddressWorkspaceBinding-v1 use the same NUL-separated domain hashing shared by the did-sdk Host helper and the Gateway.",
+  "generated_by": "rust/crates/aimail-ident and did-sdk HostID helper",
   "cases": [
     {
-      "kind": "anchor_id",
+      "kind": "workspace_binding",
       "email": "Alice@Test.Local",
-      "anchor": "/work",
-      "expected": "dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337"
+      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "workspace_path": "/work/ws",
+      "expected": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
     },
     {
-      "kind": "anchor_id",
+      "kind": "workspace_binding",
       "email": "a@b.c",
-      "anchor": "  x  ",
-      "expected": "53913e23ca9f72a2abcf09b94ae7b750fb2ea9eb83de3bbfd90f9b81ba2167ab"
+      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "workspace_path": "/tmp/x",
+      "expected": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
     },
     {
-      "kind": "anchor_id",
+      "kind": "workspace_binding",
       "email": "",
-      "anchor": "x",
+      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "workspace_path": "/tmp/x",
       "expected": ""
     },
     {
-      "kind": "anchor_id",
+      "kind": "workspace_binding",
       "email": "a@b.c",
-      "anchor": "",
+      "host_id": "",
+      "workspace_path": "/tmp/x",
       "expected": ""
     },
     {
-      "kind": "anchor_header",
+      "kind": "workspace_binding",
+      "email": "a@b.c",
+      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "workspace_path": "",
+      "expected": ""
+    },
+    {
+      "kind": "workspace_binding_header",
       "bindings": [
         {
           "email": "Alice@Test.local",
-          "workspace_path": "/w1"
+          "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
         },
         {
           "email": "alice@test.local",
-          "workspace_path": "/w2"
+          "workspace_binding": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
         },
         {
           "email": "bob@test.local",
-          "workspace_path": ""
+          "workspace_binding": ""
+        },
+        {
+          "email": "carol@test.local",
+          "workspace_binding": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
         }
       ],
-      "expected": "alice@test.local;f1ebae9df5dc1a03e0421eacf132de22bd0b804c04162bb1179939e3e05dfd01"
+      "expected": "alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4,carol@test.local;6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
     },
     {
-      "kind": "asid",
+      "kind": "host_id",
       "home": "/tmp/agent-home",
       "fingerprint": "fp-1",
-      "expected": "asid_8ab1b15a7b3eb031f2a1da3f45d461f4"
+      "expected": "host_17585626956595aa635c9868d620fa57caf0d1c39ed666a090515081746023da"
     },
     {
-      "kind": "asid",
+      "kind": "host_id",
       "home": "/tmp/agent-home",
       "fingerprint": "fp-2",
-      "expected": "asid_70cf771b44e6e8f4987a081cb282ae17"
+      "expected": "host_a0693cc5d143d0d961a08645a224ed3de193d6fc6cd5d0404926c0dde4c76d3f"
     },
     {
-      "kind": "asid",
+      "kind": "host_id",
       "home": "/tmp/other",
       "fingerprint": "fp-1",
-      "expected": "asid_5a60e6dddcafbe5671b3df0abfa02be4"
+      "expected": "host_ee27ea227c19da4ce4c3dcca8d0c5d1e204c93d4ccb9fa985fbd705771e2feac"
     },
     {
       "kind": "thread_root",

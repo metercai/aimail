@@ -16,7 +16,8 @@ use aimail_transport::http::HttpConfig;
 pub struct ClientLeaveRequest<'a> {
     pub gateway_url: &'a str,
     pub home: &'a Path,
-    pub selector: &'a str,
+    /// Host adapter profile home used to derive the stable HostID.
+    pub host_home: &'a Path,
     pub address: &'a str,
     pub system_id: &'a str,
     pub timeout_ms: u64,
@@ -34,12 +35,22 @@ fn failure(code: &str, error: &str, detail: Option<String>) -> Value {
 /// Remove one address from the client and clear its local grouping.
 #[must_use]
 pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
-    let old = match client::current_client_identity_for(request.home, request.selector) {
-        Some((id, _)) => id,
+    let host_id = match client::host_id_for(request.host_home) {
+        Ok(value) => value,
+        Err(error) => {
+            return failure(
+                "host_identity_unavailable",
+                "HostID could not be derived from the host home",
+                Some(error.detail),
+            )
+        }
+    };
+    let old = match client::host_identity_for(request.home, &host_id) {
+        Some(identity) => identity.host_did,
         None => {
             return failure(
                 "client_key_unavailable",
-                "no existing client key for selector",
+                "no existing HostDID for this HostID",
                 None,
             )
         }
@@ -107,6 +118,13 @@ pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
         if document.text("agent_system_id").trim() != old {
             continue;
         }
+        if document.text("host_id").trim() != host_id {
+            return failure(
+                "client_host_mismatch",
+                "the local member is not owned by this stable HostID",
+                Some(document.text("host_id")),
+            );
+        }
         if document.text("gateway_url").trim_end_matches('/') != want_gateway
             || document.text("email").trim().to_lowercase() != address
             || document.text("system_id").trim() != system_id
@@ -127,6 +145,7 @@ pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
         "success": true,
         "status": "left",
         "aimail_client_id": old,
+        "host_id": host_id,
         "address": address,
         "system_id": system_id,
     })
@@ -169,7 +188,17 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let (old, _) = client::ensure_client_identity_for(&home, "selector").expect("old");
+        let host_home = std::env::temp_dir().join(format!(
+            "aimail-leave-profile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&host_home).expect("profile");
+        let old_host = client::ensure_host_identity(&home, &host_home).expect("old");
+        let old = old_host.host_did;
         let (gateway_url, server) = one_shot_gateway();
         let doc = aimail_store::binding::BindingDoc::parse(
             serde_json::json!({
@@ -177,6 +206,7 @@ mod tests {
                 "gateway_url": gateway_url,
                 "system_id": "sys1",
                 "agent_system_id": old,
+                "host_id": old_host.host_id,
                 "workspace_path": "/work/a",
                 "did_mail": "did:key:mail",
                 "did_api": "did:key:api",
@@ -191,7 +221,7 @@ mod tests {
         let result = leave_client_member(&ClientLeaveRequest {
             gateway_url: &gateway_url,
             home: &home,
-            selector: "selector",
+            host_home: &host_home,
             address: "a@test.local",
             system_id: "sys1",
             timeout_ms: 5_000,
@@ -204,8 +234,10 @@ mod tests {
             .next()
             .expect("binding");
         assert_eq!(updated.text("agent_system_id"), "");
+        assert_eq!(updated.text("host_id"), old_host.host_id);
         assert_eq!(updated.text("did_mail"), "did:key:mail");
         assert_eq!(updated.text("did_api"), "did:key:api");
         let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&host_home);
     }
 }

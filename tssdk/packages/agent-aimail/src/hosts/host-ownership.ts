@@ -15,7 +15,7 @@
  */
 import { promises as fs } from 'node:fs'
 import { findBindingByEmail } from '../com/address-code.js'
-import { getAgentSystemId } from '../com/agent-system-id.js'
+import { getAgentSystemId, getHostId } from '../com/agent-system-id.js'
 import { isValidEmail } from '../com/identifiers.js'
 
 const GUARDED_ACTIONS = new Set(['pause', 'resume', 'unbind', 'move'])
@@ -73,6 +73,11 @@ export async function denyForeignLifecycle(
   const boundHost = String(active.agent_system_id ?? '').trim()
   if (!boundHost || boundHost !== hostId) {
     return refusal(act, target, `${target} is not held by this host/profile (agent_system_id mismatch)`)
+  }
+  const stableHostId = await getHostId()
+  const boundStableHost = String(active.host_id ?? '').trim()
+  if (!boundStableHost || boundStableHost !== stableHostId) {
+    return refusal(act, target, `${target} is not held by this host/profile (host_id mismatch)`)
   }
   if (!caller) return undefined
   const bound = await canonicalWorkspace(active.workspace_path)

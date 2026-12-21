@@ -23,11 +23,12 @@ import {
   resolveAgentSystemMembers,
 } from '../../src/com/agent-system-client.js'
 import { startSystemPull } from '../../src/com/system-pull.js'
-import { anchorId } from '../../src/com/anchor-id.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 
 const GW = 'https://gw.example'
 const ASID = 'as-abc'
+const BINDING_A = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
+const BINDING_B = '6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01'
 
 let home = ''
 let prevHome: string | undefined
@@ -49,6 +50,8 @@ function seedBinding(sid: string, email: string, extra: Record<string, unknown> 
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
       agent_system_id: ASID,
+      host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      workspace_binding: `/work/${email.split('@')[0]}`.endsWith('/a') ? BINDING_A : BINDING_B,
       workspace_path: `/work/${email.split('@')[0]}`,
       ...extra,
     }),
@@ -76,8 +79,8 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
   it('sends email;sha256 for every member', async () => {
     const fetchImpl = vi.fn(async () => reply(200, { status: 'ok', batches: [] }))
     const members = [
-      { email: 'a@test.local', workspace_path: '/work/a' },
-      { email: 'b@test.local', workspace_path: '/work/b' },
+      { email: 'a@test.local', workspace_binding: BINDING_A },
+      { email: 'b@test.local', workspace_binding: BINDING_B },
     ]
     const client = buildAgentSystemClient(GW, ASID, 'a@test.local', members, { fetchImpl })
 
@@ -86,7 +89,7 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
     const [, init] = fetchImpl.mock.calls[0]!
     expect(init.headers['X-Aimail-Client-Id']).toBe(ASID)
     expect(init.headers['X-Aimail-Anchor']).toBe(
-      `a@test.local;${anchorId('a@test.local', '/work/a')},b@test.local;${anchorId('b@test.local', '/work/b')}`,
+      `a@test.local;${BINDING_A},b@test.local;${BINDING_B}`,
     )
   })
 
@@ -108,7 +111,6 @@ describe('the aggregate client carries the anchor claims (§7.1)', () => {
 
 // The two skipped cases resolved group members from the binding store and asserted the
 // `X-Aimail-Anchor` claim. Both are the kernel's now: members come from
-// `aimail-store::binding` and the claim is rendered by `aimail_tools::anchor_header` /
-// `aimail-ident`, with the transport sending it (`crates/aimail-transport`). The header format is
-// asserted in `crates/aimail-ident` and reaches a host unchanged through `anchorHeader(...)`.
-
+// `aimail-store::binding` and the claim is rendered by the shared workspace-binding helper, with
+// the transport sending it (`crates/aimail-transport`). The header format is asserted in
+// `crates/aimail-ident` and reaches a host unchanged through `workspaceBindingHeader(...)`.

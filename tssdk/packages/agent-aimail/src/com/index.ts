@@ -59,14 +59,11 @@ export {
 } from './binding-provenance.js'
 export { listAgentConfigs } from './config.js'
 export {
-  activateAddressCode,
   activateAddressCodePersist,
   aimailAddress,
   setProfileDirResolver,
   findBindingByEmail,
   setBindingPaused,
-  archiveBinding,
-  restoreBinding,
   clearPointerIfEmailMatch,
   BINDING_ARCHIVED_SUFFIX,
   PullAuthError,
@@ -172,7 +169,6 @@ export {
   setEmailSummary,
   searchMail,
   aimailAddressTool,
-  roleCalibrator,
 } from '../tools/tools.js'
 export type { ToolCtx, ToolResult, SendMailArgs, ManageContactsArgs, ContactProfileArgs, EmailSummaryArgs, SearchMailArgs, ActivateAddressCodeArgs, AimailAddressToolArgs } from '../tools/tools.js'
 export {
@@ -233,5 +229,14 @@ export { onBindingCreated, fireBindingCreated, onBindingRemoved, fireBindingRemo
 
 export { packageResourcesRoot } from './resources-root.js'
 
-export { getAgentSystemId, deriveAgentSystemId, setAgentHomeResolver, resetAgentSystemIdForTests } from './agent-system-id.js'
+export {
+  getAgentSystemId,
+  getHostId,
+  getHostIdentity,
+  currentHostHome,
+  deriveHostId,
+  setAgentHomeResolver,
+  setHostIdentityForTests,
+  resetAgentSystemIdForTests,
+} from './agent-system-id.js'
 export { rebindClient, leaveClientMember } from './client-control.js'

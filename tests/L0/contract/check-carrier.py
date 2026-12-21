@@ -144,7 +144,7 @@ LEGACY_RULES: dict[int, tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...]
         ("routing-ts", re.compile(r"\bexport function directReplySession\(|\bdecideInboundDelivery\("), TS_GLOBS),
     ),
     5: (
-        # tools — aimail-tools (15 tool semantics)
+        # tools — aimail-tools (14 tool semantics)
         ("tools", re.compile(r"\bdef send_mail\(|\bdef search_mail\(|\bdef email_summary\("
                              r"|\bdef manage_contacts\(|\bdef role_calibrator\(|\bdef aimail_address\("), PY_GLOBS),
         ("tools-ts", re.compile(r"\bexport async function sendMail\(|\bexport async function searchMail\("

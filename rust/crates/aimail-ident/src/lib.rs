@@ -5,17 +5,14 @@
 //! into a new session after an upgrade.
 //!
 //! The algorithms were **transcribed from the shipped Python** (`pysdk/aimail/com/*.py`), byte for
-//! byte, including the separators — the NUL in [`anchor_id`] exists because without it `"ab"+"c"`
-//! and `"a"+"bc"` would collide. The Python and TypeScript sides are thin adapters over these
-//! functions now, so they cannot drift; the vectors remain the historical record that the port
-//! agreed with the implementation it replaced.
+//! byte, including the separators — the NUL in [`workspace_binding`] exists because without it
+//! `"ab"+"c"` and `"a"+"bc"` would collide. The Python and TypeScript sides are thin adapters over
+//! these functions now, so they cannot drift; the vectors remain the record of the shared wire
+//! contract.
 
 #![forbid(unsafe_code)]
 
 use sha2::{Digest, Sha256};
-
-/// The seed that scopes agent system ids. Changing it re-identifies every agent.
-pub const ASID_SEED: &str = "aimail-agent-system-v1";
 
 /// Prefix of a host session key derived from a thread root.
 pub const CHAT_ID_PREFIX: &str = "aimail:";
@@ -197,118 +194,86 @@ pub fn address_dir_name(address: &str) -> String {
     }
 }
 
-/// The anchor identifier the gateway stores and re-checks (empty when either side is empty).
-///
-/// `sha256(lower(email) + NUL + anchor)`. The NUL is load-bearing: address and anchor are
-/// concatenated, so a separator is the only thing stopping `("ab", "c")` from colliding with
-/// `("a", "bc")`.
+/// Domain separator for the AddressWorkspaceBinding-v1 digest.
+pub const WORKSPACE_BINDING_DOMAIN: &str = "AddressWorkspaceBinding-v1";
+
+/// Whether `value` is a stable HostID (`host_` + 64 lowercase hex).
 #[must_use]
-pub fn anchor_id(email: &str, anchor: &str) -> String {
-    let addr = email.trim().to_lowercase();
-    let anch = anchor.trim();
-    if addr.is_empty() || anch.is_empty() {
+pub fn is_valid_host_id(value: &str) -> bool {
+    value.len() == 69
+        && value.starts_with("host_")
+        && value.as_bytes()[5..]
+            .iter()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Canonicalize a workspace path for the AddressWorkspaceBinding-v1 digest.
+///
+/// The path must exist. The Gateway never sees this value; only the digest does.
+pub fn canonical_workspace_path(path: &str) -> Result<String, String> {
+    let value = path.trim();
+    if value.is_empty() {
+        return Err("workspace path is empty".into());
+    }
+    let canonical = std::fs::canonicalize(value)
+        .map_err(|error| format!("workspace path {value:?} cannot be resolved: {error}"))?;
+    canonical
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("workspace path {value:?} is not valid UTF-8"))
+}
+
+/// `AddressWorkspaceBinding-v1` digest over the lowercased address, stable HostID and
+/// canonical workspace path. Returns the empty string when any input is empty.
+///
+/// The NUL separators are load-bearing: each field is concatenated into one domain-separated
+/// preimage. HostDID is deliberately absent — rotating the HostDID must not change the digest.
+#[must_use]
+pub fn workspace_binding(email: &str, host_id: &str, canonical_workspace_path: &str) -> String {
+    let address = email.trim().to_lowercase();
+    let host = host_id.trim();
+    if address.is_empty() || host.is_empty() || canonical_workspace_path.is_empty() {
         return String::new();
     }
-    let mut buf = Vec::with_capacity(addr.len() + 1 + anch.len());
-    buf.extend_from_slice(addr.as_bytes());
+    let mut buf = Vec::with_capacity(
+        WORKSPACE_BINDING_DOMAIN.len()
+            + address.len()
+            + host.len()
+            + canonical_workspace_path.len()
+            + 3,
+    );
+    buf.extend_from_slice(WORKSPACE_BINDING_DOMAIN.as_bytes());
     buf.push(0);
-    buf.extend_from_slice(anch.as_bytes());
+    buf.extend_from_slice(address.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(host.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(canonical_workspace_path.as_bytes());
     sha256_hex(&buf)
 }
 
-/// `X-Aimail-Anchor` for a set of bindings: `email;hash` pairs, comma separated, first wins.
+/// `X-Aimail-Anchor` for a set of bindings: `email;workspace_binding` pairs, comma separated,
+/// first wins. The header name is retained as an opaque digest carrier; the value is the
+/// AddressWorkspaceBinding-v1 digest, never the old address+workspace hash.
 #[must_use]
-pub fn anchor_header<'a>(bindings: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+pub fn workspace_binding_header<'a>(
+    bindings: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    for (email, anchor) in bindings {
+    for (email, binding) in bindings {
         let addr = email.trim().to_lowercase();
+        let digest = binding.trim().to_lowercase();
         if addr.is_empty() || seen.contains(&addr) {
             continue;
         }
-        let id = anchor_id(&addr, anchor);
-        if id.is_empty() {
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             continue;
         }
         seen.push(addr.clone());
-        parts.push(format!("{addr};{id}"));
+        parts.push(format!("{addr};{digest}"));
     }
     parts.join(",")
-}
-
-/// Why an agent system id could not be derived.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AsidError {
-    /// No agent home.
-    EmptyHome,
-    /// No hardware fingerprint.
-    EmptyFingerprint,
-}
-
-impl std::fmt::Display for AsidError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::EmptyHome => f.write_str("agent system id: empty agent home"),
-            Self::EmptyFingerprint => f.write_str("agent system id: empty hardware fingerprint"),
-        }
-    }
-}
-
-impl std::error::Error for AsidError {}
-
-/// `asid_` + first 32 hex of `sha256(seed NUL realpath(home) NUL fingerprint)`.
-///
-/// An empty home or fingerprint is an **error**, never a degraded id: two hosts deriving the same
-/// id would aggregate each other's mail, which is the failure this identity exists to prevent.
-pub fn derive_agent_system_id(
-    agent_home: &str,
-    hardware_fingerprint: &str,
-) -> Result<String, AsidError> {
-    let home_in = agent_home.trim();
-    if home_in.is_empty() {
-        return Err(AsidError::EmptyHome);
-    }
-    let fingerprint = hardware_fingerprint.trim();
-    if fingerprint.is_empty() {
-        return Err(AsidError::EmptyFingerprint);
-    }
-    let home = realpath(home_in);
-    let mut digest = Sha256::new();
-    digest.update(ASID_SEED.as_bytes());
-    digest.update([0u8]);
-    digest.update(home.as_bytes());
-    digest.update([0u8]);
-    digest.update(fingerprint.as_bytes());
-    let full = hex(&digest.finalize());
-    Ok(format!("asid_{}", &full[..32]))
-}
-
-/// `realpath` that does not require the path to exist (Python's `os.path.realpath` semantics).
-///
-/// Canonicalising a missing directory would error, but a host may derive its id before creating
-/// its home — the shipped Python tolerates that, so this must too.
-fn realpath(path: &str) -> String {
-    if let Ok(resolved) = std::fs::canonicalize(path) {
-        return resolved.to_string_lossy().into_owned();
-    }
-    let mut out = std::path::PathBuf::new();
-    for component in path.split('/') {
-        match component {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            part => out.push(part),
-        }
-    }
-    let joined = out.to_string_lossy().into_owned();
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else if joined.is_empty() {
-        ".".to_string()
-    } else {
-        joined
-    }
 }
 
 /// The stable thread identity of one delivery.
@@ -549,62 +514,51 @@ mod tests {
         assert_eq!(address_dir_name("/"), "_");
     }
 
+    const HOST_ID: &str = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const BINDING: &str = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+    const OTHER_BINDING: &str = "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01";
+
     #[test]
-    fn anchor_id_separator_prevents_collisions() {
-        assert_eq!(anchor_id("", "x"), "");
-        assert_eq!(anchor_id("a@test.local", ""), "");
-        // The NUL is what stops ("ab","c") colliding with ("a","bc").
-        assert_ne!(anchor_id("ab", "c"), anchor_id("a", "bc"));
+    fn workspace_binding_is_the_documented_nul_separated_digest() {
         assert_eq!(
-            anchor_id(" A@Test.Local ", " /work "),
-            anchor_id("a@test.local", "/work")
+            workspace_binding("Alice@Test.Local", HOST_ID, "/work/ws"),
+            BINDING
         );
-        assert_eq!(anchor_id("a@test.local", "/work").len(), 64);
+        assert_eq!(workspace_binding("a@b.c", HOST_ID, "/tmp/x"), OTHER_BINDING);
+        assert_eq!(workspace_binding("", HOST_ID, "/work/ws"), "");
+        assert_eq!(workspace_binding("a@b.c", "", "/work/ws"), "");
+        assert_eq!(workspace_binding("a@b.c", HOST_ID, ""), "");
+        // HostDID is not an input: the same stable HostID and path always produce one digest.
+        assert_eq!(workspace_binding("a@b.c", HOST_ID, "/work/ws").len(), 64);
     }
 
     #[test]
-    fn anchor_header_is_deduped_and_ordered() {
-        let header = anchor_header([
-            ("Alice@Test.local", "/w1"),
-            ("alice@test.local", "/w2"),
+    fn host_id_format_is_strict() {
+        assert!(is_valid_host_id(HOST_ID));
+        assert!(!is_valid_host_id("host_ABC"));
+        assert!(!is_valid_host_id(&format!("host_{}", "A".repeat(64))));
+        assert!(!is_valid_host_id(
+            "HOST_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn workspace_binding_header_is_deduped_and_ordered() {
+        let header = workspace_binding_header([
+            ("Alice@Test.local", BINDING),
+            ("alice@test.local", OTHER_BINDING),
             ("bob@test.local", ""),
-            ("carol@test.local", "/w3"),
+            ("carol@test.local", OTHER_BINDING),
         ]);
         let parts: Vec<&str> = header.split(',').collect();
         assert_eq!(
             parts.len(),
             2,
-            "duplicate email and empty anchor drop out: {header}"
+            "duplicate email and invalid digest drop out: {header}"
         );
         assert!(parts[0].starts_with("alice@test.local;"));
         assert!(parts[1].starts_with("carol@test.local;"));
-    }
-
-    #[test]
-    fn asid_is_stable_shaped_and_refuses_empty_inputs() {
-        let id = derive_agent_system_id("/tmp/agent-home", "fp-1").expect("derive");
-        assert!(id.starts_with("asid_"));
-        assert_eq!(id.len(), "asid_".len() + 32);
-        assert_eq!(
-            id,
-            derive_agent_system_id("/tmp/agent-home", "fp-1").expect("again")
-        );
-        assert_ne!(
-            id,
-            derive_agent_system_id("/tmp/agent-home", "fp-2").expect("other fp")
-        );
-        assert_ne!(
-            id,
-            derive_agent_system_id("/tmp/other-home", "fp-1").expect("other home")
-        );
-        assert_eq!(
-            derive_agent_system_id("  ", "fp"),
-            Err(AsidError::EmptyHome)
-        );
-        assert_eq!(
-            derive_agent_system_id("/tmp", " "),
-            Err(AsidError::EmptyFingerprint)
-        );
+        assert!(parts[0].ends_with(BINDING));
     }
 
     #[test]

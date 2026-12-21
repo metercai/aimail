@@ -26,7 +26,6 @@ from ..com import system_pull as _system_pull
 #: Tools that are meaningful for an agent-level mailbox (board = member scope).
 AGENT_TOOL_NAMES = (
     "aimail_address",
-    "role_calibrator",
     "send_mail",
     "manage_contacts",
     "contact_profile",

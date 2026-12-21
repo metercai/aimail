@@ -254,6 +254,9 @@ mod tests {
             did_mail_primary: None,
             key_encryption_ref: None,
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra,
         };
         Store::at(&leaf).write_binding(&binding).unwrap();
@@ -567,6 +570,9 @@ mod api_rotation_tests {
             did_mail_primary: None,
             key_encryption_ref: None,
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra,
         };
         Store::at(&leaf).write_binding(&binding).unwrap();

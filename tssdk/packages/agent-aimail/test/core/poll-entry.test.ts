@@ -15,6 +15,7 @@
  *    (host-scoped, stoppable, idempotent stop) and starts NONE for
  *    non-address-scope bindings.
  */
+import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
@@ -114,8 +115,7 @@ beforeEach(async () => {
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
   // The aggregator only arms bindings whose agent_system_id is THIS process' id.
-  process.env.AIMAIL_AGENT_SYSTEM_ID = 'as-e2e'
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
 })
 
 afterEach(async () => {

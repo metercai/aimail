@@ -66,19 +66,18 @@ def main() -> int:
 
     abi = module.abi_version()
     # The freeze pins the exact export list by name and `cargo xtask gen` pins the mirror
-    # constants; this smoke uses the same deliberate pair. 1.28 is the additive Node
-    # `BrokerPullService` (H-07 plan A); it adds no Python export, but the ABI pair is shared.
-    if tuple(abi) != (1, 28):
-        fail(f"abi_version() = {abi}, expected (1, 28)")
+    # constants; this smoke uses the same deliberate pair. 1.29 replaces the old anchor/selector
+    # exports with HostID + WorkspaceBinding surfaces and removes the client welcome trigger.
+    if tuple(abi) != (1, 29):
+        fail(f"abi_version() = {abi}, expected (1, 29)")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
-    # The vector-pinned value: `anchor_id` is the same hash the gateway re-checks, so a drift here
-    # would silently re-point every mailbox.
-    anchor = module.anchor_id("Alice@Test.Local", "/work")
-    expected_anchor = "dd1281b184059ce1a45a7f0d1dd490d659d9576ac0d8ac1cb7ec447d7e0c7337"
-    if anchor != expected_anchor:
-        fail(f"anchor_id() = {anchor!r}, expected {expected_anchor!r} (see ident.json)")
-    print("  ✓ anchor_id() matches the conformance vector")
+    # The vector-pinned value: AddressWorkspaceBinding-v1 replaces the old address+workspace hash.
+    binding = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+    header = module.workspace_binding_header([("Alice@Test.Local", binding)])
+    if header != f"alice@test.local;{binding}":
+        fail(f"workspace_binding_header() = {header!r}")
+    print("  ✓ workspace_binding_header() matches the conformance vector")
 
     spec_text = module.tool_spec_json()
     try:
@@ -86,15 +85,15 @@ def main() -> int:
     except ValueError as error:
         fail(f"tool_spec_json() is not JSON: {error}")
     tools = parsed.get("tools") if isinstance(parsed, dict) else parsed
-    if not isinstance(tools, list) or len(tools) != 15:
-        fail(f"tool_spec_json() carries {len(tools) if isinstance(tools, list) else '?'} tools, expected 15")
-    print("  ✓ tool_spec_json() parses and carries 15 tools")
+    if not isinstance(tools, list) or len(tools) != 14:
+        fail(f"tool_spec_json() carries {len(tools) if isinstance(tools, list) else '?'} tools, expected 14")
+    print("  ✓ tool_spec_json() parses and carries 14 tools")
 
     # One call per remaining export: a name that exists but panics on its happy path is worse than a
     # missing one, because the caller only finds out in production.
     calls = {
         "capabilities": lambda: module.capabilities(),
-        "anchor_header": lambda: module.anchor_header([("Alice@Test.Local", "/work")]),
+        "workspace_binding_header": lambda: module.workspace_binding_header([("Alice@Test.Local", binding)]),
         "thread_root": lambda: module.thread_root('{"references": ["<r1>"]}', "{}"),
         "chat_id": lambda: module.chat_id("root-1", ""),
         "is_valid_system_id": lambda: module.is_valid_system_id("sys-1"),

@@ -2881,6 +2881,9 @@ mod tests {
             did_mail_primary: None,
             key_encryption_ref: Some("anchor-self".into()),
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra: aimail_types::JsonMap::new(),
         };
         Store::at(&space.binding).write_binding(&binding).unwrap();
@@ -2946,6 +2949,9 @@ mod tests {
             did_mail_primary: None,
             key_encryption_ref: Some("anchor-self".into()),
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra: aimail_types::JsonMap::new(),
         };
         Store::at(&space.binding).write_binding(&binding).unwrap();

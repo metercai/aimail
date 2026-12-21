@@ -69,7 +69,15 @@ class _FakeGateway(BaseHTTPRequestHandler):
             self._reply({"valid": True, "system_id": AGENT_SCOPE_SID})
             return
         _FakeGateway.seen.append({"path": self.path, "body": body})
-        payload = json.dumps(_FakeGateway.response).encode("utf-8")
+        payload_data = dict(_FakeGateway.response)
+        if self.path.endswith("/activate-address-code") and payload_data.get("success") is True:
+            payload_data.update({
+                "host_id": body.get("host_id"),
+                "workspace_binding": body.get("workspace_binding"),
+                "mapping_version": 1,
+                "binding_state": "active",
+            })
+        payload = json.dumps(payload_data).encode("utf-8")
         self.send_response(_FakeGateway.status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -134,14 +142,35 @@ def gateway():
 @pytest.fixture
 def hermes_home(tmp_path, monkeypatch):
     """Fully private HOME + AIMAIL_HOME (no host state can leak in)."""
+    from aimail.com import agent_system_id as _asid
+
     home = tmp_path / "home"
     ai = tmp_path / "aimail-home"
+    workspace = tmp_path / "workspace"
     home.mkdir()
     ai.mkdir()
+    workspace.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("AIMAIL_HOME", str(ai))
+    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-persist-test")
+    monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.delenv("AIMAIL_GW_URL", raising=False)
-    return {"home": home, "aimail": ai, "tmp": tmp_path}
+    _asid.set_agent_home_resolver(None)
+    _asid.reset_for_tests()
+    host = _asid.get_host_identity(str(home))
+    saved_provider = base._BINDING_CONTEXT_PROVIDER
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": host["host_did"],
+        "host_id": host["host_id"],
+        "workspace_path": str(workspace),
+        "address_model": "multi",
+    })
+    try:
+        yield {"home": home, "aimail": ai, "tmp": tmp_path, "workspace": workspace}
+    finally:
+        base._BINDING_CONTEXT_PROVIDER = saved_provider
+        _asid.set_agent_home_resolver(None)
+        _asid.reset_for_tests()
 
 
 def _mode(p: Path) -> int:

@@ -1,9 +1,9 @@
-//! Encrypted backup/restore for one AIMail Client key.
+//! Encrypted backup/restore for one AIMail Client Host identity.
 //!
-//! Format: magic || salt(16) || nonce(24) || XChaCha20-Poly1305 ciphertext. The key is derived from
-//! an operator passphrase with Argon2, and the plaintext bundle contains the client key files plus
-//! the local selector pointers that name this client. A restore verifies that the reconstructed key
-//! reproduces the original `did:key`; it never creates a new identity.
+//! The bundle contains the stable HostID directory (`self-identity.json` and `did/keys/`) for
+//! one Host. It is an operator tool for the same host/machine: restore refuses an existing
+//! target and verifies that the reconstructed state still exposes the recorded HostID and
+//! HostDID. The old `clients/<AimailClientId>` layout and its selector pointers are not read.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,17 +19,19 @@ use aimail_host::HostError;
 use crate::client;
 use crate::{create_private_dirs, write_private};
 
-const MAGIC: &[u8] = b"AIMAIL-CLIENT-BACKUP-v1\n";
+const MAGIC: &[u8] = b"AIMAIL-HOST-BACKUP-v1\n";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
 const MIN_PASSWORD: usize = 8;
+const BUNDLE_VERSION: u8 = 2;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct BackupBundle {
     version: u8,
-    client_id: String,
+    host_id: String,
+    host_did: String,
     created_at: u64,
-    /// Paths relative to `AIMAIL_HOME/clients/`.
+    /// Paths relative to `AIMAIL_HOME/hosts/<HostID>/`.
     files: BTreeMap<String, String>,
 }
 
@@ -76,7 +78,7 @@ fn collect_file(
     }
     let relative = path
         .strip_prefix(base)
-        .map_err(|_| HostError::failed("backup path outside clients root"))?
+        .map_err(|_| HostError::failed("backup path outside Host identity root"))?
         .components()
         .map(|component| match component {
             Component::Normal(value) => value.to_string_lossy().to_string(),
@@ -96,59 +98,35 @@ fn collect_file(
 
 fn collect_backup_files(
     home: &Path,
-    client_id: &str,
+    host_id: &str,
 ) -> Result<BTreeMap<String, Vec<u8>>, HostError> {
-    let clients = client::clients_root(home);
-    let mut files = BTreeMap::new();
-    let target = client::client_dir(home, client_id);
+    let target = client::host_dir(home, host_id);
     if !target.is_dir() {
-        return Err(HostError::refused("client key directory does not exist"));
+        return Err(HostError::refused("Host identity directory does not exist"));
     }
-    // All key material under clients/<id>/ (did/keys/...).
-    collect_file(&clients, &target, &mut files)?;
-    // Selector pointers and the current pointer are not secret; including them makes a same-host
-    // restore select the restored key instead of generating a new client identity.
-    let hosts = clients.join(".hosts");
-    if let Ok(entries) = fs::read_dir(&hosts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            if fs::read_to_string(&path)
-                .map(|value| value.trim() == client_id)
-                .unwrap_or(false)
-            {
-                collect_file(&clients, &path, &mut files)?;
-            }
-        }
-    }
-    let current = client::current_client_path(home);
-    if fs::read_to_string(&current)
-        .map(|value| value.trim() == client_id)
-        .unwrap_or(false)
-    {
-        collect_file(&clients, &current, &mut files)?;
-    }
+    let mut files = BTreeMap::new();
+    collect_file(&target, &target, &mut files)?;
     if files.is_empty() {
-        return Err(HostError::refused("no client files to back up"));
+        return Err(HostError::refused("no Host identity files to back up"));
     }
     Ok(files)
 }
 
-/// Create an encrypted backup for one client. The caller supplies an independent passphrase.
-pub fn backup_client(home: &Path, client_id: &str, password: &str) -> Result<Vec<u8>, HostError> {
+/// Create an encrypted backup for one Host identity. The caller supplies an independent passphrase.
+pub fn backup_client(home: &Path, host_id: &str, password: &str) -> Result<Vec<u8>, HostError> {
     password_ok(password)?;
-    let Some(client_id) = client::normalize_client_id(client_id) else {
-        return Err(HostError::refused("invalid client id"));
-    };
-    if client::client_identity_for(home, &client_id).is_none() {
-        return Err(HostError::refused("client key is not available"));
+    let host_id = host_id.trim();
+    if !aimail_ident::is_valid_host_id(host_id) {
+        return Err(HostError::refused("invalid HostID"));
     }
-    let files = collect_backup_files(home, &client_id)?;
+    let Some(identity) = client::host_identity_for(home, host_id) else {
+        return Err(HostError::refused("Host identity is not available"));
+    };
+    let files = collect_backup_files(home, host_id)?;
     let bundle = BackupBundle {
-        version: 1,
-        client_id: client_id.clone(),
+        version: BUNDLE_VERSION,
+        host_id: host_id.to_string(),
+        host_did: identity.host_did.clone(),
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_secs())
@@ -193,18 +171,15 @@ fn safe_bundle_path(path: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Restore an encrypted backup and verify that it reproduces its original client DID.
-///
-/// Refuses to overwrite an existing client key directory, and refuses to interpret an unmatched
-/// key as a new identity.
+/// Restore an encrypted Host identity backup and verify the recorded HostID/HostDID.
 pub fn restore_client(home: &Path, bytes: &[u8], password: &str) -> Result<String, HostError> {
     password_ok(password)?;
     if !bytes.starts_with(MAGIC) {
-        return Err(HostError::refused("not an AIMail client backup"));
+        return Err(HostError::refused("not an AIMail Host identity backup"));
     }
     let body = &bytes[MAGIC.len()..];
     if body.len() < SALT_LEN + NONCE_LEN {
-        return Err(HostError::refused("truncated client backup"));
+        return Err(HostError::refused("truncated Host identity backup"));
     }
     let (salt, rest) = body.split_at(SALT_LEN);
     let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
@@ -215,25 +190,28 @@ pub fn restore_client(home: &Path, bytes: &[u8], password: &str) -> Result<Strin
         .map_err(|_| HostError::refused("backup decryption failed"))?;
     let bundle: BackupBundle = serde_json::from_slice(&plaintext)
         .map_err(|error| HostError::failed(format!("backup decode: {error}")))?;
-    if bundle.version != 1 {
-        return Err(HostError::refused("unsupported client backup version"));
+    if bundle.version != BUNDLE_VERSION {
+        return Err(HostError::refused(
+            "unsupported Host identity backup version",
+        ));
     }
-    let Some(client_id) = client::normalize_client_id(&bundle.client_id) else {
-        return Err(HostError::refused("backup has no valid client identity"));
-    };
-    if bundle.files.is_empty() {
-        return Err(HostError::refused("backup has no valid client identity"));
+    let host_id = bundle.host_id.trim().to_string();
+    if !aimail_ident::is_valid_host_id(&host_id) {
+        return Err(HostError::refused("backup has no valid HostID"));
     }
-    let clients = client::clients_root(home);
-    let target = client::client_dir(home, &client_id);
+    if client::normalize_client_id(&bundle.host_did).is_none() || bundle.files.is_empty() {
+        return Err(HostError::refused("backup has no valid HostDID"));
+    }
+    let hosts = client::hosts_root(home);
+    let target = client::host_dir(home, &host_id);
     if target.exists() {
-        return Err(HostError::refused("client key directory already exists"));
+        return Err(HostError::refused("Host identity directory already exists"));
     }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or_default();
-    let temp = clients.join(format!(".restore-{}-{stamp}", std::process::id()));
+    let temp = hosts.join(format!(".restore-{}-{stamp}", std::process::id()));
     create_private_dirs(&temp)
         .map_err(|error| HostError::failed(format!("restore temp: {error}")))?;
     let cleanup = |temp: &Path| {
@@ -242,20 +220,13 @@ pub fn restore_client(home: &Path, bytes: &[u8], password: &str) -> Result<Strin
     for (path, encoded) in &bundle.files {
         let Some(relative) = safe_bundle_path(path) else {
             cleanup(&temp);
-            return Err(HostError::refused("unsafe path in client backup"));
+            return Err(HostError::refused("unsafe path in Host identity backup"));
         };
-        if relative.components().next().map(|c| c.as_os_str())
-            != Some(std::ffi::OsStr::new(&client_id))
-            && relative.components().next().map(|c| c.as_os_str())
-                != Some(std::ffi::OsStr::new(".hosts"))
-            && relative.as_os_str() != "current"
-        {
-            cleanup(&temp);
-            return Err(HostError::refused("unexpected path in client backup"));
-        }
         let Some(data) = aimail_protocol::mail::base64url_decode(encoded) else {
             cleanup(&temp);
-            return Err(HostError::refused("invalid encoded file in client backup"));
+            return Err(HostError::refused(
+                "invalid encoded file in Host identity backup",
+            ));
         };
         let destination = temp.join(relative);
         if let Some(parent) = destination.parent() {
@@ -269,65 +240,25 @@ pub fn restore_client(home: &Path, bytes: &[u8], password: &str) -> Result<Strin
             return Err(HostError::failed(format!("restore write: {error}")));
         }
     }
-    let staged_client = temp.join(&client_id);
-    let Some((loaded_id, _)) = client::client_identity_in_dir(&staged_client, &client_id) else {
+    let Some(loaded) = client::host_identity_in_dir(&temp, &host_id) else {
         cleanup(&temp);
         return Err(HostError::refused(
-            "backup did not reproduce a usable client key",
+            "backup did not reproduce a usable Host identity",
         ));
     };
-    if loaded_id != client_id {
+    if loaded.host_id != host_id || loaded.host_did != bundle.host_did {
         cleanup(&temp);
         return Err(HostError::refused(
-            "restored client DID does not match backup",
+            "restored Host identity does not match the backup",
         ));
     }
-    create_private_dirs(&clients)
-        .map_err(|error| HostError::failed(format!("clients dir: {error}")))?;
-    fs::rename(&staged_client, &target).map_err(|error| {
+    create_private_dirs(&hosts)
+        .map_err(|error| HostError::failed(format!("hosts dir: {error}")))?;
+    fs::rename(&temp, &target).map_err(|error| {
         cleanup(&temp);
         HostError::failed(format!("restore adopt: {error}"))
     })?;
-    // Restore selector pointers that named this client. The current pointer is restored last.
-    let staged_hosts = temp.join(".hosts");
-    if let Ok(entries) = fs::read_dir(&staged_hosts) {
-        let target_hosts = clients.join(".hosts");
-        create_private_dirs(&target_hosts)
-            .map_err(|error| HostError::failed(format!("restore selector dir: {error}")))?;
-        for entry in entries.flatten() {
-            if !entry.path().is_file() {
-                continue;
-            }
-            let name = entry.file_name();
-            let destination = target_hosts.join(name);
-            if destination.exists() {
-                continue;
-            }
-            let bytes = match fs::read(entry.path()) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    cleanup(&temp);
-                    return Err(HostError::failed(format!("restore selector read: {error}")));
-                }
-            };
-            if let Err(error) = write_private(&destination, &bytes) {
-                cleanup(&temp);
-                return Err(HostError::failed(format!("restore selector: {error}")));
-            }
-        }
-    }
-    let staged_current = temp.join("current");
-    if staged_current.is_file() {
-        let destination = client::current_client_path(home);
-        if !destination.exists() {
-            let bytes = fs::read(&staged_current)
-                .map_err(|error| HostError::failed(format!("restore current read: {error}")))?;
-            write_private(&destination, &bytes)
-                .map_err(|error| HostError::failed(format!("restore current: {error}")))?;
-        }
-    }
-    cleanup(&temp);
-    Ok(client_id)
+    Ok(host_id)
 }
 
 #[cfg(test)]
@@ -337,63 +268,67 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp_home(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "aimail-client-backup-{tag}-{}-{}",
+    fn temp_home(tag: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "aimail-host-backup-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        ))
+        ));
+        let home = root.join("aimail");
+        let host_home = root.join("profile");
+        fs::create_dir_all(&home).expect("home");
+        fs::create_dir_all(&host_home).expect("profile");
+        (home, host_home)
     }
 
     #[test]
-    fn encrypted_backup_restores_the_same_client_did_and_selector() {
-        let home = temp_home("roundtrip");
-        let (client_id, _) = client::ensure_client_identity_for(&home, "selector").unwrap();
-        let seed_path = client::client_key_dir(&home, &client_id).join("primary.json");
-        assert!(seed_path.is_file());
+    fn encrypted_backup_restores_the_same_host_id_and_did() {
+        let (home, host_home) = temp_home("roundtrip");
+        let host =
+            client::ensure_host_identity_with_fingerprint(&home, &host_home, "fp-backup").unwrap();
         let backup =
-            backup_client(&home, &client_id, "correct horse battery staple").expect("backup");
+            backup_client(&home, &host.host_id, "correct horse battery staple").expect("backup");
         assert!(backup.starts_with(MAGIC));
-        assert!(!backup.windows(32).any(|window| window == b"aimail-client")); // no plaintext marker
-        fs::remove_dir_all(client::clients_root(&home)).unwrap();
+        assert!(!backup.windows(14).any(|window| window == b"aimail-client"));
+        fs::remove_dir_all(client::hosts_root(&home)).unwrap();
         let restored =
             restore_client(&home, &backup, "correct horse battery staple").expect("restore");
-        assert_eq!(restored, client_id);
-        assert_eq!(
-            client::current_client_identity_for(&home, "selector")
-                .expect("selector")
-                .0,
-            client_id
-        );
-        let _ = fs::remove_dir_all(&home);
+        assert_eq!(restored, host.host_id);
+        let current = client::host_identity_for(&home, &host.host_id).expect("restored");
+        assert_eq!(current.host_did, host.host_did);
+        let _ = fs::remove_dir_all(home.parent().expect("root"));
     }
 
     #[test]
     fn wrong_password_and_existing_target_are_refused() {
-        let home = temp_home("refusals");
-        let (client_id, _) = client::ensure_client_identity_for(&home, "selector").unwrap();
-        let backup = backup_client(&home, &client_id, "correct horse battery staple").unwrap();
+        let (home, host_home) = temp_home("refusals");
+        let host =
+            client::ensure_host_identity_with_fingerprint(&home, &host_home, "fp-refuse").unwrap();
+        let backup = backup_client(&home, &host.host_id, "correct horse battery staple").unwrap();
         assert!(restore_client(&home, &backup, "wrong password").is_err());
-        let other = temp_home("other");
-        let _ = client::ensure_client_identity_for(&other, "selector").unwrap();
+        let (other, other_home) = temp_home("other");
+        let _ =
+            client::ensure_host_identity_with_fingerprint(&other, &other_home, "fp-other").unwrap();
         assert!(restore_client(&home, &backup, "correct horse battery staple").is_err());
-        let _ = fs::remove_dir_all(&home);
-        let _ = fs::remove_dir_all(&other);
+        let _ = fs::remove_dir_all(home.parent().expect("root"));
+        let _ = fs::remove_dir_all(other.parent().expect("root"));
     }
 
     #[test]
     fn a_backup_with_changed_ciphertext_is_refused() {
-        let home = temp_home("tamper");
-        let (client_id, _) = client::ensure_client_identity_for(&home, "selector").unwrap();
-        let mut backup = backup_client(&home, &client_id, "correct horse battery staple").unwrap();
+        let (home, host_home) = temp_home("tamper");
+        let host =
+            client::ensure_host_identity_with_fingerprint(&home, &host_home, "fp-tamper").unwrap();
+        let mut backup =
+            backup_client(&home, &host.host_id, "correct horse battery staple").unwrap();
         let last = backup.len() - 1;
         backup[last] ^= 0x01;
-        let other = temp_home("tamper-restore");
+        let (other, _) = temp_home("tamper-restore");
         assert!(restore_client(&other, &backup, "correct horse battery staple").is_err());
-        let _ = fs::remove_dir_all(&home);
-        let _ = fs::remove_dir_all(&other);
+        let _ = fs::remove_dir_all(home.parent().expect("root"));
+        let _ = fs::remove_dir_all(other.parent().expect("root"));
     }
 }

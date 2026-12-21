@@ -45,7 +45,7 @@ describe('openclaw-aimail SSE entry smoke', () => {
         registerCommand() { commands++ },
       }
       mod.default!.register!(api)
-      expect(tools).toBe(15)
+      expect(tools).toBe(14)
       expect(routes).toBe(0)
       expect(commands).toBe(0)
     } finally {

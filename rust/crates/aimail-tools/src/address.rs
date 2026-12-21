@@ -1,15 +1,16 @@
 //! `aimail_address`: the mailbox lifecycle decision table.
 //!
 //! Four actions, and the interesting part is the **order** of the refusals — a wrong order
-//! spends an activation code that cannot be re-issued, or restores the wrong mailbox:
+//! spends an activation code that cannot be re-issued:
 //!
 //! 1. `bad-action` / `missing-email` before anything is read;
-//! 2. a local active binding that still carries a key wins over everything: `already_bound`,
-//!    the code is **not** consumed and the key is **not** rotated;
-//! 3. an archived binding wins over a code: restore by rename, zero gateway calls;
-//! 4. only then the cloud: and on a single-address host, an active binding for a *different*
-//!    address is refused **before** the code is spent (`SINGLE_ADDRESS_HOST`);
-//! 5. no code at all is `NO_ACTIVATION_CONTEXT`, not a gateway error.
+//! 2. no code and an active local binding that still carries a key is `already_bound`;
+//! 3. no code and an archived binding is `code_required` — archives are never a local restore
+//!    source;
+//! 4. a supplied code always goes to the Gateway (renewal, key rotation, authoritative state),
+//!    but on a single-address host an active binding for a *different* address is refused
+//!    **before** the code is spent (`SINGLE_ADDRESS_HOST`);
+//! 5. no code at all and no local binding is `NO_ACTIVATION_CONTEXT`, not a gateway error.
 //!
 //! The store and the host supply the facts ([`View`]); this module supplies the decision and
 //! the exact envelope. That split is what makes the table testable: every branch below has a
@@ -73,14 +74,7 @@ pub enum Decision {
         /// Path of the existing binding file.
         path: String,
     },
-    /// bind mode ②: restore the archive by rename — no gateway call.
-    Restore {
-        /// Lowercased address.
-        email: String,
-        /// Path of the archived copy.
-        archived_path: String,
-    },
-    /// bind mode ③: redeem `code` against the cloud.
+    /// bind mode ②: redeem `code` against the cloud.
     Activate {
         /// Lowercased address.
         email: String,
@@ -132,18 +126,28 @@ pub fn decide(request: &Request, view: &View, environment_gateway_url: &str) -> 
     }
 
     if action == "bind" {
-        if let Some(active) = &view.active {
-            return Decision::AlreadyBound {
-                email,
-                system_id: active.system_id.clone(),
-                path: active.path.clone(),
-            };
-        }
-        if !view.archived_path.is_empty() {
-            return Decision::Restore {
-                email,
-                archived_path: view.archived_path.clone(),
-            };
+        let has_code = !request.code.trim().is_empty();
+        if !has_code {
+            if let Some(active) = &view.active {
+                return Decision::AlreadyBound {
+                    email,
+                    system_id: active.system_id.clone(),
+                    path: active.path.clone(),
+                };
+            }
+            if !view.archived_path.is_empty() {
+                return Decision::Refuse(json!({
+                    "success": false,
+                    "action": "bind",
+                    "reason": "code_required",
+                    "error_code": "CODE_REQUIRED",
+                    "error": "this address is unbound locally; request an activation code from \
+                              the manager and bind again — archived bindings cannot be restored \
+                              without the Gateway",
+                    "retryable": false,
+                    "email": email,
+                }));
+            }
         }
         if view.single_address_host && !view.other_active_emails.is_empty() {
             let existing = view
@@ -168,14 +172,13 @@ pub fn decide(request: &Request, view: &View, environment_gateway_url: &str) -> 
                 "existing_emails": view.other_active_emails.clone(),
             }));
         }
-        if request.code.trim().is_empty() {
+        if !has_code {
             return Decision::Refuse(json!({
                 "success": false,
                 "action": "bind",
                 "reason": "not-bound",
                 "error_code": "NO_ACTIVATION_CONTEXT",
-                "error": "no local binding (active or archived) for this address and no \
-                          activation code given",
+                "error": "no local binding for this address and no activation code given",
                 "hint": "binding happens during install; nothing to do in this conversation",
                 "retryable": false,
                 "email": email,
@@ -207,7 +210,7 @@ pub fn decide(request: &Request, view: &View, environment_gateway_url: &str) -> 
         let extra = if view.archived_path.is_empty() {
             ""
         } else {
-            " (an archived binding exists — use bind to restore it)"
+            " (an archived binding exists — an activation code is required to re-bind)"
         };
         return Decision::Refuse(json!({
             "success": false,
@@ -245,52 +248,6 @@ pub fn already_bound(
         "pointer_path": pointer_path,
         "note": "binding already carries a key — nothing was called, no code was consumed, \
                  the key is untouched",
-    })
-}
-
-/// bind mode ② success: restored from the archive, zero gateway calls.
-#[must_use]
-pub fn restored(
-    email: &str,
-    system_id: &str,
-    path: &str,
-    pointer_written: bool,
-    pointer_path: &str,
-) -> Value {
-    json!({
-        "success": true,
-        "action": "bind",
-        "reason": "restored",
-        "email": email,
-        "system_id": system_id,
-        "path": path,
-        "gateway_calls": 0,
-        "pointer_written": pointer_written,
-        "pointer_path": pointer_path,
-    })
-}
-
-/// bind mode ② failure: the store's reason becomes the answer's reason.
-#[must_use]
-pub fn restore_failed(email: &str, reason: &str, path: &str) -> Value {
-    json!({
-        "success": false,
-        "action": "bind",
-        "reason": if reason.is_empty() { "restore-failed" } else { reason },
-        "email": email,
-        "path": path,
-    })
-}
-
-/// The restored file belongs to another address (R2 double-check).
-#[must_use]
-pub fn restore_email_mismatch(email: &str, path: &str) -> Value {
-    json!({
-        "success": false,
-        "action": "bind",
-        "reason": "email-mismatch",
-        "email": email,
-        "path": path,
     })
 }
 
@@ -379,8 +336,8 @@ pub fn unbound(email: &str, facts: &UnbindFacts<'_>) -> Value {
         out["pointer_cleared"] = json!(facts.pointer_cleared);
         out["pointer_path"] = json!(facts.pointer_path);
         out["note"] = json!(
-            "binding archived locally (key bytes kept for a code-less re-bind); the cloud key \
-             is untouched — bind restores receiving"
+            "workspace binding released on the Gateway and archived locally (key bytes kept); \
+             re-binding requires a new activation code"
         );
     }
     out
@@ -488,10 +445,23 @@ mod tests {
     }
 
     #[test]
-    fn a_local_key_wins_over_a_code_and_is_reported_as_already_bound() {
+    fn a_supplied_code_goes_to_the_gateway_even_when_a_local_binding_exists() {
         let mut req = request("bind", "A@X");
-        req.code = "unused-code".to_string();
+        req.code = "renewal-code".to_string();
+        req.gateway_url = "https://gw.invalid".to_string();
         let decision = decide(&req, &active("k"), "");
+        assert_eq!(
+            decision,
+            Decision::Activate {
+                email: "a@x".to_string(),
+                code: "renewal-code".to_string(),
+                gateway_url: "https://gw.invalid".to_string(),
+            },
+            "a supplied code must reach the Gateway for renewal/key rotation"
+        );
+        let mut no_code = request("bind", "A@X");
+        no_code.gateway_url = "https://gw.invalid".to_string();
+        let decision = decide(&no_code, &active("k"), "");
         assert_eq!(
             decision,
             Decision::AlreadyBound {
@@ -499,8 +469,22 @@ mod tests {
                 system_id: "sid1".to_string(),
                 path: "/b/binding.json".to_string(),
             },
-            "an existing key must not be rotated and the code must stay unconsumed"
+            "without a code, an existing binding is the idempotent short-circuit"
         );
+    }
+
+    #[test]
+    fn an_archived_binding_is_never_restored_without_a_code() {
+        let view = View {
+            archived_path: "/b/binding.json.unbound".to_string(),
+            ..View::default()
+        };
+        let Decision::Refuse(envelope) = decide(&request("bind", "a@x"), &view, "") else {
+            panic!("archive without a code");
+        };
+        assert_eq!(envelope["reason"], json!("code_required"));
+        assert_eq!(envelope["error_code"], json!("CODE_REQUIRED"));
+        assert_eq!(envelope["retryable"], json!(false));
     }
 
     #[test]
@@ -596,8 +580,8 @@ mod tests {
         assert_eq!(
             envelope["error"],
             json!(
-                "no active local binding for a@x (an archived binding exists — use bind to \
-                   restore it)"
+                "no active local binding for a@x (an archived binding exists — an activation \
+                   code is required to re-bind)"
             )
         );
 
@@ -660,7 +644,7 @@ mod tests {
         assert!(out["note"]
             .as_str()
             .expect("note")
-            .contains("code-less re-bind"));
+            .contains("re-binding requires a new activation code"));
 
         let failure = unbound(
             "a@x",

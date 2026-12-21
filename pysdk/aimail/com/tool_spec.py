@@ -1,6 +1,6 @@
 """tool_spec — SSOT projection of the shared AIMail tool spec.
 
-Single source of truth for the 15 mail-tool semantic definitions (names,
+Single source of truth for the 14 agent-tool semantic definitions (names,
 descriptions, parameter schemas, required arrays) = ``tool-spec.json``, shipped
 alongside this module (repo + wheel path). Since M1.9 it is *generated* by ``cargo xtask gen``
 from ``rust/crates/aimail-contract/tool-spec.json`` (``gen --check`` fails on drift).
@@ -34,7 +34,7 @@ SPEC_PATH = os.path.normpath(os.path.join(_HERE, "..", "tools", "tool-spec.json"
 
 
 def load_tool_spec() -> list:
-    """Read the shared tool spec (list of 15 tool entries, in order)."""
+    """Read the shared tool spec (list of 14 tool entries, in order)."""
     with open(SPEC_PATH, encoding="utf-8") as f:
         spec = json.load(f)
     if not isinstance(spec, list) or not spec:
@@ -80,5 +80,5 @@ def hermes_schemas() -> dict:
 
 
 def tool_names() -> list:
-    """The 15 bare tool names, in spec order."""
+    """The 14 bare tool names, in spec order."""
     return [t["name"] for t in load_tool_spec()]

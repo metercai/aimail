@@ -29,7 +29,6 @@
       "board_heartbeat",
       "board_members",
       "board_roles",
-      "role_calibrator",
       "aimail_address"
     ]
   }

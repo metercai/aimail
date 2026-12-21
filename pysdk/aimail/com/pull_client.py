@@ -48,22 +48,21 @@ def build_agent_system_client(gateway_url: str, agent_system_id: str,
         identity=identity,
         extra_headers={
             AGENT_SYSTEM_HEADER: asid,
-            # The anchor identifier the gateway recorded at activation (`email;sha256`, comma
-            # separated). Not a secret — it is the claim the gateway verifies, which is what stops a
-            # locally edited binding from moving a mailbox (contract §7.1).
-            **_anchor_headers(members),
+            # The AddressWorkspaceBinding-v1 digests the gateway recorded at activation
+            # (`email;<64 hex>`, comma separated).
+            **_workspace_binding_headers(members),
         },
     )
 
 
-def _anchor_headers(members) -> dict:
+def _workspace_binding_headers(members) -> dict:
     """``{X-Aimail-Anchor: ...}`` for a group's members ({} when nothing to claim)."""
     try:
-        import aimail.com.anchor as _anchor
-        value = _anchor.anchor_header(members or [])
+        import aimail.com.workspace_binding as _workspace_binding
+        value = _workspace_binding.workspace_binding_header(members or [])
     except Exception:  # noqa: BLE001 — a missing claim is allowed, never fatal
         value = ""
-    return {_anchor.ANCHOR_HEADER: value} if value else {}
+    return {_workspace_binding.WORKSPACE_BINDING_HEADER: value} if value else {}
 
 
 def is_aggregate_client(client) -> bool:

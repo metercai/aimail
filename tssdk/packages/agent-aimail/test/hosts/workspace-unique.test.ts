@@ -4,6 +4,7 @@
  * OpenClaw binds through the kernel lifecycle, so the second address in an occupied workspace is
  * refused there — before any activation request, leaving the activation code unspent.
  */
+import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as http from 'node:http'
@@ -43,8 +44,7 @@ beforeEach(async () => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = temp
   process.env.AIMAIL_HOME = path.join(temp, 'aimail')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = ASID
-  resetAgentSystemIdForTests()
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
   requests = 0
   await saveAgentConfig({
     email: FIRST,

@@ -10,7 +10,7 @@
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { getAgentSystemId } from './agent-system-id.js'
+import { getAgentSystemId, getHostId } from './agent-system-id.js'
 import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
 import { kernel } from '../com/native.js'
 import {
@@ -110,50 +110,6 @@ export interface ActivateAddressCodeResult {
  * Only the network-unreachable class (status 0) is retryable. Codes and
  * hints are scenario-neutral — no base/advanced wording.
  */
-const ACTIVATE_ERROR_MAP: Record<number, [string, string]> = {
-  0: ['NETWORK', 'gateway unreachable; retry later'],
-  400: [
-    'CODE_INVALID',
-    'the code was rejected (invalid or expired); request a new one from your administrator',
-  ],
-  403: [
-    'CODE_ADDRESS_MISMATCH',
-    'this code was issued for a different address — check the address/code pairing; do not retry other paths',
-  ],
-  404: [
-    'ADDRESS_CODE_UNAVAILABLE',
-    'this gateway has no address-code service — do not retry other paths',
-  ],
-  409: [
-    'ADDRESS_ACTIVE',
-    'this address is already active — the code cannot redeem it. Do not retry or try other paths; surface this to the user and stop',
-  ],
-  410: [
-    'CODE_GONE',
-    'the code is no longer redeemable (expired, used or frozen) — request a new code; do not retry',
-  ],
-}
-// Any other non-2xx (5xx, or an unexpected status) ⇒ surface and stop.
-const ACTIVATE_FALLBACK: [string, string] = [
-  'GATEWAY_ERROR',
-  'internal gateway failure — surface and stop; do not retry from here',
-]
-
-function activateFailureEnvelope(
-  res: GatewayResponse,
-): ActivateAddressCodeResult {
-  const status = typeof res.status === 'number' ? res.status : 0
-  const [code, hint] = ACTIVATE_ERROR_MAP[status] ?? ACTIVATE_FALLBACK
-  return {
-    success: false,
-    status,
-    error: String(res.error ?? `activation failed (status ${status})`),
-    error_code: code,
-    hint,
-    retryable: status === 0,
-  }
-}
-
 function invalidActivationResponse(
   field: string,
   value: unknown,
@@ -169,52 +125,6 @@ function invalidActivationResponse(
   }
 }
 
-
-/**
- * Activate an address code. A V2 activation passes `agentSystemId` (sent as
- * `X-Aimail-Client-Id`); a V1 code resolves under its `shared_addr_*` host
- * system. The email is lowercased before
- * sending: the gateway stores the key's address lowercased and agent-scope
- * pull matches on exact-email SQL — a case mismatch would silently orphan
- * the agent's mail.
- */
-export async function activateAddressCode(
-  client: RequestClient,
-  code: string,
-  emailAddress: string,
-  opts: { agentSystemId?: string; anchorId?: string } = {},
-): Promise<ActivateAddressCodeResult> {
-  const requestedEmail = emailAddress.trim().toLowerCase()
-  if (!isValidEmail(requestedEmail)) {
-    return invalidActivationResponse('email_address', requestedEmail)
-  }
-  const systemId = opts.agentSystemId?.trim()
-  const anchor = String(opts.anchorId ?? '').trim()
-  const res = await client.request('POST', '/api/v1/activate-address-code', {
-    code,
-    email_address: requestedEmail,
-    // Registered with the gateway so every later pull can be checked against it (contract §7.1):
-    // sha256(email + anchor). The gateway never sees the anchor itself.
-    ...(anchor ? { anchor_id: anchor } : {}),
-  }, systemId ? { 'X-Aimail-Client-Id': systemId } : undefined)
-  const status = Number(res.status ?? 0)
-  if (status < 200 || status >= 300) {
-    return activateFailureEnvelope(res)
-  }
-  if (res.system_id !== undefined && !isValidSystemId(res.system_id)) {
-    return invalidActivationResponse('system_id', res.system_id, status)
-  }
-  if (res.email_address !== undefined && !isValidEmail(res.email_address)) {
-    return invalidActivationResponse('email_address', res.email_address, status)
-  }
-  return {
-    success: true,
-    system_id: res.system_id as string | undefined,
-    email_address: res.email_address as string | undefined,
-    expires_at: res.expires_at as string | undefined,
-    manager_address: (res.manager_address as string | undefined) || undefined,
-  }
-}
 
 export interface ActivateAddressCodePersistOptions {
   /**
@@ -232,14 +142,14 @@ export interface ActivateAddressCodePersistOptions {
   /** Platform home dir; when set, the `.agentmail` discovery pointer is written there. */
   platformHome?: string
   /**
-   * The agent-side anchor this address is being bound to (dsh: workspace path, pi: cwd, openclaw:
-   * agent workspace). When present it is hashed together with the address and registered with the
-   * gateway (contract §7.1), so every later pull is checked against it.
+   * The local workspace this address is being bound to (dsh: workspace path, pi: cwd, openclaw:
+   * agent workspace). The kernel canonicalizes it and computes AddressWorkspaceBinding-v1 with the
+   * address and stable HostID; a later pull presents that digest.
    */
   workspacePath?: string
   /** @internal test seam; production uses kernel().bindAddress. */
   binder?: (gatewayUrl: string, code: string, email: string, home: string,
-    agentId: string, agentSystemId: string, workspacePath: string,
+    agentId: string, agentSystemId: string, hostId: string, workspacePath: string,
     now: string, timeoutMs: number) => string | Promise<string>
 }
 
@@ -288,20 +198,20 @@ export async function activateAddressCodePersist(
   }
   const anchoredWorkspace = String(opts.workspacePath ?? '').trim()
   if (!anchoredWorkspace) {
-    // Never silent: an activation without an anchor leaves the gateway with nothing to enforce, so
-    // this address could later be re-pointed by editing the binding file. Hosts know their anchor
-    // (dsh/openclaw: the workspace, pi: ~/.pi/agent) — only the raw tool path cannot.
+    // The kernel refuses to derive AddressWorkspaceBinding-v1 without a canonical workspace. Hosts
+    // know their workspace (dsh/openclaw: the workspace, pi: ~/.pi/agent).
     console.error(
-      `[aimail] activation for ${emailAddress} carries NO anchor — the gateway cannot enforce ` +
-      'contract §7.1 for this address; pass workspacePath from the host adapter',
+      `[aimail] activation for ${emailAddress} carries NO workspace path — the kernel cannot ` +
+      'derive AddressWorkspaceBinding-v1; pass workspacePath from the host adapter',
     )
   }
   // The whole bind is one kernel call now: pending key, AimailBind-v1 proof, activation HTTP,
   // adoption into the frozen leaf, and the binding file. The adapter keeps only its platform
   // facts and the profile pointer below.
+  const hostId = await getHostId()
   const rawBound = await (opts.binder ?? kernel().bindAddress)(
     gatewayUrl, code, emailAddress, AIMAIL_HOME(), opts.agentId ?? '',
-    String(await getAgentSystemId()), anchoredWorkspace,
+    String(await getAgentSystemId()), hostId, anchoredWorkspace,
     new Date().toISOString(), 30_000,
   )
   const bound = JSON.parse(rawBound) as Record<string, unknown> & { success: boolean }
@@ -671,17 +581,16 @@ export function serviceConfigForClient(
   })
 }
 // ────────────────────── address lifecycle (bind/pause/resume/unbind) ──────────────────────
-// Local file operations plus one gateway call for cloud activation — the file IS the signal a
-// cross-process CLI flips (owner plan 2026-10-27). bind: already_bound (idempotent) / restored from
-// the archived copy / cloud activation whose persist result is returned verbatim.
+// Local file operations plus the gateway calls for activation and authoritative unbind — the file
+// IS the signal a cross-process CLI flips (owner plan 2026-10-27). bind without a code is
+// already_bound (idempotent); bind with a code always reaches the Gateway. An archived binding is
+// never restored locally.
 //   pause/resume  flip the local `paused` flag (atomic rewrite; purely
 //            local, no gateway request). resume re-fires the in-process
 //            hot-add so a running host starts the loop without a restart.
-//   unbind  archive the binding (same-directory rename to
-//            `{BINDING_FILE}` + BINDING_ARCHIVED_SUFFIX — the key bytes
-//            survive, which is what makes a code-less re-bind possible)
-//            + clear this profile's pointer (only when its own email
-//            matches). No gateway request.
+//   unbind  release the active AddressWorkspaceBinding on the Gateway first;
+//            only then archive the binding locally (key bytes survive) and
+//            clear this profile's pointer when its email matches.
 //
 // The agent-visible schema carries NO profile parameter: the pointer is
 // owned by the executing agent's profile, auto-resolved via an
@@ -719,19 +628,6 @@ export interface LifecycleResult {
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-
-/** R2 double-check: the file's own `email` field must EQUAL the requested
- *  address before any rename — never act on the path alone. EXACT
- *  comparison (parity: py `_binding_email_matches`) — discovery is
- *  case-insensitive, this gate is not: a case-differing file is refused. */
-async function bindingEmailMatches(p: string, email: string): Promise<boolean> {
-  try {
-    const d = JSON.parse(await fs.readFile(p, 'utf8')) as unknown
-    return isPlainObject(d) && String(d.email ?? '') === email
-  } catch {
-    return false
-  }
 }
 
 /** Locate every LOCAL trace of one address: the active binding AND its
@@ -837,84 +733,6 @@ export async function setBindingPaused(
   return { success: true, reason: paused ? 'paused' : 'resumed', path: cfgPath }
 }
 
-/** Unbind (D2): rename the binding file in place to the archived copy
- *  (atomic same-directory rename; 0600 preserved). The key bytes survive.
- *  Refuses (`not-bound`) when no active file exists; an existing archive =>
- *  `already-archived` (idempotent). `email` given => the file's own email
- *  must match first (R2). No gateway request. */
-export async function archiveBinding(cfgPath: string, email: string): Promise<LifecycleResult> {
-  if (!cfgPath) return { success: false, reason: 'not-bound', path: '', archived: '' }
-  const a = archivedBindingPath(cfgPath)
-  let activeExists = false
-  let archivedExists = false
-  try { await fs.access(cfgPath); activeExists = true } catch { /* absent */ }
-  try { await fs.access(a); archivedExists = true } catch { /* absent */ }
-  if (archivedExists && !activeExists) {
-    return { success: true, reason: 'already-archived', path: cfgPath, archived: a }
-  }
-  if (!activeExists) {
-    return { success: false, reason: 'not-bound', path: cfgPath, archived: a }
-  }
-  if (email && !(await bindingEmailMatches(cfgPath, email))) {
-    return { success: false, reason: 'email-mismatch', path: cfgPath, archived: a }
-  }
-  try {
-    await fs.rename(cfgPath, a)
-  } catch (e) {
-    return {
-      success: false, reason: 'rename-failed', path: cfgPath, archived: a,
-      detail: (e as Error).constructor.name,
-    }
-  }
-  return { success: true, reason: 'archived', path: cfgPath, archived: a }
-}
-
-/** Re-bind (D2): rename the archived copy back to the active binding file
- *  and clear the `paused` flag — 0 gateway calls, cloud key untouched.
- *  Refuses when no archive exists (`not-archived`); an active binding =>
- *  `already-active` (idempotent). `email` given => the archive's own email
- *  must match first (R2). */
-export async function restoreBinding(cfgPath: string, email: string): Promise<LifecycleResult> {
-  if (!cfgPath) return { success: false, reason: 'not-bound', path: '', archived: '' }
-  const a = archivedBindingPath(cfgPath)
-  let activeExists = false
-  let archivedExists = false
-  try { await fs.access(cfgPath); activeExists = true } catch { /* absent */ }
-  try { await fs.access(a); archivedExists = true } catch { /* absent */ }
-  if (activeExists && !archivedExists) {
-    return { success: true, reason: 'already-active', path: cfgPath, archived: a }
-  }
-  if (!archivedExists) {
-    return { success: false, reason: 'not-archived', path: cfgPath, archived: a }
-  }
-  if (email && !(await bindingEmailMatches(a, email))) {
-    return { success: false, reason: 'email-mismatch', path: cfgPath, archived: a }
-  }
-  try {
-    await fs.rename(a, cfgPath)
-  } catch (e) {
-    return {
-      success: false, reason: 'rename-failed', path: cfgPath, archived: a,
-      detail: (e as Error).constructor.name,
-    }
-  }
-  // Clear the paused flag so the restored mailbox receives again (pause
-  // state never survives an unbind/re-bind cycle).
-  try {
-    const d = JSON.parse(await fs.readFile(cfgPath, 'utf8')) as unknown
-    if (isPlainObject(d) && d.paused === true) {
-      delete d.paused
-      const tmp = `${cfgPath}.tmp`
-      kernel().writePrivateText(tmp, JSON.stringify(d, null, 2) + '\n', false)
-      await fs.rename(tmp, cfgPath)
-      await fs.chmod(cfgPath, 0o600)
-    }
-  } catch {
-    /* restore succeeded; a stale paused flag is loud via the pull decision */
-  }
-  return { success: true, reason: 'restored', path: cfgPath, archived: a }
-}
-
 /** Unbind's pointer half: remove `{profile}/{POINTER_FILE}` ONLY when the
  *  pointer's own email equals the unbound address — another mailbox's
  *  pointer in this profile is never touched. No gateway request. */
@@ -1006,30 +824,25 @@ export interface AimailAddressResult {
  * Address-level mailbox lifecycle — the single agent-facing entry
  * (parity: Python `aimail_address`).
  *
- * `action` in `bind` | `pause` | `resume` | `unbind`:
- * - `bind` (three modes, idempotent): (1) an active local binding already
- *   carries a DID binding => `already_bound` — no gateway call, a supplied code
- *   is NOT consumed, the DID binding is never rotated, the binding file is
- *   untouched; (2) no active binding but an archived one exists => restore
- *   by rename (0 gateway calls, cloud key untouched) + pointer; (3) nothing
- *   local => cloud activation with the one-time code. A code together with
- *   an existing local binding is refused as `already_bound` (the code stays
- *   unconsumed).
+ * `action` in `bind` | `pause` | `resume` | `unbind` | `move`:
+ * - `bind`: no code + an active local binding => `already_bound` (0 gateway calls, binding
+ *   untouched); no code + an archived binding => `code_required`; a supplied code always goes
+ *   through the Gateway (renewal/key rotation/authoritative binding state).
  * - `pause` / `resume`: flip the local `paused` flag — purely local, no
  *   gateway request. resume re-fires the in-process hot-add. No local
  *   binding => `not-bound` (never guessed).
- * - `unbind`: archive the binding + clear this profile's pointer (only
- *   when its own email matches). No gateway request.
+ * - `unbind`: release the active AddressWorkspaceBinding on the Gateway first; only after that
+ *   archives locally and clears this profile's pointer (only when its own email matches). A
+ *   failed release keeps the local binding.
  *
  * Returns `{success, action, reason, ...}`; every failure is explicit,
  * nothing is silently skipped.
  */
 export async function aimailAddress(args: AimailAddressArgs): Promise<AimailAddressResult> {
   // The whole lifecycle is `aimail-tools::lifecycle`'s: locating the binding and its archive, the
-  // three bind modes (a supplied code always wins — contract §13.4), the pointer's write and its
-  // clear-only-if-mine, pause/archive/restore, the activation persist and every refusal. The two SDKs
-  // used to implement this twice and had already disagreed about the code-vs-archive rule and the
-  // single-address fields.
+  // already_bound/code_required/activate decisions (a supplied code always reaches the Gateway),
+  // the pointer's write and its clear-only-if-mine, pause/archive, the Gateway-confirmed release,
+  // the activation persist and every refusal.
   //
   // What stays here is what only this host knows: the profile directory that owns the pointer, the
   // address model and the AgentSystemId it declares, and the runtime hooks below.
@@ -1047,6 +860,7 @@ export async function aimailAddress(args: AimailAddressArgs): Promise<AimailAddr
       profileDir,
       getAddressModel(),
       await getAgentSystemId(),
+      await getHostId(),
       String(args.workspacePath ?? '').trim(),
       String(process.env.AIMAIL_GW_URL ?? '').trim(),
       new Date().toISOString(),

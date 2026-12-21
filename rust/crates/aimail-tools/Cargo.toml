@@ -1,6 +1,6 @@
 [package]
 name = "aimail-tools"
-description = "The 15 mail-tool semantics: what each tool does to its arguments before any I/O"
+description = "The 14 agent-tool semantics: what each tool does to its arguments before any I/O"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

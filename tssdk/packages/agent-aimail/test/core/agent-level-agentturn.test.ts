@@ -16,7 +16,7 @@ vi.mock('../../src/com/preprocess.js', () => ({
 
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { startAgentLevel } from '../../src/tools/agent-level.js'
-import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
 let tmp: string
 let prevHome: string | undefined
@@ -25,7 +25,7 @@ beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-turn-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = path.join(tmp, 'aimail')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = 'as-e2e'
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
   const dir = path.join(process.env.AIMAIL_HOME, 'systems', 'shared_addr_t', 'a_t.local')
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(

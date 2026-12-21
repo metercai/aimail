@@ -15,6 +15,12 @@ export interface AgentConfig {
   system_id: string
   /** stable local Agent-system instance identity (SSE aggregation) */
   agent_system_id?: string
+  /** stable Client HostID from the Host SelfIdentity */
+  host_id?: string
+  /** AddressWorkspaceBinding-v1 digest (lower(email) + HostID + canonical workspace) */
+  workspace_binding?: string
+  /** Gateway mapping version returned by activation */
+  mapping_version?: number
   /** system name (shared-domain address segment) */
   system_name?: string
   /** manager address (inbound whitelist, welcome recipient) */

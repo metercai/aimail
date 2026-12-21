@@ -1,6 +1,6 @@
 ---
 name: agentmail-activation
-description: "AIMail address lifecycle: bind the address from an activation prompt, run identity calibration, and pause, resume, unbind or move it."
+description: "AIMail address lifecycle: bind the address from an activation prompt, complete identity calibration from the Gateway welcome, and pause, resume or unbind it."
 version: 2.0.0
 author: MeterCai
 license: Apache-2.0
@@ -51,10 +51,13 @@ local session id. There is no separate system-onboarding step.
 
 ### Result branches
 
-- `success: true` → continue to identity calibration.
-- `success: true, reason: "already_bound"` → local short-circuit; the code was
-  not consumed, key not rotated, binding unchanged. Continue to identity
-  calibration; do not ask for a new code.
+- `success: true` → the Gateway accepted the activation. Wait for the Gateway's
+  automatic welcome mail and follow §3. Do not call any welcome tool.
+- `success: true, reason: "already_bound"` → local short-circuit; no code was
+  used, no key rotated and the binding is unchanged. Do not call any welcome
+  tool. If no welcome has arrived, do not claim the address is calibrated.
+- `reason: "code_required"` → an archived local binding cannot be restored.
+  Ask the manager for a fresh activation code and bind again.
 - tool unavailable → see §1; bounded installation, never loop.
 - 4xx (expired/used/mismatch) → no retry; ask for a fresh activation code.
 - 5xx/connection/timeout → retry once, then report.
@@ -63,16 +66,10 @@ local session id. There is no separate system-onboarding step.
 
 ## 3. Identity calibration
 
-Every activated address must be calibrated.
-
-Call:
-
-```text
-role_calibrator()
-```
-
-The tool sends a welcome mail. Follow the welcome mail instructions and reply
-in the same thread. The welcome body defines:
+The Gateway sends the welcome mail automatically after a first successful new
+address activation. The client does **not** request it. The welcome triggers
+the RoleCalibrator prompt when it arrives; follow that mail and reply in the
+same thread. The welcome body defines:
 
 - persona;
 - signature;
@@ -89,10 +86,13 @@ Only then is the address calibrated.
 
 Rules:
 
+- do not call `role_calibrator` — that tool/API has been removed;
+- wait for the Gateway welcome after activation (or `already_bound`) instead
+  of sending your own welcome request;
 - do not rewrite the welcome body's persona/signature/time lines;
 - reply in the same thread; do not start an unrelated thread;
-- if `[AIMail] Persona applied` does not arrive, report to the user;
-- call `role_calibrator()` once; do not call it again while the welcome mail is in flight;
+- if the welcome or `[AIMail] Persona applied` does not arrive, report to the
+  user;
 - do not claim calibration before the completion signal.
 
 ## 4. Lifecycle actions
@@ -123,10 +123,15 @@ aimail_address(action="resume", email=<email>)
 aimail_address(action="unbind", email=<email>)
 ```
 
-- removes local routing and stops aggregation for the address;
-- archives local binding/credentials;
-- clears the pointer only if it points at this address;
-- does **not** delete the gateway-side key; remote deregistration is separate;
+- first releases the address's active workspace binding on the Gateway using
+  the owning HostDID; only a Gateway-confirmed release archives locally;
+- if release fails (network or 4xx), the local binding is kept and the tool
+  returns the error — report it, do not fake a local unbind;
+- on success, stops aggregation, archives the local binding/credentials and
+  clears the pointer only if it points at this address;
+- does not delete the gateway-side address key or EmailBindingVC;
+- re-binding requires a new activation code from the manager; an archived
+  binding is never a local restore source;
 - pending mail is not acked.
 
 ### move
@@ -135,15 +140,14 @@ aimail_address(action="unbind", email=<email>)
 aimail_address(action="move", email=<email>, workspace_path=<path>)
 ```
 
-- same AgentSystemId, new Agent workspace;
-- no new activation code;
-- no new SSE;
-- future mail routes to the new workspace;
-- existing Sessions are not migrated;
-- the target workspace must exist.
+- refused: the Gateway holds the active AddressWorkspaceBinding and moving a
+  mailbox requires an owner unbind followed by re-activation with a new
+  address code;
+- editing the binding locally would only make the pull fail with a
+  workspace-binding mismatch.
 
-Moving to another Gateway or another AgentSystemId requires unbind + fresh
-activation; never copy a binding across instances.
+Moving to another workspace, Gateway or Host requires unbind + fresh activation;
+never copy a binding across instances.
 
 ## 5. Error classification
 
@@ -154,14 +158,17 @@ activation; never copy a binding across instances.
 | 5xx/connection/timeout | retry once, then stop |
 | parameter error | re-read prompt once |
 | business `success:false` | report; never install |
-| calibration signal missing | report; never re-trigger |
+| welcome/calibration signal missing | report; never call the removed tool |
 
 ## 6. Forbidden
 
 - writing a binding file directly;
 - calling the retired `aimail install` CLI (the gateway bootstrap in §1 is the supported installer);
+- calling `role_calibrator` or POSTing a client-triggered welcome request;
 - passing manager/raw keys;
 - using `system_code`;
 - looping activation or installation;
 - creating a second address on a single-address host;
+- restoring an archived binding without a Gateway activation code;
+- bypassing the Gateway release on unbind;
 - claiming success/calibration without tool/signal evidence.

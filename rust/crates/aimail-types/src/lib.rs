@@ -274,6 +274,15 @@ pub struct Binding {
     /// M1 F6: the gateway's binding record id, for revocation and audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub did_binding_id: Option<String>,
+    /// Stable Client HostID (did-sdk SelfIdentity `self_id`) that owns this address binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    /// `AddressWorkspaceBinding-v1` digest (includes the HostID; excludes the HostDID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_binding: Option<String>,
+    /// Gateway mapping version returned by activation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping_version: Option<u64>,
 
     /// Unknown fields survive an upgrade (rule F2).
     #[serde(flatten)]

@@ -16,56 +16,63 @@ from aimail.com import binding as binding_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
 
 
-# ── AgentSystemId ────────────────────────────────────────────────────────────────
+# ── Host identity (SelfIdentity stable HostID + current HostDID) ─────────────────
 
-def test_derive_is_deterministic_and_prefixed():
-    a = asid_mod.derive_agent_system_id("/tmp/home-a", "host|linux|x86_64|mid")
-    b = asid_mod.derive_agent_system_id("/tmp/home-a", "host|linux|x86_64|mid")
-    assert a == b
-    assert a.startswith("asid_") and len(a) == len("asid_") + 32
-
-
-def test_derive_changes_with_home_and_fingerprint():
-    base_fp = "host|linux|x86_64|mid"
-    one = asid_mod.derive_agent_system_id("/tmp/home-a", base_fp)
-    other_home = asid_mod.derive_agent_system_id("/tmp/home-b", base_fp)
-    other_fp = asid_mod.derive_agent_system_id("/tmp/home-a", "host|linux|x86_64|OTHER")
-    assert len({one, other_home, other_fp}) == 3
+def _profile(tmp_path, name="profile"):
+    path = tmp_path / name
+    path.mkdir(exist_ok=True)
+    return str(path)
 
 
-@pytest.mark.parametrize("home,fp", [("", "fp"), ("/tmp/h", ""), ("   ", "fp")])
-def test_derive_refuses_blank_inputs(home, fp):
-    """A blank home/fingerprint must raise, never collapse every host onto one id."""
-    with pytest.raises(ValueError):
-        asid_mod.derive_agent_system_id(home, fp)
-
-
-def test_env_override_and_reset(monkeypatch, tmp_path):
-    monkeypatch.setenv(asid_mod.ENV_AGENT_SYSTEM_ID, "asid_fixed_for_test")
-    assert asid_mod.get_agent_system_id("/tmp/whatever") == "asid_fixed_for_test"
-    monkeypatch.delenv(asid_mod.ENV_AGENT_SYSTEM_ID)
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
+def test_host_identity_is_stable_and_prefixed(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-host")
+    profile = _profile(tmp_path)
     asid_mod.reset_for_tests()
-    monkeypatch.setenv(asid_mod.ENV_HARDWARE_FINGERPRINT, "fp-fixed")
-    one = asid_mod.get_agent_system_id("/tmp/home-a")
+    host = asid_mod.get_host_identity(profile)
+    assert host["host_id"].startswith("host_") and len(host["host_id"]) == 69
+    assert host["host_did"].startswith("z6Mk")
+    assert asid_mod.derive_host_id(profile) == host["host_id"]
     asid_mod.reset_for_tests()
-    two = asid_mod.get_agent_system_id("/tmp/home-a")
-    assert one == two  # stable client identity across cache resets
-    assert one.startswith("z6Mk")
-    assert one != asid_mod.derive_agent_system_id("/tmp/home-a", "fp-fixed")
+    assert asid_mod.get_host_identity(profile) == host
 
 
-def test_home_resolver_is_the_host_seam(monkeypatch, tmp_path):
-    """Hosts select a separate client identity from THEIR home/profile."""
-    monkeypatch.delenv(asid_mod.ENV_AGENT_SYSTEM_ID, raising=False)
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    monkeypatch.setenv(asid_mod.ENV_HARDWARE_FINGERPRINT, "fp-fixed")
-    asid_mod.set_agent_home_resolver(lambda: "/tmp/profile-home")
+def test_host_id_changes_with_home_and_fingerprint(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+    one_profile = _profile(tmp_path, "home-a")
+    other_profile = _profile(tmp_path, "home-b")
+
+    def ident(profile, fp):
+        monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", fp)
+        asid_mod.reset_for_tests()
+        return asid_mod.get_host_identity(profile)
+
+    one = ident(one_profile, "fp-1")
+    other_home = ident(other_profile, "fp-1")
+    other_fp = ident(one_profile, "fp-2")
+    assert len({one["host_id"], other_home["host_id"], other_fp["host_id"]}) == 3
+    # The HostDID is the current key; the HostID is the stable identity.
+    assert one["host_id"] != other_home["host_id"]
+
+
+def test_missing_host_home_fails_closed(tmp_path):
+    with pytest.raises(Exception):
+        asid_mod.derive_host_id(str(tmp_path / "missing-profile"))
+
+
+def test_home_resolver_is_the_host_seam(tmp_path, monkeypatch):
+    """Hosts select a separate Host identity from THEIR home/profile."""
+    monkeypatch.delenv("AIMAIL_AGENT_HOME", raising=False)
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-fixed")
+    one_profile = _profile(tmp_path, "one")
+    other_profile = _profile(tmp_path, "other")
+    asid_mod.set_agent_home_resolver(lambda: one_profile)
     try:
         got = asid_mod.get_agent_system_id()
         assert got.startswith("z6Mk")
         asid_mod.reset_for_tests()
-        asid_mod.set_agent_home_resolver(lambda: "/tmp/other-profile")
+        asid_mod.set_agent_home_resolver(lambda: other_profile)
         other = asid_mod.get_agent_system_id()
         assert other.startswith("z6Mk")
         assert other != got

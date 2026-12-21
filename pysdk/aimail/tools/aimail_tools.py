@@ -273,69 +273,10 @@ class _GatewayClient:
 
     # ── Domain / API Key management ─────────────────────────────
 
-    def activate_address_code(self, code: str, email_address: str,
-                              agent_system_id: str = "", anchor_id: str = "",
-                              did: str = "", proof_signature: str = "",
-                              proof_ts: int = 0) -> dict:
-        """POST /api/v1/activate-address-code -- activate a shared_addr address
-        code (open-application plan §2.4).
-
-        The email is lowercased before sending: the gateway stores the key's
-        address lowercased and pull matches on exact email SQL — a case
-        mismatch would silently orphan the agent's mail.
-
-        Returns ``{"success": True, "system_id", "email_address",
-        "expires_at", "manager_address"}`` on success. On failure returns the
-        typed envelope ``{"success": False, "error_code", "error", "hint",
-        "retryable", "status"}`` — the stable code + a behaviour hint so the
-        agent stops instead of guessing (design 2026-11-03 §1). Only the
-        network-unreachable class (status 0) is retryable.
-
-        The AgentSystemId header (contract §5.2) must ride on the activation call: the
-        gateway records the address's AgentSystemId ownership at redemption time, and the
-        aggregate SSE authorizes only addresses carrying that row. Activating without it
-        produces a binding whose aggregate stream is refused (403) — the V2 counterpart of
-        the TS client's missing-header defect.
-        """
-        body = {"code": code, "email_address": (email_address or "").strip().lower()}
-        if str(anchor_id or "").strip():
-            # Registered with the gateway so every later pull can be checked against it (contract
-            # §7.1): sha256(email + anchor). The gateway never sees the anchor itself.
-            body["anchor_id"] = str(anchor_id).strip().lower()
-        if str(did or "").strip():
-            # M2.5: the DID and its bind proof ride the same request. The gateway verifies the
-            # proof before redeeming the code; a failure is fail-closed (the bind fails).
-            body["did"] = str(did).strip()
-            body["proof_signature"] = str(proof_signature or "").strip()
-            body["proof_ts"] = int(proof_ts or 0)
-        result = self._request(
-            "POST",
-            "/api/v1/activate-address-code",
-            body=body,
-            headers=({"X-Aimail-Client-Id": agent_system_id}
-                     if str(agent_system_id or "").strip() else None),
-        )
-        if not result.get("success"):
-            return _activate_failure_envelope(result)
-        return {
-            "success": True,
-            "system_id": result.get("system_id", ""),
-            "email_address": result.get("email_address", ""),
-            "expires_at": result.get("expires_at", ""),
-            # Manager the gateway stored in the activation transaction. Lets the
-            # binding carry the same value the gateway wrote instead of
-            # inferring it later (whoami needs the key this call just issued).
-            "manager_address": result.get("manager_address", ""),
-            # M2.5: the DID anchor is issued here; nothing else can mint it later.
-            "did_anchor_id": result.get("did_anchor_id", "") or "",
-            "did_state": result.get("did_state", "") or "",
-            "issuer_did": result.get("issuer_did", "") or "",
-        }
-
     def activate_address_code_persist(
         self, code: str, email_address: str, agent_id: str = "",
         profile_dir: str = "", *, agent_system_id: str = "",
-        workspace_path: str = "",
+        host_id: str = "", workspace_path: str = "",
     ) -> dict:
         """Activate AND persist — the agent self-service consumption chain
         (open-application plan §2.4/§C.1 item 7: persisted structure is
@@ -374,6 +315,9 @@ class _GatewayClient:
         # key adoption into the frozen address leaf, and the binding file. The adapter only
         # supplies platform facts (home, ids, workspace, clock) and writes the pointer below.
         home = _abm.aimail_home()
+        if not str(host_id or "").strip():
+            from ..com import agent_system_id as _asid
+            host_id = _asid.get_host_id()
         act = json.loads(_ffi.bind_address(
             self.gateway_url,
             code,
@@ -381,6 +325,7 @@ class _GatewayClient:
             str(home),
             str(agent_id or ""),
             str(agent_system_id or "").strip(),
+            str(host_id or "").strip(),
             str(workspace_path or "").strip(),
             datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
             int(float(getattr(self, "timeout", 30) or 30) * 1000),
@@ -711,15 +656,15 @@ def aimail_address(
 
     ``action`` ∈ ``bind`` | ``pause`` | ``resume`` | ``unbind`` | ``move``:
 
-    - ``bind`` (three modes, idempotent): ① an active local binding already carries a key ⇒
-      ``already_bound`` (no call, the code is not consumed, the key is never rotated); ② an archived
-      binding exists and no code was given ⇒ restore by rename (0 gateway calls); ③ nothing local ⇒
-      cloud activation with the one-time code. **A supplied code always wins** (contract §13.4): a
-      re-activation must redeem it rather than silently reuse the archived key.
+    - ``bind``: no code + an active local binding ⇒ ``already_bound`` (0 gateway calls); no code +
+      an archived binding ⇒ ``code_required`` (archives are never restored locally); a supplied
+      code always goes to the Gateway for renewal/key rotation and authoritative mapping state.
     - ``pause`` / ``resume``: flip the local ``paused`` flag — purely local, no gateway request.
-    - ``unbind``: archive the binding (the key bytes survive, which is what makes a code-less
-      re-bind possible) + clear THIS profile's pointer (only when the pointer's own email matches).
-    - ``move``: refused — re-anchoring is a gateway-side fact, so it needs a new activation code.
+    - ``unbind``: release the active AddressWorkspaceBinding on the Gateway first; only after that
+      archives locally and clears THIS profile's pointer (only when its email matches). A failed
+      release keeps the local binding and returns the error.
+    - ``move``: refused — the Gateway holds the workspace binding; owner unbind + a new activation
+      code is the only move path.
 
     Everything that decides or touches the files is `aimail-tools::lifecycle`'s now; the two SDKs
     had grown this twice and had already disagreed about the code-vs-archive rule and the refusal
@@ -733,6 +678,10 @@ def aimail_address(
     # wording is not a host decision. What is left here is parameter normalisation, the profile and
     # the host context.
     ctx = _abm.get_binding_context() or {}
+    host_id = str(ctx.get("host_id") or "").strip()
+    if not host_id:
+        from ..com import agent_system_id as _asid
+        host_id = _asid.get_host_id()
     out = json.loads(_ffi.tool_aimail_address(
         str(action or "").strip().lower(),
         str(email or "").strip().lower(),
@@ -742,6 +691,7 @@ def aimail_address(
         _lifecycle_profile_dir(profile_home),
         str(ctx.get("address_model") or ""),
         str(ctx.get("agent_system_id") or ""),
+        host_id,
         str(ctx.get("workspace_path") or ""),
         os.environ.get("AIMAIL_GW_URL", ""),
         datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -752,19 +702,18 @@ def aimail_address(
     if isinstance(out.get("value"), dict):
         _abm.sync_attestation_trust_root(out["value"])
     return out.get("value") or {}
+
+
 def activate_address_code(
     code: str,
     address: str,
     gateway_url: Optional[str] = None,
     profile_home: Optional[str] = None,
 ) -> dict:
-    """Legacy alias of ``aimail_address(action="bind")`` — kept for the
-    existing call surface; the agent-visible tool is now ``aimail_address``.
+    """Legacy alias of ``aimail_address(action="bind")``.
 
-    See ``aimail_address`` for the full contract (three bind modes,
-    idempotency, pointer ownership). Behavior is unchanged for the
-    activation path; a code supplied while a local binding already exists
-    is refused (``already_bound``) instead of hitting the gateway.
+    The agent-visible tool is ``aimail_address``. A supplied code still goes to the Gateway even
+    when a local active binding exists; no-code archive restore is gone.
     """
     res = aimail_address("bind", code=code, email=address,
                          gateway_url=gateway_url, profile_home=profile_home)
@@ -773,29 +722,6 @@ def activate_address_code(
         # adapters rely on the exception, not a result dict).
         raise ValueError("gateway_url is required (or set AIMAIL_GW_URL)")
     return res
-
-
-def role_calibrator() -> dict:
-    """Trigger the identity-calibration welcome mail for your own address.
-
-    One gateway call, no local state: the unified ``POST /api/v1/system/welcome`` endpoint runs its
-    agent branch — the recipient is this key's own bound address (the body ``to`` is ignored), the
-    mail carries the persona/signature/current_time reply instructions, and your manager is cc'd for
-    approval. Reply to the welcome mail when it arrives; the ``[AIMail] Persona applied``
-    notification closes the loop.
-
-    Requires activation first: without an agent-scope binding there is no address of your own to
-    welcome. The refusal-before-calling order and the envelope are the kernel's
-    (`aimail-tools::calibrator`); this only reads the profile.
-    """
-    config = _load_profile_config() or {}
-    return json.loads(_ffi.tool_role_calibrator(
-        str(config.get("gateway_url") or ""),
-        str(config.get("email") or ""),
-        str(config.get("workspace_path") or ""),
-        bool(config),
-        int(float(getattr(config, "timeout", 30) or 30) * 1000),
-    ))
 
 
 def send_mail(

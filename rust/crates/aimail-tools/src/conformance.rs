@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{address, board, calibrator, contacts, ids, search, send, summary};
+use crate::{address, board, contacts, ids, search, send, summary};
 
 /// Run one case. `input` is the case's argument object.
 ///
@@ -123,13 +123,6 @@ pub fn run_case(kind: &str, input: &Value) -> Value {
                 input.get("current_persona").and_then(Value::as_str),
                 input.get("persona_approved").and_then(Value::as_bool).unwrap_or(false),
             )
-        }),
-        "welcome_envelope" => json!({
-            "value": match input.get("status").and_then(Value::as_i64) {
-                Some(status) => calibrator::envelope(status, input.get("response").unwrap_or(&Value::Null)),
-                // No status at all: the profile never reached the gateway.
-                None => calibrator::not_activated(),
-            }
         }),
         "address_tool" => address_tool(input),
         "summary_validate" => validate_summary(input),
@@ -242,24 +235,6 @@ fn address_tool(input: &Value) -> Value {
                 &pointer_path,
             )
         }),
-        address::Decision::Restore { email, .. } => {
-            if !store_success {
-                return json!({ "value": address::restore_failed(&email, &store_reason, &store_path) });
-            }
-            let restored_email = text(&store, "restored_email");
-            if restored_email.to_lowercase() != email {
-                return json!({ "value": address::restore_email_mismatch(&email, &store_path) });
-            }
-            json!({
-                "value": address::restored(
-                    &email,
-                    text(&store, "system_id"),
-                    &store_path,
-                    pointer_written,
-                    &pointer_path,
-                )
-            })
-        }
         address::Decision::Pause { email } => json!({
             "value": address::paused(
                 &email,

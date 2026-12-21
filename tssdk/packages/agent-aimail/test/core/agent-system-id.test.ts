@@ -2,76 +2,97 @@ import { describe, expect, it } from 'vitest'
 import * as os from 'node:os'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { deriveAgentSystemId } from '../../src/com/agent-system-id.js'
+import {
+  currentHostHome,
+  deriveHostId,
+  getAgentSystemId,
+  getHostId,
+  getHostIdentity,
+  resetAgentSystemIdForTests,
+  setAgentHomeResolver,
+} from '../../src/com/agent-system-id.js'
 
-describe('AgentSystemId derivation', () => {
-  it('is stable for the same home and hardware', () => {
-    const a = deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: 'machine-1' })
-    const b = deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: 'machine-1' })
-    expect(a).toBe(b)
-    expect(a).toMatch(/^asid_[0-9a-f]{32}$/)
-  })
+function tempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+}
 
-  it('changes when the agent home changes', () => {
-    const a = deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: 'machine-1' })
-    const b = deriveAgentSystemId({ agentHome: '/home/b', hardwareFingerprint: 'machine-1' })
-    expect(a).not.toBe(b)
-  })
-
-  it('changes when hardware changes', () => {
-    const a = deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: 'machine-1' })
-    const b = deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: 'machine-2' })
-    expect(a).not.toBe(b)
-  })
-
-  it('rejects an empty fingerprint', () => {
-    expect(() => deriveAgentSystemId({ agentHome: '/home/a', hardwareFingerprint: '  ' }))
-      .toThrow(/empty hardware fingerprint/)
-  })
-})
-
-describe('AgentSystemId host-home resolver', () => {
-  it('derives from the host resolver, not the OS home', async () => {
-    const {
-      getAgentSystemId,
-      setAgentHomeResolver,
-      resetAgentSystemIdForTests,
-    } = await import('../../src/com/agent-system-id.js')
+describe('Host identity derivation', () => {
+  it('returns a stable HostID and HostDID for one host home', async () => {
+    const profile = tempDir('aimail-host-profile-')
+    const aimailHome = tempDir('aimail-host-home-')
+    const prevHome = process.env.AIMAIL_HOME
+    const prevAgentHome = process.env.AIMAIL_AGENT_HOME
     const prevFp = process.env.AIMAIL_HARDWARE_FINGERPRINT
-    const prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
-    const prevHome = process.env.AIMAIL_AGENT_HOME
-    const prevAimailHome = process.env.AIMAIL_HOME
-    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'aimail-client-id-test-'))
-    delete process.env.AIMAIL_AGENT_SYSTEM_ID
+    process.env.AIMAIL_HOME = aimailHome
     delete process.env.AIMAIL_AGENT_HOME
-    process.env.AIMAIL_HOME = tempHome
-    process.env.AIMAIL_HARDWARE_FINGERPRINT = 'resolver-test-machine'
+    process.env.AIMAIL_HARDWARE_FINGERPRINT = 'host-test-machine'
     try {
-      setAgentHomeResolver(() => '/agents/dsh/profiles/web')
-      const dsh = await getAgentSystemId()
-      setAgentHomeResolver(() => '/agents/pi')
-      const pi = await getAgentSystemId()
-      expect(dsh).toMatch(/^z6Mk/)
-      expect(pi).toMatch(/^z6Mk/)
-      expect(dsh).not.toBe(pi)
-      setAgentHomeResolver(undefined)
+      setAgentHomeResolver(() => profile)
+      const first = await getHostIdentity()
+      expect(first.host_id).toMatch(/^host_[0-9a-f]{64}$/)
+      expect(first.host_did).toMatch(/^z6Mk/)
+      expect(await getHostId()).toBe(first.host_id)
+      expect(await getAgentSystemId()).toBe(first.host_did)
+      expect(deriveHostId(profile)).toBe(first.host_id)
       resetAgentSystemIdForTests()
-      const root = await getAgentSystemId()
-      expect(root).toMatch(/^z6Mk/)
-      expect(root).not.toBe(dsh)
-      expect(root).not.toBe(pi)
+      expect(await getHostIdentity()).toEqual(first)
     } finally {
       setAgentHomeResolver(undefined)
       resetAgentSystemIdForTests()
+      if (prevHome === undefined) delete process.env.AIMAIL_HOME
+      else process.env.AIMAIL_HOME = prevHome
+      if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
+      else process.env.AIMAIL_AGENT_HOME = prevAgentHome
       if (prevFp === undefined) delete process.env.AIMAIL_HARDWARE_FINGERPRINT
       else process.env.AIMAIL_HARDWARE_FINGERPRINT = prevFp
-      if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
-      else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-      if (prevHome === undefined) delete process.env.AIMAIL_AGENT_HOME
-      else process.env.AIMAIL_AGENT_HOME = prevHome
-      if (prevAimailHome === undefined) delete process.env.AIMAIL_HOME
-      else process.env.AIMAIL_HOME = prevAimailHome
-      fs.rmSync(tempHome, { recursive: true, force: true })
+      fs.rmSync(profile, { recursive: true, force: true })
+      fs.rmSync(aimailHome, { recursive: true, force: true })
+    }
+  })
+
+  it('derives different HostIDs for different host homes', async () => {
+    const first = tempDir('aimail-host-a-')
+    const second = tempDir('aimail-host-b-')
+    const aimailHome = tempDir('aimail-host-home-')
+    const prevHome = process.env.AIMAIL_HOME
+    const prevFp = process.env.AIMAIL_HARDWARE_FINGERPRINT
+    process.env.AIMAIL_HOME = aimailHome
+    delete process.env.AIMAIL_AGENT_HOME
+    process.env.AIMAIL_HARDWARE_FINGERPRINT = 'host-test-machine'
+    try {
+      setAgentHomeResolver(() => first)
+      const a = await getHostIdentity()
+      resetAgentSystemIdForTests()
+      setAgentHomeResolver(() => second)
+      const b = await getHostIdentity()
+      expect(a.host_id).not.toBe(b.host_id)
+      expect(a.host_did).not.toBe(b.host_did)
+    } finally {
+      setAgentHomeResolver(undefined)
+      resetAgentSystemIdForTests()
+      if (prevHome === undefined) delete process.env.AIMAIL_HOME
+      else process.env.AIMAIL_HOME = prevHome
+      if (prevFp === undefined) delete process.env.AIMAIL_HARDWARE_FINGERPRINT
+      else process.env.AIMAIL_HARDWARE_FINGERPRINT = prevFp
+      fs.rmSync(first, { recursive: true, force: true })
+      fs.rmSync(second, { recursive: true, force: true })
+      fs.rmSync(aimailHome, { recursive: true, force: true })
+    }
+  })
+
+  it('uses the agent home resolver for the host profile home', async () => {
+    const profile = tempDir('aimail-host-profile-')
+    const prevAgentHome = process.env.AIMAIL_AGENT_HOME
+    delete process.env.AIMAIL_AGENT_HOME
+    try {
+      setAgentHomeResolver(() => profile)
+      expect(await currentHostHome()).toBe(profile)
+    } finally {
+      setAgentHomeResolver(undefined)
+      resetAgentSystemIdForTests()
+      if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
+      else process.env.AIMAIL_AGENT_HOME = prevAgentHome
+      fs.rmSync(profile, { recursive: true, force: true })
     }
   })
 })

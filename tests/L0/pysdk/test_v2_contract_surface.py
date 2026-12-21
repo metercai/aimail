@@ -98,7 +98,7 @@ def test_sdk_is_v2_and_no_system_tool():
     tools = manifest["contracts"]["tools"]
     assert "aimail_address" in tools
     assert "aimail_system" not in tools
-    assert len(tools) == 15
+    assert len(tools) == 14
 
 
 def test_address_tool_has_no_system_onboarding_params():

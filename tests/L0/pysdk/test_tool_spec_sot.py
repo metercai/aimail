@@ -1,6 +1,6 @@
 """SSOT parity gate (Python side) — the Py projections must equal the spec.
 
-2026-11-03: the 15 mail-tool semantic definitions have a single source,
+2026-11-03: the 14 agent tool semantic definitions have a single source,
 ``pysdk/aimail/tools/tool-spec.json``. Every Py registration surface projects from it:
 
   - MCP fallback:  ``aimail_mcp_server.TOOLS`` == ``tool_spec.mcp_tools()``
@@ -38,7 +38,7 @@ def _raw_spec():
 
 def test_spec_file_is_the_source_and_well_formed():
     raw = _raw_spec()
-    assert isinstance(raw, list) and len(raw) == 15
+    assert isinstance(raw, list) and len(raw) == 14
     for t in raw:
         assert t["name"] and t["description"]
         assert t["parameters"]["type"] == "object"
@@ -49,7 +49,7 @@ def test_spec_file_is_the_source_and_well_formed():
 
 def test_mcp_tools_project_the_spec_verbatim():
     proj = mcp_tools()
-    assert len(proj) == 15
+    assert len(proj) == 14
     for t, p in zip(SPEC, proj):
         assert p["name"] == t["name"]
         assert p["description"] == t["description"]
@@ -58,7 +58,7 @@ def test_mcp_tools_project_the_spec_verbatim():
 
 def test_mcp_server_tools_is_the_projection():
     # the server module's TOOLS table is the projection itself (not a copy)
-    assert len(aimail_mcp_server.TOOLS) == 15
+    assert len(aimail_mcp_server.TOOLS) == 14
     for t, p in zip(SPEC, aimail_mcp_server.TOOLS):
         assert p["name"] == t["name"]
         assert p["description"] == t["description"]
@@ -92,10 +92,8 @@ def test_b1_board_tools_take_the_address_not_an_id():
             assert "task_id" in t["parameters"]["required"], t["name"]
 
 
-def test_role_calibrator_registered_and_argless():
-    rc = next(t for t in SPEC if t["name"] == "role_calibrator")
-    assert rc["parameters"]["properties"] == {}
-    assert rc["parameters"]["required"] == []
+def test_role_calibrator_is_not_registered():
+    assert "role_calibrator" not in [t["name"] for t in SPEC]
     assert "manage_contacts" in [t["name"] for t in SPEC]
     mc = next(t for t in SPEC if t["name"] == "manage_contacts")
     assert "update" in mc["parameters"]["properties"]["action"]["enum"]

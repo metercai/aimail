@@ -224,6 +224,9 @@ mod tests {
             did_mail_primary: None,
             key_encryption_ref: Some(old_anchor.to_string()),
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra,
         };
         Store::at(&leaf).write_binding(&binding).unwrap();
@@ -407,6 +410,9 @@ mod revoke_tests {
             did_mail_primary: None,
             key_encryption_ref: Some("anchor-enc".to_string()),
             did_binding_id: None,
+            host_id: None,
+            workspace_binding: None,
+            mapping_version: None,
             extra,
         };
         Store::at(&leaf).write_binding(&binding).unwrap();

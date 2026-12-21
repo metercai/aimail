@@ -123,15 +123,9 @@ pub fn revoke_key_encryption(email: String, home: Option<String>) -> String {
     .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
-/// `sha256(lower(email) + NUL + anchor)` — the token the gateway stores and re-checks.
+/// The `X-Aimail-Anchor` value for `[[email, workspace_binding], …]` pairs.
 #[napi]
-pub fn anchor_id(email: String, anchor: String) -> String {
-    aimail_ident::anchor_id(&email, &anchor)
-}
-
-/// The `X-Aimail-Anchor` value for `[[email, workspace_path], …]` pairs.
-#[napi]
-pub fn anchor_header(bindings: Vec<Vec<String>>) -> String {
+pub fn workspace_binding_header(bindings: Vec<Vec<String>>) -> String {
     let pairs: Vec<(String, String)> = bindings
         .into_iter()
         .map(|pair| {
@@ -142,10 +136,10 @@ pub fn anchor_header(bindings: Vec<Vec<String>>) -> String {
             )
         })
         .collect();
-    aimail_ident::anchor_header(
+    aimail_ident::workspace_binding_header(
         pairs
             .iter()
-            .map(|(email, anchor)| (email.as_str(), anchor.as_str())),
+            .map(|(email, binding)| (email.as_str(), binding.as_str())),
     )
 }
 
@@ -157,37 +151,25 @@ pub fn thread_root(payload_json: String, headers_json: String) -> napi::Result<S
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
-/// `asid_<32 hex>` from the agent home and the machine fingerprint.
-///
-/// The host still supplies both inputs (its home, its fingerprint seam); the derivation — which is what
-/// must never drift, because two hosts that derive the same id aggregate each other's mail — is here.
+/// Derive the stable HostID from the host profile home and the did-sdk machine fingerprint.
 #[napi]
-pub fn derive_agent_system_id(
-    agent_home: String,
-    hardware_fingerprint: String,
-) -> napi::Result<String> {
-    aimail_ident::derive_agent_system_id(&agent_home, &hardware_fingerprint)
-        .map_err(|error| napi::Error::from_reason(format!("agent system id: {error}")))
+pub fn derive_host_id(host_home: String) -> napi::Result<String> {
+    aimail_store::client::host_id_for(std::path::Path::new(&host_home))
+        .map_err(|error| napi::Error::from_reason(error.detail))
 }
 
-/// Ensure the host's AIMail Client key exists and return its `did:key` id.
+/// Ensure the Host SelfIdentity exists. Returns `{"host_id", "host_did"}` JSON.
 #[napi]
-pub fn ensure_client_identity(
-    home: Option<String>,
-    selector: Option<String>,
-) -> napi::Result<String> {
+pub fn ensure_host_identity(home: Option<String>, host_home: String) -> napi::Result<String> {
     let home = default_aimail_home(home);
-    let result = match selector
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        Some(selector) => aimail_store::client::ensure_client_identity_for(&home, selector),
-        None => aimail_store::client::ensure_client_identity(&home),
-    };
-    result
-        .map(|(id, _key)| id)
-        .map_err(|error| napi::Error::from_reason(error.detail))
+    let identity =
+        aimail_store::client::ensure_host_identity(&home, std::path::Path::new(&host_home))
+            .map_err(|error| napi::Error::from_reason(error.detail))?;
+    Ok(serde_json::json!({
+        "host_id": identity.host_id,
+        "host_did": identity.host_did,
+    })
+    .to_string())
 }
 
 /// Host-driven single-system Client Rebind. Returns the kernel JSON result.
@@ -195,14 +177,14 @@ pub fn ensure_client_identity(
 pub fn rebind_client(
     gateway_url: String,
     home: Option<String>,
-    selector: Option<String>,
+    host_home: String,
     timeout_ms: Option<u32>,
 ) -> String {
     let home = default_aimail_home(home);
     let request = aimail_client::client_rebind::ClientRebindRequest {
         gateway_url: &gateway_url,
         home: &home,
-        selector: selector.as_deref().unwrap_or(""),
+        host_home: std::path::Path::new(&host_home),
         timeout_ms: u64::from(timeout_ms.unwrap_or(30_000)),
     };
     serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
@@ -216,14 +198,14 @@ pub fn leave_client_member(
     address: String,
     system_id: String,
     home: Option<String>,
-    selector: Option<String>,
+    host_home: String,
     timeout_ms: Option<u32>,
 ) -> String {
     let home = default_aimail_home(home);
     let request = aimail_client::client_leave::ClientLeaveRequest {
         gateway_url: &gateway_url,
         home: &home,
-        selector: selector.as_deref().unwrap_or(""),
+        host_home: std::path::Path::new(&host_home),
         address: &address,
         system_id: &system_id,
         timeout_ms: u64::from(timeout_ms.unwrap_or(30_000)),
@@ -713,70 +695,6 @@ fn reply_json(reply: &aimail_transport::http::Reply) -> String {
     }
     serde_json::Value::Object(out).to_string()
 }
-/// `role_calibrator`: the identity-calibration welcome mail (see the Python binding's twin).
-///
-/// `AsyncTask` like `http_request`: the call blocks on the network, and a host that answers from a
-/// server in this process can only answer while the event loop keeps turning.
-#[napi(ts_return_type = "Promise<string>")]
-pub fn tool_role_calibrator(
-    base_url: String,
-    identity: String,
-    anchor: String,
-    configured: bool,
-    timeout_ms: u32,
-) -> AsyncTask<RoleCalibrator> {
-    AsyncTask::new(RoleCalibrator {
-        base_url,
-        identity,
-        anchor,
-        configured,
-        timeout_ms: u64::from(timeout_ms),
-    })
-}
-
-/// The work `tool_role_calibrator` hands to libuv's thread pool.
-pub struct RoleCalibrator {
-    base_url: String,
-    identity: String,
-    anchor: String,
-    configured: bool,
-    timeout_ms: u64,
-}
-
-impl Task for RoleCalibrator {
-    type Output = String;
-    type JsValue = String;
-
-    fn compute(&mut self) -> napi::Result<String> {
-        if !aimail_tools::calibrator::may_call(self.configured) {
-            return Ok(aimail_tools::calibrator::not_activated().to_string());
-        }
-        let path = aimail_tools::calibrator::WELCOME_PATH;
-        let body = aimail_tools::calibrator::welcome_body();
-        let headers = aimail_transport::service::signed_headers_for(
-            &self.base_url,
-            &self.identity,
-            &self.anchor,
-            "POST",
-            path,
-            &body,
-        );
-        let reply = aimail_transport::blocking::request(
-            config(&self.base_url, self.timeout_ms),
-            "POST",
-            path,
-            Some(&body),
-            &headers,
-        );
-        let fields = serde_json::Value::Object(reply.fields.clone());
-        Ok(aimail_tools::calibrator::envelope(i64::from(reply.status), &fields).to_string())
-    }
-
-    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
-        Ok(output)
-    }
-}
-
 /// `manage_contacts`: the whitelist tool (see the Python binding's twin).
 ///
 /// Same plan, same envelopes — `contacts::{manage_contacts, call_for, finish}` — so the two SDKs
@@ -878,6 +796,7 @@ pub async fn bind_address(
     home: String,
     agent_id: String,
     agent_system_id: String,
+    host_id: String,
     workspace_path: String,
     now: String,
     timeout_ms: u32,
@@ -892,6 +811,7 @@ pub async fn bind_address(
             home: std::path::Path::new(&home),
             agent_id: &agent_id,
             agent_system_id: &agent_system_id,
+            host_id: &host_id,
             workspace_path: &workspace_path,
             now: &now,
             timeout_ms: u64::from(timeout_ms),
@@ -1103,6 +1023,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         email: &str,
         gateway_url: &str,
         agent_system_id: &str,
+        host_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
         let request = aimail_client::bind::BindRequest {
@@ -1112,11 +1033,34 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
             home: &self.home,
             agent_id: "",
             agent_system_id,
+            host_id,
             workspace_path,
             now: &self.now,
             timeout_ms: self.timeout_ms,
         };
         aimail_client::bind::bind_address(&request)
+    }
+
+    fn release(
+        &self,
+        email: &str,
+        system_id: &str,
+        gateway_url: &str,
+        host_id: &str,
+        client_id: &str,
+        workspace_binding: &str,
+    ) -> serde_json::Value {
+        let request = aimail_client::release::ReleaseRequest {
+            gateway_url,
+            home: &self.home,
+            host_id,
+            client_id,
+            system_id,
+            email,
+            workspace_binding,
+            timeout_ms: self.timeout_ms,
+        };
+        aimail_client::release::release_address(&request)
     }
 }
 
@@ -1132,6 +1076,7 @@ pub fn tool_aimail_address(
     profile_dir: String,
     address_model: String,
     agent_system_id: String,
+    host_id: String,
     workspace_path: String,
     env_gateway_url: String,
     now: String,
@@ -1146,6 +1091,7 @@ pub fn tool_aimail_address(
         profile_dir,
         address_model,
         agent_system_id,
+        host_id,
         workspace_path,
         env_gateway_url,
         now,
@@ -1163,6 +1109,7 @@ pub struct AddressLifecycle {
     profile_dir: String,
     address_model: String,
     agent_system_id: String,
+    host_id: String,
     workspace_path: String,
     env_gateway_url: String,
     now: String,
@@ -1179,6 +1126,7 @@ impl Task for AddressLifecycle {
             profile_dir: self.profile_dir.clone(),
             address_model: self.address_model.clone(),
             agent_system_id: self.agent_system_id.clone(),
+            host_id: self.host_id.clone(),
             workspace_path: self.workspace_path.clone(),
             env_gateway_url: self.env_gateway_url.clone(),
             now: self.now.clone(),

@@ -556,16 +556,10 @@ l3cp_bound "$BINDING" || exit 1
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
-# SKILL §3: every activated address must be calibrated — the agent calls
-# role_calibrator() → the gateway queues the welcome for the address → SSE →
-# the agent's next real turn replies with the persona/signature tags.
-# Grace period first: a strong model calibrates inside the bind turn itself.
-# If the welcome has not been queued, the USER (this script, over the web API
-# — exactly what a user who read the activation SKILL would say) nudges the
-# agent to run the calibration. The nudge is a USER TURN; the script never
-# calls the gateway's welcome API itself (D2: the agent must drive its own
-# tools; measured with mimo-v2.6-flash: the bind turn closes without
-# calibration, the nudge turn is what makes the loop deterministic).
+# SKILL §3: the Gateway queues the welcome automatically after the first successful
+# new-address activation. The client no longer triggers a welcome call. Wait for that
+# welcome row; it arrives over SSE and the agent's next real turn replies with the
+# persona/signature tags.
 DB="$GW_HOME/data/aimail.db"
 dbq() { python3 - "$DB" <<PY
 import sqlite3, sys
@@ -594,22 +588,14 @@ wait_welcome() { # $1=iterations — returns 0 when a welcome row exists
   done
   return 0
 }
-wait_welcome 22   # ~44s grace: the bind turn may still be calibrating
+wait_welcome 22   # ~44s grace for the automatic welcome after activation
 if [ -z "$WELCOME_ROW" ]; then
-  say "welcome not queued yet — user nudge: run the identity calibration (SKILL §3)"
-  cat > "$WORK/turn3-prompt.txt" <<PROMPT
-The activation finished, but I think the identity calibration step from the
-AIMail activation guide is still pending: every activated address must be
-calibrated so it gets its welcome email. Please run the role_calibrator tool
-for my address now.
-PROMPT
-  pi_host_turn "$WORK/turn3-prompt.txt" || die "calibration nudge injection failed"
-  wait_welcome 150   # the nudge turn + calibration must queue the welcome
+  die "no automatic welcome in the delivery ledger for $ADDR — the Gateway must queue it after first activation (host log: $(tail -15 "$WORK/pi-turns.log" | tr '
+' ' '))"
 fi
-[ -n "$WELCOME_ROW" ] || die "no welcome in the delivery ledger for $ADDR (role_calibrator never ran even after the user nudge — host log: $(tail -15 "$WORK/pi-turns.log" | tr '\n' ' '))"
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
 l3cp_welcome 1
-l3cp_pass C11 "role_calibrator ran; welcome queued for the agent"
+l3cp_pass C11 "automatic welcome queued for the agent"
 l3cp_pull "" "$WORK/pi-turns.log" >/dev/null 2>&1 \
   || l3cp_skip C9 "pi pulls per session; transport proven by C10 (welcome delivered)"
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.

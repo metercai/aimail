@@ -2,7 +2,7 @@
  * agent-system-client.ts — the ONE constructor for the AgentSystemId aggregate client.
  *
  * Every leg (SSE stream, long-poll, ack) carries BOTH headers: `X-Aimail-Client-Id` (which group) and
- * `X-Aimail-Anchor` (`email;sha256(anchor)` for every address of it, contract §7.1). Hand-built
+ * `X-Aimail-Anchor` (`email;<workspace_binding>` for every address of it). Hand-built
  * second clients are how dsh reached zero delivery while its anchor was recorded (403 mismatch,
  * silent backoff), so this constructor also resolves the group's members itself.
  *
@@ -12,7 +12,7 @@ import type { AgentConfig } from './types.js'
 import { GatewayClient, type GatewayFetchImpl } from './gateway.js'
 import { listAgentConfigs } from './config.js'
 import { listSystemDirs } from './system-config.js'
-import { anchorHeader } from './anchor-id.js'
+import { workspaceBindingHeader } from './workspace-binding.js'
 import { logAimailEvent } from './log.js'
 import { PULL_HTTP_TIMEOUT_MS } from './pull-contract.js'
 import { isValidClientId } from './identifiers.js'
@@ -35,15 +35,15 @@ export function buildAgentSystemClient(
   gatewayUrl: string,
   agentSystemId: string,
   identity: string,
-  /** Bindings of this group — their anchors ride along so the gateway can verify them (§7.1). */
-  members: readonly Pick<AgentConfig, 'email' | 'workspace_path'>[] = [],
+  /** Bindings of this group — their workspace witnesses ride along for the gateway gate. */
+  members: readonly Pick<AgentConfig, 'email' | 'workspace_binding'>[] = [],
   /** Transport seam: a plugin host whose egress is a broker passes its own fetch here. */
   opts: { fetchImpl?: GatewayFetchImpl } = {},
 ): GatewayClient {
   if (!isValidClientId(agentSystemId)) {
     throw new Error(`invalid agentSystemId: ${JSON.stringify(agentSystemId)}`)
   }
-  const anchors = anchorHeader(members)
+  const anchors = workspaceBindingHeader(members)
   // Audit the claim we ACTUALLY send, parsed back out of the header. Recomputing the id per member
   // instead hid a real divergence: the ledger said `sent=01f31e08dc91` while the gateway answered
   // `mismatched=l2dsh@test.local<-<none>`, i.e. the address was not in the header at all.
@@ -57,8 +57,8 @@ export function buildAgentSystemClient(
     if (!addr) continue
     const token = claimed.get(addr)
     void logAimailEvent(addr, 'anchor', token
-      ? { sent: token.slice(0, 12), workspace: String(m.workspace_path ?? '') }
-      : { sent: '<none>', missing: true, workspace: String(m.workspace_path ?? '') })
+      ? { sent: token.slice(0, 12), workspace: String(m.workspace_binding ?? '') }
+      : { sent: '<none>', missing: true, workspace: String(m.workspace_binding ?? '') })
   }
   return new GatewayClient(gatewayUrl, PULL_HTTP_TIMEOUT_MS, identity, {
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),

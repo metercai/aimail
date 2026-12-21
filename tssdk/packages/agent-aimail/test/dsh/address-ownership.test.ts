@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
+import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
@@ -14,15 +15,21 @@ import { saveAgentConfig, loadAgentConfig } from '../../src/com/index.js'
 import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 import { kernel, setKernelForTests } from '../../src/com/native.js'
 
-const ASID = 'asid_dsh_address_owner'
+let ASID = ''
 const EMAIL = 'own@test.local'
 const SID = 'sys-1'
+let HOST_ID = ''
+const WORKSPACE_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 
 let home = ''
 let wsA = ''
 let wsB = ''
+let gatewayUrl = ''
+let releaseServer: http.Server
+let hostProfile = ''
 let prevHome: string | undefined
 let prevAimail: string | undefined
+let prevAgentHome: string | undefined
 let prevAsid: string | undefined
 let hubCalls: string[] = []
 
@@ -47,10 +54,12 @@ function exec(sessionId: string): { agent: { id: string } } {
 async function seedBinding(over: Record<string, unknown> = {}): Promise<void> {
   await saveAgentConfig({
     email: EMAIL,
-    gateway_url: 'https://gw.example',
+    gateway_url: gatewayUrl,
     domain: 'test.local',
     system_id: SID,
     agent_system_id: ASID,
+    host_id: HOST_ID,
+    workspace_binding: WORKSPACE_BINDING,
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: 'own',
@@ -74,13 +83,34 @@ beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-dsh-addr-'))
   wsA = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-ws-a-'))
   wsB = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-ws-b-'))
+  hostProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-dsh-profile-'))
   prevHome = process.env.HOME
   prevAimail = process.env.AIMAIL_HOME
+  prevAgentHome = process.env.AIMAIL_AGENT_HOME
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
-  process.env.AIMAIL_AGENT_SYSTEM_ID = ASID
+  process.env.AIMAIL_AGENT_HOME = hostProfile
+  const host = JSON.parse(
+    kernel().ensureHostIdentity(process.env.AIMAIL_HOME, hostProfile),
+  ) as { host_id: string; host_did: string }
+  HOST_ID = host.host_id
+  ASID = host.host_did
   resetAgentSystemIdForTests()
+  releaseServer = http.createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        status: 'released',
+        binding_state: 'unbound',
+        mapping_version: 1,
+      }))
+    })
+  })
+  await new Promise<void>(resolve => releaseServer.listen(0, '127.0.0.1', resolve))
+  const address = releaseServer.address()
+  gatewayUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
   hubCalls = []
   await seedBinding()
 })
@@ -90,12 +120,16 @@ afterEach(async () => {
   else process.env.HOME = prevHome
   if (prevAimail === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevAimail
+  if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
+  else process.env.AIMAIL_AGENT_HOME = prevAgentHome
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
   resetAgentSystemIdForTests()
+  await new Promise<void>(resolve => releaseServer.close(() => resolve()))
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(wsA, { recursive: true, force: true })
   await fs.rm(wsB, { recursive: true, force: true })
+  await fs.rm(hostProfile, { recursive: true, force: true })
 })
 
 describe('DSH no-code bind (H-09)', () => {

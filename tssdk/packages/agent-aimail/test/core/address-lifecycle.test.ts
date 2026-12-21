@@ -29,6 +29,7 @@ const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
 
 let home: string
+let workspace: string
 let prevHome: string | undefined
 let prevAimail: string | undefined
 let prevGwUrl: string | undefined
@@ -53,7 +54,28 @@ function startGateway(body: Record<string, unknown> = {}, status = 200) {
         return
       }
       seen.push({ path: req.url ?? '', body: parsed })
-      const payload = Buffer.from(JSON.stringify(body))
+      let responseBody: Record<string, unknown> = body
+      if ((req.url ?? '').includes('/address/workspace-binding/release')) {
+        responseBody = {
+          status: 'released',
+          email_address: parsed.email_address,
+          host_id: parsed.host_id,
+          workspace_binding: parsed.workspace_binding,
+          binding_state: 'unbound',
+          mapping_version: 1,
+          ...body,
+        }
+      } else if ((req.url ?? '').includes('/activate-address-code')) {
+        responseBody = {
+          success: true,
+          host_id: parsed.host_id,
+          workspace_binding: parsed.workspace_binding,
+          mapping_version: 1,
+          binding_state: 'active',
+          ...body,
+        }
+      }
+      const payload = Buffer.from(JSON.stringify(responseBody))
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) })
       res.end(payload)
     })
@@ -95,6 +117,8 @@ async function sha256(p: string): Promise<string> {
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-core-lifecycle-'))
+  workspace = path.join(home, 'workspace')
+  await fs.mkdir(workspace, { recursive: true })
   prevHome = process.env.HOME
   prevAimail = process.env.AIMAIL_HOME
   prevGwUrl = process.env.AIMAIL_GW_URL
@@ -134,7 +158,7 @@ describe('aimailAddress — bind', () => {
     try {
       const pf = path.join(home, 'pf')
       const r = await aimailAddressTool({
-        action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
       })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.system_id).toBe(SID)
@@ -160,7 +184,7 @@ describe('aimailAddress — bind', () => {
     try {
       const pf = path.join(home, 'pf')
       const first = await aimailAddressTool({
-        action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
       })
       expect(first.success, JSON.stringify(first)).toBe(true)
       const hash1 = await sha256(bindingPath())
@@ -169,7 +193,7 @@ describe('aimailAddress — bind', () => {
       await fs.unlink(path.join(pf, POINTER_FILE))
 
       const second = await aimailAddressTool({
-        action: 'bind', email: ADDR, profile_home: pf,
+        action: 'bind', workspacePath: workspace, email: ADDR, profile_home: pf,
       })
       expect(second.success).toBe(true)
       expect(second.reason).toBe('already_bound')
@@ -184,46 +208,44 @@ describe('aimailAddress — bind', () => {
     }
   })
 
-  it('① a supplied code with an existing binding is refused as already_bound (unconsumed)', async () => {
+  it('① a supplied code with an existing binding goes to the Gateway (renewal/key rotation)', async () => {
     const gw = await startGateway(ok)
     try {
-      await aimailAddressTool({ action: 'bind', code: 'addr-1', email: ADDR, gateway_url: gw.url })
+      const first = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-1', email: ADDR, gateway_url: gw.url })
+      expect(first.success, JSON.stringify(first)).toBe(true)
       const r = await aimailAddressTool({
-        action: 'bind', code: 'addr-2', email: ADDR, gateway_url: gw.url,
+        action: 'bind', workspacePath: workspace, code: 'addr-2', email: ADDR, gateway_url: gw.url,
       })
-      expect(r.success).toBe(true)
-      expect(r.reason).toBe('already_bound')
-      expect(gw.seen).toHaveLength(1) // the second code never reached the gateway
+      expect(r.success, JSON.stringify(r)).toBe(true)
+      expect(r.reason).toBe('activated')
+      expect(gw.seen).toHaveLength(2)
+      expect(gw.seen[1].path).toBe('/api/v1/activate-address-code')
     } finally {
       await gw.close()
     }
   })
 
-  it('② restore from the archive: no code, 0 gateway calls, pointer lands', async () => {
+  it('② an archived binding is never restored without a code', async () => {
     const gw = await startGateway(ok)
     try {
-      await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
-      await aimailAddressTool({ action: 'unbind', email: ADDR })
-      expect(gw.seen).toHaveLength(1) // unbind made no gateway call
+      await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
+      const unbound = await aimailAddressTool({ action: 'unbind', email: ADDR })
+      expect(unbound.success, JSON.stringify(unbound)).toBe(true)
+      expect(gw.seen).toHaveLength(2) // activation + owner release
 
       const pf = path.join(home, 'pf')
-      const r = await aimailAddressTool({ action: 'bind', email: ADDR, profile_home: pf })
-      expect(r.success, JSON.stringify(r)).toBe(true)
-      expect(r.reason).toBe('restored')
-      expect(r.gateway_calls).toBe(0)
-      expect(gw.seen).toHaveLength(1) // restore made no gateway call either
-      expect(r.pointer_written).toBe(true)
-
-      const cfg = JSON.parse(await fs.readFile(bindingPath(), 'utf8')) as Record<string, unknown>
-      expect(cfg.did_mail).toBeTruthy()
-      expect(cfg.did_api).toBeTruthy()
+      const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, email: ADDR, profile_home: pf })
+      expect(r.success).toBe(false)
+      expect(r.reason).toBe('code_required')
+      expect(r.error_code).toBe('CODE_REQUIRED')
+      expect(gw.seen).toHaveLength(2)
     } finally {
       await gw.close()
     }
   })
 
   it('no local trace + no code ⇒ not-bound + NO_ACTIVATION_CONTEXT envelope', async () => {
-    const r = await aimailAddressTool({ action: 'bind', email: ADDR })
+    const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, email: ADDR })
     expect(r.success).toBe(false)
     expect(r.reason).toBe('not-bound')
     // typed envelope: stable code + behaviour hint, never retryable
@@ -233,7 +255,7 @@ describe('aimailAddress — bind', () => {
   })
 
   it('no local trace + code but no gateway URL ⇒ gateway-url-required', async () => {
-    const r = await aimailAddressTool({ action: 'bind', code: 'addr-x', email: ADDR })
+    const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-x', email: ADDR })
     expect(r.success).toBe(false)
     expect(r.reason).toBe('gateway-url-required')
   })
@@ -242,7 +264,7 @@ describe('aimailAddress — bind', () => {
     const gw = await startGateway(ok)
     try {
       process.env.AIMAIL_GW_URL = gw.url
-      const r = await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR })
+      const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(gw.seen).toHaveLength(1)
     } finally {
@@ -255,7 +277,7 @@ describe('aimailAddress — bind', () => {
     try {
       const pf = path.join(home, 'resolved')
       setProfileDirResolver(() => pf)
-      const r = await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
+      const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.pointer_written).toBe(true)
       expect(r.pointer_path).toBe(path.join(pf, POINTER_FILE))
@@ -270,7 +292,7 @@ describe('aimailAddress — bind', () => {
       setProfileDirResolver(() => path.join(home, 'resolver-should-lose'))
       const explicit = path.join(home, 'explicit')
       const r = await aimailAddressTool({
-        action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: explicit,
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: explicit,
       })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.pointer_path).toBe(path.join(explicit, POINTER_FILE))
@@ -282,7 +304,7 @@ describe('aimailAddress — bind', () => {
   it('no resolver + no explicit home ⇒ no pointer side effect (binding still lands)', async () => {
     const gw = await startGateway(ok)
     try {
-      const r = await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
+      const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.pointer_written).toBe(false)
       expect(r.pointer_path).toBe('')
@@ -294,7 +316,7 @@ describe('aimailAddress — bind', () => {
 
 describe('aimailAddress — pause / resume', () => {
   async function bindViaCode (url: string): Promise<void> {
-    const r = await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: url })
+    const r = await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: url })
     expect(r.success, JSON.stringify(r)).toBe(true)
   }
 
@@ -372,14 +394,15 @@ describe('aimailAddress — unbind', () => {
     try {
       const pf = path.join(home, 'pf')
       await aimailAddressTool({
-        action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
       })
       expect(gw.seen).toHaveLength(1)
 
       const r = await aimailAddressTool({ action: 'unbind', email: ADDR, profile_home: pf })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.reason).toBe('archived')
-      expect(gw.seen).toHaveLength(1) // unbind made no gateway call
+      expect(gw.seen).toHaveLength(2)
+      expect(gw.seen[1].path).toBe('/api/v1/address/workspace-binding/release')
       expect(r.pointer_cleared).toBe(true)
 
       // active file gone, archive present with the key intact
@@ -408,7 +431,7 @@ describe('aimailAddress — unbind', () => {
     try {
       const pf = path.join(home, 'pf')
       await aimailAddressTool({
-        action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url, profile_home: pf,
       })
       // overwrite the pointer with a FOREIGN mailbox (the profile now "is" someone else)
       const foreign = { system_id: 'shared_addr_other', email: 'other@e2e.local' }
@@ -424,37 +447,13 @@ describe('aimailAddress — unbind', () => {
     }
   })
 
-  it('R2 gate: the helper refuses to archive a file whose own email differs (exact match)', async () => {
-    const gw = await startGateway(ok)
-    try {
-      await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
-      // plant a foreign binding's email field inside the SAME binding dir
-      // (discovery would already refuse it at the tool level; the R2 gate is
-      // the helper-level defence that the rename never trusts the path alone)
-      const bp = bindingPath()
-      const foreign = {
-        email: 'impostor@e2e.local', gateway_url: 'http://x', domain: 'e2e.local',
-        system_id: SID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', agent_id: 'impostor',
-      }
-      await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
-      const { archiveBinding } = await import('../../src/com/address-code.js')
-      const r = await archiveBinding(bp, ADDR)
-      expect(r.success).toBe(false)
-      expect(r.reason).toBe('email-mismatch')
-      // the foreign binding is untouched
-      expect((JSON.parse(await fs.readFile(bp, 'utf8')) as { did_mail: string }).did_mail).toBe('did:key:test-mail')
-    } finally {
-      await gw.close()
-    }
-  })
-
   it('move refuses locally and names re-activation as the way to re-anchor', async () => {
     // §13.3 + §7.1 (2026-11-25): the gateway holds the anchor identifier registered at activation
     // and refuses pulls that present a different one, so a local "move" would brick the address
     // (anchor_mismatch forever). The tool therefore refuses and explains what actually moves it.
     const gw = await startGateway(ok)
     try {
-      await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
+      await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
       const target = path.join(home, 'new-workspace')
       await fs.mkdir(target, { recursive: true })
       const before = JSON.parse(await fs.readFile(bindingPath(), 'utf8')) as Record<string, string>
@@ -473,7 +472,7 @@ describe('aimailAddress — unbind', () => {
   it('a foreign email in the binding dir is refused as not-bound at the tool level (discovery filter)', async () => {
     const gw = await startGateway(ok)
     try {
-      await aimailAddressTool({ action: 'bind', code: 'addr-ts', email: ADDR, gateway_url: gw.url })
+      await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
       const bp = bindingPath()
       const foreign = {
         email: 'impostor@e2e.local', gateway_url: 'http://x', domain: 'e2e.local',
