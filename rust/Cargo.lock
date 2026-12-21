@@ -598,7 +598,7 @@ dependencies = [
 [[package]]
 name = "did-sdk"
 version = "0.6.0"
-source = "git+https://github.com/metercai/did-sdk?tag=v0.6.0#fa6ce4b75f3eddd5b75240bf608f18c34ebb4cbc"
+source = "git+https://github.com/metercai/did-sdk?tag=v0.6.0#06bb6e14b4dd12bfda33e35749317bd3d12a292a"
 dependencies = [
  "argon2",
  "async-lock",
