@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Machine-scoped Host identity + profile-scoped workspace for the Hermes plugin.
+"""Host-instance-scoped Host identity + profile-scoped workspace for the Hermes plugin.
 
-Hermes is deliberately a **machine-scoped Host**: ``host_id`` and the current HostDID
-(``agent_system_id``) are shared by all profiles served by one gateway, so multiplexing keeps one
-aggregate stream per gateway instead of fragmenting it per profile. The *workspace* is still the
-profile home: ``workspace_path`` in a binding is that directory, and lifecycle ownership requires
-the caller's current workspace to match it. That per-workspace check (plus the strict per-address
+One Hermes gateway instance is one **Host**. Its Host home is the gateway's own root (the
+historical ``machine_home`` name means that root, not the OS machine): independent gateways
+started under different roots derive different HostIDs. All profiles served by one gateway share
+that HostID and the current HostDID (``agent_system_id``), so multiplexing keeps one aggregate
+stream per gateway instead of fragmenting it per profile. The *workspace* is still the profile
+home: ``workspace_path`` in a binding is that directory, and lifecycle ownership requires the
+caller's current workspace to match it. That per-workspace check (plus the strict per-address
 binding) is what isolates profiles in a multiplexed Host.
 
-The resolver is installed from the machine home so every later call inside this process agrees,
+The resolver is installed from the gateway root so every later call inside this process agrees,
 even if a host code path asks without passing the context.
 
 Resolution order is deliberate: the plugin context first (the host's own answer),
@@ -50,12 +52,13 @@ def resolve_agent_home(ctx: Any = None, explicit: str = "") -> str:
 
 
 def machine_home(ctx: Any = None) -> str:
-    """The MACHINE home — the gateway's own root, stable across every profile.
+    """The gateway-instance home (historical name) — stable across every profile.
 
     Hermes lays a named profile at ``<root>/profiles/<name>`` (``hermes_cli.profiles.get_profile_dir``),
-    so the root IS the machine and therefore the right scope for "one agent system per gateway". A
-    per-profile id made each profile its own agent system, which is what forced one stream per profile
-    (see docs/qa/HERMES-MULTIPLEX-INVESTIGATION-2026-11-29.md).
+    so the root is the application home for "one Host/agent system per gateway". It is not an
+    OS-machine identifier: a second gateway under another root gets its own Host. A per-profile id
+    made each profile its own agent system, which is what forced one stream per profile (see
+    docs/qa/HERMES-MULTIPLEX-INVESTIGATION-2026-11-29.md).
 
     Order: explicit override (fixtures/tests) → host API → the profile home (single-profile installs,
     where the two coincide anyway).
@@ -162,7 +165,7 @@ def agent_system_id(ctx: Any = None, explicit_home: str = "") -> str:
 
 
 def host_id(ctx: Any = None, explicit_home: str = "") -> str:
-    """Machine-scoped stable HostID for this Hermes gateway instance."""
+    """Stable HostID for this Hermes gateway instance's home."""
     return _asid.get_host_id(machine_home(ctx))
 
 

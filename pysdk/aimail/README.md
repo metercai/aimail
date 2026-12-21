@@ -21,9 +21,10 @@ on its own.
 | Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(AgentSystemId, Gateway)` |
 | DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
 
-Both Python hosts are **machine-scoped Hosts**: the stable HostID and current HostDID are shared by
-the gateway instance (Hermes multiplexes profiles onto one agent system; DeerFlow serves many
-threads from one gateway home). Each binding still records its per-profile/per-thread workspace,
+Both Python hosts use **one Host per gateway instance**. The Host home is the gateway's own root
+(not the OS machine): independent gateways started under different roots derive different
+HostIDs. Profiles served by one Hermes gateway and threads served by one DeerFlow gateway share
+that HostID and current HostDID; each binding still records its per-profile/per-thread workspace,
 and lifecycle ownership compares the current canonical workspace, so one profile or thread cannot
 pause, resume or unbind another's address.
 

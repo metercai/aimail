@@ -28,18 +28,20 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
 - The old `clients/<AimailClientId>` directories and `clients/current`/selector pointers are not
   read or migrated.
 
-### 1.1 Machine-scoped Hosts
+### 1.1 Host-instance-scoped Hosts
 
 `HostID`, `host_home` and the stable Host scope are host families:
 
 - **Profile-host adapters** (DSH `~/.dsh/profiles/<profile>`, Pi `~/.pi`, OpenClaw `~/.openclaw`)
   derive a Host per profile/home.
-- **Hermes and DeerFlow are explicitly machine-scoped Hosts**: one HostID and current HostDID are
-  shared by the gateway instance (Hermes keeps one agent system for multiplexed profiles;
+- **Hermes and DeerFlow use one Host per gateway instance**: the Host home is the gateway's own
+  root/home (an application-level directory, not the OS machine), so two gateways started under
+  different roots get different HostIDs. A single multiplex gateway shares one HostID and current
+  HostDID across its profiles/threads (Hermes keeps one agent system for multiplexed profiles;
   DeerFlow serves many threads from one gateway home). Their per-profile/per-thread workspace is
   still in `workspace_path`, and lifecycle ownership compares the canonical current workspace, so
-  a profile/thread naming another profile's address is refused. Machine scope is a deliberate
-  multiplexing decision, not a relaxed owner check.
+  a profile/thread naming another profile's address is refused. Sharing within one gateway is a
+  deliberate multiplexing decision, not a relaxed owner check.
 
 ## 2. Local binding file
 
@@ -182,7 +184,8 @@ Before any local pause/resume/unbind (and the code-less `already_bound` short-ci
 requires the binding's `host_id`/`agent_system_id` to match the current Host and the binding's
 canonical `workspace_path` to equal the current session/profile workspace. Python/TS adapters pass
 that current workspace; a foreign workspace is refused with `WORKSPACE_MISMATCH` before mutation or
-release. This is the isolation boundary for machine-scoped Hermes/DeerFlow profiles and threads.
+release. This is the isolation boundary for profiles and threads that share a Hermes/DeerFlow
+gateway-instance Host.
 
 ## 7. Host / agent identity inputs
 

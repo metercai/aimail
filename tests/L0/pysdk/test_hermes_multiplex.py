@@ -67,14 +67,14 @@ def _deliver(rt, address, message_id="<m1@ext>", **route):
     return rt.deliver({"email": address, "gateway_url": "http://gw"}, mail)
 
 
-def test_asid_is_the_machines_not_the_profiles(machine, monkeypatch, tmp_path):
+def test_asid_and_host_id_are_shared_across_profiles_of_one_gateway(machine, monkeypatch, tmp_path):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     a = identity.agent_system_id(None, str(machine))
     b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
     assert a == b, "one gateway ⇒ one client key; a per-profile id forces a stream per profile"
     assert a.startswith("z6Mk")
-    # HostID is machine-scoped for the same reason: multiplex keeps one Host identity and isolates
-    # profiles by their per-workspace binding ownership, not by minting a Host per profile.
+    # One gateway instance is one Host for the same reason: multiplex keeps one Host identity and
+    # isolates profiles by their per-workspace binding ownership, not by minting a Host per profile.
     ha = identity.host_id(None, str(machine))
     hb = identity.host_id(None, str(machine / "profiles" / "l2b"))
     assert ha == hb and ha.startswith("host_")

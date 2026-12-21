@@ -34,9 +34,10 @@ one registry entry + one `src/<host>/` module; the shared core is never
 copied.
 
 The profile-host adapters (DSH, pi, OpenClaw) derive the stable HostID from their profile/home
-(`~/.dsh/profiles/<profile>`, `~/.pi`, `~/.openclaw`). The Python Hermes and DeerFlow adapters are
-deliberately machine-scoped Hosts; both families enforce the per-binding workspace at lifecycle
-time.
+(`~/.dsh/profiles/<profile>`, `~/.pi`, `~/.openclaw`). The Python Hermes and DeerFlow adapters use
+one Host per gateway instance, with the gateway's home as the Host home — not the OS machine.
+Independent gateways under different roots therefore get different HostIDs; both families enforce
+the per-binding workspace at lifecycle time for the profiles/threads served by that instance.
 
 ## Layout
 
