@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 
 REQUIRED = (
     "email",
     "gateway_url",
+    "domain",
+    "system_id",
     "agent_system_id",
+    "host_id",
+    "workspace_binding",
     "did_mail",
     "did_api",
+    "agent_id",
+    "mapping_version",
     "did_anchor_id",
     "did_api_anchor_id",
 )
@@ -43,7 +50,20 @@ def main() -> int:
     if str(b.get("agent_system_id") or "").strip() and not str(
         b["agent_system_id"]
     ).startswith("z6Mk"):
-        problems.append("agent_system_id is not a bare client did:key")
+        problems.append("agent_system_id is not a bare HostDID did:key")
+    host_id = str(b.get("host_id") or "").strip()
+    if host_id and not re.fullmatch(r"host_[0-9a-f]{64}", host_id):
+        problems.append("host_id is not host_<64 lowercase hex>")
+    workspace_binding = str(b.get("workspace_binding") or "").strip()
+    if workspace_binding and not re.fullmatch(r"[0-9a-f]{64}", workspace_binding):
+        problems.append("workspace_binding is not 64 lowercase hex")
+    mapping_version = b.get("mapping_version")
+    if (
+        not isinstance(mapping_version, int)
+        or isinstance(mapping_version, bool)
+        or mapping_version <= 0
+    ):
+        problems.append("mapping_version is not a positive integer")
     for key in ("did_mail", "did_api"):
         value = str(b.get(key) or "").strip()
         if value and not value.startswith("did:key:"):
@@ -60,6 +80,8 @@ def main() -> int:
         print(
             "binding complete: "
             f"{b['email']} did_mail={did_mail} did_api={did_api} "
+            f"provenance={b['host_id']}/{b['workspace_binding'][:12]}…"
+            f"/v{b['mapping_version']} "
             f"anchors={b['did_anchor_id']},{b['did_api_anchor_id']}"
         )
     return 0

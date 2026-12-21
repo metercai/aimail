@@ -98,8 +98,10 @@ one-cell dispatch as "4/4 green".
 ### 6.1 M3 DID signing of the verification query
 
 The post-welcome query-mail + whoami assertion no longer uses a binding `api_key`/HMAC secret.
-The binding must carry `did_mail`, `did_api`, `did_anchor_id`, `did_api_anchor_id` (plus
-`email`/`gateway_url`/`agent_system_id`); the check is `tests/L3/lib/check_binding.py`.
+The binding must carry the current activation fields: `email`/`gateway_url`/`domain`/`system_id`/
+`agent_id`, the bare HostDID in `agent_system_id`, the Host/workspace provenance (`host_id`,
+`workspace_binding`, `mapping_version`), both DID keys (`did_mail`/`did_api`) and the DID anchors;
+the check is `tests/L3/lib/check_binding.py`.
 
 - **dsh / pi / openclaw (Node hosts)**: the installed `agent-aimail` package's Node addon is
   called through `signedHeadersJson`; sdk root is the package root (`dist/com/native.js`).
@@ -112,16 +114,18 @@ The binding must carry `did_mail`, `did_api`, `did_anchor_id`, `did_api_anchor_i
 
 ### 6.2 M3 chain-owner and DomainControl fixture
 
-The published gateway v1.2.0 is an M3 gateway: activation requires a chain owner and a fresh
-DomainControl TXT check. The L3 session therefore starts the **real** released chain-owner
-(`metercai/chain-owner` tag `v0.3.2`) with a genesis ChainOwner plus the gateway's Issuer
-participant for `l3.local`, seeded `EmailBinding` / `DomainControl` / `KeyEncryption` types and
-an attestation signer. The workflow builds the fixture's `centralized-state-service` and
-chain-sdk's `mini_cli` from the same tags.
+The published gateway pinned by `tests/env/pins.env` is an M3 gateway: activation requires a
+chain owner and a fresh DomainControl TXT check. The L3 session therefore starts the **real**
+released chain-owner (`metercai/chain-owner` tag `v0.5.1`) with a genesis ChainOwner plus the
+gateway's Issuer participant for `l3.local`, seeded `EmailBinding` / `DomainControl` /
+`KeyEncryption` types and an attestation signer. The workflow builds the fixture's
+`centralized-state-service` and
+chain-sdk's `mini_cli` from chain-owner `v0.5.1` and chain-sdk `v0.5.1`.
 
 The session:
 
-1. generates the gateway's chain KeyVault with `mini_cli init-keys`;
+1. generates the gateway's chain KeyVault and managed ServiceDID identity with
+   `mini_cli init-keys <service_id>`;
 2. configures `[m3] fresh_install=true`, `[chain_anchor]` (endpoint, participant, KeyVault,
    `/health.attestation_signer` trust root), and `[relay] dns_server`;
 3. creates the session domain once and reads its exact TXT value from the public
@@ -180,7 +184,8 @@ turn, and verify what happened. Anything the fixture installs itself is a **fake
 2. after the turn: the registry contains `agent-aimail@<npm latest>` installed **during the
    turn**, and the host transcript shows the agent's own install command (bash/tool call);
    the fixture's own command log must show no install;
-3. then the bind: binding file with `agent_system_id=asid_…`, `gateway_url`, no `webhook_url`;
+3. then the bind: binding file with `host_id`, `workspace_binding`, `mapping_version`, the HostDID
+   in `agent_system_id`, `gateway_url`, and no `webhook_url`;
 4. then the closed loop: welcome queued → applicant approves → `whoami` returns persona +
    signature;
 5. install evidence and bind evidence are asserted separately, so "agent installed but never
@@ -222,7 +227,8 @@ host does not expose) are reported as skipped-with-reason and never counted as p
 [7] ✓ whoami: persona='L3 dsh V2 regression persona', signature='-- L3 dsh V2'
 VERDICT: PASS
 ```
-pins: gateway v1.0.14, npm agent-aimail 0.5.2, dsh 0.2.2-rc.1.
+pins at the time: gateway v1.0.14, npm agent-aimail 0.5.2, dsh 0.2.2-rc.1 (historical PASS
+record; current pins live in `tests/env/pins.env`).
 
 判决条件（不得放宽）：安装必须是 agent 自己发起（宿主 plugin_manager 工具、或宿主的 CLI、或 npm/pnpm 命令），
 夹具零 install；环境必须在安装前干净；夹具泄露（transcript 出现 tests/l3）⇒ INVALID，不判产品。

@@ -136,21 +136,21 @@ jobs:
       # The published M3 gateway needs a real chain-owner credential/authority and the
       # DomainControl TXT.  L3 builds the released chain-owner/chain-sdk fixture binaries
       # from their tags; only the gateway and SDK under test come from release assets.
-      - name: Checkout chain-owner v0.3.2 (M3 fixture)
+      - name: Checkout chain-owner v0.5.1 (M3 fixture)
         if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: metercai/chain-owner
-          ref: v0.3.2
+          ref: v0.5.1
           path: chain-owner
           persist-credentials: false
 
-      - name: Checkout chain-sdk v0.3.2 (M3 keygen)
+      - name: Checkout chain-sdk v0.5.1 (M3 keygen)
         if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: metercai/chain-sdk
-          ref: v0.3.2
+          ref: v0.5.1
           path: chain-sdk
           persist-credentials: false
 

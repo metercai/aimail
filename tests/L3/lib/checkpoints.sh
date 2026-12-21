@@ -194,7 +194,7 @@ l3cp_bound() {  # <binding-file>
   local f="$1"
   if [ -z "$f" ] || [ ! -f "$f" ]; then l3cp_fail C8 "no binding file"; return 1; fi
   if ! python3 "$L3CP_LIB_DIR/check_binding.py" "$f" --quiet; then
-    l3cp_fail C8 "binding file incomplete (email/DID fields/anchors): $f"; return 1
+    l3cp_fail C8 "binding file incomplete (email/DID/provenance/anchor fields): $f"; return 1
   fi
   l3cp_pass C8 "$f"
 }

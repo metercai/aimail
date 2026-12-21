@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import NoReturn
 
 REQUIRED_BINDING = (
     "email",
@@ -23,6 +24,9 @@ REQUIRED_BINDING = (
     "agent_system_id",
     "did_mail",
     "did_api",
+    "host_id",
+    "workspace_binding",
+    "mapping_version",
     "did_anchor_id",
     "did_api_anchor_id",
 )
@@ -35,12 +39,12 @@ REQUIRED_HEADERS = (
 )
 
 
-def gap(message: str) -> "NoReturn":  # type: ignore[name-defined]
+def gap(message: str) -> NoReturn:
     print(f"GAP: {message}", file=sys.stderr)
     raise SystemExit(2)
 
 
-def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
 
