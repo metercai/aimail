@@ -82,7 +82,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: metercai/chain-owner
-          ref: v0.3.2
+          ref: v0.5.1
           path: chain-owner
 
       - name: Checkout chain-sdk fixture
@@ -90,7 +90,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: metercai/chain-sdk
-          ref: v0.3.2
+          ref: v0.5.1
           path: chain-sdk
 
       - name: Checkout deer-flow fixture source
