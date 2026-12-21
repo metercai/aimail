@@ -28,6 +28,19 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
 - The old `clients/<AimailClientId>` directories and `clients/current`/selector pointers are not
   read or migrated.
 
+### 1.1 Machine-scoped Hosts
+
+`HostID`, `host_home` and the stable Host scope are host families:
+
+- **Profile-host adapters** (DSH `~/.dsh/profiles/<profile>`, Pi `~/.pi`, OpenClaw `~/.openclaw`)
+  derive a Host per profile/home.
+- **Hermes and DeerFlow are explicitly machine-scoped Hosts**: one HostID and current HostDID are
+  shared by the gateway instance (Hermes keeps one agent system for multiplexed profiles;
+  DeerFlow serves many threads from one gateway home). Their per-profile/per-thread workspace is
+  still in `workspace_path`, and lifecycle ownership compares the canonical current workspace, so
+  a profile/thread naming another profile's address is refused. Machine scope is a deliberate
+  multiplexing decision, not a relaxed owner check.
+
 ## 2. Local binding file
 
 Activation writes these fields in addition to the existing binding fields:
@@ -43,8 +56,10 @@ workspace_binding      # 64 lowercase hex (AddressWorkspaceBinding-v1)
 mapping_version        # latest mapping_version returned by the Gateway
 ```
 
-`anchor_id` is no longer part of the activation request or local binding. A binding must contain
-`host_id`, `workspace_binding` and `agent_system_id` to be used by the new client flow.
+`anchor_id` is no longer part of the activation request or local binding. The kernel's binding
+provenance/admission rules require all of `host_id`, `workspace_binding`, `mapping_version`, the
+activation stamp and both DID keys. A legacy/keyless binding is refused (`not-provenanced`) even if
+it otherwise looks armable; there is no compatibility mode.
 
 ## 3. AddressWorkspaceBinding-v1
 
@@ -101,6 +116,15 @@ exists (renewal, key rotation, authoritative mapping state). A bind without a co
 local binding is the idempotent `already_bound` short-circuit. An archived binding is never restored
 locally; a bind with no code returns `code_required`.
 
+Activation failure `409` is split by Gateway cause: `workspace_binding_conflict` maps to
+`WORKSPACE_BINDING_CONFLICT` with a hint that the code was **not consumed** and the owner must
+unbind on the Gateway before re-activating; a plain `409` remains `ADDRESS_ACTIVE`.
+
+When DSH re-activates an existing address under a new GatewaySystemId, the new activation is
+authoritative. DSH archives the old local binding directly (no owner release, since that would
+target the new/old mapping incorrectly) and reports `local_cleanup_failed` if the archive cannot be
+validated. It does not call `aimail_address(unbind)` for migration.
+
 ## 5. Client Rebind (POST /api/v1/aimail-client/rebind)
 
 The Client Rebind protocol is `AIMail-ClientRebind-v2`. The request carries `host_id` and the two
@@ -154,6 +178,12 @@ active binding's holder and digest match. A successful release marks the mapping
 archives only after the Gateway confirms; a network/4xx failure keeps the local binding and returns
 an error. There is no code-less local restore path. Re-binding needs a new activation code.
 
+Before any local pause/resume/unbind (and the code-less `already_bound` short-circuit), the kernel
+requires the binding's `host_id`/`agent_system_id` to match the current Host and the binding's
+canonical `workspace_path` to equal the current session/profile workspace. Python/TS adapters pass
+that current workspace; a foreign workspace is refused with `WORKSPACE_MISMATCH` before mutation or
+release. This is the isolation boundary for machine-scoped Hermes/DeerFlow profiles and threads.
+
 ## 7. Host / agent identity inputs
 
 - Rust FFI: `ensure_host_identity(home, host_home)` returns `{host_id, host_did}`;
@@ -175,3 +205,11 @@ template and prompt-chain recognition remain because the welcome still enters th
 them.
 
 The client surface has 14 tools. `role_calibrator` is not registered.
+
+## 9. ABI 2.0
+
+Removing the old `anchor_id`, `anchor_header`, `derive_agent_system_id`, `ensure_client_identity`
+and `tool_role_calibrator` FFI exports is a breaking change. The ABI is **2.0** (not 1.x); no
+deprecated shims remain. Python and TypeScript fail at native load with a diagnostic ABI-major
+error when the installed addon and package disagree. The 2.0 export set is pinned by the freeze
+check.

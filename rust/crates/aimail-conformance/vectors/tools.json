@@ -1,5 +1,5 @@
 {
-  "why": "Tool semantics contract. Regenerated after removing role_calibrator, the code-less restore path, and anchor_id; a supplied bind code now always reaches the Gateway.",
+  "why": "Tool semantics contract. Regenerated after removing role_calibrator, the code-less restore path, and anchor_id; a supplied bind code now always reaches the Gateway. Includes the 409 workspace-binding-conflict client class and the mandatory Host/workspace provenance fields (new cases are kernel-owned).",
   "generated_by": "pysdk/aimail/aimail_tools.py + pysdk/aimail/aimail_board.py",
   "cases": [
     {
@@ -2590,6 +2590,165 @@
           "archived": "/mail/a/binding.json.archived",
           "action": "unbind",
           "email": "a@test.local"
+        }
+      }
+    },
+    {
+      "kind": "activation_failure",
+      "input": {
+        "status": 409,
+        "error": "workspace_binding_conflict"
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "error_code": "WORKSPACE_BINDING_CONFLICT",
+          "error": "workspace_binding_conflict",
+          "hint": "this workspace is already held by another active address or Host — the activation code was NOT consumed. The owner must unbind the active binding on the Gateway, then re-activate with a new code; do not retry this code",
+          "retryable": false,
+          "status": 409
+        }
+      }
+    },
+    {
+      "kind": "activation_failure",
+      "input": {
+        "status": 409,
+        "error": "address already active"
+      },
+      "expected": {
+        "value": {
+          "success": false,
+          "error_code": "ADDRESS_ACTIVE",
+          "error": "address already active",
+          "hint": "this address is already active — the code cannot redeem it. Do not retry or try other paths; surface this to the user and stop",
+          "retryable": false,
+          "status": 409
+        }
+      }
+    },
+    {
+      "kind": "binding_verdict",
+      "input": {
+        "binding": {
+          "email": "agent@example.com",
+          "gateway_url": "https://gw.test",
+          "domain": "example.com",
+          "system_id": "system-1",
+          "agent_system_id": "asid_abc",
+          "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
+          "mapping_version": 1,
+          "did_mail": "did:key:test-mail",
+          "did_api": "did:key:test-api",
+          "agent_id": "agent",
+          "binding_source": "activate-address-code",
+          "activated_at": "2026-11-25T10:00:00Z"
+        },
+        "agent_system_id": "",
+        "refused_by_gateway": false
+      },
+      "expected": {
+        "value": {
+          "v1": false,
+          "v2": true,
+          "agent_scope": true,
+          "provenance": {
+            "ok": true,
+            "reason": ""
+          },
+          "groupable": {
+            "ok": true,
+            "code": "",
+            "detail": ""
+          },
+          "armable": {
+            "ok": true,
+            "code": "",
+            "detail": ""
+          }
+        }
+      }
+    },
+    {
+      "kind": "binding_verdict",
+      "input": {
+        "binding": {
+          "email": "agent@example.com",
+          "gateway_url": "https://gw.test",
+          "domain": "example.com",
+          "system_id": "system-1",
+          "agent_system_id": "asid_abc",
+          "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
+          "mapping_version": 1,
+          "did_mail": "did:key:test-mail",
+          "did_api": "did:key:test-api",
+          "agent_id": "agent",
+          "binding_source": "activate-address-code",
+          "activated_at": "2026-11-25T10:00:00Z"
+        },
+        "agent_system_id": "",
+        "refused_by_gateway": false
+      },
+      "expected": {
+        "value": {
+          "v1": false,
+          "v2": true,
+          "agent_scope": true,
+          "provenance": {
+            "ok": false,
+            "reason": "missing required field(s): host_id"
+          },
+          "groupable": {
+            "ok": false,
+            "code": "not-provenanced",
+            "detail": "missing required field(s): host_id"
+          },
+          "armable": {
+            "ok": false,
+            "code": "not-provenanced",
+            "detail": "missing required field(s): host_id"
+          }
+        }
+      }
+    },
+    {
+      "kind": "binding_verdict",
+      "input": {
+        "binding": {
+          "email": "agent@example.com",
+          "gateway_url": "https://gw.test",
+          "domain": "example.com",
+          "system_id": "system-1",
+          "agent_system_id": "asid_abc",
+          "did_mail": "did:key:test-mail",
+          "did_api": "did:key:test-api",
+          "agent_id": "agent",
+          "binding_source": "activate-address-code",
+          "activated_at": "2026-11-25T10:00:00Z"
+        },
+        "agent_system_id": "",
+        "refused_by_gateway": false
+      },
+      "expected": {
+        "value": {
+          "v1": false,
+          "v2": true,
+          "agent_scope": true,
+          "provenance": {
+            "ok": false,
+            "reason": "missing required field(s): host_id, workspace_binding, mapping_version"
+          },
+          "groupable": {
+            "ok": false,
+            "code": "not-provenanced",
+            "detail": "missing required field(s): host_id, workspace_binding, mapping_version"
+          },
+          "armable": {
+            "ok": false,
+            "code": "not-provenanced",
+            "detail": "missing required field(s): host_id, workspace_binding, mapping_version"
+          }
         }
       }
     }

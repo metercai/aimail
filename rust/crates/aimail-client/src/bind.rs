@@ -383,16 +383,18 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             .get("error")
             .and_then(|value| value.as_str())
             .unwrap_or("activation failed");
-        return json!({
-            "success": false,
-            "error": message,
-            "detail": reply
-                .error
-                .clone()
-                .or_else(|| reply.fields.get("detail").and_then(|value| value.as_str()).map(str::to_string)),
-            "status": reply.status,
-            "retryable": reply.status == 0,
-        });
+        let mut failure =
+            aimail_tools::address::activation_failure(i64::from(reply.status), message);
+        if let Some(detail) = reply.error.clone().or_else(|| {
+            reply
+                .fields
+                .get("detail")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+        }) {
+            failure["detail"] = Value::String(detail);
+        }
+        return failure;
     }
     let response_host_id = text(&reply.fields, "host_id");
     let response_workspace_binding = text(&reply.fields, "workspace_binding");

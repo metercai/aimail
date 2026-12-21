@@ -66,6 +66,7 @@ export {
   setBindingPaused,
   clearPointerIfEmailMatch,
   BINDING_ARCHIVED_SUFFIX,
+  archiveLocalBinding,
   PullAuthError,
   AUTH_FATAL_STREAK,
 } from './address-code.js'
@@ -170,7 +171,7 @@ export {
   searchMail,
   aimailAddressTool,
 } from '../tools/tools.js'
-export type { ToolCtx, ToolResult, SendMailArgs, ManageContactsArgs, ContactProfileArgs, EmailSummaryArgs, SearchMailArgs, ActivateAddressCodeArgs, AimailAddressToolArgs } from '../tools/tools.js'
+export type { ToolCtx, ToolResult, SendMailArgs, ManageContactsArgs, ContactProfileArgs, EmailSummaryArgs, SearchMailArgs, AimailAddressToolArgs } from '../tools/tools.js'
 export {
   indexSnapshotRecord,
   collectAttachmentsMd,

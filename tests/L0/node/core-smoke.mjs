@@ -43,10 +43,16 @@ try {
 }
 
 const abi = native.abiVersion()
-if (!Array.isArray(abi) || abi[0] !== 1 || abi[1] !== 29) {
-  fail(`abiVersion() = ${JSON.stringify(abi)}, expected [1, 29]`)
+if (!Array.isArray(abi) || abi[0] !== 2 || abi[1] !== 0) {
+  fail(`abiVersion() = ${JSON.stringify(abi)}, expected [2, 0]`)
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)
+
+const REMOVED_NODE_EXPORTS = ['anchorId', 'anchorHeader', 'deriveAgentSystemId', 'ensureClientIdentity', 'toolRoleCalibrator']
+for (const name of REMOVED_NODE_EXPORTS) {
+  if (name in native) fail(`removed ABI export ${name} is still present`)
+}
+console.log('  ✓ removed ABI 1.x exports are absent')
 
 const binding = native.workspaceBindingHeader([['Alice@Test.Local', EXPECTED_BINDING]])
 if (binding !== `alice@test.local;${EXPECTED_BINDING}`) {

@@ -5,7 +5,6 @@
  * names/descriptions/params identical). No MCP service is involved on the
  * TS side — tools are embedded natively.
  */
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { GatewayClient } from '../com/gateway.js'

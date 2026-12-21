@@ -24,6 +24,7 @@ import {
   refuseBindingAfterGatewayRejection,
   resetGatewayRejections,
 } from '../../src/com/binding-provenance.js'
+import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 
 const ACTIVATED = {
   email: 'agent@example.com',
@@ -31,6 +32,9 @@ const ACTIVATED = {
   domain: 'example.com',
   system_id: 'sys-1',
   agent_system_id: 'asid_abc',
+  host_id: HOST_ID,
+  workspace_binding: WORKSPACE_BINDING,
+  mapping_version: 1,
   did_mail: 'did:key:test-mail',
   did_api: 'did:key:test-api',
   agent_id: 'agent',
@@ -62,12 +66,27 @@ describe('binding provenance', () => {
   })
 
   test('the DID binding fields are required, so a stub cannot pass by adding a stamp', () => {
-    for (const field of ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'did_mail', 'did_api', 'agent_id']) {
+    for (const field of [
+      'email', 'gateway_url', 'domain', 'system_id', 'agent_system_id',
+      'host_id', 'workspace_binding', 'did_mail', 'did_api', 'agent_id', 'mapping_version',
+    ]) {
       const partial: Record<string, unknown> = { ...ACTIVATED }
       delete partial[field]
       const v = bindingProvenance(partial)
       expect(v.ok, `${field} must be required`).toBe(false)
       expect(v.reason).toContain(field)
+    }
+  })
+
+  test('the new Host/workspace fields must be valid, not merely present', () => {
+    for (const override of [
+      { host_id: 'host_ABC' },
+      { workspace_binding: 'A'.repeat(64) },
+      { mapping_version: 0 },
+    ]) {
+      const v = bindingProvenance({ ...ACTIVATED, ...override })
+      expect(v.ok, JSON.stringify(override)).toBe(false)
+      expect(v.reason).toContain(Object.keys(override)[0])
     }
   })
 

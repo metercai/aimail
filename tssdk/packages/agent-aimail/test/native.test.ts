@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { devAddonPath, resetKernelForTests, resolveAddon } from '../src/com/native.js'
+import { assertKernelAbi, devAddonPath, resetKernelForTests, resolveAddon } from '../src/com/native.js'
 
 const DEV_ADDON = devAddonPath()
 const HAVE_ADDON = existsSync(DEV_ADDON)
@@ -52,11 +52,10 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
         tools: (spec.tools ?? spec).length,
       }));
     `) as { abi: number[]; binding: string; root: string; tools: number }
-    // Major is the compatibility promise; the minor only ever grows additively (S7: 1.3 added the
-    // pointer and board documents). Pinning the minor here would turn every additive export into a
-    // test edit, which is exactly the churn the freeze's named list already prevents.
-    expect(facts.abi[0]).toBe(1)
-    expect(facts.abi[1]).toBeGreaterThanOrEqual(2)
+    // Major is the compatibility promise. Minor only grows additively; pinning it here would turn
+    // every additive export into a test edit.
+    expect(facts.abi[0]).toBe(2)
+    expect(facts.abi[1]).toBeGreaterThanOrEqual(0)
     expect(facts.binding).toBe(
       'alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4',
     )
@@ -70,6 +69,14 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
     expect(() => resolveAddon()).toThrow(/refusing to fall back/)
   })
 
+})
+
+describe('native ABI guard', () => {
+  it('refuses an ABI major mismatch with a diagnostic error', () => {
+    expect(() => assertKernelAbi([1, 29])).toThrow(/ABI major is 1.*expects ABI 2\.x/)
+    expect(() => assertKernelAbi([2, 0])).not.toThrow()
+    expect(() => assertKernelAbi(undefined)).toThrow(/invalid ABI version/)
+  })
 })
 
 

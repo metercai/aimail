@@ -15,10 +15,10 @@
  * to an anchor it never got from activation. That is a diagnostic and integrity problem, not a
  * privilege escalation — but a silent one, which is exactly what we do not want.
  *
- * So the activation path stamps two fields (`binding_source`, `activated_at`) and this module
- * judges them. There is no switch and no compatibility mode: nothing has shipped yet, so a binding
- * without the stamp cannot be a legitimate legacy artefact — it is either a hand-written file or a
- * bug in the writer. Either way it must not arm, and the refusal must say why.
+ * So the activation path stamps `binding_source` + `activated_at` and the Host/workspace identity
+ * (`host_id`, `workspace_binding`, `mapping_version`), and this module judges them through the
+ * kernel. There is no switch and no compatibility mode: a binding without those fields cannot arm,
+ * and the refusal must say why.
  */
 
 import { kernel } from './native.js'
@@ -28,7 +28,19 @@ export const BINDING_SOURCE_ACTIVATION = 'activate-address-code'
 
 /** The fields a V2 DID binding must carry (contract §7.1, M3). */
 export const REQUIRED_BINDING_FIELDS = (
-  ['email', 'gateway_url', 'domain', 'system_id', 'agent_system_id', 'did_mail', 'did_api', 'agent_id'] as const
+  [
+    'email',
+    'gateway_url',
+    'domain',
+    'system_id',
+    'agent_system_id',
+    'host_id',
+    'workspace_binding',
+    'did_mail',
+    'did_api',
+    'agent_id',
+    'mapping_version',
+  ] as const
 )
 
 export interface ProvenanceVerdict {

@@ -11,7 +11,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { runAddressTool } from '../../src/hosts/dsh/address.js'
-import { saveAgentConfig, loadAgentConfig } from '../../src/com/index.js'
+import { agentConfigPath, saveAgentConfig, loadAgentConfig } from '../../src/com/index.js'
 import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
 import { kernel, setKernelForTests } from '../../src/com/native.js'
 
@@ -60,6 +60,9 @@ async function seedBinding(over: Record<string, unknown> = {}): Promise<void> {
     agent_system_id: ASID,
     host_id: HOST_ID,
     workspace_binding: WORKSPACE_BINDING,
+    mapping_version: 1,
+    binding_source: 'activate-address-code',
+    activated_at: '2026-12-20T00:00:00.000Z',
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: 'own',
@@ -133,13 +136,13 @@ afterEach(async () => {
 })
 
 describe('DSH no-code bind (H-09)', () => {
-  it('refuses to rewrite an existing binding and requires re-activation', async () => {
+  it('returns already_bound without rewriting the existing binding', async () => {
     const before = await readBinding()
     const ctx = makeCtx({ sA: wsA })
     const r = await runAddressTool(ctx, exec('sA'), { action: 'bind', email: EMAIL })
-    expect(r['success']).toBe(false)
-    expect(r['error_code']).toBe('re-activation-required')
-    expect(String(r['hint'])).toMatch(/re-activate/i)
+    expect(r['success'], JSON.stringify(r)).toBe(true)
+    expect(r['reason']).toBe('already_bound')
+    expect(r['gateway_calls']).toBe(0)
     const after = await readBinding()
     expect(after?.['workspace_path']).toBe(before?.['workspace_path'])
     expect(after?.['workspace_id']).toBe(before?.['workspace_id'])
@@ -148,8 +151,17 @@ describe('DSH no-code bind (H-09)', () => {
   it('normalizes action case before deciding', async () => {
     const ctx = makeCtx({ sA: wsA })
     const r = await runAddressTool(ctx, exec('sA'), { action: 'BIND', email: EMAIL })
+    expect(r['success'], JSON.stringify(r)).toBe(true)
+    expect(r['reason']).toBe('already_bound')
+  })
+
+  it('returns already_bound only from the workspace that owns the binding', async () => {
+    const before = await readBinding()
+    const ctx = makeCtx({ sA: wsA, sB: wsB })
+    const r = await runAddressTool(ctx, exec('sB'), { action: 'bind', email: EMAIL })
     expect(r['success']).toBe(false)
-    expect(r['error_code']).toBe('re-activation-required')
+    expect(r['error_code']).toBe('not_owner')
+    expect(await readBinding()).toEqual(before)
   })
 })
 
@@ -196,7 +208,7 @@ describe('DSH lifecycle ownership (H-09)', () => {
     expect((await readBinding())?.['paused']).toBe(true)
     const r = await runAddressTool(ctx, exec('sA'), { action: 'resume', email: EMAIL })
     expect(r['success']).toBe(true)
-    expect((await readBinding())?.['paused']).toBe(false)
+    expect((await readBinding())?.['paused']).toBeUndefined()
   })
 
   it('allows the owning session to unbind its own address', async () => {
@@ -238,6 +250,177 @@ describe('DSH workspace uniqueness (H-09 owner 2026-12-19)', () => {
       expect(httpCalls).toBe(0)
       expect(bindCalls).toBe(0)
       expect(await loadAgentConfig(SID, 'second@test.local')).toBeUndefined()
+    } finally {
+      setKernelForTests(undefined)
+    }
+  })
+})
+
+describe('DSH new-system migration cleanup', () => {
+  it('archives the old local binding without calling the Gateway owner release', async () => {
+    const real = kernel()
+    const oldPath = agentConfigPath(SID, EMAIL)
+    const sid2 = 'sys-9'
+    const old = await loadAgentConfig(SID, EMAIL)
+    expect(old).toBeDefined()
+    const newPath = await saveAgentConfig({ ...old!, system_id: sid2 }, sid2)
+    expect(newPath).toBe(agentConfigPath(sid2, EMAIL))
+
+    let aimailToolCalls = 0
+    let releaseRequests = 0
+    setKernelForTests({
+      ...real,
+      httpRequest: async (_baseUrl, _method, requestPath) => {
+        if (requestPath.includes('/public/activation-code/preflight')) {
+          return JSON.stringify({
+            status: 200,
+            valid: true,
+            code_type: 'address',
+            email_address: EMAIL,
+            system_id: sid2,
+          })
+        }
+        if (requestPath.includes('/address/workspace-binding/release')) {
+          releaseRequests += 1
+        }
+        return JSON.stringify({ status: 500, error: `unexpected gateway call: ${requestPath}` })
+      },
+      toolAimailAddress: async (...args: unknown[]) => {
+        void args
+        aimailToolCalls += 1
+        return JSON.stringify({
+          value: { success: false, reason: 'stub: migration must not call aimail_address' },
+        })
+      },
+      bindAddress: async () => JSON.stringify({
+        success: true,
+        system_id: sid2,
+        email_address: EMAIL,
+        binding_path: newPath,
+      }),
+    })
+    try {
+      const ctx = makeCtx({ sA: wsA })
+      const r = await runAddressTool(ctx, exec('sA'), {
+        action: 'bind',
+        email: EMAIL,
+        code: 'addr-migrate',
+        gateway_url: 'http://preflight.invalid',
+      })
+      expect(r['success'], JSON.stringify(r)).toBe(true)
+      expect(r['system_id']).toBe(sid2)
+      expect(r['old_binding_archived']).toBe(`${oldPath}.unbound`)
+      await expect(fs.access(oldPath)).rejects.toThrow()
+      await expect(fs.access(`${oldPath}.unbound`)).resolves.toBeUndefined()
+      expect(await loadAgentConfig(sid2, EMAIL)).toBeDefined()
+      expect(aimailToolCalls).toBe(0)
+      expect(releaseRequests).toBe(0)
+    } finally {
+      setKernelForTests(undefined)
+    }
+  })
+
+  it('reports a validated local cleanup failure without pretending success', async () => {
+    const real = kernel()
+    const oldPath = agentConfigPath(SID, EMAIL)
+    const sid2 = 'sys-9'
+    const old = await loadAgentConfig(SID, EMAIL)
+    const newPath = await saveAgentConfig({ ...old!, system_id: sid2 }, sid2)
+    await fs.mkdir(`${oldPath}.unbound`) // a directory cannot be replaced by the binding file
+
+    let aimailToolCalls = 0
+    setKernelForTests({
+      ...real,
+      httpRequest: async (_baseUrl, _method, requestPath) => {
+        if (requestPath.includes('/public/activation-code/preflight')) {
+          return JSON.stringify({
+            status: 200,
+            valid: true,
+            code_type: 'address',
+            email_address: EMAIL,
+            system_id: sid2,
+          })
+        }
+        return JSON.stringify({ status: 500, error: `unexpected gateway call: ${requestPath}` })
+      },
+      toolAimailAddress: async () => {
+        aimailToolCalls += 1
+        return JSON.stringify({ value: { success: false, reason: 'stub: no migration unbind' } })
+      },
+      bindAddress: async () => JSON.stringify({
+        success: true,
+        system_id: sid2,
+        email_address: EMAIL,
+        binding_path: newPath,
+      }),
+    })
+    try {
+      const ctx = makeCtx({ sA: wsA })
+      const r = await runAddressTool(ctx, exec('sA'), {
+        action: 'bind',
+        email: EMAIL,
+        code: 'addr-migrate',
+        gateway_url: 'http://preflight.invalid',
+      })
+      expect(r['success']).toBe(false)
+      expect(r['error_code']).toBe('local_cleanup_failed')
+      expect(String(r['hint'])).toMatch(/Gateway mapping is authoritative/)
+      expect(String(r['error'])).toContain(oldPath)
+      expect(String(r['error'])).toContain('rename-failed')
+      await expect(fs.access(oldPath)).resolves.toBeUndefined()
+      expect(await loadAgentConfig(sid2, EMAIL)).toBeDefined()
+      expect(aimailToolCalls).toBe(0)
+    } finally {
+      setKernelForTests(undefined)
+    }
+  })
+})
+
+describe('DSH activation error propagation', () => {
+  it('surfaces WORKSPACE_BINDING_CONFLICT with the not-consumed hint', async () => {
+    const real = kernel()
+    const NEW_EMAIL = 'second@test.local'
+    let bindCalls = 0
+    setKernelForTests({
+      ...real,
+      httpRequest: async (_baseUrl, _method, requestPath) => {
+        if (requestPath.includes('/public/activation-code/preflight')) {
+          return JSON.stringify({
+            status: 200,
+            valid: true,
+            code_type: 'address',
+            email_address: NEW_EMAIL,
+            system_id: 'sys-9',
+          })
+        }
+        return JSON.stringify({ status: 500, error: `unexpected gateway call: ${requestPath}` })
+      },
+      bindAddress: async () => {
+        bindCalls += 1
+        return JSON.stringify({
+          success: false,
+          error: 'workspace_binding_conflict',
+          error_code: 'WORKSPACE_BINDING_CONFLICT',
+          hint: 'the activation code was NOT consumed; the owner must unbind and re-activate',
+          retryable: false,
+          status: 409,
+        })
+      },
+    })
+    try {
+      const ctx = makeCtx({ sA: wsA, sB: wsB })
+      const r = await runAddressTool(ctx, exec('sB'), {
+        action: 'bind',
+        email: NEW_EMAIL,
+        code: 'addr-conflict',
+        gateway_url: 'http://preflight.invalid',
+      })
+      expect(r['success']).toBe(false)
+      expect(r['error_code']).toBe('WORKSPACE_BINDING_CONFLICT')
+      expect(String(r['hint'])).toMatch(/NOT consumed/)
+      expect(String(r['hint'])).toMatch(/unbind/)
+      expect(bindCalls).toBe(1)
+      expect(await loadAgentConfig(SID, NEW_EMAIL)).toBeUndefined()
     } finally {
       setKernelForTests(undefined)
     }

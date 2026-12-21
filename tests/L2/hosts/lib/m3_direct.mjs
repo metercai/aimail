@@ -46,7 +46,7 @@ function readBinding(home, email) {
 try {
   process.env.AIMAIL_HOME = args.home || process.env.AIMAIL_HOME || ''
   if (args.dist) process.env.TSSDK_DIST = args.dist
-  if (args.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = args.agent_system_id
+  if (args.host_home) process.env.AIMAIL_AGENT_HOME = args.host_home
   if (args.address_model) process.env.AIMAIL_HOST_ADDRESS_MODEL = args.address_model
   process.chdir(args.cwd || process.cwd())
 

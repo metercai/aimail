@@ -66,10 +66,11 @@ def main() -> int:
 
     abi = module.abi_version()
     # The freeze pins the exact export list by name and `cargo xtask gen` pins the mirror
-    # constants; this smoke uses the same deliberate pair. 1.29 replaces the old anchor/selector
+    # constants; this smoke uses the same deliberate pair. 2.0 is the breaking Host/workspace
+    # identity ABI (removed exports are part of the same major).
     # exports with HostID + WorkspaceBinding surfaces and removes the client welcome trigger.
-    if tuple(abi) != (1, 29):
-        fail(f"abi_version() = {abi}, expected (1, 29)")
+    if tuple(abi) != (2, 0):
+        fail(f"abi_version() = {abi}, expected (2, 0)")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
     # The vector-pinned value: AddressWorkspaceBinding-v1 replaces the old address+workspace hash.

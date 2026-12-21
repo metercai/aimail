@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Profile-scoped identity for the Hermes plugin (contract §5, §11.2).
+"""Machine-scoped Host identity + profile-scoped workspace for the Hermes plugin.
 
-Hermes' isolation boundary is the *profile*: its home, session namespace, credentials
-and skills belong to it, and a multiplexed gateway serves many of them in one process.
-Two consequences this module encodes:
+Hermes is deliberately a **machine-scoped Host**: ``host_id`` and the current HostDID
+(``agent_system_id``) are shared by all profiles served by one gateway, so multiplexing keeps one
+aggregate stream per gateway instead of fragmenting it per profile. The *workspace* is still the
+profile home: ``workspace_path`` in a binding is that directory, and lifecycle ownership requires
+the caller's current workspace to match it. That per-workspace check (plus the strict per-address
+binding) is what isolates profiles in a multiplexed Host.
 
-  * ``agent_system_id`` is derived from the PROFILE home (one id per profile), never
-    from the OS user's home — otherwise two profiles aggregate each other's mail;
-  * the binding/workspace space is the profile home, so ``workspace_path`` in a binding
-    is that directory (contract §7.1).
+The resolver is installed from the machine home so every later call inside this process agrees,
+even if a host code path asks without passing the context.
 
 Resolution order is deliberate: the plugin context first (the host's own answer),
 environment second (single-profile launches and fixtures), OS home last.
@@ -158,6 +159,11 @@ def agent_system_id(ctx: Any = None, explicit_home: str = "") -> str:
     # host code path asks without passing the context.
     _asid.set_agent_home_resolver(lambda: home)
     return _asid.get_agent_system_id(home)
+
+
+def host_id(ctx: Any = None, explicit_home: str = "") -> str:
+    """Machine-scoped stable HostID for this Hermes gateway instance."""
+    return _asid.get_host_id(machine_home(ctx))
 
 
 def workspace_path(ctx: Any = None, explicit_home: str = "") -> str:

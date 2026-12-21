@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Identity for the DeerFlow extension (contract §5, §11.1).
+"""Machine-scoped Host identity for the DeerFlow extension (contract §5, §11.1).
 
-DeerFlow is a multi-address host: one gateway process serves many assistants and threads,
-so the AgentSystemId belongs to the INSTANCE (the gateway home), while the routing space is
-per binding (a thread carries its own workspace). That is the opposite of Hermes, where the
-profile is both.
+DeerFlow is a multi-address, **machine-scoped Host**: one gateway process serves many
+assistants and threads, so the stable HostID and the current HostDID (``agent_system_id``)
+belong to the INSTANCE (the gateway home), while the routing space is per binding (a thread
+carries its own workspace). The per-workspace ownership check in the lifecycle is what keeps
+threads and profiles isolated in this shared Host.
 
 Home resolution order: explicit config → ``DEERFLOW_HOME`` → ``/app`` (the image layout) →
 the OS home. Never ``os.getcwd()``: the gateway's cwd is not an identity.
@@ -35,6 +36,11 @@ def agent_system_id(config: Any = None, explicit_home: str = "") -> str:
     home = resolve_home(config, explicit_home)
     _asid.set_agent_home_resolver(lambda: home)
     return _asid.get_agent_system_id(home)
+
+
+def host_id(config: Any = None, explicit_home: str = "") -> str:
+    """Machine-scoped stable HostID for this DeerFlow gateway instance."""
+    return _asid.get_host_id(resolve_home(config, explicit_home))
 
 
 def address_model() -> str:

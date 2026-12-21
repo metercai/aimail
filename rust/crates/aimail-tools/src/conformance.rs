@@ -125,6 +125,28 @@ pub fn run_case(kind: &str, input: &Value) -> Value {
             )
         }),
         "address_tool" => address_tool(input),
+        "activation_failure" => json!({
+            "value": address::activation_failure(
+                input.get("status").and_then(Value::as_i64).unwrap_or(0),
+                text(input, "error"),
+            )
+        }),
+        "binding_verdict" => {
+            let binding = input.get("binding").cloned().unwrap_or(Value::Null);
+            match aimail_store::binding::verdict_json(
+                &binding.to_string(),
+                text(input, "agent_system_id"),
+                input
+                    .get("refused_by_gateway")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            ) {
+                Ok(verdict) => json!({
+                    "value": serde_json::from_str::<Value>(&verdict).unwrap_or(Value::Null)
+                }),
+                Err(error) => json!({ "refusal": { "error": error.to_string() } }),
+            }
+        }
         "summary_validate" => validate_summary(input),
         "summary_read" => json!({
             "value": summary::read_envelope(

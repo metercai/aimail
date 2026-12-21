@@ -24,6 +24,7 @@ import {
 } from './types.js'
 import {
   AIMAIL_HOME,
+  agentConfigPath,
   cleanAddr,
   gatewayConfigPath,
   systemDir,
@@ -608,6 +609,56 @@ export function archivedBindingPath(p: string): string {
   return path.join(path.dirname(p), path.basename(p) + BINDING_ARCHIVED_SUFFIX)
 }
 
+/**
+ * Archive one active binding WITHOUT any Gateway call (provider migration cleanup).
+ *
+ * The new activation is authoritative for the Gateway mapping; this only retires the stale local
+ * file after verifying that it belongs to the requested address. The rename is validated both ways
+ * (active file gone, archive present) so a caller never reports cleanup success on a failed write.
+ */
+export async function archiveLocalBinding(
+  systemId: string,
+  email: string,
+): Promise<LifecycleResult> {
+  const sid = String(systemId ?? '').trim()
+  const target = String(email ?? '').trim().toLowerCase()
+  if (!isValidSystemId(sid) || !isValidEmail(target)) {
+    return { success: false, reason: 'bad-args' }
+  }
+  const source = agentConfigPath(sid, target)
+  const archived = archivedBindingPath(source)
+  const exists = async (candidate: string): Promise<boolean> => {
+    try {
+      await fs.access(candidate)
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (!(await exists(source))) {
+    return (await exists(archived))
+      ? { success: true, reason: 'already-archived', path: source, archived }
+      : { success: false, reason: 'not-bound', path: source, archived }
+  }
+  try {
+    const document = JSON.parse(await fs.readFile(source, 'utf8')) as AgentConfig
+    if (String(document.email ?? '').trim().toLowerCase() !== target) {
+      return { success: false, reason: 'email-mismatch', path: source }
+    }
+  } catch {
+    return { success: false, reason: 'unreadable', path: source }
+  }
+  try {
+    await fs.rename(source, archived)
+  } catch {
+    return { success: false, reason: 'rename-failed', path: source, archived }
+  }
+  if ((await exists(source)) || !(await exists(archived))) {
+    return { success: false, reason: 'archive-validation-failed', path: source, archived }
+  }
+  return { success: true, reason: 'archived', path: source, archived }
+}
+
 /** Expand a leading `~` and make the path absolute (a relative profile
  *  dir must never land against whatever cwd the process happens to have). */
 function expandHome(dir: string): string {
@@ -828,9 +879,9 @@ export interface AimailAddressResult {
  * - `bind`: no code + an active local binding => `already_bound` (0 gateway calls, binding
  *   untouched); no code + an archived binding => `code_required`; a supplied code always goes
  *   through the Gateway (renewal/key rotation/authoritative binding state).
- * - `pause` / `resume`: flip the local `paused` flag — purely local, no
- *   gateway request. resume re-fires the in-process hot-add. No local
- *   binding => `not-bound` (never guessed).
+ * - `pause` / `resume`: flip the local `paused` flag — purely local, no gateway request.
+ *   The kernel first requires the current workspace and HostID/HostDID to own the binding;
+ *   resume re-fires the in-process hot-add. No local binding => `not-bound` (never guessed).
  * - `unbind`: release the active AddressWorkspaceBinding on the Gateway first; only after that
  *   archives locally and clears this profile's pointer (only when its own email matches). A
  *   failed release keeps the local binding.

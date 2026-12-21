@@ -28,6 +28,7 @@ from aimail.com import aimail_base as base
 from aimail.com import system_pull as _sp  # noqa: E402
 from aimail.com import aimail_contract as contract  # noqa: E402
 from aimail.tools.aimail_mcp_server import TOOLS  # noqa: E402
+from _anchor import HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "email" / "SKILL.md"
 SID = "shared_addr_abc123"
@@ -85,7 +86,9 @@ def _binding(sid: str, addr: str, **over) -> dict:
            "domain": "a1.local", "did_mail": "did:key:test",
            "did_api": "did:key:test-api",
            "gateway_url": "http://127.0.0.1:1",
-           "agent_system_id": ASID, "binding_source": "activate-address-code",
+           "agent_system_id": ASID, "host_id": HOST_ID,
+           "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
+           "binding_source": "activate-address-code",
            "activated_at": "2026-12-04T00:00:00Z"}
     cfg.update(over)
     p = base.aimail_home() / "systems" / sid / addr / contract.BINDING_FILE
@@ -224,7 +227,9 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
         "gateway_url": "http://127.0.0.1:1", "domain": "a1.local",
         "system_id": "shared_addr_a1", "did_mail": "did:key:test",
         "did_api": "did:key:test-api", "scope": "agent",
-        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "agent_system_id": ASID, "host_id": HOST_ID,
+        "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
+        "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }
 

@@ -31,6 +31,9 @@ for path in sorted(glob.glob(os.path.join(home, "systems", "*", "*", "agentmail.
 _base.set_binding_context_provider(lambda: {
     "address_model": model,
     "agent_system_id": str(cfg.get("agent_system_id") or ""),
+    # Host identity/host-home equivalent for the standalone helper: the first binding's stable
+    # HostID, not the retired AgentSystemId environment override.
+    "host_id": str(cfg.get("host_id") or ""),
     "workspace_path": str(cfg.get("workspace_path") or ""),
 })
 print(json.dumps(aimail_address(action="bind", code=code, email=email, gateway_url=gateway), default=str))

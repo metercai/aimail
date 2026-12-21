@@ -25,9 +25,8 @@ const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-reg
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
 if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
-// A standalone helper process would otherwise derive the AgentSystemId from the OS home and write a
-// DIFFERENT group for the second address (measured 2026-12-06: one host, two asids, S9 probe 200).
-// The first binding's id is the gateway-registered group; pin the second address to it.
-if (cfg && cfg.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = cfg.agent_system_id
+// The caller pins AIMAIL_AGENT_HOME to the SAME host profile home the real host uses, so the
+// standalone helper derives the same HostID/HostDID group instead of the OS home's (measured
+// 2026-12-06: one host, two asids, S9 probe 200). No retired AgentSystemId override.
 const r = await tool.handler({}, args)
 console.log(JSON.stringify(r))

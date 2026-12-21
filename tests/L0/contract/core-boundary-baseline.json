@@ -22,10 +22,10 @@
   }
  },
  "sizes": {
-  "py-core": 5806,
-  "py-plugins": 1472,
-  "ts-core": 7602,
+  "py-core": 5832,
+  "py-plugins": 1485,
+  "ts-core": 7698,
   "ts-runtime": 207,
-  "ts-hosts": 5158
+  "ts-hosts": 5194
  }
 }

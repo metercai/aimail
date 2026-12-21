@@ -343,12 +343,16 @@ pub fn unbound(email: &str, facts: &UnbindFacts<'_>) -> Value {
     out
 }
 
-/// The failed activation, mapped onto the seven documented classes.
+/// The failed activation, mapped onto the documented classes (including the 409 workspace conflict).
 ///
 /// `retryable` is true **only** for the network class: a consumed or rejected code must never
 /// be retried, because the second attempt cannot succeed and each one costs the user a code.
 #[must_use]
 pub fn activation_failure(status: i64, error: &str) -> Value {
+    let workspace_conflict = status == 409
+        && error
+            .to_ascii_lowercase()
+            .contains("workspace_binding_conflict");
     let (code, hint) = match status {
         0 => ("NETWORK", "gateway unreachable; retry later"),
         400 => (
@@ -364,6 +368,12 @@ pub fn activation_failure(status: i64, error: &str) -> Value {
         404 => (
             "ADDRESS_CODE_UNAVAILABLE",
             "this gateway has no address-code service — do not retry other paths",
+        ),
+        409 if workspace_conflict => (
+            "WORKSPACE_BINDING_CONFLICT",
+            "this workspace is already held by another active address or Host — the activation \
+             code was NOT consumed. The owner must unbind the active binding on the Gateway, then \
+             re-activate with a new code; do not retry this code",
         ),
         409 => (
             "ADDRESS_ACTIVE",
@@ -663,7 +673,7 @@ mod tests {
     }
 
     #[test]
-    fn the_activation_failure_map_is_the_documented_seven_classes() {
+    fn the_activation_failure_map_includes_the_workspace_conflict_class() {
         assert_eq!(activation_failure(0, "")["error_code"], json!("NETWORK"));
         assert_eq!(activation_failure(0, "")["retryable"], json!(true));
         for (status, code) in [
@@ -691,5 +701,14 @@ mod tests {
             json!("address already active"),
             "the gateway's own wording wins over the synthesised one"
         );
+        let conflict = activation_failure(409, "workspace_binding_conflict");
+        assert_eq!(conflict["error_code"], json!("WORKSPACE_BINDING_CONFLICT"));
+        assert_eq!(conflict["error"], json!("workspace_binding_conflict"));
+        assert_eq!(conflict["retryable"], json!(false));
+        assert!(conflict["hint"]
+            .as_str()
+            .expect("hint")
+            .contains("code was NOT consumed"));
+        assert!(conflict["hint"].as_str().expect("hint").contains("unbind"));
     }
 }

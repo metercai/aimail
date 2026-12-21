@@ -73,11 +73,13 @@ export interface SystemGatewayConfig {
 export class ProvisionError extends Error {
   readonly errorCode: string
   readonly retryable: boolean
-  constructor(errorCode: string, message: string, retryable = false) {
+  readonly hint: string
+  constructor(errorCode: string, message: string, retryable = false, hint = '') {
     super(message)
     this.name = 'ProvisionError'
     this.errorCode = errorCode
     this.retryable = retryable
+    this.hint = hint
   }
 }
 
@@ -176,10 +178,15 @@ export async function activateAddressCode(opts: {
   )
   const bound = asRecord(JSON.parse(rawBound))
   if (bound.success !== true) {
+    const classified = str(bound.error_code)
+    const errorCode = classified === 'NETWORK' || str(bound.code) === 'gateway_unreachable'
+      ? 'gateway_unreachable'
+      : (classified || str(bound.code) || 'activation_failed')
     throw new ProvisionError(
-      str(bound.code) === 'gateway_unreachable' ? 'gateway_unreachable' : 'activation_failed',
+      errorCode,
       str(bound.error) || str(bound.detail) || 'activate-address-code failed',
       bound.retryable === true,
+      str(bound.hint),
     )
   }
   const sid = str(bound.system_id)

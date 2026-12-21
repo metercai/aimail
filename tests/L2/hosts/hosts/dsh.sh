@@ -129,11 +129,12 @@ try {
 const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw, workspace_path: ws }
-if (cfg && cfg.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = cfg.agent_system_id
 const r = await tool.handler({}, args)
 console.log(JSON.stringify(r))
 MJS
-        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" TSSDK_DIST="$_s1dist" \
+        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" \
+          AIMAIL_AGENT_HOME="${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" \
+          TSSDK_DIST="$_s1dist" \
           node /tmp/s1_direct.mjs "$AC" "$AH" "$GWURL" /root/ws > /out/s1_direct.log 2>&1 || true
       fi
       if [ -n "$AH2" ] && [ -n "$AC2" ] && [ "${LIFECYCLE:-0}" != "1" ]; then
@@ -163,14 +164,14 @@ const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-reg
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
 args.workspace_path = (cfg && cfg.workspace_path) || "/root/ws"
-// The second address must join the FIRST address AgentSystemId group. The standalone node
-// process would otherwise derive the id from the OS home and write a different one (measured
-// 2026-12-06: first binding asid_585…, second asid_f7c97… → two slots, S9 probe 200).
-if (cfg && cfg.agent_system_id) process.env.AIMAIL_AGENT_SYSTEM_ID = cfg.agent_system_id
+// The caller pins AIMAIL_AGENT_HOME to the DSH profile home; the Host identity is then the same
+// HostID/HostDID group as the first binding, with no fixture-only identity override.
 const r = await tool.handler({}, args)
 console.log(JSON.stringify(r))
 MJS
-        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" TSSDK_DIST="$_s4dist" \
+        AIMAIL_HOME="${AIMAIL_HOME:-/root/.aimail}" \
+          AIMAIL_AGENT_HOME="${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" \
+          TSSDK_DIST="$_s4dist" \
           node /tmp/s4_direct.mjs "$AC2" "$AH2" "$GWURL" > /out/s4_second.log 2>&1 || true
         # dsh_state.py summarizes per-TURN snapshots; the direct bind produces none. Record the
         # post-bind store count as the final turn so max_bindings/final_bindings see it.
@@ -408,7 +409,9 @@ host_negative() {
       # needed to prove "nothing was bound". The assertion (bindings_count=0 + a business failure in
       # act.log) is unchanged.
       _negdist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
-      AIMAIL_HOME=/root/.aimail TSSDK_DIST="$_negdist" AIMAIL_HOST_ADDRESS_MODEL=multi \
+      AIMAIL_HOME=/root/.aimail \
+        AIMAIL_AGENT_HOME="${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" \
+        TSSDK_DIST="$_negdist" AIMAIL_HOST_ADDRESS_MODEL=multi \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
       ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_count  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
       tail -n 150 /tmp/neg.log > /out/act.log 2>/dev/null || true

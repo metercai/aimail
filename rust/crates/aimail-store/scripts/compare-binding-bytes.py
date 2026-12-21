@@ -44,6 +44,9 @@ BINDING = {
     "domain": "test.local",
     "system_id": "system-1",
     "agent_system_id": "asid_abc123",
+    "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
+    "mapping_version": 1,
     "api_key": "secret-value-not-a-real-key",
     "agent_id": "l2dsh",
     "persona": "rédacteur",  # non-ASCII: python writes it raw, so must the kernel

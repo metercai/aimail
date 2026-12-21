@@ -311,7 +311,8 @@ host_journey() {
       -v "$V2_ROOT/lib:/opt/v2lib:ro" \
       --entrypoint bash "$PI_IMAGE" -lc '
         export HOME=/root
-        AIMAIL_HOME=/root/.aimail AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
+        AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
+          AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
           node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3"
       ' _ "$S4_CODE" "$S4_ADDR" "$GW_URL" > "$out/s4_second.log" 2>&1 || true
     local b2; b2="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
@@ -512,7 +513,8 @@ host_negative() {
       export HOME=/root
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
-      AIMAIL_HOME=/root/.aimail AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
+      AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
+        AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
       ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | wc -l > /out/bindings_seen  # contract-allowed: in-container fixture glob; the repo contract is not mounted in the host image
       tail -n 120 /tmp/neg.log > /out/act.log 2>/dev/null || true

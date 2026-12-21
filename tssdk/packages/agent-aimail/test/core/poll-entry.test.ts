@@ -21,6 +21,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { BINDING_FILE } from '../../src/com/contract.js'
+import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 import {
   AGENT_SCOPE_SYSTEM_PREFIX,
   DEFAULT_PULL_INTERVAL_MS,
@@ -56,6 +57,9 @@ function binding(over: Partial<AgentConfig> = {}): AgentConfig {
     agent_id: 'agent',
     // Provenance stamp: fixtures model what activateAddressCodePersist writes (see
     // core/binding-provenance.ts — an unstamped binding never arms).
+    host_id: HOST_ID,
+    workspace_binding: WORKSPACE_BINDING,
+    mapping_version: 1,
     binding_source: 'activate-address-code',
     activated_at: '2026-11-25T10:00:00.000Z',
     ...over,

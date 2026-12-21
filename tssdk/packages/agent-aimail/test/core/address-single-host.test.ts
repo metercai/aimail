@@ -23,8 +23,10 @@ const FIRST = 'first@test.local'
 const SECOND = 'second@test.local'
 const HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 const HOST_DID = 'z6MkTestSingleHost'
+const WORKSPACE_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 
 let home: string
+let workspace: string
 let prevHome: string | undefined
 let prevAimail: string | undefined
 
@@ -45,6 +47,11 @@ function seedActive(email: string, extra: Record<string, unknown> = {}) {
       did_api: 'did:key:test-api',
       agent_system_id: HOST_DID,
       host_id: HOST_ID,
+      workspace_binding: WORKSPACE_BINDING,
+      mapping_version: 1,
+      workspace_path: workspace,
+      binding_source: 'activate-address-code',
+      activated_at: '2026-12-20T00:00:00.000Z',
       ...extra,
     }),
     'utf-8',
@@ -57,6 +64,8 @@ beforeEach(() => {
   prevAimail = process.env.AIMAIL_HOME
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
+  workspace = path.join(home, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
   setProfileDirResolver(undefined)
   setHostIdentityForTests({ host_id: HOST_ID, host_did: HOST_DID })
 })
@@ -76,7 +85,7 @@ describe('single-address host (pi)', () => {
   it('refuses a second address and reports the one already held', async () => {
     seedActive(FIRST)
     setAddressModel('single')
-    const res = await aimailAddress({ action: 'bind', email: SECOND, code: 'addr-1111-2222-3333' })
+    const res = await aimailAddress({ action: 'bind', email: SECOND, code: 'addr-1111-2222-3333', workspacePath: workspace })
     expect(res.success).toBe(false)
     expect(res.reason).toBe('second-address')
     expect(res.error_code).toBe('SINGLE_ADDRESS_HOST')
@@ -90,7 +99,7 @@ describe('single-address host (pi)', () => {
   it('still allows re-binding the address it already holds (idempotent)', async () => {
     seedActive(FIRST)
     setAddressModel('single')
-    const res = await aimailAddress({ action: 'bind', email: FIRST })
+    const res = await aimailAddress({ action: 'bind', email: FIRST, workspacePath: workspace })
     expect(res.success).toBe(true)
     expect(res.reason).toBe('already_bound')
   })
@@ -100,7 +109,7 @@ describe('single-address host (pi)', () => {
     setAddressModel('multi')
     // No gateway is reachable here, so activation cannot complete — what matters is
     // that the single-address guard did NOT fire.
-    const res = await aimailAddress({ action: 'bind', email: SECOND, code: 'addr-9999-8888-7777' })
+    const res = await aimailAddress({ action: 'bind', email: SECOND, code: 'addr-9999-8888-7777', workspacePath: workspace })
     expect(res.reason).not.toBe('second-address')
   })
 })

@@ -80,6 +80,46 @@ describe('Host identity derivation', () => {
     }
   })
 
+  it('rekeys a lost Host key under the same stable HostID', async () => {
+    const profile = tempDir('aimail-host-profile-')
+    const aimailHome = tempDir('aimail-host-home-')
+    const prevHome = process.env.AIMAIL_HOME
+    const prevAgentHome = process.env.AIMAIL_AGENT_HOME
+    const prevFp = process.env.AIMAIL_HARDWARE_FINGERPRINT
+    process.env.AIMAIL_HOME = aimailHome
+    delete process.env.AIMAIL_AGENT_HOME
+    process.env.AIMAIL_HARDWARE_FINGERPRINT = 'host-rekey-machine'
+    try {
+      setAgentHomeResolver(() => profile)
+      const first = await getHostIdentity()
+      const keysDir = path.join(aimailHome, 'hosts', first.host_id, 'did', 'keys')
+      const keyDirs = fs
+        .readdirSync(keysDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+      expect(keyDirs.length).toBeGreaterThan(0)
+      for (const keyDir of keyDirs) {
+        fs.rmSync(path.join(keysDir, keyDir, 'seed'))
+      }
+      resetAgentSystemIdForTests()
+      const recovered = await getHostIdentity()
+      expect(recovered.host_id).toBe(first.host_id)
+      expect(recovered.host_did).not.toBe(first.host_did)
+      expect(recovered.host_did).toMatch(/^z6Mk/)
+    } finally {
+      setAgentHomeResolver(undefined)
+      resetAgentSystemIdForTests()
+      if (prevHome === undefined) delete process.env.AIMAIL_HOME
+      else process.env.AIMAIL_HOME = prevHome
+      if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
+      else process.env.AIMAIL_AGENT_HOME = prevAgentHome
+      if (prevFp === undefined) delete process.env.AIMAIL_HARDWARE_FINGERPRINT
+      else process.env.AIMAIL_HARDWARE_FINGERPRINT = prevFp
+      fs.rmSync(profile, { recursive: true, force: true })
+      fs.rmSync(aimailHome, { recursive: true, force: true })
+    }
+  })
+
   it('uses the agent home resolver for the host profile home', async () => {
     const profile = tempDir('aimail-host-profile-')
     const prevAgentHome = process.env.AIMAIL_AGENT_HOME

@@ -73,6 +73,11 @@ def test_asid_is_the_machines_not_the_profiles(machine, monkeypatch, tmp_path):
     b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
     assert a == b, "one gateway ⇒ one client key; a per-profile id forces a stream per profile"
     assert a.startswith("z6Mk")
+    # HostID is machine-scoped for the same reason: multiplex keeps one Host identity and isolates
+    # profiles by their per-workspace binding ownership, not by minting a Host per profile.
+    ha = identity.host_id(None, str(machine))
+    hb = identity.host_id(None, str(machine / "profiles" / "l2b"))
+    assert ha == hb and ha.startswith("host_")
 
 
 def test_routes_are_read_from_the_owner_config(machine):

@@ -463,6 +463,87 @@ fn set_paused(
     }
 }
 
+/// Refuse a local lifecycle operation when the binding does not belong to this Host and current
+/// workspace. The HostID is the stable identity, the HostDID is the current client key, and the
+/// canonical workspace path is the session's ownership proof. All three are compared before any
+/// local mutation or Gateway release.
+fn owner_refusal(action: &str, email: &str, document: &Value, host: &Host) -> Option<Outcome> {
+    let host_id = host.host_id.trim();
+    let client_id = host.agent_system_id.trim();
+    let bound_host = document
+        .get("host_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let bound_client = document
+        .get("agent_system_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if host_id.is_empty()
+        || client_id.is_empty()
+        || bound_host != host_id
+        || bound_client != client_id
+    {
+        return Some(Outcome {
+            value: json!({
+                "success": false,
+                "action": action,
+                "reason": "not-owner",
+                "error_code": "HOST_ID_MISMATCH",
+                "email": email,
+                "error": "this address binding belongs to another HostID or HostDID",
+                "hint": "local lifecycle actions are limited to the Host and current HostDID that \
+                         own the binding",
+                "retryable": false,
+            }),
+            ..Outcome::default()
+        });
+    }
+
+    let bound_workspace = document
+        .get("workspace_path")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let current_workspace = host.workspace_path.trim();
+    let same_workspace = match (
+        std::fs::canonicalize(bound_workspace),
+        std::fs::canonicalize(current_workspace),
+    ) {
+        (Ok(bound), Ok(current)) => bound == current,
+        _ => false,
+    };
+    if !same_workspace {
+        let error = if bound_workspace.is_empty() {
+            format!("{email} carries no workspace_path to verify ownership")
+        } else if current_workspace.is_empty() {
+            format!("the calling host/session supplied no workspace for {email}")
+        } else {
+            format!(
+                "the current workspace {current_workspace} does not hold {email}; its binding is \
+                 anchored at {bound_workspace}"
+            )
+        };
+        return Some(Outcome {
+            value: json!({
+                "success": false,
+                "action": action,
+                "reason": "not-owner",
+                "error_code": "WORKSPACE_MISMATCH",
+                "email": email,
+                "error": error,
+                "hint": format!(
+                    "{action} is limited to the session/workspace that owns the address binding"
+                ),
+                "retryable": false,
+            }),
+            ..Outcome::default()
+        });
+    }
+    None
+}
+
 /// Run one lifecycle call.
 #[must_use]
 pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) -> Outcome {
@@ -572,31 +653,8 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                         .unwrap_or(false)
                 });
                 if has_did {
-                    let bound_host = document
-                        .get("host_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let bound_client = document
-                        .get("agent_system_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    if host.host_id.trim().is_empty()
-                        || bound_host != host.host_id.trim()
-                        || host.agent_system_id.trim().is_empty()
-                        || bound_client != host.agent_system_id.trim()
-                    {
-                        return Outcome {
-                            value: json!({
-                                "success": false,
-                                "action": "bind",
-                                "reason": "not-owner",
-                                "error_code": "HOST_ID_MISMATCH",
-                                "email": email,
-                                "error": "this address binding belongs to another HostID or HostDID",
-                                "retryable": false,
-                            }),
-                            ..Outcome::default()
-                        };
+                    if let Some(refusal) = owner_refusal("bind", &email, document, host) {
+                        return refusal;
                     }
                     let system_id = document
                         .get("system_id")
@@ -743,6 +801,10 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         };
     }
 
+    if let Some(refusal) = owner_refusal(&action, &email, document, host) {
+        return refusal;
+    }
+
     if action == "pause" {
         let (success, reason, detail) = set_paused(active, true, &email);
         return Outcome {
@@ -780,16 +842,6 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
     // A failed network/4xx call leaves the active binding and the pointer untouched.
     let host_id = host.host_id.trim();
     let client_id = host.agent_system_id.trim();
-    let bound_host = document
-        .get("host_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim();
-    let bound_client = document
-        .get("agent_system_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim();
     let workspace_binding = document
         .get("workspace_binding")
         .and_then(Value::as_str)
@@ -808,11 +860,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
         .unwrap_or_default()
         .trim()
         .to_string();
-    if host_id.is_empty()
-        || client_id.is_empty()
-        || bound_host != host_id
-        || bound_client != client_id
-        || !aimail_store::client::valid_workspace_binding(&workspace_binding)
+    if !aimail_store::client::valid_workspace_binding(&workspace_binding)
         || !aimail_store::binding::BindingFile::valid_system_id(&system_id)
         || gateway_url.is_empty()
     {
@@ -821,10 +869,9 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
                 "success": false,
                 "action": "unbind",
                 "reason": "not-owner",
-                "error_code": "HOST_ID_MISMATCH",
+                "error_code": "WORKSPACE_BINDING_MISSING",
                 "email": email,
-                "error": "this binding cannot be released by this HostID/HostDID or carries no \
-                          valid workspace binding",
+                "error": "this binding carries no valid workspace binding or Gateway/system id",
                 "retryable": false,
             }),
             ..Outcome::default()
@@ -1089,6 +1136,7 @@ mod tests {
     struct Env {
         home: std::path::PathBuf,
         profile: std::path::PathBuf,
+        workspace: std::path::PathBuf,
     }
 
     fn env(tag: &str) -> Env {
@@ -1100,9 +1148,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let home = root.join("aimail");
         let profile = root.join("profile");
+        let workspace = root.join("workspace");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::create_dir_all(&profile).expect("profile");
-        Env { home, profile }
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        Env {
+            home,
+            profile,
+            workspace,
+        }
     }
 
     fn host(space: &Env) -> Host {
@@ -1112,7 +1166,7 @@ mod tests {
             address_model: String::new(),
             agent_system_id: "asid_1".to_string(),
             host_id: HOST_ID.to_string(),
-            workspace_path: "/work/ws".to_string(),
+            workspace_path: space.workspace.to_string_lossy().to_string(),
             env_gateway_url: String::new(),
             now: "2026-12-03T10:00:00Z".to_string(),
         }
@@ -1154,8 +1208,12 @@ mod tests {
             "agent_system_id": "asid_1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
+            "workspace_path": space.workspace.to_string_lossy(),
+            "mapping_version": 1,
             "did_mail": did,
             "did_anchor_id": format!("anchor:{did}"),
+            "binding_source": "activate-address-code",
+            "activated_at": "2026-12-03T10:00:00Z",
         });
         if let (Some(base), Some(extra)) = (document.as_object_mut(), extra.as_object()) {
             for (key, value) in extra {
@@ -1183,6 +1241,7 @@ mod tests {
             "agent_system_id": "asid_1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
+            "mapping_version": 1,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new",
             "did_api": "did:key:api",
@@ -1336,11 +1395,14 @@ mod tests {
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
-            "system_id": "system-9", "did_mail": "did:key:new",
+            "system_id": "system-9",
+            "agent_system_id": "asid_1", "host_id": HOST_ID,
+            "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
+            "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
             "binding_source": "activate-address-code",
             "manager_address": "boss@corp.test",
-            "workspace_path": "/work/ws",
+            "workspace_path": space.workspace.to_string_lossy(),
             "activated_at": "2026-12-03T10:00:00Z",
             "expires_at": "2027-01-01T00:00:00Z",
         });
@@ -1358,9 +1420,10 @@ mod tests {
         assert_eq!(out.value["reason"], json!("activated"));
         assert_eq!(out.value["gateway_calls"], json!(1));
         assert_eq!(script.calls.borrow()[0].0, "addr-9");
-        assert!(script.calls.borrow()[0]
-            .2
-            .starts_with("http://gw.test|asid_1|/work/ws"));
+        assert!(script.calls.borrow()[0].2.starts_with(&format!(
+            "http://gw.test|asid_1|{}",
+            space.workspace.to_string_lossy()
+        )));
 
         let layout = aimail_store::binding::BindingFile::at(&space.home);
         let binding = layout.path_for("system-9", ADDR);
@@ -1369,7 +1432,10 @@ mod tests {
         assert_eq!(document["did_mail"], json!("did:key:new"));
         assert_eq!(document["binding_source"], json!("activate-address-code"));
         assert_eq!(document["manager_address"], json!("boss@corp.test"));
-        assert_eq!(document["workspace_path"], json!("/work/ws"));
+        assert_eq!(
+            document["workspace_path"],
+            json!(space.workspace.to_string_lossy())
+        );
         assert_eq!(document["activated_at"], json!("2026-12-03T10:00:00Z"));
         let connection = space.home.join("systems/system-9/aimail_gateway.json");
         assert!(connection.is_file());
@@ -1523,6 +1589,87 @@ mod tests {
         assert!(out.removed.is_none(), "the host must keep the loop armed");
         let archived = aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX);
         assert!(!archived.is_file());
+        cleanup(&space);
+    }
+
+    #[test]
+    fn owner_checks_refuse_lifecycle_from_another_workspace_before_mutation_or_release() {
+        let space = env("owner-workspace");
+        let bound_workspace = workspace(&space, "owner-bound-ws");
+        let caller_workspace = workspace(&space, "owner-other-ws");
+        let active = write_binding(
+            &space,
+            ADDR,
+            "k-1",
+            json!({ "workspace_path": bound_workspace.to_string_lossy() }),
+        );
+        let before = std::fs::read(&active).expect("binding bytes");
+        let script = Script::new(json!({}));
+        let mut host = host(&space);
+        host.workspace_path = caller_workspace.to_string_lossy().to_string();
+
+        for action in ["pause", "resume", "unbind"] {
+            let out = lifecycle(&ask(action, ""), &host, &script);
+            assert_eq!(out.value["success"], json!(false), "{action}");
+            assert_eq!(out.value["reason"], json!("not-owner"), "{action}");
+            assert_eq!(
+                out.value["error_code"],
+                json!("WORKSPACE_MISMATCH"),
+                "{action}"
+            );
+            assert_eq!(
+                std::fs::read(&active).expect("binding still active"),
+                before,
+                "{action} must not mutate the binding"
+            );
+            assert!(
+                !aimail_store::binding::BindingFile::archived_path(&active, ARCHIVED_SUFFIX)
+                    .is_file(),
+                "{action} must not archive or release"
+            );
+        }
+
+        let bind = lifecycle(&ask("bind", ""), &host, &script);
+        assert_eq!(bind.value["reason"], json!("not-owner"));
+        assert_eq!(bind.value["error_code"], json!("WORKSPACE_MISMATCH"));
+        assert_eq!(
+            std::fs::read(&active).expect("binding still active"),
+            before
+        );
+        cleanup(&space);
+    }
+
+    #[test]
+    fn owner_checks_refuse_a_foreign_host_id_or_host_did() {
+        let space = env("owner-host");
+        let active = write_binding(&space, ADDR, "k-1", json!({}));
+        let before = std::fs::read(&active).expect("binding bytes");
+        let script = Script::new(json!({}));
+
+        for change in ["host_id", "agent_system_id"] {
+            let mut host = host(&space);
+            if change == "host_id" {
+                host.host_id =
+                    "host_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+                        .to_string();
+            } else {
+                host.agent_system_id = "did:key:foreign".to_string();
+            }
+            for action in ["pause", "resume", "unbind", "bind"] {
+                let out = lifecycle(&ask(action, ""), &host, &script);
+                assert_eq!(out.value["success"], json!(false), "{change}/{action}");
+                assert_eq!(out.value["reason"], json!("not-owner"), "{change}/{action}");
+                assert_eq!(
+                    out.value["error_code"],
+                    json!("HOST_ID_MISMATCH"),
+                    "{change}/{action}"
+                );
+                assert_eq!(
+                    std::fs::read(&active).expect("binding still active"),
+                    before
+                );
+            }
+        }
         cleanup(&space);
     }
 

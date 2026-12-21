@@ -53,6 +53,28 @@ def test_the_capability_bits_are_on_in_m3(ffi) -> None:
     assert all(caps.values()), "M3 implements the four capability bits"
 
 
+def test_an_abi_major_mismatch_is_a_diagnostic_error(ffi) -> None:
+    with pytest.raises(ffi.CoreUnavailable) as caught:
+        ffi._assert_abi_version((1, 29))
+    message = str(caught.value)
+    assert "ABI major is 1" in message and "expects ABI 2.x" in message
+    assert ffi._assert_abi_version((2, 0)) == (2, 0)
+
+
+def test_removed_ffi_exports_are_gone(ffi) -> None:
+    """ABI 2.0 removed these; no compatibility shim may keep them alive."""
+    removed = (
+        "anchor_id",
+        "anchor_header",
+        "derive_agent_system_id",
+        "ensure_client_identity",
+        "tool_role_calibrator",
+    )
+    for name in removed:
+        assert not hasattr(ffi, name), f"_ffi still exposes removed export {name}"
+        assert not hasattr(ffi._core, name), f"_core still exports removed function {name}"
+
+
 def test_the_staged_extension_is_not_committed() -> None:
     staged = _REPO / "pysdk" / "aimail" / STAGED_NAME
     if not staged.is_file():

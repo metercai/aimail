@@ -218,3 +218,47 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
     assert len(bindings) == 1, bindings
     binding = json.loads(bindings[0].read_text(encoding="utf-8"))
     assert "attestation_trust_root" not in binding
+
+
+def test_workspace_binding_conflict_has_its_own_client_error_code(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.setenv("AIMAIL_HOME", str(home))
+    host_home = tmp_path / "host"
+    host_home.mkdir()
+    monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
+
+    class _ConflictHandler(_Handler):
+        def do_POST(self):  # noqa: N802 — http.server API
+            length = int(self.headers.get("content-length") or 0)
+            type(self).body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path.endswith("/public/activation-code/preflight"):
+                data = json.dumps({"valid": True, "system_id": "sys1"}).encode()
+                status = 200
+            else:
+                data = json.dumps({"error": "workspace_binding_conflict"}).encode()
+                status = 409
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _ConflictHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = T._GatewayClient(f"http://127.0.0.1:{server.server_address[1]}")
+        result = client.activate_address_code_persist(
+            "code-conflict", "alice@test.local", workspace_path=str(workspace))
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+    assert result.get("success") is False, result
+    assert result["error_code"] == "WORKSPACE_BINDING_CONFLICT", result
+    assert "NOT consumed" in result["hint"], result
+    assert result["retryable"] is False
+    assert not list((home / "systems").glob("*/*")), "a conflict must not write a binding"

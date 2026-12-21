@@ -13,7 +13,7 @@ import pytest
 from aimail.com import aimail_base as base
 from aimail.com import agent_system_id as asid_mod
 from aimail.com import binding as binding_mod
-from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
+from _anchor import ACTIVATION_STAMP, ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 
 # ── Host identity (SelfIdentity stable HostID + current HostDID) ─────────────────
@@ -60,6 +60,26 @@ def test_missing_host_home_fails_closed(tmp_path):
         asid_mod.derive_host_id(str(tmp_path / "missing-profile"))
 
 
+def test_lost_host_key_rekeys_under_the_same_host_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-rekey")
+    profile = _profile(tmp_path)
+    asid_mod.reset_for_tests()
+    first = asid_mod.get_host_identity(profile)
+    seeds = list(
+        (tmp_path / "aimail" / "hosts" / first["host_id"] / "did" / "keys").glob("*/seed")
+    )
+    assert seeds, "the Host SelfIdentity should have a local key seed"
+    for seed in seeds:
+        seed.unlink()
+
+    asid_mod.reset_for_tests()
+    recovered = asid_mod.get_host_identity(profile)
+    assert recovered["host_id"] == first["host_id"]
+    assert recovered["host_did"] != first["host_did"]
+    assert recovered["host_did"].startswith("z6Mk")
+
+
 def test_home_resolver_is_the_host_seam(tmp_path, monkeypatch):
     """Hosts select a separate Host identity from THEIR home/profile."""
     monkeypatch.delenv("AIMAIL_AGENT_HOME", raising=False)
@@ -93,9 +113,25 @@ def _cfg(**over):
            "domain": "test.local", "agent_id": "a", "did_mail": "did:key:test",
            "did_api": "did:key:test-api",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
+           "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
     return cfg
+
+
+@pytest.mark.parametrize("field, value", (
+    ("host_id", ""),
+    ("workspace_binding", ""),
+    ("mapping_version", None),
+))
+def test_legacy_host_binding_fields_do_not_arm(field, value):
+    cfg = _cfg(agent_system_id="asid_0123456789abcdef0123456789abcdef")
+    if value is None:
+        del cfg[field]
+    else:
+        cfg[field] = value
+    assert binding_mod.is_groupable(cfg, "asid_0123456789abcdef0123456789abcdef") is False
+    assert binding_mod.is_armable(cfg, "asid_0123456789abcdef0123456789abcdef") is False
 
 
 def test_v2_binding_is_agent_scope_even_without_v1_prefix():

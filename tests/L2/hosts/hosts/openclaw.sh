@@ -192,7 +192,8 @@ PY
         # "aggregate stream from 2+ bindings" evidence still comes from the HOST reconcile, not
         # from a model turn.
         _pedist="$(dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")")"
-        AIMAIL_HOME=/app/.aimail AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_pedist" \
+        AIMAIL_HOME=/app/.aimail AIMAIL_AGENT_HOME=/app/.openclaw \
+          AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_pedist" \
           node /opt/v2lib/s4_direct.mjs "$SCODE" "$SADDR" "$GWURL" > /out/s4_second.log 2>&1 || true
         python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/b2 2>/dev/null || echo 0 > /out/b2
       fi
@@ -556,7 +557,8 @@ host_negative() {
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "install failed"; tail -8 /tmp/plugin.log; exit 3; }
       _negdist="$(dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")")"
-      AIMAIL_HOME=/app/.aimail AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \
+      AIMAIL_HOME=/app/.aimail AIMAIL_AGENT_HOME=/app/.openclaw \
+        AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true
       python3 /opt/v2lib/dsh_state.py /app/.aimail count > /out/bindings_count 2>/dev/null || echo 0 > /out/bindings_count
       tail -n 120 /tmp/neg.log > /out/act.log 2>/dev/null || true

@@ -189,6 +189,7 @@ class DeerFlowRuntime:
         try:
             _base.set_binding_context_provider(lambda: {
                 "agent_system_id": self.agent_system_id,
+                "host_id": _identity.host_id(self._cfg, self.agent_home),
                 "workspace_path": self.workspace_path,
                 "address_model": "multi",
             })

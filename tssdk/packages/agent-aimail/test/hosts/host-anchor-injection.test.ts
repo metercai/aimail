@@ -152,6 +152,20 @@ describe('openclaw/pi lifecycle ownership guard (H-09)', () => {
     const piTool = pi.find((t) => t.name === 'aimail_address')!
     await piTool.execute('call-own', { action: 'pause', email: 'own@test.local' }, undefined, {})
     expect(calls.length).toBe(1)
+    expect((calls[0] as unknown[])[9]).toBe(piAnchor())
+  })
+
+  it('passes the host workspace on every lifecycle action, not only bind', async () => {
+    const ws = makeWorkspace('ws-lifecycle')
+    seedBinding('own-life@test.local', 'asid_host_anchor_test', ws)
+    const tool = openclawAddressTool(ws)
+    for (const action of ['pause', 'resume', 'unbind']) {
+      await tool.execute('call-life', { action, email: 'own-life@test.local' })
+    }
+    expect(calls.length).toBe(3)
+    for (const args of calls) {
+      expect((args as unknown[])[9]).toBe(ws)
+    }
   })
 })
 

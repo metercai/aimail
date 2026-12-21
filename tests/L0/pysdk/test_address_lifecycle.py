@@ -1,16 +1,18 @@
 """Address-level local lifecycle (owner rulings 2026-10-27).
 
 `aimail_address(action=bind|pause|resume|unbind)` — the single agent-facing
-lifecycle entry (D3 bind three-modes / D4 pause-resume-unbind / D2 archive).
-Purely local: the cloud key stays active; unbind ARCHIVES the binding (the
-key bytes survive), so a code-less re-bind restores receiving.
+lifecycle entry. A supplied code always goes to the Gateway; no-code bind is
+`already_bound` for an active binding and `code_required` for an archive. Unbind
+requires a Gateway owner release before the local archive. Pause/resume/unbind
+require the current workspace and Host identity to own the binding.
 
 Covered here:
 - bind mode ① idempotent (already bound ⇒ 0 gateway calls, code not consumed)
-- bind mode ② local restore from archive (0 gateway calls, pointer written)
+- bind with a code (activation / renewal) always reaches the Gateway
 - bind mode ③ cloud activation (the existing persist chain, unchanged shape)
 - pause / resume (local flag only; no gateway call; resume re-fires hot-add)
-- unbind (archive + this profile's pointer cleared only on email match)
+- unbind (Gateway release, then archive + this profile's pointer cleared only on email match)
+- lifecycle ownership (foreign HostID/HostDID or workspace is refused before mutation/release)
 - pointer ownership = the executing profile (resolver injection, not a
   schema parameter)
 - file-as-signal: a running loop stops on pause/archive within a beat
@@ -57,6 +59,7 @@ def env_home(tmp_path, monkeypatch):
     base._PROFILE_DIR_RESOLVER = None
     saved_ctx = base._ACTIVE_AGENT_CONFIG
     saved_provider = base._BINDING_CONTEXT_PROVIDER
+    saved_config_resolver = base._CONFIG_RESOLVER
     host_home = tmp_path / "host-profile"
     workspace = tmp_path / "workspace"
     host_home.mkdir()
@@ -100,6 +103,7 @@ def env_home(tmp_path, monkeypatch):
         "address_model": "multi",
     })
     base._ACTIVE_AGENT_CONFIG = None
+    base._CONFIG_RESOLVER = None
     saved_loader = base._CONFIG_LOADER
     base._CONFIG_LOADER = None
     # set_agent_context (the bind path) also touches these env vars + the
@@ -111,6 +115,7 @@ def env_home(tmp_path, monkeypatch):
         os.environ.pop(k, None)
     yield {"aimail": aimail_home, "a": prof_a, "b": prof_b, "workspace": workspace}
     base._BINDING_CONTEXT_PROVIDER = saved_provider
+    base._CONFIG_RESOLVER = saved_config_resolver
     _asid.set_agent_home_resolver(None)
     _asid.reset_for_tests()
     release_server.shutdown()
@@ -150,6 +155,7 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "host_id": HOST_ID,
         "workspace_binding": WORKSPACE_BINDING,
         "mapping_version": 1,
+        "workspace_path": str((base.get_binding_context() or {}).get("workspace_path") or ""),
         "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }
@@ -224,6 +230,84 @@ def test_a_supplied_code_reaches_the_gateway_even_when_bound(env_home):
     assert res["success"] is False, res
     assert res["reason"] == "gateway-url-required", res
     assert p.read_text() == before
+
+
+def test_lifecycle_refuses_another_profile_host_identity(env_home, tmp_path):
+    """A profile naming another profile's address must be refused before mutation/release."""
+    from aimail.tools.aimail_tools import aimail_address
+
+    home = env_home["aimail"]
+    p = _write_binding(home)
+    before = p.read_text()
+    foreign_home = tmp_path / "foreign-host"
+    foreign_home.mkdir()
+    _asid.reset_for_tests()
+    foreign = _asid.get_host_identity(str(foreign_home))
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": foreign["host_did"],
+        "host_id": foreign["host_id"],
+        "workspace_path": str(env_home["workspace"]),
+        "address_model": "multi",
+    })
+
+    for action in ("pause", "resume", "unbind"):
+        r = aimail_address(action, email=ADDR)
+        assert r["success"] is False, (action, r)
+        assert r["reason"] == "not-owner", (action, r)
+        assert r["error_code"] == "HOST_ID_MISMATCH", (action, r)
+        assert p.read_text() == before, action
+    r = aimail_address("bind", email=ADDR)
+    assert r["reason"] == "not-owner" and r["error_code"] == "HOST_ID_MISMATCH"
+    assert p.read_text() == before
+
+
+def test_lifecycle_refuses_another_workspace_for_the_same_host(env_home, tmp_path):
+    from aimail.tools.aimail_tools import aimail_address
+
+    home = env_home["aimail"]
+    p = _write_binding(home)
+    before = p.read_text()
+    foreign_workspace = tmp_path / "foreign-workspace"
+    foreign_workspace.mkdir()
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": ASID,
+        "host_id": HOST_ID,
+        "workspace_path": str(foreign_workspace),
+        "address_model": "multi",
+    })
+
+    for action in ("pause", "resume", "unbind"):
+        r = aimail_address(action, email=ADDR)
+        assert r["success"] is False, (action, r)
+        assert r["reason"] == "not-owner", (action, r)
+        assert r["error_code"] == "WORKSPACE_MISMATCH", (action, r)
+        assert p.read_text() == before, action
+        assert not (p.parent / (BINDING_FILE + base.BINDING_ARCHIVED_SUFFIX)).exists()
+    r = aimail_address("bind", email=ADDR)
+    assert r["reason"] == "not-owner" and r["error_code"] == "WORKSPACE_MISMATCH"
+    assert p.read_text() == before
+
+
+def test_lifecycle_uses_the_current_binding_workspace(env_home, tmp_path):
+    """The adapter passes the CURRENT profile/thread workspace, not a process default."""
+    from aimail.tools.aimail_tools import aimail_address
+
+    home = env_home["aimail"]
+    p = _write_binding(home)
+    cfg = json.loads(p.read_text())
+    cfg["_config_path"] = str(p)
+    wrong_workspace = tmp_path / "wrong-workspace"
+    wrong_workspace.mkdir()
+    base.set_binding_context_provider(lambda: {
+        "agent_system_id": ASID,
+        "host_id": HOST_ID,
+        "workspace_path": str(wrong_workspace),
+        "address_model": "multi",
+    })
+    with base.config_scope(cfg):
+        r = aimail_address("pause", email=ADDR)
+    assert r["success"] is True, r
+    assert json.loads(p.read_text()).get("paused") is True
 
 
 def test_bind_cloud_activation_requires_code_and_gateway(env_home):
@@ -432,7 +516,10 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
         "agent_id": "agent.paused", "email": paused_addr, "gateway_url": "http://127.0.0.1:1",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-2", "paused": True,
         "did_api": "did:key:test-api-2",
-        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "agent_system_id": ASID, "host_id": HOST_ID,
+        "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
+        "workspace_path": str(env_home["workspace"]),
+        "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")
 
@@ -485,7 +572,10 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
         "agent_id": "agent.second", "email": second, "gateway_url": "http://127.0.0.1:2",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-3",
         "did_api": "did:key:test-api-3",
-        "agent_system_id": ASID, "binding_source": "activate-address-code",
+        "agent_system_id": ASID, "host_id": HOST_ID,
+        "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
+        "workspace_path": str(env_home["workspace"]),
+        "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",
     }, indent=2) + "\n", encoding="utf-8")
 

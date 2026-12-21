@@ -177,6 +177,7 @@ def register(ctx: Any) -> None:
 
         _base_for_ctx.set_binding_context_provider(lambda: {
             "agent_system_id": _identity.agent_system_id(ctx),
+            "host_id": _identity.host_id(ctx),
             "workspace_path": _identity.workspace_path(ctx),
             # Contract §11.2 / C1. A SINGLE-profile gateway is one address per host, and the
             # activation path refuses a second mailbox locally (code not consumed). A MULTIPLEXED

@@ -33,6 +33,11 @@ host, then runs the host's activation path (board resources → skill release
 one registry entry + one `src/<host>/` module; the shared core is never
 copied.
 
+The profile-host adapters (DSH, pi, OpenClaw) derive the stable HostID from their profile/home
+(`~/.dsh/profiles/<profile>`, `~/.pi`, `~/.openclaw`). The Python Hermes and DeerFlow adapters are
+deliberately machine-scoped Hosts; both families enforce the per-binding workspace at lifecycle
+time.
+
 ## Layout
 
 - `src/core/` — host-agnostic core (identity, auto-bind, tools, inbound, board, skill)

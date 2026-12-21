@@ -537,7 +537,7 @@ fn audit_templates() -> Finding {
 fn versions(root: &Path) -> Finding {
     let mut finding = Finding::new(SURFACES[5]);
     let (major, minor) = contract::abi_version();
-    finding.expect("abi major", "1", &major.to_string());
+    finding.expect("abi major", "2", &major.to_string());
     // S7: the FFI surface grew (pointer + board documents, five exports), which is additive —
     // an `abi minor`, never a major. Editing this line *is* the deliberate act the freeze wants.
     // 10: the Node binding gained the same HTTP pair the Python one had, and `http_request_bytes`
@@ -550,7 +550,7 @@ fn versions(root: &Path) -> Finding {
     // instead of spelling it out (and drifting).
     // 14: the first two tool entries (`email_summary` read/write) — the tool semantics are the
     // kernel's now, and each tool lands as one export.
-    // 15: `role_calibrator` — later removed at 29 together with its Agent-side welcome trigger.
+    // 15: `role_calibrator` — later removed for ABI 2.0 together with its Agent-side welcome trigger.
     // 16: `manage_contacts` — the crate now also says which request each intent issues and what
     // its answer means (`call_for`/`finish`), so both bindings only move bytes.
     // 17: `send_mail` — the last tool to leave the adapters, and the only one whose composition
@@ -572,7 +572,9 @@ fn versions(root: &Path) -> Finding {
     // existing `PullService`/`PullRegistry`/`HttpLink` contract changed.
     // 29: stable Host SelfIdentity/workspace-binding surfaces replace the old anchor/selector
     // exports and `role_calibrator` is removed; the Gateway now sends the welcome automatically.
-    finding.expect("abi minor", "29", &minor.to_string());
+    // 2.0: breaking removal of `anchor_id`, `anchor_header`, `derive_agent_system_id`,
+    // `ensure_client_identity` and `tool_role_calibrator`; no compatibility shims remain.
+    finding.expect("abi minor", "0", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the
     // three manifests are readable and that the python package agrees with pyproject.

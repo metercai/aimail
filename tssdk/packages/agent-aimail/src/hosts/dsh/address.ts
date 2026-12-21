@@ -20,7 +20,7 @@ import {
   preflightActivationCode,
   ProvisionError,
 } from '../../com/provision.js'
-import { AIMAIL_HOME, aimailAddress, loadAgentConfig, listSystemDirs, saveAgentConfig, updateAgentConfig, isValidEmail } from '../../com/index.js'
+import { AIMAIL_HOME, aimailAddress, archiveLocalBinding, loadAgentConfig, listSystemDirs, saveAgentConfig, isValidEmail } from '../../com/index.js'
 import type { AgentConfig } from '../../com/index.js'
 import { currentWorkspacePath, ensureWorkspace } from './workspace.js'
 import { getAgentSystemId, getHostId } from '../../com/agent-system-id.js'
@@ -41,8 +41,13 @@ interface HubService {
   resume?(email: string): void | Promise<void>
 }
 
-function fail(errorCode: string, error: string, retryable = false): Record<string, unknown> {
-  return { success: false, error_code: errorCode, retryable, hint: error }
+function fail(
+  errorCode: string,
+  error: string,
+  retryable = false,
+  hint = error,
+): Record<string, unknown> {
+  return { success: false, error_code: errorCode, error, retryable, hint }
 }
 
 export async function findBinding(email: string): Promise<{ sid: string; cfg: AgentConfig } | undefined> {
@@ -114,7 +119,7 @@ async function verifyCallerOwns(
   exec: { agent?: { id?: string } | null },
   found: { sid: string; cfg: AgentConfig },
   email: string,
-): Promise<{ ok: true } | { ok: false; errorCode: string; error: string }> {
+): Promise<{ ok: true; workspace: string } | { ok: false; errorCode: string; error: string }> {
   const sessionId = String(exec.agent?.id ?? '')
   if (!sessionId) {
     return { ok: false, errorCode: 'workspace_invalid', error: 'no session id — cannot verify address ownership' }
@@ -162,7 +167,7 @@ async function verifyCallerOwns(
       error: `this session's workspace does not hold ${email}; pausing, resuming or unbinding another address is refused`,
     }
   }
-  return { ok: true }
+  return { ok: true, workspace: current }
 }
 
 export async function runAddressTool(
@@ -184,7 +189,7 @@ export async function runAddressTool(
     if (!found) return fail('not-bound', `no binding for ${email}`)
     const owner = await verifyCallerOwns(ctx, exec, found, email)
     if (!owner.ok) return fail(owner.errorCode, owner.error)
-    const r = await aimailAddress({ action: 'unbind', email })
+    const r = await aimailAddress({ action: 'unbind', email, workspacePath: owner.workspace })
     // §13.2: re-arm with the remaining addresses (or stop the stream when
     // this was the only one) — no host restart required.
     const hub = ctx.get('mailHub') as HubService | undefined
@@ -212,28 +217,35 @@ export async function runAddressTool(
     const owner = await verifyCallerOwns(ctx, exec, found, email)
     if (!owner.ok) return fail(owner.errorCode, owner.error)
     const paused = action === 'pause'
-    await updateAgentConfig(found.sid, email, { paused })
+    const r = await aimailAddress({ action, email, workspacePath: owner.workspace })
+    if (!r.success) return r as unknown as Record<string, unknown>
     const hub = ctx.get('mailHub') as HubService | undefined
     if (paused) void hub?.reconcile?.()
     else void hub?.resume?.(email)
-    return { success: true, scope: 'address', email, system_id: found.sid, workspace: found.cfg.workspace_path ? workspaceRef(found.cfg.workspace_path, found.cfg.workspace_id ?? '', found.cfg.workspace_title) : undefined, paused, mode: paused ? 'pause' : 'resume' }
+    return {
+      ...(r as unknown as Record<string, unknown>),
+      success: true,
+      scope: 'address',
+      email,
+      system_id: found.sid,
+      workspace: found.cfg.workspace_path
+        ? workspaceRef(found.cfg.workspace_path, found.cfg.workspace_id ?? '', found.cfg.workspace_title)
+        : undefined,
+      paused,
+      mode: paused ? 'pause' : 'resume',
+    }
   }
 
   const code = String(args.code ?? '').trim()
-  if (!code && found) {
-    // No code + existing binding: the workspace IS the anchor the gateway recorded at
-    // activation. Rewriting it locally would only make the pull present a different anchor and
-    // be refused (anchor_mismatch) forever — the same reason `move` refuses. Re-anchoring is a
-    // re-activation with a new code.
-    return fail(
-      're-activation-required',
-      `${email} is already bound to ${String(found.cfg.workspace_path ?? '').trim() || '(no anchor)'}; ` +
-        'changing its workspace/anchor without a code is refused — re-activate the address with a new address code',
-    )
-  }
-
   const sessionId = String(exec.agent?.id ?? '')
   if (!sessionId) return fail('workspace_invalid', 'no session id — cannot resolve the current workspace')
+  if (!code && found) {
+    // Idempotent already_bound, but only from the session/workspace that owns the binding.
+    const owner = await verifyCallerOwns(ctx, exec, found, email)
+    if (!owner.ok) return fail(owner.errorCode, owner.error)
+    const r = await aimailAddress({ action: 'bind', email, workspacePath: owner.workspace })
+    return r as unknown as Record<string, unknown>
+  }
   const workspacePath = await currentWorkspacePath(ctx, sessionId).catch((e: unknown) => {
     throw e
   })
@@ -272,7 +284,9 @@ export async function runAddressTool(
   try {
     pre = await preflightActivationCode(gw, code)
   } catch (e) {
-    if (e instanceof ProvisionError) return fail(e.errorCode, e.message, e.retryable)
+    if (e instanceof ProvisionError) {
+      return fail(e.errorCode, e.message, e.retryable, e.hint || e.message)
+    }
     throw e
   }
   if (!pre.valid || pre.claimed) return fail('activation_invalid', pre.error ?? 'activation code is invalid or already claimed')
@@ -292,15 +306,10 @@ export async function runAddressTool(
       workspacePath: workspace.path,
     })
   } catch (e) {
-    if (e instanceof ProvisionError) return fail(e.errorCode, e.message, e.retryable)
+    if (e instanceof ProvisionError) {
+      return fail(e.errorCode, e.message, e.retryable, e.hint || e.message)
+    }
     throw e
-  }
-
-  // Re-activation/migration: if the address already lives under another
-  // GatewaySystemId, archive the old binding only AFTER the new code was
-  // accepted. Mail data stays where it is; the directory grouping changes.
-  if (found && found.sid !== act.system_id) {
-    await aimailAddress({ action: 'unbind', email })
   }
 
   const persisted = await loadAgentConfig(act.system_id, email)
@@ -316,6 +325,35 @@ export async function runAddressTool(
   }
   await saveAgentConfig(next, act.system_id)
   const hub = ctx.get('mailHub') as HubService | undefined
+  // Re-activation/migration: the new activation is authoritative for the Gateway mapping. Retire
+  // only the stale local file (no owner release: that would target the mapping just created).
+  let oldBindingArchived = ''
+  if (found && found.sid !== act.system_id) {
+    const cleanup = await archiveLocalBinding(found.sid, email)
+    if (!cleanup.success) {
+      void hub?.reconcile?.()
+      return fail(
+        'local_cleanup_failed',
+        `the new ${act.system_id} binding is active, but the old local binding ${
+          cleanup.path || '(unknown path)'
+        } could not be archived (${cleanup.reason})`,
+        false,
+        'the Gateway mapping is authoritative; resolve the stale local binding before using the old system again',
+      )
+    }
+    oldBindingArchived = cleanup.archived ?? ''
+  }
   void hub?.reconcile?.()
-  return { success: true, scope: 'address', email, system_id: act.system_id, workspace, mode: 'code', kind: act.kind, paused: false, ...(act.expires_at ? { expires_at: act.expires_at } : {}) }
+  return {
+    success: true,
+    scope: 'address',
+    email,
+    system_id: act.system_id,
+    workspace,
+    mode: 'code',
+    kind: act.kind,
+    paused: false,
+    ...(act.expires_at ? { expires_at: act.expires_at } : {}),
+    ...(oldBindingArchived ? { old_binding_archived: oldBindingArchived } : {}),
+  }
 }

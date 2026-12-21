@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pysdk/ai
 
 import aimail.com.binding as B  # noqa: E402
 from aimail.com import _ffi  # noqa: E402
-from _anchor import ANCHOR_PATH  # noqa: E402
+from _anchor import ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 
 def _activated(**over):
@@ -38,6 +38,9 @@ def _activated(**over):
         "agent_id": "agent",
         "binding_source": "activate-address-code",
         "activated_at": "2026-11-25T10:00:00Z",
+        "host_id": HOST_ID,
+        "workspace_binding": WORKSPACE_BINDING,
+        "mapping_version": 1,
         # The anchor this address is bound to (contract §7.1). Its IDENTIFIER is registered with
         # the gateway at activation; nothing about it is judged locally any more.
         "workspace_id": ANCHOR_PATH,
@@ -101,6 +104,7 @@ def test_binding_verdict_ffi_is_the_shared_admission_decision():
 @pytest.mark.parametrize("field", (
     "email", "gateway_url", "domain", "system_id",
     "agent_system_id", "did_mail", "did_api", "agent_id",
+    "host_id", "workspace_binding", "mapping_version",
 ))
 def test_every_contract_7_1_field_is_required(field):
     cfg = _activated()
@@ -108,6 +112,17 @@ def test_every_contract_7_1_field_is_required(field):
     ok, reason = B.binding_provenance(cfg)
     assert ok is False, f"{field} must be required"
     assert field in reason
+
+
+@pytest.mark.parametrize("override", (
+    {"host_id": "host_ABC"},
+    {"workspace_binding": "A" * 64},
+    {"mapping_version": 0},
+))
+def test_new_host_binding_fields_must_be_valid(override):
+    ok, reason = B.binding_provenance(_activated(**override))
+    assert ok is False
+    assert list(override)[0] in reason
 
 
 def test_arming_refuses_an_unstamped_binding():

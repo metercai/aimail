@@ -4,14 +4,14 @@
  * scratch HOME/AIMAIL_HOME.
  *
  * Mirrors the G-domain acceptance lines:
- * - bind ① idempotent: second bind = 0 gateway calls, file untouched,
- *   pointer (re)written, a supplied code is NOT consumed;
- * - bind ② restore: archive ⇒ rename back, 0 gateway calls + pointer;
+ * - bind: active + no code = 0 gateway calls, file untouched, pointer (re)written;
+ *   a supplied code always reaches the Gateway;
+ * - archived + no code = code_required (no local restore);
  * - bind ③ cloud: one gateway call, register-isomorphic persist;
  * - pause/resume: local flag only (0 gateway calls); resume re-fires the
  *   in-process hot-add hook;
- * - unbind: archive (key bytes survive, 0600) + pointer cleared only on
- *   email match; second unbind idempotent (already-archived);
+ * - unbind: Gateway release, then archive (key bytes survive, 0600) + pointer cleared only on
+ *   email match; a failed release retains the local binding;
  * - no local trace + no code ⇒ not-bound (never guessed);
  * - bad action / missing email ⇒ explicit failure.
  */
@@ -21,9 +21,17 @@ import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { aimailAddressTool } from '../../src/tools/tools.js'
-import { setProfileDirResolver, BINDING_ARCHIVED_SUFFIX } from '../../src/com/address-code.js'
+import {
+  archiveLocalBinding,
+  setProfileDirResolver,
+  BINDING_ARCHIVED_SUFFIX,
+} from '../../src/com/address-code.js'
 import { onBindingCreated } from '../../src/com/binding-hooks.js'
 import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
+import {
+  resetAgentSystemIdForTests,
+  setHostIdentityForTests,
+} from '../../src/com/agent-system-id.js'
 
 const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
@@ -229,7 +237,7 @@ describe('aimailAddress — bind', () => {
     const gw = await startGateway(ok)
     try {
       await aimailAddressTool({ action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url })
-      const unbound = await aimailAddressTool({ action: 'unbind', email: ADDR })
+      const unbound = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace })
       expect(unbound.success, JSON.stringify(unbound)).toBe(true)
       expect(gw.seen).toHaveLength(2) // activation + owner release
 
@@ -326,7 +334,7 @@ describe('aimailAddress — pause / resume', () => {
       await bindViaCode(gw.url)
       const bp = bindingPath()
 
-      const p1 = await aimailAddressTool({ action: 'pause', email: ADDR })
+      const p1 = await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })
       expect(p1.success).toBe(true)
       expect(p1.reason).toBe('paused')
       expect(gw.seen).toHaveLength(1) // pause made no gateway call
@@ -334,15 +342,15 @@ describe('aimailAddress — pause / resume', () => {
       let cfg = JSON.parse(await fs.readFile(bp, 'utf8')) as Record<string, unknown>
       expect(cfg.paused).toBe(true)
 
-      const p2 = await aimailAddressTool({ action: 'pause', email: ADDR })
+      const p2 = await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })
       expect(p2.success).toBe(true)
       expect(p2.reason).toBe('already-paused')
 
-      const un = await aimailAddressTool({ action: 'unbind', email: ADDR })
+      const un = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace })
       expect(un.success).toBe(true)
       expect(un.reason).toBe('archived')
 
-      const p3 = await aimailAddressTool({ action: 'pause', email: ADDR })
+      const p3 = await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })
       expect(p3.success).toBe(false)
       expect(p3.reason).toBe('not-bound')
     } finally {
@@ -360,8 +368,8 @@ describe('aimailAddress — pause / resume', () => {
         const afterBind = hotAdds // the bind persist chain already fired once
         expect(afterBind).toBe(1)
 
-        await aimailAddressTool({ action: 'pause', email: ADDR })
-        const r = await aimailAddressTool({ action: 'resume', email: ADDR })
+        await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })
+        const r = await aimailAddressTool({ action: 'resume', email: ADDR, workspacePath: workspace })
         expect(r.success, JSON.stringify(r)).toBe(true)
         expect(r.reason).toBe('resumed')
         expect(hotAdds).toBe(afterBind + 1) // the resume re-fired the hook
@@ -370,7 +378,7 @@ describe('aimailAddress — pause / resume', () => {
         const cfg = JSON.parse(await fs.readFile(bindingPath(), 'utf8')) as Record<string, unknown>
         expect(cfg.paused).toBeUndefined()
 
-        const r2 = await aimailAddressTool({ action: 'resume', email: ADDR })
+        const r2 = await aimailAddressTool({ action: 'resume', email: ADDR, workspacePath: workspace })
         expect(r2.success).toBe(true)
         expect(r2.reason).toBe('already-active')
       } finally {
@@ -382,13 +390,79 @@ describe('aimailAddress — pause / resume', () => {
   })
 
   it('pause/resume on a missing binding ⇒ not-bound', async () => {
-    const r = await aimailAddressTool({ action: 'resume', email: ADDR })
+    const r = await aimailAddressTool({ action: 'resume', email: ADDR, workspacePath: workspace })
     expect(r.success).toBe(false)
     expect(r.reason).toBe('not-bound')
+  })
+
+  it('lifecycle requires the current workspace and Host identity', async () => {
+    const gw = await startGateway(ok)
+    try {
+      await bindViaCode(gw.url)
+      const bp = bindingPath()
+      const before = await sha256(bp)
+      const otherWorkspace = path.join(home, 'other-workspace')
+      await fs.mkdir(otherWorkspace, { recursive: true })
+
+      for (const action of ['pause', 'resume', 'unbind'] as const) {
+        const r = await aimailAddressTool({ action, email: ADDR, workspacePath: otherWorkspace })
+        expect(r.success, action).toBe(false)
+        expect(r.reason, action).toBe('not-owner')
+        expect(r.error_code, action).toBe('WORKSPACE_MISMATCH')
+        expect(await sha256(bp), action).toBe(before)
+        await expect(fs.access(bp + BINDING_ARCHIVED_SUFFIX)).rejects.toThrow()
+      }
+      const noCode = await aimailAddressTool({ action: 'bind', email: ADDR, workspacePath: otherWorkspace })
+      expect(noCode.success).toBe(false)
+      expect(noCode.error_code).toBe('WORKSPACE_MISMATCH')
+      expect(gw.seen).toHaveLength(1)
+
+      setHostIdentityForTests({
+        host_id: 'host_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+        host_did: 'did:key:foreign',
+      })
+      try {
+        const foreign = await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })
+        expect(foreign.success).toBe(false)
+        expect(foreign.reason).toBe('not-owner')
+        expect(foreign.error_code).toBe('HOST_ID_MISMATCH')
+        expect(await sha256(bp)).toBe(before)
+      } finally {
+        setHostIdentityForTests(undefined)
+        resetAgentSystemIdForTests()
+      }
+    } finally {
+      await gw.close()
+    }
   })
 })
 
 describe('aimailAddress — unbind', () => {
+  it('local archive helper validates the rename and refuses a colliding target', async () => {
+    const gw = await startGateway(ok)
+    try {
+      await aimailAddressTool({
+        action: 'bind', workspacePath: workspace, code: 'addr-ts', email: ADDR, gateway_url: gw.url,
+      })
+      const bp = bindingPath()
+      const archived = bp + BINDING_ARCHIVED_SUFFIX
+      await fs.mkdir(archived)
+      const blocked = await archiveLocalBinding(SID, ADDR)
+      expect(blocked.success).toBe(false)
+      expect(blocked.reason).toBe('rename-failed')
+      await expect(fs.access(bp)).resolves.toBeUndefined()
+
+      await fs.rm(archived, { recursive: true, force: true })
+      const archivedResult = await archiveLocalBinding(SID, ADDR)
+      expect(archivedResult.success).toBe(true)
+      expect(archivedResult.reason).toBe('archived')
+      await expect(fs.access(bp)).rejects.toThrow()
+      await expect(fs.access(archived)).resolves.toBeUndefined()
+    } finally {
+      await gw.close()
+    }
+  })
+
   it('archives (key bytes survive, 0600), clears the matching pointer, idempotent', async () => {
     const gw = await startGateway(ok)
     try {
@@ -398,7 +472,7 @@ describe('aimailAddress — unbind', () => {
       })
       expect(gw.seen).toHaveLength(1)
 
-      const r = await aimailAddressTool({ action: 'unbind', email: ADDR, profile_home: pf })
+      const r = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace, profile_home: pf })
       expect(r.success, JSON.stringify(r)).toBe(true)
       expect(r.reason).toBe('archived')
       expect(gw.seen).toHaveLength(2)
@@ -416,7 +490,7 @@ describe('aimailAddress — unbind', () => {
 
       // second unbind: no active binding ⇒ not-bound + the archive hint;
       // the archive is never destroyed (parity: py aimail_address unbind)
-      const r2 = await aimailAddressTool({ action: 'unbind', email: ADDR, profile_home: pf })
+      const r2 = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace, profile_home: pf })
       expect(r2.success).toBe(false)
       expect(r2.reason).toBe('not-bound')
       expect(String(r2.error)).toContain('an archived binding exists')
@@ -437,7 +511,7 @@ describe('aimailAddress — unbind', () => {
       const foreign = { system_id: 'shared_addr_other', email: 'other@e2e.local' }
       await fs.writeFile(path.join(pf, POINTER_FILE), JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
 
-      const r = await aimailAddressTool({ action: 'unbind', email: ADDR, profile_home: pf })
+      const r = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace, profile_home: pf })
       expect(r.success).toBe(true)
       expect(r.reason).toBe('archived')
       expect(r.pointer_cleared).toBe(false)
@@ -479,7 +553,7 @@ describe('aimailAddress — unbind', () => {
         system_id: SID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', agent_id: 'impostor',
       }
       await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
-      const r = await aimailAddressTool({ action: 'unbind', email: ADDR })
+      const r = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace })
       expect(r.success).toBe(false)
       expect(r.reason).toBe('not-bound')
       // the foreign binding is untouched

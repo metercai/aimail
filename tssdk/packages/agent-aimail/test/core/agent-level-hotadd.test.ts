@@ -18,6 +18,7 @@ import { saveAgentConfig } from '../../src/com/config.js'
 import { startAgentLevel } from '../../src/tools/agent-level.js'
 import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 import type { AgentConfig } from '../../src/com/types.js'
+import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 
 let tmp: string
 let prevHome: string | undefined
@@ -65,6 +66,9 @@ const cfg = {
   // V2: only an AgentSystemId group is armable now (per-address pull retired).
   agent_system_id: 'as-e2e',
   workspace_path: '/work/hot',
+  host_id: HOST_ID,
+  workspace_binding: WORKSPACE_BINDING,
+  mapping_version: 1,
   binding_source: 'activate-address-code',
   activated_at: '2026-11-25T10:00:00.000Z',
 } as unknown as AgentConfig

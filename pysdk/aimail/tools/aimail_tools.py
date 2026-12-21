@@ -110,11 +110,17 @@ _ACTIVATE_ERROR_MAP = {
           "not retry or try other paths; surface this to the user and stop"),
 }
 # Any other non-2xx (5xx, or an unexpected status) ⇒ surface and stop, never
-# retry. This is the catch-all that keeps the emitted code set exactly the
-# seven design classes.
+# retry. This is the catch-all that keeps the emitted code set bounded; the 409
+# workspace_binding_conflict case has its own class below.
 _ACTIVATE_FALLBACK = ("GATEWAY_ERROR",
                       "internal gateway failure — surface and stop; "
                       "do not retry from here")
+_WORKSPACE_BINDING_CONFLICT = (
+    "WORKSPACE_BINDING_CONFLICT",
+    "this workspace is already held by another active address or Host — the activation "
+    "code was NOT consumed. The owner must unbind the active binding on the Gateway, then "
+    "re-activate with a new code; do not retry this code",
+)
 
 
 def _activate_failure_envelope(result: dict) -> dict:
@@ -127,11 +133,15 @@ def _activate_failure_envelope(result: dict) -> dict:
     ``retryable`` (true only for the network class).
     """
     status = int(result.get("status") or 0)
-    code, hint = _ACTIVATE_ERROR_MAP.get(status, _ACTIVATE_FALLBACK)
+    error = str(result.get("error") or "")
+    if status == 409 and "workspace_binding_conflict" in error.lower():
+        code, hint = _WORKSPACE_BINDING_CONFLICT
+    else:
+        code, hint = _ACTIVATE_ERROR_MAP.get(status, _ACTIVATE_FALLBACK)
     return {
         "success": False,
         "error_code": code,
-        "error": result.get("error") or "activation failed (status %d)" % status,
+        "error": error or "activation failed (status %d)" % status,
         "hint": hint,
         "retryable": status == 0,
         "status": status,
@@ -660,6 +670,8 @@ def aimail_address(
       an archived binding ⇒ ``code_required`` (archives are never restored locally); a supplied
       code always goes to the Gateway for renewal/key rotation and authoritative mapping state.
     - ``pause`` / ``resume``: flip the local ``paused`` flag — purely local, no gateway request.
+      The kernel requires the current session/workspace and Host identity to own the binding; the
+      adapter passes the CURRENT config/profile workspace, not a process default.
     - ``unbind``: release the active AddressWorkspaceBinding on the Gateway first; only after that
       archives locally and clears THIS profile's pointer (only when its email matches). A failed
       release keeps the local binding and returns the error.
@@ -682,17 +694,31 @@ def aimail_address(
     if not host_id:
         from ..com import agent_system_id as _asid
         host_id = _asid.get_host_id()
+    action_text = str(action or "").strip().lower()
+    code_text = str(code or "").strip()
+    workspace_path = str(ctx.get("workspace_path") or "").strip()
+    # Existing-binding actions (and the no-code already_bound short-circuit) must present the
+    # CURRENT session/profile workspace, not merely the plugin's default binding space. The host
+    # wrappers pin the current binding in config_scope; Hermes profiles and DeerFlow threads then
+    # resolve the same workspace the kernel's ownership check compares.
+    if action_text in ("pause", "resume", "unbind", "move") or (
+        action_text == "bind" and not code_text
+    ):
+        current = _abm._load_profile_config() or {}
+        current_workspace = str(current.get("workspace_path") or "").strip()
+        if current_workspace:
+            workspace_path = current_workspace
     out = json.loads(_ffi.tool_aimail_address(
-        str(action or "").strip().lower(),
+        action_text,
         str(email or "").strip().lower(),
-        str(code or "").strip(),
+        code_text,
         str(gateway_url or ""),
         str(_abm.aimail_home()),
         _lifecycle_profile_dir(profile_home),
         str(ctx.get("address_model") or ""),
         str(ctx.get("agent_system_id") or ""),
         host_id,
-        str(ctx.get("workspace_path") or ""),
+        workspace_path,
         os.environ.get("AIMAIL_GW_URL", ""),
         datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
     ))

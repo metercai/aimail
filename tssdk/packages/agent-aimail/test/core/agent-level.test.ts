@@ -24,6 +24,7 @@ import {
 } from '../../src/tools/agent-level.js'
 import { AGENT_TOOL_DEFS } from '../../src/tools/tool-registry.js'
 import { AGENT_SKILL_NAME, BINDING_FILE } from '../../src/com/contract.js'
+import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 
 const PKG = path.resolve(__dirname, '..', '..')
 const RESOURCE_SKILL = path.join(PKG, 'resources', 'skills', 'email', 'SKILL.md')
@@ -122,6 +123,9 @@ describe('startAgentLevel', () => {
         // V2: the only armable shape (per-address pull is retired) — asid + provenance stamp.
         agent_system_id: 'as-e2e',
         workspace_path: '/work/e2e',
+        host_id: HOST_ID,
+        workspace_binding: WORKSPACE_BINDING,
+        mapping_version: 1,
         binding_source: 'activate-address-code',
         activated_at: '2026-11-25T10:00:00.000Z',
       }),

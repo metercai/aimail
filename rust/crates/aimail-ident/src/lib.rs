@@ -207,6 +207,15 @@ pub fn is_valid_host_id(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Whether `value` is an `AddressWorkspaceBinding-v1` digest (64 lowercase hex).
+#[must_use]
+pub fn is_valid_workspace_binding(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Canonicalize a workspace path for the AddressWorkspaceBinding-v1 digest.
 ///
 /// The path must exist. The Gateway never sees this value; only the digest does.
@@ -540,6 +549,15 @@ mod tests {
         assert!(!is_valid_host_id(
             "HOST_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         ));
+    }
+
+    #[test]
+    fn workspace_binding_format_is_strict_lowercase_hex() {
+        assert!(is_valid_workspace_binding(BINDING));
+        assert!(!is_valid_workspace_binding(""));
+        assert!(!is_valid_workspace_binding(&"a".repeat(63)));
+        assert!(!is_valid_workspace_binding(&"A".repeat(64)));
+        assert!(!is_valid_workspace_binding(&"g".repeat(64)));
     }
 
     #[test]

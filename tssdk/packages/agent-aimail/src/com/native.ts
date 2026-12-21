@@ -17,13 +17,14 @@
  * Not here on purpose: the platform sub-package names (`@aimail/node-linux-x64-gnu`, …). That is §10
  * D-1 and belongs to the packaging matrix (S8); guessing them now would bake wrong names into CI.
  *
- * `abiVersion()` is checked by callers, not here: this module's job is "is the addon loadable", and a
- * loader that also judged the ABI would have to decide what to do about a mismatch (throw? warn?), which
- * is the caller's decision to make with its own context.
+ * The ABI major is checked here, at the same boundary that loads the addon: a native module from
+ * another ABI major may be missing exports this package calls, so it must fail with one diagnosable
+ * error rather than at the first unrelated call site.
  */
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ABI_MAJOR } from './contract-generated.js'
 
 /** The inbound service handle, as the addon exposes it. */
 export interface KernelPullService {
@@ -73,6 +74,29 @@ export interface KernelPullRegistry {
   stats(key: string): string
   /** Every live group key, sorted. */
   keys(): string[]
+}
+
+/** Check the addon's ABI pair before exposing it to any caller. */
+export function assertKernelAbi(abi: unknown): void {
+  if (
+    !Array.isArray(abi)
+    || abi.length < 2
+    || typeof abi[0] !== 'number'
+    || typeof abi[1] !== 'number'
+  ) {
+    throw new Error(
+      `AIMail native returned an invalid ABI version ${JSON.stringify(abi)}; ` +
+        `this SDK expects ABI ${ABI_MAJOR}.x. Rebuild the addon with ` +
+        '`cargo build -p aimail-node` or reinstall the package.',
+    )
+  }
+  if (abi[0] !== ABI_MAJOR) {
+    throw new Error(
+      `AIMail native ABI major is ${abi[0]} (ABI ${abi[0]}.${abi[1]}), this SDK expects ` +
+        `ABI ${ABI_MAJOR}.x. Install the addon matching this package or rebuild it with ` +
+        '`cargo build -p aimail-node`.',
+    )
+  }
 }
 
 /** The kernel surface the addon exposes today (S6c). Grows with the FFI, never shrinks silently. */
@@ -479,7 +503,9 @@ export function kernel(): KernelNative {
   // published sub-package (which is a `.node` file) and the dev cdylib go through the same call.
   const holder = { exports: {} as unknown } as { exports: unknown }
   process.dlopen(holder as unknown as NodeModule, path)
-  cached = holder.exports as KernelNative
+  const loaded = holder.exports as KernelNative
+  assertKernelAbi(loaded.abiVersion?.())
+  cached = loaded
   return cached
 }
 

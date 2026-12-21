@@ -23,6 +23,7 @@ import {
 import { mailPoll, scripted, statsOf } from '../helpers/scripted.js'
 import type { GatewayResponse } from '../../src/com/types.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
+import { WORKSPACE_BINDING } from '../helpers/anchor.js'
 import { readSystemGatewayConfig } from '../../src/com/provision.js'
 
 class MockClient implements RequestClient {
@@ -73,7 +74,7 @@ afterEach(async () => {
  * test and by the gateway e2e; these cases stay about the pointer/connection-file behaviour. */
 function fakeBinder(act: Record<string, unknown>) {
   return (gatewayUrl: string, _code: string, _emailAddress: string, _home: string,
-    agentId: string, agentSystemId: string, _hostId: string, _workspacePath: string,
+    agentId: string, agentSystemId: string, hostId: string, _workspacePath: string,
     now: string, _timeoutMs: number): string => {
     const sid = String(act.system_id)
     const email = String(act.email_address)
@@ -85,6 +86,9 @@ function fakeBinder(act: Record<string, unknown>) {
       domain,
       system_id: sid,
       agent_system_id: agentSystemId,
+      host_id: hostId,
+      workspace_binding: WORKSPACE_BINDING,
+      mapping_version: 1,
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
       agent_id: agentId || email.split('@')[0],

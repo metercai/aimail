@@ -50,6 +50,21 @@ except ImportError as exc:  # pragma: no cover - depends on the build state
     ) from exc
 
 
+def _assert_abi_version(version: tuple[int, int]) -> tuple[int, int]:
+    """Refuse a native module whose ABI major differs from this package's code."""
+    major, minor = version
+    if major != EXPECTED_ABI_MAJOR:
+        raise CoreUnavailable(
+            f"aimail._core ABI major is {major} (ABI {major}.{minor}), this package expects "
+            f"ABI {EXPECTED_ABI_MAJOR}.x. {_INSTALL_HINT}"
+        )
+    return (int(major), int(minor))
+
+
+# Fail at import, before any caller can use an export that no longer exists in the other ABI.
+_CORE_ABI = _assert_abi_version(tuple(_core.abi_version()))
+
+
 # ── S7: the contract entry points the SDK calls instead of implementing ────────────────────────────
 #
 # Re-exported rather than wrapped: the kernel returns the shapes the callers already use (a header
@@ -117,13 +132,7 @@ attachment_copy_from = _core.attachment_copy_from
 
 def abi_version() -> tuple[int, int]:
     """The extension's ABI ``(major, minor)``, asserted before use (rule F5)."""
-    major, minor = _core.abi_version()
-    if major != EXPECTED_ABI_MAJOR:
-        raise CoreUnavailable(
-            f"aimail._core ABI major is {major}, this package expects "
-            f"{EXPECTED_ABI_MAJOR}. {_INSTALL_HINT}"
-        )
-    return (major, minor)
+    return _assert_abi_version(tuple(_core.abi_version()))
 
 
 def capabilities() -> dict[str, Any]:

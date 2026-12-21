@@ -39,8 +39,8 @@ def main():
     home = str(args.get("home") or os.environ.get("AIMAIL_HOME") or "")
     if home:
         os.environ["AIMAIL_HOME"] = home
-    if args.get("agent_system_id"):
-        os.environ["AIMAIL_AGENT_SYSTEM_ID"] = str(args["agent_system_id"])
+    if args.get("host_home"):
+        os.environ["AIMAIL_AGENT_HOME"] = str(args["host_home"])
     if args.get("address_model"):
         os.environ["AIMAIL_HOST_ADDRESS_MODEL"] = str(args["address_model"])
     if args.get("cwd"):
@@ -81,10 +81,10 @@ def main():
         if not asid:
             from aimail.com import agent_system_id as _asid
             asid = _asid.get_agent_system_id()
-            os.environ["AIMAIL_AGENT_SYSTEM_ID"] = asid
         _base.set_binding_context_provider(lambda: {
             "address_model": args.get("address_model") or "single",
             "agent_system_id": asid,
+            "host_id": str(args.get("host_id") or cfg.get("host_id") or ""),
             "workspace_path": str(args.get("workspace") or cfg.get("workspace_path") or ""),
         })
         result = _tools.aimail_address(

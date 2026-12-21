@@ -142,6 +142,8 @@ Gateway
 | 缺 `raw_key` | 响应无凭据 |
 | 本机无法生成 AgentSystemId | 派生失败（§5.1） |
 | 本机已有冲突 binding | 本地检查 |
+| `409` + `workspace_binding_conflict` | 客户端 `WORKSPACE_BINDING_CONFLICT`：码未消费；owner 必须先 Gateway unbind 再重新激活 |
+| 其他 `409` | `ADDRESS_ACTIVE` |
 | 网关限流 | 429（10 次失败/300 秒） |
 
 宿主 MUST 把网关的 `error`/`detail` 原样上抛给模型，不得改写成"成功"或吞掉。

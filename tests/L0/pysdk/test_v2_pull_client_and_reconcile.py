@@ -15,7 +15,7 @@ from aimail.tools import aimail_tools as tools
 from aimail.com import binding as binding_mod
 from aimail.com import pull_client as pull_client_mod
 from aimail.com import system_pull as system_pull_mod
-from _anchor import ACTIVATION_STAMP, ANCHOR_PATH  # noqa: E402
+from _anchor import ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 ASID = "asid_0123456789abcdef0123456789abcdef"
 
@@ -27,6 +27,7 @@ def _cfg(**over):
            "domain": "test.local", "agent_id": "a",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
            "did_mail": "did:key:test", "did_api": "did:key:test-api", "agent_system_id": ASID,
+           "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
     return cfg
@@ -124,8 +125,6 @@ def _seed(tmp_path, monkeypatch, cfgs):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     for cfg in cfgs:
         base.save_agent_config(str(cfg["email"]).split("@")[0], cfg, cfg["system_id"])
-        # activation records host_id + workspace_binding in the binding; the Gateway is the witness.
-        
 
 
 def test_reconcile_arms_one_stream_per_gateway(tmp_path, monkeypatch):

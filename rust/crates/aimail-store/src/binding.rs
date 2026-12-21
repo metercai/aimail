@@ -28,17 +28,20 @@ type JsonObject = Map<String, Value>;
 
 use crate::{create_private_dirs, write_private, StoreError};
 
-/// The eight fields a V2 binding must carry (contract §7.1): the address has both its mail and
-/// api-access DID keys; a binding missing `did_api` cannot sign the pull it would arm.
-pub const REQUIRED_FIELDS: [&str; 8] = [
+/// The fields a V2 binding must carry (contract §7.1): the address has both its mail and
+/// api-access DID keys, and the Host/workspace identity binding from the new activation protocol.
+pub const REQUIRED_FIELDS: [&str; 11] = [
     "email",
     "gateway_url",
     "domain",
     "system_id",
     "agent_system_id",
+    "host_id",
+    "workspace_binding",
     "did_mail",
     "did_api",
     "agent_id",
+    "mapping_version",
 ];
 
 /// The only value a real activation writes into `binding_source`.
@@ -255,6 +258,24 @@ impl BindingDoc {
             .collect();
         if !missing.is_empty() {
             return Err(format!("missing required field(s): {}", missing.join(", ")));
+        }
+        let host_id = self.text("host_id");
+        if !aimail_ident::is_valid_host_id(&host_id) {
+            return Err(format!("host_id is not a valid HostID: {host_id:?}"));
+        }
+        let workspace_binding = self.text("workspace_binding");
+        if !aimail_ident::is_valid_workspace_binding(&workspace_binding) {
+            return Err(format!(
+                "workspace_binding is not a 64-character lowercase hex digest: {workspace_binding:?}"
+            ));
+        }
+        if self
+            .fields
+            .get("mapping_version")
+            .and_then(Value::as_u64)
+            .is_none_or(|version| version == 0)
+        {
+            return Err("mapping_version must be a positive integer".to_string());
         }
         let source = self.text("binding_source");
         if source.is_empty() {
@@ -786,6 +807,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const HOST_ID: &str = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const WORKSPACE_BINDING: &str =
+        "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+
     fn activation() -> JsonObject {
         let mut fields = JsonObject::new();
         for (key, value) in [
@@ -794,6 +819,9 @@ mod tests {
             ("domain", json!("test.local")),
             ("system_id", json!("system-1")),
             ("agent_system_id", json!("asid_abc")),
+            ("host_id", json!(HOST_ID)),
+            ("workspace_binding", json!(WORKSPACE_BINDING)),
+            ("mapping_version", json!(1)),
             ("did_mail", json!("did:key:test")),
             ("did_api", json!("did:key:test-api")),
             ("agent_id", json!("l2dsh")),
@@ -1017,6 +1045,44 @@ mod tests {
             d.armable("", false),
             Err(Refusal::NotProvenanced(_))
         ));
+    }
+
+    #[test]
+    fn legacy_or_incomplete_bindings_are_not_provenanced() {
+        for field in ["host_id", "workspace_binding", "mapping_version"] {
+            let mut d = doc();
+            d.remove(field);
+            let verdict = d.provenance().expect_err(field);
+            assert!(
+                verdict.contains(field),
+                "{field}: the refusal must name the missing field: {verdict}"
+            );
+            assert!(
+                matches!(d.armable("", false), Err(Refusal::NotProvenanced(_))),
+                "{field}: an incomplete binding must not arm"
+            );
+        }
+
+        let mut invalid_host = doc();
+        invalid_host.set("host_id", json!("host_ABC"));
+        assert!(invalid_host
+            .provenance()
+            .expect_err("host id")
+            .contains("host_id"));
+
+        let mut invalid_binding = doc();
+        invalid_binding.set("workspace_binding", json!("A".repeat(64)));
+        assert!(invalid_binding
+            .provenance()
+            .expect_err("workspace binding")
+            .contains("workspace_binding"));
+
+        let mut invalid_version = doc();
+        invalid_version.set("mapping_version", json!(0));
+        assert!(invalid_version
+            .provenance()
+            .expect_err("mapping version")
+            .contains("mapping_version"));
     }
 
     #[test]

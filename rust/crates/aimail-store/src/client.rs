@@ -539,11 +539,7 @@ pub fn client_join_proof(
 /// Whether `value` is a 64-character lowercase hex workspace binding digest.
 #[must_use]
 pub fn valid_workspace_binding(value: &str) -> bool {
-    value.trim().len() == 64
-        && value
-            .trim()
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    aimail_ident::is_valid_workspace_binding(value.trim())
 }
 
 /// Canonical `AIMail-ClientRebind-v2` preimage.
