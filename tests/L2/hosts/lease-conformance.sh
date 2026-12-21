@@ -104,8 +104,9 @@ fi
 # request. Without that, a 403 would be read as a slot verdict.
 echo "── activating $ADDR"
 BINDING="$OUT/binding.json"
-mkdir -p "$OUT/agent-home"
+mkdir -p "$OUT/agent-home" "$OUT/workspace"
 if ! AIMAIL_HOME="$OUT/home" AIMAIL_AGENT_HOME="$OUT/agent-home" \
+    L2_LEASE_WORKSPACE="$OUT/workspace" \
     AIMAIL_HARDWARE_FINGERPRINT="${AIMAIL_HARDWARE_FINGERPRINT:-${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}}" \
     python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
 import json, os, sys
@@ -122,7 +123,7 @@ ident = _asid.get_host_identity()
 res = _GatewayClient(gw, "").activate_address_code_persist(
     code, addr, agent_id="l2lease", profile_dir=home,
     agent_system_id=ident["host_did"], host_id=ident["host_id"],
-    workspace_path="/tmp/l2-lease-ws")
+    workspace_path=os.environ["L2_LEASE_WORKSPACE"])
 if not res.get("success"):
     print(json.dumps(res, ensure_ascii=False))
     raise SystemExit(1)
