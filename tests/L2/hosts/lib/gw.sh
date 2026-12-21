@@ -48,8 +48,26 @@ gw_fetch() {
   if [ ! -x "$bin" ]; then
     local url="https://github.com/metercai/aimail-gateway/releases/download/${ver}/aimail-gateway-${plat}"
     [ "$plat" = windows-amd64 ] && url="$url.exe"
-    curl -fsSL --retry 3 -o "$bin" "$url" || { echo "GAP: download failed $url"; return 2; }
-    chmod +x "$bin" 2>/dev/null || true
+    # The matrix and the C15 lease boot at the same time in run-release-gate.sh.  Both may
+    # find this cache entry missing and fetch it.  Download to a private temp file, verify,
+    # then publish by atomic rename: overwriting a binary that another process is exec'ing
+    # gives ETXTBSY ("Text file busy") and killed the first published-v2.0.0 official run.
+    local tmp; tmp="$(mktemp "${cache}/.aimail-gateway-${plat}.XXXXXX")" || {
+      echo "GAP: cannot create gateway download temp file in $cache"; return 2;
+    }
+    curl -fsSL --retry 3 -o "$tmp" "$url" || {
+      rm -f "$tmp"; echo "GAP: download failed $url"; return 2;
+    }
+    chmod +x "$tmp" 2>/dev/null || true
+    local got_tmp; got_tmp="$(sha256sum "$tmp" | cut -d' ' -f1)"
+    if [ "$got_tmp" != "$sha" ]; then
+      rm -f "$tmp"
+      echo "RED: gateway sha256 mismatch ($got_tmp != $sha) for $ver/$plat"
+      return 1
+    fi
+    mv -f "$tmp" "$bin" || {
+      rm -f "$tmp"; echo "GAP: cannot publish downloaded gateway to $bin"; return 2;
+    }
   fi
   local got; got="$(sha256sum "$bin" | cut -d' ' -f1)"
   [ "$got" = "$sha" ] || { echo "RED: gateway sha256 mismatch ($got != $sha) for $ver/$plat"; return 1; }
