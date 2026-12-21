@@ -93,9 +93,10 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
   local ws="${HERMES_TURN_WS:-$WORK/ws}"
   mkdir -p "$ws"
   ( cd "$ws" && run_timeout 900 \
-    AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+    env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
       -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
       -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+      AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     hermes --yolo -z "$(cat "$f")" ) >> "$WORK/hermes-turns.log" 2>&1
   return $?
 }
@@ -425,9 +426,10 @@ case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*)
     say "  [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)"
     HERMES_HOME="$HERMES_HOME" \
-      AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
         -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
         -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+        AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
       nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
     for _w in $(seq 1 30); do
       sleep 2
