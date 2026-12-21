@@ -25,6 +25,7 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
 
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
+  M3_SERVICE_ID="${M3_SERVICE_ID:-service:l2}"
   [ -x "$chain" ] || { m3_fail "missing chain-owner binary $chain (build current chain-owner)"; return 2; }
   [ -x "$keygen" ] || { m3_fail "missing chain-sdk keygen $keygen (cargo build --release --example mini_cli)"; return 2; }
   command -v dnsmasq >/dev/null 2>&1 || { m3_fail "dnsmasq not installed on L2 host"; return 2; }
@@ -58,7 +59,7 @@ controller_did = "did:web:gw.example.com"
 [chain_sdk.did]
 vc_storage_path = "$work/gateway-vc"
 TOML
-  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" init-keys \
+  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" init-keys "$M3_SERVICE_ID" \
     >"$work/chain-keygen.out" 2>"$work/chain-keygen.err" \
     || { m3_fail "chain-sdk keygen failed: $(tail -1 "$work/chain-keygen.err")"; return 2; }
   local op pd svc op_ss58
@@ -140,7 +141,7 @@ TOML
 
   M3_CHAIN_ENDPOINT="http://127.0.0.1:$M3_CHAIN_PORT"
   CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" bootstrap-service \
-    "$M3_CHAIN_ENDPOINT" "service:l2" "did:web:gw.example.com" "$op" \
+    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "did:web:gw.example.com" "$op" \
     >"$work/chain-bootstrap.out" 2>"$work/chain-bootstrap.err" \
     || { m3_fail "service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   M3_ATTESTATION_TRUST_ROOT="$trust"
@@ -149,7 +150,6 @@ TOML
   M3_CHAIN_PARTICIPANT_KEY="$pd"
   M3_CHAIN_PASSWORD_FILE="$work/chain-keys.password"
   M3_RELAY_DNS="dns_server = \"127.0.0.1:$M3_DNS_PORT\""
-  M3_SERVICE_ID="service:l2"
   M3_SERVICE_DID_KEY="$svc"
   export M3_CHAIN_PID M3_CHAIN_ENDPOINT M3_ATTESTATION_TRUST_ROOT M3_CHAIN_KEY_VAULT \
     M3_CHAIN_OPERATOR_KEY M3_CHAIN_PARTICIPANT_KEY M3_CHAIN_PASSWORD_FILE M3_RELAY_DNS \
