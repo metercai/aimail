@@ -28,7 +28,6 @@ non-zero on RED would be indistinguishable from a checker that crashed.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -48,41 +47,29 @@ POLL_PATH = "/api/v1/aimail-client/pending"
 ACK_PATH = "/api/v1/aimail-client/pending/ack"
 
 
-def _anchor(cfg: dict) -> str:
-    email = str(cfg.get("email") or "").lower()
-    anchor = str(cfg.get("workspace_path") or "")
-    if not (email and anchor):
-        return ""
-    return "%s;%s" % (email, hashlib.sha256(
-        (email + "\u0000" + anchor).encode("utf-8")).hexdigest())
-
-
 def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, body: bytes) -> dict:
-    m3 = os.environ.get("L2_M3") == "1"
-    h = {"Accept": accept, "X-Aimail-Client": client_id,
-         "X-Aimail-Client-Id": str(cfg.get("agent_system_id") or ""),
-         "X-Aimail-Client": client_id}
-    claim = _anchor(cfg)
-    if claim:
-        h["X-Aimail-Anchor"] = claim
+    """Sign a request as the Host whose binding ``cfg`` came from.
+
+    The address-level API-key signature is gone.  For the aggregate client endpoints the kernel
+    resolves the AgentSystemId membership and X-Aimail-Anchor claims from the local Host tree and
+    signs with the HostDID; we only add the per-process slot identity (``X-Aimail-Client``).
+    """
     email = str(cfg.get("email") or "").lower()
-    if m3:
-        site = os.environ.get("M3_PYTHONPATH") or ""
-        home = os.environ.get("AIMAIL_HOME") or ""
-        if not site or not home:
-            raise RuntimeError("M3 lease probe requires M3_PYTHONPATH and AIMAIL_HOME")
-        if site not in sys.path:
-            sys.path.insert(0, site)
-        from aimail.com import _ffi
-        extra = {k: v for k, v in h.items() if not k.lower().startswith("x-api-")}
-        h.update(json.loads(_ffi.signed_headers_json(
-            email, claim, method, path, body, json.dumps(extra))))
-        return h
-    from aimail.com import _ffi  # the harness calls the legacy signer through the native core
-    h["X-Api-Identity"] = email
-    h.update(_ffi.core_module().compute_api_signature(
-        str(cfg.get("api_key") or ""), method, path, body) or {})
-    return h
+    site = os.environ.get("M3_PYTHONPATH") or ""
+    home = os.environ.get("AIMAIL_HOME") or ""
+    if not site or not home:
+        raise RuntimeError("current lease probe requires M3_PYTHONPATH and AIMAIL_HOME")
+    sys.path.insert(0, site) if site not in sys.path else None
+    from aimail.com import _ffi
+
+    extra = {
+        "X-Aimail-Client": client_id,
+        "X-Aimail-Client-Id": str(cfg.get("agent_system_id") or ""),
+    }
+    headers = json.loads(_ffi.signed_headers_json(
+        email, "", method, path, body, json.dumps(extra)))
+    headers["Accept"] = accept
+    return headers
 
 
 class Reader:

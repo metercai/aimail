@@ -36,6 +36,14 @@ mkdir -p "$OUT"
 
 GW_HTTP_PORT="${GW_HTTP_PORT:-18580}"; GW_SMTP_PORT="${GW_SMTP_PORT:-12580}"
 
+# The ABI 2 client always activates/authenticates with HostDID and a chain-owner anchor; the
+# retired agent API-key scope is gone.  This lease fixture therefore needs the real M3 fixture
+# and cannot be run against a M2-only gateway (the old API-key signing path no longer exists).
+if [ "${L2_M3:-0}" != "1" ]; then
+  echo "GAP C15 lease C1.1 — L2_M3=1 is required for the current Host/DID protocol"
+  exit 0
+fi
+
 # M3 lease probes sign with the host's DID, not an API key. The standalone lease entrypoint can
 # be invoked without run-matrix's site, so build/install the dev wheel into our own site.
 if [ "${L2_M3:-0}" = "1" ] && [ -z "${M3_PYTHONPATH:-}" ]; then
@@ -96,21 +104,25 @@ fi
 # request. Without that, a 403 would be read as a slot verdict.
 echo "── activating $ADDR"
 BINDING="$OUT/binding.json"
-if ! AIMAIL_HOME="$OUT/home" python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
+mkdir -p "$OUT/agent-home"
+if ! AIMAIL_HOME="$OUT/home" AIMAIL_AGENT_HOME="$OUT/agent-home" \
+    AIMAIL_HARDWARE_FINGERPRINT="${AIMAIL_HARDWARE_FINGERPRINT:-${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}}" \
+    python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
 import json, os, sys
-site = os.environ.get("M3_PYTHONPATH") if os.environ.get("L2_M3") == "1" else ""
+site = os.environ.get("M3_PYTHONPATH")
 if site:
     sys.path.insert(0, site)
 else:
     sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
 from aimail.tools.aimail_tools import _GatewayClient
-from aimail.com import _ffi
+from aimail.com import agent_system_id as _asid
 
 gw, code, addr, home, dst = sys.argv[1:6]
-client_id = _ffi.ensure_client_identity(home, "l2-lease")
+ident = _asid.get_host_identity()
 res = _GatewayClient(gw, "").activate_address_code_persist(
     code, addr, agent_id="l2lease", profile_dir=home,
-    agent_system_id=client_id, workspace_path="/tmp/l2-lease-ws")
+    agent_system_id=ident["host_did"], host_id=ident["host_id"],
+    workspace_path="/tmp/l2-lease-ws")
 if not res.get("success"):
     print(json.dumps(res, ensure_ascii=False))
     raise SystemExit(1)

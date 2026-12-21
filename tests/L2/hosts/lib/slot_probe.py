@@ -68,38 +68,33 @@ def main() -> int:
     if email and not m3:
         headers["X-Api-Identity"] = email
     if asid:
-        # Both headers ride every leg of the agent-system transport; the gateway authorizes the
-        # AgentSystemId and the anchor claims per request, so the probe presents the same ones the host
-        # does. The anchor claim is `email;sha256(anchor)` (contract §7.1) — without it the request is
-        # rejected for the wrong reason and the probe would "prove" nothing about the slot.
         headers["X-Aimail-Client-Id"] = asid
-        # The claim is `email;sha256(addr + "\x00" + anchor)` for EVERY address of the group
-        # (contract §7.1). A multi-address host registers an anchor per address, and the gateway
-        # refuses a partial claim with 403 `anchor_mismatch` naming the missing one (measured on
-        # deerflow: the probe presented only the first address). `--members` supplies the group;
-        # without it the single binding is the only member.
-        import hashlib
+        if not m3:
+            # Legacy M2 harness only: the old address+workspace hash claim.  The current client
+            # uses the AddressWorkspaceBinding digest and the kernel resolves it from the Host
+            # tree on every request.
+            import hashlib
 
-        pairs = []
-        if a.members:
-            try:
-                data = json.load(open(a.members, encoding="utf-8"))
-            except Exception:
-                data = []
-            for member in data if isinstance(data, list) else []:
-                e = str(member.get("email") or "").strip().lower()
-                w = str(member.get("workspace_path") or "")
-                if e and w:
-                    pairs.append((e, w))
-        if not pairs:
-            anchor = str(cfg.get("workspace_path") or "")
-            if email and anchor:
-                pairs = [(email.lower(), anchor)]
-        if pairs:
-            headers["X-Aimail-Anchor"] = ",".join(
-                "%s;%s" % (e, hashlib.sha256((e + "\u0000" + w).encode("utf-8")).hexdigest())
-                for e, w in pairs
-            )
+            pairs = []
+            if a.members:
+                try:
+                    data = json.load(open(a.members, encoding="utf-8"))
+                except Exception:
+                    data = []
+                for member in data if isinstance(data, list) else []:
+                    e = str(member.get("email") or "").strip().lower()
+                    w = str(member.get("workspace_path") or "")
+                    if e and w:
+                        pairs.append((e, w))
+            if not pairs:
+                anchor = str(cfg.get("workspace_path") or "")
+                if email and anchor:
+                    pairs = [(email.lower(), anchor)]
+            if pairs:
+                headers["X-Aimail-Anchor"] = ",".join(
+                    "%s;%s" % (e, hashlib.sha256((e + "\u0000" + w).encode("utf-8")).hexdigest())
+                    for e, w in pairs
+                )
     try:
         if m3:
             from aimail.com import _ffi
@@ -107,6 +102,7 @@ def main() -> int:
             extra = {k: v for k, v in headers.items() if not k.lower().startswith("x-api-")}
             headers.update(json.loads(_ffi.signed_headers_json(
                 email, "", "GET", STREAM_PATH, b"", json.dumps(extra))))
+            headers["Accept"] = "text/event-stream"
         else:
             sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "pysdk"))
             from aimail.com import _ffi  # the harness calls the legacy signer through the native core
