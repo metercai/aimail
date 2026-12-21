@@ -63,6 +63,8 @@ done
 : "${LLM_API_KEY:?LLM_API_KEY (XIAOMI_API_KEY) must be exported for real-host L2}"
 WORK="$(mktemp -d -t aimail-l2-XXXXXX)"
 export GW_HTTP_PORT="${GW_HTTP_PORT:-18080}" GW_SMTP_PORT="${GW_SMTP_PORT:-12525}"
+: "${L2_HOST_FINGERPRINT:=aimail-l2-test-machine}"
+export L2_HOST_FINGERPRINT
 
 # ── dev build: ONCE for the run (both SDK kinds when both are in scope) ────────────────────────
 if [ "$need_py" = 1 ]; then

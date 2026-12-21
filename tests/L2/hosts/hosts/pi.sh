@@ -30,6 +30,7 @@ _pi_run() {  # _pi_run <out> <prompt> [<want>]   want: more|fewer|paused|answere
   # persistent HOME: pi keeps the binding under /root/.aimail — a fresh container
   # per turn would lose it, so the journey shares one state directory.
   docker run --rm --network host -v "$hdir:/root" \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" -e "WANT=$want" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
@@ -138,6 +139,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   # rpc` sees EOF and exits at once (measured: container gone, 0 log lines). With -i the
   # fifo keeps the session alive.
   docker run --rm -i --network host --name "l2pi-live-$$" \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -235,6 +237,7 @@ _pi_live_start() {  # _pi_live_start <out>
   # watcher follow the live container and append its lines to audit.log.
   rm -f "$out/.ledger-watch" "$out/.ledger-stop"
   docker run --rm -i --network host --name "$name" \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -306,6 +309,7 @@ host_journey() {
     # model tool dispatch. The same `aimail_address` handler runs; the kernel's single-address model
     # returns the typed SINGLE_ADDRESS_HOST envelope, which s4_multiaddr.sh reads from *.log.
     docker run --rm --network host -v "$out/home:/root" \
+      -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
       -e "LLM_API_KEY=${LLM_API_KEY:?}" \
       -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
       -v "$V2_ROOT/lib:/opt/v2lib:ro" \
@@ -505,6 +509,7 @@ host_negative() {
   local out="$1" addr="$2"
   mkdir -p "$out/home_neg"
   docker run --rm --network host -v "$out/home_neg:/root" \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \

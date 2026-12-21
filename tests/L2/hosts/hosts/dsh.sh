@@ -59,6 +59,7 @@ host_journey() {
   DSH_CTR="l2dsh-$$"
   printf '%s\n' "$DSH_CTR" > "$out/container_name"
   docker run --rm --network host --name "$DSH_CTR" \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-stream}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -396,6 +397,7 @@ host_stop() { docker rm -f "l2dsh-$$" >/dev/null 2>&1 || true; }
 host_negative() {
   local out="$1" addr="$2"
   docker run --rm --network host \
+    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$DSH_IMAGE" -lc '
