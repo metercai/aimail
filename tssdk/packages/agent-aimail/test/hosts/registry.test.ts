@@ -1,5 +1,6 @@
 // Host identification layer — registry / detect / activate contract tests.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { HOSTS, HOST_KEYS } from '../../src/hosts/registry.js'
 import { detectHost, detectHostsPresent } from '../../src/hosts/detect.js'
 import { activateHost } from '../../src/hosts/activate.js'
@@ -17,6 +18,13 @@ describe('hosts registry (single source of truth)', () => {
       expect(spec.configDir).toMatch(/^\./)
       expect(spec.entry).toMatch(/^dist\/hosts\/[a-z]+\/index\.js$/)
       expect(spec.peer).toBeTruthy()
+    }
+  })
+
+  it('every HostSpec entry matches the package export used by the host loader', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+    for (const spec of Object.values(HOSTS)) {
+      expect(pkg.exports[`./${spec.host}`]?.default).toBe(`./${spec.entry}`)
     }
   })
 })

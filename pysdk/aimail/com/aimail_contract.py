@@ -5,7 +5,7 @@ The naming surface (skill/toolset registration names, binding file name, pointer
 values. They live here as plain constants and nowhere else in this repository:
 
 * the prose statement is in docs/aimail-host-sse-contract-v2.md ("Naming surface"),
-* the TypeScript mirror ``tssdk/packages/agent-aimail/src/core/contract.ts`` must equal these values,
+* the TypeScript mirror ``tssdk/packages/agent-aimail/src/com/contract.ts`` must equal these values,
   enforced by ``tests/L0/contract/check-contract-single-source.py`` (rule a) in the L0 gate with file:line,
 * this module is **not** read at runtime from a file: a wheel/pip install has no repository around it,
   so the values are hardcoded by design.

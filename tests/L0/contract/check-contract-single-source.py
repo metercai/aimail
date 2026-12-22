@@ -8,7 +8,7 @@ mirror with no consumer — it was deleted 2026-11-28 together with the contract
 statement lives in docs/aimail-host-sse-contract-v2.md. This script implements four rules:
 
   (a) Constants consistent with the source: the TS mirror
-      ``tssdk/packages/agent-aimail/src/core/contract.ts`` must be item-by-item == the Python constants.
+      ``tssdk/packages/agent-aimail/src/com/contract.ts`` must be item-by-item == the Python constants.
       **Rust side not covered in this batch** (gateway/bridge two repos left for next batch) ⇒ registered as GAP in output.
   (b) Literal whitelist ratchet: the four contract values are only allowed in the whitelist (both
       constant modules, this gate directory, the adapter playbooks `DOCS_PLAYBOOK` (reason in their comments:

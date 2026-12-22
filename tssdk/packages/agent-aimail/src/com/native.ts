@@ -373,7 +373,7 @@ function moduleDir(): string {
 /** The addon file this checkout would load, when it has been built. */
 export function devAddonPath(): string {
   // Walk up until `rust/target/debug` exists rather than counting directory levels: this module is
-  // loaded from `src/core/` by vitest and from `dist/core/` by an installed package, and a wrong count
+  // loaded from `src/com/` by vitest and from `dist/com/` by an installed package, and a wrong count
   // silently turns a real check into "skipped" (which it did, once).
   const names = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll']
   let dir = moduleDir()
