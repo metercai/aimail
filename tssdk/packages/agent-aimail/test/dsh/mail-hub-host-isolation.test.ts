@@ -3,7 +3,7 @@
  *
  * A shared AIMAIL_HOME may hold V2 bindings of other DSH profiles, pi and openclaw. The old
  * reconcile picked the first active V2 binding in the global systems scan and used its
- * agent_system_id, so this host could arm a stream for another host's identity. The group must
+ * host_did, so this host could arm a stream for another host's identity. The group must
  * come from this host's own selector and every foreign binding must be skipped.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,7 +44,7 @@ vi.mock('../../src/com/index.js', async (importOriginal) => {
 
 import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 const OWN = 'z6MkkXJ5XYwQLprcuQv17dEtMmDRU4nXuY5FteoHr7DN7mfh'
 const FOREIGN = 'z6MkjqjiaREHgVUB1o5raBNTBbK6veh1Ywy5V98cs8H3K8cJ'
@@ -70,7 +70,7 @@ async function seedBinding(systemId: string, email: string, asid: string): Promi
     gateway_url: GW,
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
-    agent_system_id: asid,
+    host_did: asid,
     agent_id: 'agent',
     domain: 'test.local',
     workspace_path: '/work/a',
@@ -103,7 +103,7 @@ afterEach(async () => {
   else process.env.DSH_HOME = prevDsh
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(dsh, { recursive: true, force: true })
 })
@@ -117,11 +117,11 @@ describe('MailHub host/profile isolation (H-09)', () => {
     await hub.reconcile()
     expect(h.startAgentPull).toHaveBeenCalledTimes(1)
     const opts = h.calls[0]!
-    const pool = opts['pool'] as Array<{ email: string; agent_system_id: string }>
+    const pool = opts['pool'] as Array<{ email: string; host_did: string }>
     expect(pool.map((m) => m.email)).toEqual(['own@test.local'])
-    expect(pool.every((m) => m.agent_system_id === OWN)).toBe(true)
+    expect(pool.every((m) => m.host_did === OWN)).toBe(true)
     const status = await hub.status()
-    expect(status['agentSystemId']).toBe(OWN)
+    expect(status['hostDid']).toBe(OWN)
     expect(status['streams']).toEqual(['own@test.local'])
     hub.dispose()
   })
@@ -132,21 +132,21 @@ describe('MailHub host/profile isolation (H-09)', () => {
     await hub.reconcile()
     expect(h.startAgentPull).not.toHaveBeenCalled()
     const status = await hub.status()
-    expect(status['agentSystemId']).toBe(OWN)
+    expect(status['hostDid']).toBe(OWN)
     expect(status['streams']).toEqual([])
     expect(status['connected']).toBe(false)
     hub.dispose()
   })
 
-  it('does not adopt a malformed agent_system_id from a binding', async () => {
+  it('does not adopt a malformed host_did from a binding', async () => {
     await seedBinding('system-a', 'own@test.local', OWN)
     await seedBinding('system-b', 'bad@test.local', '../escape')
     const hub = new MailHub(ctx())
     await hub.reconcile()
     const opts = h.calls[0]!
-    const pool = opts['pool'] as Array<{ email: string; agent_system_id: string }>
+    const pool = opts['pool'] as Array<{ email: string; host_did: string }>
     expect(pool.map((m) => m.email)).toEqual(['own@test.local'])
-    expect(pool.every((m) => m.agent_system_id === OWN)).toBe(true)
+    expect(pool.every((m) => m.host_did === OWN)).toBe(true)
     hub.dispose()
   })
 })

@@ -16,7 +16,7 @@ vi.mock('../../src/com/preprocess.js', () => ({
 import { fireBindingCreated } from '../../src/com/binding-hooks.js'
 import { saveAgentConfig } from '../../src/com/config.js'
 import { startAgentLevel } from '../../src/tools/agent-level.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 import type { AgentConfig } from '../../src/com/types.js'
 import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
   await fs.rm(tmp, { recursive: true, force: true })
@@ -63,8 +63,8 @@ const cfg = {
   did_mail: 'did:key:test-mail',
   did_api: 'did:key:test-api',
   domain: 'h.local',
-  // V2: only an AgentSystemId group is armable now (per-address pull retired).
-  agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
+  // V2: only an HostDID group is armable now (per-address pull retired).
+  host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
   workspace_path: '/work/hot',
   host_id: HOST_ID,
   workspace_binding: WORKSPACE_BINDING,

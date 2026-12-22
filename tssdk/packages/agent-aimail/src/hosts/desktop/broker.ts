@@ -94,7 +94,7 @@ export function desktopBrokerServiceConfig(settings: DesktopInboxSettings): stri
   return JSON.stringify({
     base_url: settings.gatewayUrl,
     identity: settings.address ?? '',
-    agent_system_id: settings.agentSystemId ?? '',
+    host_did: settings.hostDid ?? '',
     system_id: settings.systemId,
     home: AIMAIL_HOME(),
     limit: 20,

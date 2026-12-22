@@ -6,8 +6,8 @@
 # second half ("第一个不受影响"). Each adapter calls slot_check() from its own journey; the case
 # (cases/s9_single_slot.sh) only judges the JSON this writes.
 #
-# Why the probe is harness-side rather than in-container: the slot is keyed by (AgentSystemId, Gateway)
-# in the gateway, and the binding already carries the credentials plus the AgentSystemId header value.
+# Why the probe is harness-side rather than in-container: the slot is keyed by (HostDID, Gateway)
+# in the gateway, and the binding already carries the credentials plus the HostDID header value.
 # Running it here means the same probe works for ts and py hosts — one implementation, no per-SDK twin.
 set -uo pipefail
 
@@ -66,7 +66,7 @@ slot_check() {  # slot_check <out> <addr> <smtp_port>
   # timeout; they opt into a settle window. 0 = old behaviour.
   sleep "${SLOT_SETTLE_S:-0}"
   local acked_before acked_after=0 acked_mid=0 inbound_before inbound_after inbound_mid=0
-  # Contract C15/§8: the host is client #1 and holds the single slot for (AgentSystemId, Gateway).
+  # Contract C15/§8: the host is client #1 and holds the single slot for (HostDID, Gateway).
   # A second client with the SAME key but a DIFFERENT client id must be refused 409 and must not
   # receive mail. `_armed` above proves a puller exists; the probe below runs only after the holder
   # has actually acked a mail, so a 200 is a real finding ("the host was not holding the slot")

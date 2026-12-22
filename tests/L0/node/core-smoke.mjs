@@ -48,7 +48,7 @@ if (!Array.isArray(abi) || abi[0] !== 2 || abi[1] !== 0) {
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)
 
-const REMOVED_NODE_EXPORTS = ['anchorId', 'anchorHeader', 'deriveAgentSystemId', 'ensureClientIdentity', 'toolRoleCalibrator']
+const REMOVED_NODE_EXPORTS = ['anchorId', 'anchorHeader', 'deriveHostDID', 'ensureClientIdentity', 'toolRoleCalibrator']
 for (const name of REMOVED_NODE_EXPORTS) {
   if (name in native) fail(`removed ABI export ${name} is still present`)
 }
@@ -129,7 +129,7 @@ console.log('  ✓ signV1() matches the hmac_v1 vector')
 // The pull handle: decisions only, driven by the host (no pending handle ⇒ the process can exit).
 // The inbound service: five calls, no transport in JavaScript. `scripted` is the only test seam.
 const service = native.PullService.scripted(
-  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', agent_system_id: 'z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn', mode: 'poll', interval_ms: 1 }),
+  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', host_did: 'z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn', mode: 'poll', interval_ms: 1 }),
   JSON.stringify({ polls: [{ kind: 'mail', deliveries: [
     { id: 7, email: 'a@test.local', headers: {}, body: { subject: 'hi', to: 'a@test.local' } },
   ] }] }),

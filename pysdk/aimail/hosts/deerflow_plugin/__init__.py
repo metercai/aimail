@@ -6,7 +6,7 @@ What the host gets from this package:
   * a **Python extension** (`deerflow.extensions` entry point →
     ``install(registry, config)``) that registers the mail tools through the host's public
     ``PluginContribution`` API — the host owns the model surface, we never patch it;
-  * one aggregate stream per ``(AgentSystemId, Gateway)`` started from that install hook;
+  * one aggregate stream per ``(HostDID, Gateway)`` started from that install hook;
   * inbound delivery as a host run: ``POST /api/threads`` (idempotent) then
     ``POST /api/threads/{thread_id}/runs`` with an ``Idempotency-Key`` — the host's own
     idempotency is what makes a redelivery safe, and a run record is the "accepted" proof
@@ -48,7 +48,7 @@ def install(registry: Any, config: Any = None) -> None:
     # 1) tool surface, from the shared spec (never a second hand-written list)
     names = _tools.register_tools(registry, cfg, log=log)
 
-    # 2) inbound runtime: one aggregate stream per (AgentSystemId, Gateway).
+    # 2) inbound runtime: one aggregate stream per (HostDID, Gateway).
     #    Started here (not on a request) because inbound must work with no user action;
     #    a daemon thread keeps it off the ASGI loop and dies with the host process.
     if cfg.get("inbound", True) is not False:

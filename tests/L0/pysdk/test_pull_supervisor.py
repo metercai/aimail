@@ -30,7 +30,7 @@ def config(base_url="http://127.0.0.1:9", asid="z6MkgQB86vLpropjvzbjDknebJTW76GW
     return json.dumps({
         "base_url": base_url,
         "identity": "a@test.local",
-        "agent_system_id": asid,
+        "host_did": asid,
         "mode": "poll",
         "interval_ms": 50,
         "timeout_ms": 1_000,
@@ -196,7 +196,7 @@ class _BlockingClient:
 def test_start_system_pull_returns_the_live_handle_for_the_same_group():
     client = _BlockingClient()
     kwargs = dict(
-        agent_system_id="z6Mkw5givhsgoxxqMvp8AJdhKkP2WpdkM5uNWnEaM3qBaVZa", gateway_url="http://gw-live",
+        host_did="z6Mkw5givhsgoxxqMvp8AJdhKkP2WpdkM5uNWnEaM3qBaVZa", gateway_url="http://gw-live",
         representative_email="a@test.local", members=[],
         on_email=lambda cfg, mail: None, client=client, log=lambda line: None,
     )
@@ -215,5 +215,5 @@ def test_start_system_pull_returns_the_live_handle_for_the_same_group():
 def test_start_system_pull_still_requires_ids():
     with pytest.raises(ValueError):
         system_pull.start_system_pull(
-            agent_system_id="", gateway_url="http://gw",
+            host_did="", gateway_url="http://gw",
             representative_email="a@test.local", members=[], on_email=lambda c, m: None)

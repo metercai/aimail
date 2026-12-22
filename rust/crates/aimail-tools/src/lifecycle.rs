@@ -12,7 +12,7 @@
 //!
 //! * **which profile directory owns the pointer** — the adapter resolves it (`~`, relative paths
 //!   and the host's own home are the host's business);
-//! * **the host's address model** (`single`) and its binding context (`agent_system_id`,
+//! * **the host's address model** (`single`) and its binding context (`host_did`,
 //!   `workspace_path`) — declarations a plugin makes;
 //! * **one canonical workspace holds one active mailbox binding** (H-09, owner 2026-12-19) —
 //!   OpenClaw/DSH guarantee one agent per workspace, and this binding layer refuses a second
@@ -41,7 +41,7 @@ pub struct Host {
     /// The host's address model: `single` refuses a second address before a code is spent.
     pub address_model: String,
     /// Host binding context, written into a new binding.
-    pub agent_system_id: String,
+    pub host_did: String,
     /// Stable Client HostID for this host/profile.
     pub host_id: String,
     /// The workspace this binding anchors to, written into a new binding.
@@ -63,7 +63,7 @@ pub trait Activation {
         code: &str,
         email: &str,
         gateway_url: &str,
-        agent_system_id: &str,
+        host_did: &str,
         host_id: &str,
         workspace_path: &str,
     ) -> Value;
@@ -469,14 +469,14 @@ fn set_paused(
 /// local mutation or Gateway release.
 fn owner_refusal(action: &str, email: &str, document: &Value, host: &Host) -> Option<Outcome> {
     let host_id = host.host_id.trim();
-    let client_id = host.agent_system_id.trim();
+    let client_id = host.host_did.trim();
     let bound_host = document
         .get("host_id")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .trim();
     let bound_client = document
-        .get("agent_system_id")
+        .get("host_did")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .trim();
@@ -580,14 +580,14 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
             let others = other_active_addresses(&host.home, &email);
             if let Some(other) = others.first() {
                 // Evidence is written once, by the side that owns the wording: the kernel, into the
-                // AgentSystemId's own log. stderr alone reached nobody (measured 2026-12-05: the record
+                // HostDID's own log. stderr alone reached nobody (measured 2026-12-05: the record
                 // existed, no fixture and no operator could read it), and a per-host copy would drift.
                 {
                     use std::io::Write;
-                    let asid = if host.agent_system_id.trim().is_empty() {
+                    let asid = if host.host_did.trim().is_empty() {
                         "unknown".to_string()
                     } else {
-                        host.agent_system_id.trim().replace(['/', '\\', ' '], "_")
+                        host.host_did.trim().replace(['/', '\\', ' '], "_")
                     };
                     let line = format!(
                         "{}\n",
@@ -745,7 +745,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
             request.code.trim(),
             &email,
             &gateway,
-            host.agent_system_id.trim(),
+            host.host_did.trim(),
             host.host_id.trim(),
             host.workspace_path.trim(),
         );
@@ -841,7 +841,7 @@ pub fn lifecycle(request: &Request, host: &Host, activation: &dyn Activation) ->
     // Authoritative owner release: the Gateway must confirm before anything is archived locally.
     // A failed network/4xx call leaves the active binding and the pointer untouched.
     let host_id = host.host_id.trim();
-    let client_id = host.agent_system_id.trim();
+    let client_id = host.host_did.trim();
     let workspace_binding = document
         .get("workspace_binding")
         .and_then(Value::as_str)
@@ -1092,14 +1092,14 @@ mod tests {
             code: &str,
             email: &str,
             gateway_url: &str,
-            agent_system_id: &str,
+            host_did: &str,
             _host_id: &str,
             workspace_path: &str,
         ) -> Value {
             self.calls.borrow_mut().push((
                 code.to_string(),
                 email.to_string(),
-                format!("{gateway_url}|{agent_system_id}|{workspace_path}"),
+                format!("{gateway_url}|{host_did}|{workspace_path}"),
             ));
             if let Some((path, document)) = &self.binding {
                 if let Some(parent) = path.parent() {
@@ -1164,7 +1164,7 @@ mod tests {
             home: space.home.clone(),
             profile_dir: space.profile.to_string_lossy().to_string(),
             address_model: String::new(),
-            agent_system_id: "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1".to_string(),
+            host_did: "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1".to_string(),
             host_id: HOST_ID.to_string(),
             workspace_path: space.workspace.to_string_lossy().to_string(),
             env_gateway_url: String::new(),
@@ -1205,7 +1205,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:9",
             "domain": "test.local",
             "system_id": system,
-            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
+            "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
             "workspace_path": space.workspace.to_string_lossy(),
@@ -1238,7 +1238,7 @@ mod tests {
             "gateway_url": "http://gw.test",
             "domain": "test.local",
             "system_id": "system-2",
-            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
+            "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
             "mapping_version": 1,
@@ -1334,7 +1334,7 @@ mod tests {
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
-            "system_id": "system-2", "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
+            "system_id": "system-2", "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
@@ -1396,7 +1396,7 @@ mod tests {
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
             "system_id": "system-9",
-            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "host_id": HOST_ID,
+            "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
@@ -1646,15 +1646,14 @@ mod tests {
         let before = std::fs::read(&active).expect("binding bytes");
         let script = Script::new(json!({}));
 
-        for change in ["host_id", "agent_system_id"] {
+        for change in ["host_id", "host_did"] {
             let mut host = host(&space);
             if change == "host_id" {
                 host.host_id =
                     "host_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
                         .to_string();
             } else {
-                host.agent_system_id =
-                    "z6Mknkm1figyGzeG2WUHoiF7C2vucmdisY3sp1pbeMcbcgyH".to_string();
+                host.host_did = "z6Mknkm1figyGzeG2WUHoiF7C2vucmdisY3sp1pbeMcbcgyH".to_string();
             }
             for action in ["pause", "resume", "unbind", "bind"] {
                 let out = lifecycle(&ask(action, ""), &host, &script);

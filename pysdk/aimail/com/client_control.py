@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from aimail.com import _ffi as _ffi
-from aimail.com.agent_system_id import current_host_home, reset_for_tests
+from aimail.com.host_identity import current_host_home, reset_for_tests
 from aimail.com.aimail_base import aimail_home as _aimail_home
 
 

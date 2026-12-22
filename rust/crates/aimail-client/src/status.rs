@@ -419,7 +419,7 @@ mod tests {
             gateway_url: String::new(),
             domain: "example.com".to_string(),
             system_id: "sys1".to_string(),
-            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
+            host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,

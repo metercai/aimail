@@ -1,7 +1,9 @@
 # AIMail 内核与产品实现规划
 
 状态：AIMail 内核与产品规划 v1.1（2026-12-19：补齐 EmailBinding、VC、Anchor 的责任边界与落地口径；2026-12-22 对齐跨仓可信模型）。本文件不再充当跨仓可信体系的“唯一总纲”：Principal、Key、Role、Credential、Anchor、VC、Proof 的定义、信任根与跨契约语义以 [Trusted-Service-Environment.md](https://github.com/metercai/chain-owner/blob/main/docs/guides/Trusted-Service-Environment.md) 为准。本文件负责 AIMail 内核与产品目标、架构分层、基础构件、运行逻辑和里程碑总览。
-实施细节在各里程碑文档，验收口径在验收文档；接口细节以 did-sdk、chain-sdk、chain-owner-sdk、centralized-chain-service 四份支撑契约为准。
+当前实现细节以本仓源码、[AIMail protocol spec](aimail-protocol-spec.md) 和当前 Host 契约为准；
+M1–M4、验收与早期内核设计已作为历史记录归档到 [`docs/archive/`](archive/README.md)。接口细节以
+did-sdk、chain-sdk、chain-owner-sdk、centralized-chain-service 四份支撑契约为准。
 
 ---
 
@@ -12,13 +14,9 @@
 | 上级 | [`Trusted-Service-Environment.md`](https://github.com/metercai/chain-owner/blob/main/docs/guides/Trusted-Service-Environment.md) | **跨仓总体可信模型与规约**：Principal / Key / Role / Credential / Anchor / VC / Proof、信任根与判定规则 | 讨论可信语义时先读 |
 | 0 | **本文件**（AIMail 产品/内核规划） | AIMail 目标 / 原理 / 契约分层 / 基础构件 / 三条闭环 / 里程碑总览 / Bcc 备注 | 在总体可信模型下读；AIMail 架构与里程碑以本文件为准 |
 | 规 | [`aimail-protocol-spec.md`](aimail-protocol-spec.md) | **协议规范（一体化，唯一一份）**：字节（`Content-v1`、`DID-Signature`、`rh`、preimage、封套）、判据与 reason、职责 R1–R42、错误码、**不变量 N1–N33**、入口 mode a/b/c、HTTP 认证规范形 | 讨论字节/判据时先读 |
-| 1 | [`aimail-m1-carrier-migration.md`](aimail-m1-carrier-migration.md) | **M1**：只换载体 + 铺地基（地基冻结） | 开工前、每个 PR |
-| 2 | [`aimail-m2-trust-loop.md`](aimail-m2-trust-loop.md) | **M2**：SDK 中心的端到端可信最小闭环（含最小发行） | M1 验收后 |
-| 3 | [`aimail-m3-functional-closure.md`](aimail-m3-functional-closure.md) | **M3**：功能闭环（集中式锚定、私密、SDK 身份） | M2 验收后 |
-| 4 | [`aimail-m4-governance-chain.md`](aimail-m4-governance-chain.md) | **M4**：可信性与治理完善（链节点接入为核心） | M3 验收后 |
-| 5 | [`aimail-core-acceptance.md`](aimail-core-acceptance.md) | **验收**：功能门禁 / 质量门禁 / 不能做清单 / 发布检查表 | 每个里程碑收尾 |
-| 附 | [`aimail-core-rust-design.md`](aimail-core-rust-design.md) | 内核结构与规范（crate 布局、端口、FFI、门禁细则）——**基础构件的唯一详规** | 写代码时 |
-| 附 | [`aimail-core-rust-inventory.md`](aimail-core-rust-inventory.md) | 现状调研（哪些代码下沉、哪些不下沉）+ 证据 | 需要“为什么”时 |
+| 客户端 | [`aimail-host-identity-address-binding-client.md`](aimail-host-identity-address-binding-client.md) | **客户端/宿主身份与 AddressWorkspaceBinding 当前契约** | 实现或验收客户端时先读 |
+| 宿主投递 | [`aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.md) | **当前宿主投递契约** | 实现宿主 pull/映射时读 |
+| 历史 | [`docs/archive/`](archive/README.md) | **历史记录**：M1–M4、旧验收基线、内核设计/调研、过程与发布文档 | 追溯历史决定时查 |
 
 **冲突裁决**：
 
@@ -84,7 +82,7 @@ AIMail 采用上级可信模型，不引入独立于 Address/Host/Service 的 Ag
 | `email` / Address | **Address Principal 的稳定标识** | 收件/发件地址主体；地址 key 轮换不改变它 | 单独的密钥或 Role |
 | `host_id` / `SelfIdentity.self_id`（HostID） | **Host Principal 的稳定标识** | 由 canonical host home + machine fingerprint 派生；profile host 以 profile home、Hermes/DeerFlow 以 gateway 实例 home 为边界 | 当前签名 key，或链上参与者身份 |
 | `HostDID` / `active_did` | **Host 的当前 Key 表达** | Host 当前签名 key；可轮换；私钥在 host KeyVault | 永久主体标识或 ServiceDID |
-| `agent_system_id`（当前 AIMail 客户端协议字段；旧称 AgentSystemId） | **当前 HostDID 的协议字段名** | 与 `host_id` 一起使用；HostDID 轮换时更新，HostID/workspace 摘要不变 | 独立的稳定主体/实例身份，或 `asid_...` 派生身份 |
+| `host_did`（当前 AIMail 客户端协议字段） | **当前 HostDID 的协议字段名** | 与 `host_id` 一起使用；HostDID 轮换时更新，HostID/workspace 摘要不变 | 独立的稳定主体/实例身份，或 `asid_...` 派生身份 |
 | `GatewaySystemId` / `system_id` | **Gateway 地址系统/命名空间 scope** | 地址分组、域策略和本地目录分组键 | Principal、ServiceID 或 HostID |
 | `service_id` / ServiceID | **Service Principal 的稳定标识** | Gateway 逻辑服务及其链上 service registry 身份 | HostID 或某个当前 key |
 | `service_did`、`issuer_did`、`controller_did` | **Service / Participant 的 Key 表达** | 运行时根、issuer/断言、controller 控制 key；由注册表/绑定约束 | 稳定的 Service 主体标识或可互换的同一角色 |
@@ -95,7 +93,7 @@ AIMail 采用上级可信模型，不引入独立于 Address/Host/Service 的 Ag
 
 本文件不把 Agent 或人类操作者列为独立的协议 Principal；它们通过 Address、Host、Service 或治理 Participant 的主体关系行动。Gateway 管理面的 manager/安全员和 owner session 是控制面 Role，不是新的 Principal 类型。
 
-当前 Host/Address 的完整语义以 [Trusted-Service-Environment.md](https://github.com/metercai/chain-owner/blob/main/docs/guides/Trusted-Service-Environment.md) §3.3 和 2026-12-21 的 Host 身份/Address 绑定方案为准：HostID 稳定、HostDID 可轮换，`AddressWorkspaceBinding` 是 Gateway 控制面绑定（不是 ChainOwner Anchor/VC），当前 pull 认证使用 HostDID。旧文档中把 `AgentSystemId` 定义为独立派生的本地身份、或把它与 HostDID 分开的论述，均须按当前客户端协议修正，不得由字段名推断 Principal。
+当前 Host/Address 的完整语义以 [Trusted-Service-Environment.md](https://github.com/metercai/chain-owner/blob/main/docs/guides/Trusted-Service-Environment.md) §3.3 和 2026-12-21 的 Host 身份/Address 绑定方案为准：HostID 稳定、HostDID 可轮换，`AddressWorkspaceBinding` 是 Gateway 控制面绑定（不是 ChainOwner Anchor/VC），当前 pull 认证使用 HostDID。旧文档中把 `AgentSystemId`/`asid_…` 派生身份当作稳定主体、或把 `agent_system_id` 与 HostID/HostDID 混用的论述，均须按当前客户端协议修正；`agent_system_id` 字段已废弃，当前字段为 `host_did`（当前 HostDID），不得由字段名推断 Principal。
 
 ### 1.3 三层信任与各自边界
 
@@ -156,7 +154,7 @@ A1/A2 来自可信性，A3 来自工程，A4 来自拉取模型，A5 是这次�
 
 - L1 与 did-sdk 是**平行两个 crate**（不内嵌）：网关同时依赖两者，构建期 Cargo 解析；`aimail-protocol` 默认不依赖 did-sdk（便利层走默认关闭的 feature）。
 - 网关**只依赖** `aimail-protocol`（+ did-sdk），不依赖 L2；L2 是 SDK 专用。
-- 详规见 [`aimail-core-rust-design.md`](aimail-core-rust-design.md) §2（crate 与依赖面）与 [`aimail-protocol-spec.md`](aimail-protocol-spec.md) §0（权威边界与分层归属的规范侧表述）。
+- 依赖边界以本仓 Cargo 结构和 [`aimail-protocol-spec.md`](aimail-protocol-spec.md) §0 为准；历史内核设计见 [`archive/aimail-core-rust-design.md`](archive/aimail-core-rust-design.md)（仅历史参考）。
 
 ### 4.2 单一事实源与命名词表
 
@@ -190,7 +188,7 @@ abi        major.minor      L2 FFI 面；major 变 ⇒ 四前端必须同版本�
 L1  aimail-protocol            mail / anchor / httpsig / sealed / consts / vectors
 L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 protocol 的协议常量）
     aimail-types               跨 FFI 数据模型（Binding/Delivery/Envelope/Verdict/CapabilitySet）
-    aimail-ident               HostID/AgentSystemId（协议兼容字段，当前承载 HostDID）/ 锚点标识 / thread root / 确定性 id
+    aimail-ident               HostID/HostDID 校验（host_did 是当前 HostDID）/ 锚点标识 / thread root / 确定性 id
     aimail-auth                v1 HMAC（过渡期）
     aimail-store               ~/.aimail 布局 + FTS + 台账 + 密钥目录 + 拒收副本 + nonce 索引
     aimail-transport           客户端 / SSE / pull 状态机 / ack / 错误分类 / AuthScheme
@@ -443,7 +441,7 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 2. **每个里程碑结束都要重跑六个宿主**（dsh/openclaw/pi/PI-Desktop/hermes/deer-flow）的 L2，
    任何"只在我这侧过了"的结论一律不算；
 3. **地基解冻需 ADR**（§5.5），任何 PR 若改 §5.3/§5.4/§5.5 的冻结对象，先写 ADR 再改代码；
-4. **判定对着基线**：开工前的 L0/L2/L3 实测数字钉在 [`aimail-core-acceptance.md`](aimail-core-acceptance.md) §0.1
+4. **判定对着基线**：开工前的 L0/L2/L3 实测数字钉在历史 [`aimail-core-acceptance.md`](archive/aimail-core-acceptance.md) §0.1
    与 `tests/evidence/baseline/2026-11-30/`；"没有回归"只能相对它而言。
 
 ---

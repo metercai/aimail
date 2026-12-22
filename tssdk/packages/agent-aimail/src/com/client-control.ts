@@ -6,7 +6,7 @@
  */
 import { kernel } from './native.js'
 import { AIMAIL_HOME } from './config.js'
-import { currentHostHome, resetAgentSystemIdForTests } from './agent-system-id.js'
+import { currentHostHome, resetHostIdentityForTests } from './host-identity.js'
 
 /** Host-driven single-system Client Rebind. The stable HostID and local bindings stay in place. */
 export async function rebindClient(
@@ -17,7 +17,7 @@ export async function rebindClient(
   const result = JSON.parse(
     kernel().rebindClient(gatewayUrl, AIMAIL_HOME(), hostHome, timeoutMs),
   ) as Record<string, unknown>
-  if (result.success) resetAgentSystemIdForTests()
+  if (result.success) resetHostIdentityForTests()
   return result
 }
 

@@ -11,7 +11,7 @@
  *     from the key, so `email` here is only a local label.
  *
  * What a hand-written file CAN do, and what this module closes, is make the SDK *believe* a
- * half-invented binding: missing the AgentSystemId, missing `expires_at`, or pretending to belong
+ * half-invented binding: missing the HostDID, missing `expires_at`, or pretending to belong
  * to an anchor it never got from activation. That is a diagnostic and integrity problem, not a
  * privilege escalation — but a silent one, which is exactly what we do not want.
  *
@@ -33,7 +33,7 @@ export const REQUIRED_BINDING_FIELDS = (
     'gateway_url',
     'domain',
     'system_id',
-    'agent_system_id',
+    'host_did',
     'host_id',
     'workspace_binding',
     'did_mail',
@@ -79,7 +79,7 @@ export interface BindingVerdict {
  */
 export function bindingVerdict(
   cfg: unknown,
-  agentSystemId = '',
+  hostDid = '',
   refusedByGateway = false,
 ): BindingVerdict | null {
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null
@@ -90,7 +90,7 @@ export function bindingVerdict(
     return null
   }
   const verdict = JSON.parse(
-    kernel().bindingVerdictJson(text, String(agentSystemId ?? ''), Boolean(refusedByGateway)),
+    kernel().bindingVerdictJson(text, String(hostDid ?? ''), Boolean(refusedByGateway)),
   ) as BindingVerdict
   return verdict
 }

@@ -1,6 +1,6 @@
 # AIMail Client Host Identity & AddressWorkspaceBinding (client protocol)
 
-Status: current client protocol (2026-12-21). This note is the client-side companion to the approved
+Status: current client protocol (2026-12-22). This note is the client-side companion to the approved
 host identity / address binding design. It describes what the AIMail SDK, its host adapters and
 native bindings implement and what the Gateway verifies.
 
@@ -17,7 +17,7 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
   The Host home is the host adapter's profile home (for example `~/.dsh/profiles/web`, `~/.pi`,
   `~/.openclaw`), not the address workspace and not `AIMAIL_HOME`.
 - The protocol keeps carrying the **HostDID** (bare did:key) in
-  `agent_system_id` / `X-Aimail-Client-Id`. The stable HostID is carried separately in activation,
+  `host_did` / `X-Aimail-Client-Id`. The stable HostID is carried separately in activation,
   Rebind and release proofs and in AddressWorkspaceBinding.
 - The client key remains in the `ClientDid` namespace. HostDID rotation leaves the HostID, local
   bindings' `host_id`, and every AddressWorkspaceBinding digest unchanged.
@@ -28,7 +28,21 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
 - The old `clients/<AimailClientId>` directories and `clients/current`/selector pointers are not
   read or migrated.
 
-### 1.1 Host-instance-scoped Hosts
+### 1.1 Principal/key field split
+
+- `host_id` is the stable Host principal identifier.
+- `host_did` is the current HostDID client key. It replaces the retired `agent_system_id`
+  binding/config field; that name is no longer a protocol identity and is not read,
+  derived, or accepted as an alias.
+- `X-Aimail-Client-Id` still carries the current `host_did` (the self-certifying client key).
+  It is not a stable HostID: the Gateway indexes pull membership and the pull slot by this key.
+  Client Rebind moves them to the new HostDID while `host_id` and the workspace-binding digest
+  stay unchanged.
+- Binding/config objects carry both fields. A current V2 binding requires a valid `host_did`;
+  old files that still only carry `agent_system_id` do not become V2 bindings and need a fresh
+  activation.
+
+### 1.2 Host-instance-scoped Hosts
 
 `HostID`, `host_home` and the stable Host scope are host families:
 
@@ -37,7 +51,7 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
 - **Hermes and DeerFlow use one Host per gateway instance**: the Host home is the gateway's own
   root/home (an application-level directory, not the OS machine), so two gateways started under
   different roots get different HostIDs. A single multiplex gateway shares one HostID and current
-  HostDID across its profiles/threads (Hermes keeps one agent system for multiplexed profiles;
+  HostDID across its profiles/threads (Hermes keeps one Host for multiplexed profiles;
   DeerFlow serves many threads from one gateway home). Their per-profile/per-thread workspace is
   still in `workspace_path`, and lifecycle ownership compares the canonical current workspace, so
   a profile/thread naming another profile's address is refused. Sharing within one gateway is a
@@ -51,7 +65,7 @@ Activation writes these fields in addition to the existing binding fields:
 email
 gateway_url
 system_id
-agent_system_id        # current HostDID, used by pull/send auth
+host_did               # current HostDID, used by pull/send auth
 host_id                # stable HostID
 workspace_path         # local only; raw path never leaves the Host
 workspace_binding      # 64 lowercase hex (AddressWorkspaceBinding-v1)
@@ -144,7 +158,7 @@ AIMail-ClientRebind-v2
 ```
 
 The old key is now a historical key under the same HostID after local rotation. The local binding
-files move their `agent_system_id` to the new HostDID; `host_id` and `workspace_binding` stay
+files move their `host_did` to the new HostDID; `host_id` and `workspace_binding` stay
 unchanged. A failed Gateway rebind activates the previous HostDID again locally. Multi-system
 rebind still requires platform approval. Old Rebind-v1 requests and old HostID-less proofs are not
 accepted.
@@ -181,7 +195,7 @@ archives only after the Gateway confirms; a network/4xx failure keeps the local 
 an error. There is no code-less local restore path. Re-binding needs a new activation code.
 
 Before any local pause/resume/unbind (and the code-less `already_bound` short-circuit), the kernel
-requires the binding's `host_id`/`agent_system_id` to match the current Host and the binding's
+requires the binding's `host_id`/`host_did` to match the current Host and the binding's
 canonical `workspace_path` to equal the current session/profile workspace. Python/TS adapters pass
 that current workspace; a foreign workspace is refused with `WORKSPACE_MISMATCH` before mutation or
 release. This is the isolation boundary for profiles and threads that share a Hermes/DeerFlow
@@ -191,8 +205,8 @@ gateway-instance Host.
 
 - Rust FFI: `ensure_host_identity(home, host_home)` returns `{host_id, host_did}`;
   `derive_host_id(host_home)` derives the stable ID.
-- TypeScript: `getHostIdentity()`, `getHostId()`, `getAgentSystemId()`, `currentHostHome()`.
-- Python: `get_host_identity()`, `get_host_id()`, `get_agent_system_id()`, `current_host_home()`.
+- TypeScript: `getHostIdentity()`, `getHostId()`, `getHostDid()`, `currentHostHome()`.
+- Python: `get_host_identity()`, `get_host_id()`, `get_host_did()`, `current_host_home()`.
 - `rebind_client` / `leave_client_member` resolve the Host from the host home instead of a selector.
 - `bind_address`, `tool_aimail_address` and their FFI wrappers take the stable `host_id` from the
   host seam; Host requests still authenticate with the current HostDID.

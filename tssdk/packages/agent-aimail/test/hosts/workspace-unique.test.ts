@@ -4,7 +4,7 @@
  * OpenClaw binds through the kernel lifecycle, so the second address in an occupied workspace is
  * refused there — before any activation request, leaving the activation code unspent.
  */
-import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { setHostIdentityForTests } from '../../src/com/host-identity.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as http from 'node:http'
@@ -13,7 +13,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { createMailTools } from '../../src/hosts/openclaw/tools.js'
-import { resetAgentSystemIdForTests, saveAgentConfig } from '../../src/com/index.js'
+import { resetHostIdentityForTests, saveAgentConfig } from '../../src/com/index.js'
 
 const ASID = 'z6MkfiFpqVxLZfiCPa5DSisV57fnw8waL9rEWH6skD12aPpv'
 const SID = 'system-1'
@@ -51,7 +51,7 @@ beforeEach(async () => {
     gateway_url: gateway,
     domain: 'test.local',
     system_id: SID,
-    agent_system_id: ASID,
+    host_did: ASID,
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: 'first',
@@ -67,7 +67,7 @@ afterEach(async () => {
   else process.env.AIMAIL_HOME = prevAimail
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   await new Promise<void>((resolve) => server.close(() => resolve()))
   fs.rmSync(temp, { recursive: true, force: true })
 })

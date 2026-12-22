@@ -28,7 +28,7 @@ import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgent
 import { countActiveAgentSystemBindings } from '../../com/index.js'
 import { setAgentHomeResolver } from '../../com/index.js'
 import { resolveByRecipient } from '../../tools/mail/index.js'
-import { getAgentSystemId } from '../../com/agent-system-id.js'
+import { getHostDid } from '../../com/host-identity.js'
 import { logAimailEvent } from '../../com/log.js'
 import { agentIdentity, initIdentity, readPointer } from './identity.js'
 import { buildPiTools } from './tools.js'
@@ -189,10 +189,10 @@ async function startInboundPullInner(
   } = {},
 ): Promise<AgentPullHandle[]> {
   const ptr = readPointer()
-  // B2 (no system): one AgentSystemId aggregate stream (tier-2 / pointer).
+  // B2 (no system): one HostDID aggregate stream (tier-2 / pointer).
   // The pointer is a DISCOVERY entry, not an agent switch (P0-7): a paused
   // pointer address must NOT starve the other active addresses of the same
-  // (AgentSystemId, Gateway) — they keep exactly ONE aggregate stream (rep =
+  // (HostDID, Gateway) — they keep exactly ONE aggregate stream (rep =
   // an active sibling), and the pointer's own mail is skipped at delivery
   // (fresh lookup ⇒ skip('paused'), left pending until resume). Pi is a
   // single-agent host, so the pool is normally the pointer's own addresses.
@@ -212,10 +212,10 @@ async function startInboundPullInner(
       return []
     }
     if (ptrCfg.paused === true) {
-      // P0-7: pause the address, not the AgentSystemId. Scan the active
-      // sibling pool of this (AgentSystemId, Gateway) and keep ONE aggregate
+      // P0-7: pause the address, not the HostDID. Scan the active
+      // sibling pool of this (HostDID, Gateway) and keep ONE aggregate
       // stream for it (the pointer's own mail is skipped at delivery level).
-      const asid = await getAgentSystemId()
+      const asid = await getHostDid()
       const rawPool: AgentConfig[] = []
       const sids = opts.systemId ? [opts.systemId] : await listSystemDirs()
       for (const s of sids) {
@@ -225,7 +225,7 @@ async function startInboundPullInner(
             (c.email ?? '').toLowerCase() === (ptrCfg.email ?? '').toLowerCase()
           if (isSelf) continue
           if (c.paused === true || !c.did_mail || !c.did_api) continue
-          if (c.agent_system_id !== asid) continue
+          if (c.host_did !== asid) continue
           if (c.gateway_url !== ptrCfg.gateway_url) continue
           rawPool.push(c)
         }
@@ -261,7 +261,7 @@ async function startInboundPullInner(
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
     return await startAgentPull({
       systemId: ptrCfg.email,
-      agentSystemId: await getAgentSystemId(),
+      hostDid: await getHostDid(),
       gatewayUrl: ptrCfg.gateway_url,
       identity: ptrCfg.email,
       ...(opts.log ? { log: opts.log.info } : {}),
@@ -294,7 +294,7 @@ async function startInboundPullInner(
 /**
  * Public pull entry: start the loops, then emit the standardized reconcile line
  * L2 S2/S4 read (`pull.reconcile` ledger line). `bindings` counts this
- * AgentSystemId's active V2 bindings (paused/keyless
+ * HostDID's active V2 bindings (paused/keyless
  * excluded), so a two-address host reports `from 2 binding(s)` while still
  * running one aggregate stream.
  */
@@ -310,7 +310,7 @@ export async function startInboundPull(
 ): Promise<AgentPullHandle[]> {
   const handles = await startInboundPullInner(pi, opts)
   if (handles.length > 0) {
-    const asid = await getAgentSystemId()
+    const asid = await getHostDid()
     const bindings = await countActiveAgentSystemBindings(asid)
     opts.log?.info(
       kernel().ledgerLine('pull.reconcile', JSON.stringify({
@@ -369,7 +369,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   activateHost('pi')
   initIdentity()
   setProfileDirResolver(() => path.join(os.homedir(), '.pi'))
-  // CR-1: the AgentSystemId is per agent instance, not the OS user. Pi's
+  // CR-1: the HostDID is per agent instance, not the OS user. Pi's
   // agent home is ~/.pi, so DSH/OpenClaw on the same machine do not share it.
   setAgentHomeResolver(() => path.join(os.homedir(), '.pi'))
 

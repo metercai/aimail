@@ -242,7 +242,7 @@ client key 只用于：
 | Client key | `AIMAIL_HOME/clients/<AgentSystemId>/did/keys/` | 与 `AimailClientId` 绑定保存；恢复后校验公钥 DID 与路径一致 |
 | 地址 DID | 各地址 `did/keys/` | 按地址分别恢复 |
 | EmailBinding 锚 | chain-owner | 不备份私钥；由链上/锚服务保存 |
-| 本地 binding | `agentmail.json`、system config | 保存 `system_id`、客户端 ID、地址 DID 元数据 |
+| 本地 binding | `agentmail.json`、system config | 保存 `system_id`、客户端 ID、地址 DID 元数据 | <!-- contract-allowed: archived historical document -->
 | Gateway `system_id` | Gateway/binding | 不因客户端重建自动变化 |
 
 恢复顺序：

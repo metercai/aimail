@@ -142,7 +142,7 @@ def gateway():
 @pytest.fixture
 def hermes_home(tmp_path, monkeypatch):
     """Fully private HOME + AIMAIL_HOME (no host state can leak in)."""
-    from aimail.com import agent_system_id as _asid
+    from aimail.com import host_identity as _asid
 
     home = tmp_path / "home"
     ai = tmp_path / "aimail-home"
@@ -160,7 +160,7 @@ def hermes_home(tmp_path, monkeypatch):
     host = _asid.get_host_identity(str(home))
     saved_provider = base._BINDING_CONTEXT_PROVIDER
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": host["host_did"],
+        "host_did": host["host_did"],
         "host_id": host["host_id"],
         "workspace_path": str(workspace),
         "address_model": "multi",

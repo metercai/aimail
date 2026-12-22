@@ -38,7 +38,7 @@ import {
 import type { WorkspaceRef } from '../../com/runtime/types.js'
 import type { OpenClawPluginApi } from 'openclaw/plugin-sdk/plugin-entry'
 import { resolveByRecipient } from '../../tools/mail/index.js'
-import { getAgentSystemId } from '../../com/agent-system-id.js'
+import { getHostDid } from '../../com/host-identity.js'
 import { logAimailEvent } from '../../com/log.js'
 import { kernel } from '../../com/native.js'
 import { createHash } from 'node:crypto'
@@ -271,10 +271,10 @@ export function resolveDispatchAgentId(cfg: AgentConfig, agentAddr: string): str
   const fromBinding = (cfg.agent_id ?? '').trim()
   // Same fact mail-core's pull gate uses (poll-entry.ts isAgentScopeBinding):
   // `shared_addr_*` ⇔ activation-code product ⇔ address-scope binding.
-  // V2 fact: `agent_system_id` marks an address-level (aggregation) binding.
+  // V2 fact: `host_did` marks an address-level (aggregation) binding.
   // V1 kept the `shared_addr_*` prefix as the same signal; accept both so an
   // upgrade does not change dispatch behavior.
-  const addressScope = Boolean(cfg.agent_system_id)
+  const addressScope = Boolean(cfg.host_did)
     || (!!cfg.system_id && cfg.system_id.startsWith(AGENT_SCOPE_SYSTEM_PREFIX))
   if (!addressScope) return fromBinding
   const addr = String(agentAddr ?? '')
@@ -357,7 +357,7 @@ export async function deliverInbound(
     deliveryConfirmation: 'admission-only',
     bindingAgentId: cfg.agent_id ?? '',
     bindingSystemId: cfg.system_id,
-    agentSystemId: await getAgentSystemId(),
+    hostDid: await getHostDid(),
   })
   if (out.status === 'delivered' && String(payload.message_id ?? '').trim()) {
     // Remember where this mail landed: the next reply to it is a direct reply (E1), not a thread
@@ -424,7 +424,7 @@ async function deliverPulled(
  *
  * Tier decision (V2 contract §9):
  *   - system-scope credential pull was RETIRED 2026-11-26: one transport, the ASID aggregate;
- *   - pointer binding present ⇒ tier-2 AgentSystemId aggregate — with the
+ *   - pointer binding present ⇒ tier-2 HostDID aggregate — with the
  *     §6.4 decision tree (P0-6/P0-7): disabled ⇒ 0 stream; paused ⇒ active
  *     sibling pool (0 stream if empty, else the group aggregate, pointer
  *     excluded); active ⇒ the existing tier-2 stream with settings + the
@@ -445,10 +445,10 @@ async function startInboundPullInner(
   } = {},
 ): Promise<AgentPullHandle[]> {
   const ptr = await readPointer()
-  // B2 (no system): one AgentSystemId aggregate stream (tier-2 / pointer).
+  // B2 (no system): one HostDID aggregate stream (tier-2 / pointer).
   // The pointer is a DISCOVERY entry, not an agent switch (P0-7): a paused
   // pointer address must NOT starve the other active addresses of the same
-  // (AgentSystemId, Gateway) — they keep exactly ONE aggregate stream (rep =
+  // (HostDID, Gateway) — they keep exactly ONE aggregate stream (rep =
   // an active sibling), and the pointer's own mail is skipped at delivery
   // (fresh lookup ⇒ skip('paused'), left pending until resume).
   const ptrCfg = ptr.system_id && ptr.email
@@ -467,10 +467,10 @@ async function startInboundPullInner(
       return []
     }
     if (ptrCfg.paused === true) {
-      // P0-7: pause the address, not the AgentSystemId. Scan the active
-      // sibling pool of this (AgentSystemId, Gateway) and keep ONE aggregate
+      // P0-7: pause the address, not the HostDID. Scan the active
+      // sibling pool of this (HostDID, Gateway) and keep ONE aggregate
       // stream for it (the pointer's own mail is skipped at delivery level).
-      const asid = await getAgentSystemId()
+      const asid = await getHostDid()
       const rawPool: AgentConfig[] = []
       const sids = opts.systemId ? [opts.systemId] : await listSystemDirs()
       for (const s of sids) {
@@ -480,7 +480,7 @@ async function startInboundPullInner(
             (c.email ?? '').toLowerCase() === (ptrCfg.email ?? '').toLowerCase()
           if (isSelf) continue
           if (c.paused === true || !c.did_mail || !c.did_api) continue
-          if (c.agent_system_id !== asid) continue
+          if (c.host_did !== asid) continue
           if (c.gateway_url !== ptrCfg.gateway_url) continue
           rawPool.push(c)
         }
@@ -515,7 +515,7 @@ async function startInboundPullInner(
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
     return await startAgentPull({
       systemId: ptrCfg.email,
-      agentSystemId: await getAgentSystemId(),
+      hostDid: await getHostDid(),
       gatewayUrl: ptrCfg.gateway_url,
       identity: ptrCfg.email,
       ...(opts.log ? { log: opts.log } : {}),
@@ -544,7 +544,7 @@ async function startInboundPullInner(
 
 /**
  * Public pull entry: emit the standardized reconcile line L2 S2/S4 read.
- * `bindings` counts this AgentSystemId's active V2 bindings (paused/keyless
+ * `bindings` counts this HostDID's active V2 bindings (paused/keyless
  * excluded), so a two-address host reports `from 2 binding(s)` while still
  * running one aggregate stream.
  */
@@ -560,7 +560,7 @@ export async function startInboundPull(
 ): Promise<AgentPullHandle[]> {
   const handles = await startInboundPullInner(api, opts)
   if (handles.length > 0) {
-    const asid = await getAgentSystemId()
+    const asid = await getHostDid()
     const bindings = await countActiveAgentSystemBindings(asid)
     opts.log?.(
       kernel().ledgerLine('pull.reconcile', JSON.stringify({

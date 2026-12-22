@@ -275,7 +275,7 @@ BASE_BINDING = {
     "gateway_url": "https://gw.test",
     "domain": "example.com",
     "system_id": "system-1",
-    "agent_system_id": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+    "host_did": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
     "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
     "mapping_version": 1,
@@ -299,7 +299,7 @@ for binding in (
         raise SystemExit("binding verdict returned no object for a synthetic binding")
     add(
         "binding_verdict",
-        {"binding": binding, "agent_system_id": "", "refused_by_gateway": False},
+        {"binding": binding, "host_did": "", "refused_by_gateway": False},
         value(verdict),
     )
 

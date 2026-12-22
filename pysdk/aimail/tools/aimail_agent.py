@@ -20,7 +20,7 @@ from ..com import _resources_release
 from ..com import aimail_base as base
 from ..com import aimail_contract as contract
 from .aimail_mcp_server import HANDLERS, TOOLS
-from ..com import agent_system_id as _asid
+from ..com import host_identity as _asid
 from ..com import system_pull as _system_pull
 
 #: Tools that are meaningful for an agent-level mailbox (board = member scope).
@@ -136,9 +136,9 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
         deliver = _default_inbound
 
     handles: list = []
-    # ONE entry, like the TS runtime: one stream per (AgentSystemId, Gateway), never per binding
+    # ONE entry, like the TS runtime: one stream per (HostDID, Gateway), never per binding
     # (the per-address surface answers 410 since 2026-11-26; two loops over one group mis-route mail).
-    asid = _asid.get_agent_system_id("")
+    asid = _asid.get_host_did("")
     # Addresses the current group covers. The handle's own label is `agent:<asid>` (one stream serves
     # many addresses), so idempotency cannot be read off the handle: it is kept here.
     armed_emails: set = set()
@@ -146,9 +146,9 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
     def _reconcile(extra: Optional[dict] = None) -> None:
         # Only the groups whose bindings disappeared are stopped; an unchanged group keeps its live
         # stream (closing it is an abrupt close on the gateway, handoff §12.7). The supervisor is
-        # idempotent per (AgentSystemId, Gateway), so this is also how a hot-add reaches one stream.
+        # idempotent per (HostDID, Gateway), so this is also how a hot-add reaches one stream.
         new_handles = (_system_pull.start_reconcile(
-            agent_system_id=asid, on_email=deliver, log=log,
+            host_did=asid, on_email=deliver, log=log,
             client_for=pull_opts.get("client_for"), env=env, system_id=system_id or "",
         ) if asid else [])
         _system_pull.stop_removed(handles, new_handles)
@@ -159,7 +159,7 @@ def start_agent_level(skills_dir: str = "", on_email: Optional[Callable] = None,
             if _e:
                 armed_emails.add(_e)
         if not handles:
-            # ONE entry, no second shape: a profile without an AgentSystemId has no pull surface left
+            # ONE entry, no second shape: a profile without an HostDID has no pull surface left
             # (the per-address one answers 410 and is gone), so say it instead of arming a loop that
             # cannot deliver.
             (log or (lambda _l: None))(

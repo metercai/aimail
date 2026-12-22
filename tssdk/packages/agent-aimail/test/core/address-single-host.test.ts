@@ -7,7 +7,7 @@ import { BINDING_FILE } from '../../src/com/contract.js'
 import { aimailAddress } from '../../src/com/address-code.js'
 import { setAddressModel } from '../../src/com/host-capabilities.js'
 import { setProfileDirResolver } from '../../src/com/index.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 /**
  * Contract §11.3 / C1 — a single-address host must REFUSE a second address
@@ -45,7 +45,7 @@ function seedActive(email: string, extra: Record<string, unknown> = {}) {
       gateway_url: 'http://gw.invalid',
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
-      agent_system_id: HOST_DID,
+      host_did: HOST_DID,
       host_id: HOST_ID,
       workspace_binding: WORKSPACE_BINDING,
       mapping_version: 1,
@@ -77,7 +77,7 @@ afterEach(() => {
   else process.env.AIMAIL_HOME = prevAimail
   setAddressModel(undefined)
   setProfileDirResolver(undefined)
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   fs.rmSync(home, { recursive: true, force: true })
 })
 

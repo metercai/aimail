@@ -5,12 +5,12 @@ import * as path from 'node:path'
 import {
   currentHostHome,
   deriveHostId,
-  getAgentSystemId,
+  getHostDid,
   getHostId,
   getHostIdentity,
-  resetAgentSystemIdForTests,
+  resetHostIdentityForTests,
   setAgentHomeResolver,
-} from '../../src/com/agent-system-id.js'
+} from '../../src/com/host-identity.js'
 
 function tempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -32,13 +32,13 @@ describe('Host identity derivation', () => {
       expect(first.host_id).toMatch(/^host_[0-9a-f]{64}$/)
       expect(first.host_did).toMatch(/^z6Mk/)
       expect(await getHostId()).toBe(first.host_id)
-      expect(await getAgentSystemId()).toBe(first.host_did)
+      expect(await getHostDid()).toBe(first.host_did)
       expect(deriveHostId(profile)).toBe(first.host_id)
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       expect(await getHostIdentity()).toEqual(first)
     } finally {
       setAgentHomeResolver(undefined)
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       if (prevHome === undefined) delete process.env.AIMAIL_HOME
       else process.env.AIMAIL_HOME = prevHome
       if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
@@ -62,14 +62,14 @@ describe('Host identity derivation', () => {
     try {
       setAgentHomeResolver(() => first)
       const a = await getHostIdentity()
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       setAgentHomeResolver(() => second)
       const b = await getHostIdentity()
       expect(a.host_id).not.toBe(b.host_id)
       expect(a.host_did).not.toBe(b.host_did)
     } finally {
       setAgentHomeResolver(undefined)
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       if (prevHome === undefined) delete process.env.AIMAIL_HOME
       else process.env.AIMAIL_HOME = prevHome
       if (prevFp === undefined) delete process.env.AIMAIL_HARDWARE_FINGERPRINT
@@ -101,14 +101,14 @@ describe('Host identity derivation', () => {
       for (const keyDir of keyDirs) {
         fs.rmSync(path.join(keysDir, keyDir, 'seed'))
       }
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       const recovered = await getHostIdentity()
       expect(recovered.host_id).toBe(first.host_id)
       expect(recovered.host_did).not.toBe(first.host_did)
       expect(recovered.host_did).toMatch(/^z6Mk/)
     } finally {
       setAgentHomeResolver(undefined)
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       if (prevHome === undefined) delete process.env.AIMAIL_HOME
       else process.env.AIMAIL_HOME = prevHome
       if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
@@ -129,7 +129,7 @@ describe('Host identity derivation', () => {
       expect(await currentHostHome()).toBe(profile)
     } finally {
       setAgentHomeResolver(undefined)
-      resetAgentSystemIdForTests()
+      resetHostIdentityForTests()
       if (prevAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
       else process.env.AIMAIL_AGENT_HOME = prevAgentHome
       fs.rmSync(profile, { recursive: true, force: true })

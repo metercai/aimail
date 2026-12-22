@@ -30,8 +30,8 @@ pub enum ArmAction {
     },
     /// Already armed with the same representative and the same member set: leave it alone.
     Keep {
-        /// The AgentSystemId.
-        agent_system_id: String,
+        /// The HostDID.
+        host_did: String,
         /// The gateway.
         gateway_url: String,
     },
@@ -44,8 +44,8 @@ pub enum ArmAction {
     },
     /// Armed before, gone (or no longer armable) now: stop it.
     Stop {
-        /// The AgentSystemId.
-        agent_system_id: String,
+        /// The HostDID.
+        host_did: String,
         /// The gateway.
         gateway_url: String,
         /// Short stable token: `removed` / `unarmed`.
@@ -95,7 +95,7 @@ pub fn plan(previous: &Reconcile, next: &Reconcile) -> Vec<ArmAction> {
                     });
                 } else {
                     actions.push(ArmAction::Keep {
-                        agent_system_id: plan.agent_system_id.clone(),
+                        host_did: plan.host_did.clone(),
                         gateway_url: plan.gateway_url.clone(),
                     });
                 }
@@ -111,7 +111,7 @@ pub fn plan(previous: &Reconcile, next: &Reconcile) -> Vec<ArmAction> {
         // different fact from "the binding file is gone", and the operator needs to tell them apart.
         let still_there = next.groups.iter().any(|plan| same_group(old, plan));
         actions.push(ArmAction::Stop {
-            agent_system_id: old.agent_system_id.clone(),
+            host_did: old.host_did.clone(),
             gateway_url: old.gateway_url.clone(),
             why: if still_there { "unarmed" } else { "removed" },
         });
@@ -120,7 +120,7 @@ pub fn plan(previous: &Reconcile, next: &Reconcile) -> Vec<ArmAction> {
 }
 
 fn same_group(a: &GroupPlan, b: &GroupPlan) -> bool {
-    a.agent_system_id == b.agent_system_id && a.gateway_url == b.gateway_url
+    a.host_did == b.host_did && a.gateway_url == b.gateway_url
 }
 
 /// Where a delivery pulled by `group` belongs.
@@ -180,7 +180,7 @@ mod tests {
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
         fields.insert(
-            "agent_system_id".into(),
+            "host_did".into(),
             json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
         );
         fields.insert(
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![ArmAction::Keep {
-                agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".into(),
+                host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".into(),
                 gateway_url: "https://gw.test".into(),
             }]
         );

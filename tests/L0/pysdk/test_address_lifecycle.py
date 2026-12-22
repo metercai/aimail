@@ -29,7 +29,7 @@ import threading
 import pytest
 
 from aimail.com import aimail_base as base
-from aimail.com import agent_system_id as _asid
+from aimail.com import host_identity as _asid
 from aimail.com.aimail_base import (
     BINDING_FILE,
     POINTER_FILE,
@@ -97,7 +97,7 @@ def env_home(tmp_path, monkeypatch):
     release_thread.start()
     RELEASE_URL = f"http://127.0.0.1:{release_server.server_address[1]}"
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": host["host_did"],
+        "host_did": host["host_did"],
         "host_id": host["host_id"],
         "workspace_path": str(workspace),
         "address_model": "multi",
@@ -150,8 +150,8 @@ def _write_binding(aimail_home: Path, *, paused: bool = False,
         "did_mail": key,
         "did_api": "did:key:" + key,
         "did_anchor_id": "anchor-" + key,
-        # V2 shape: the one pull entry groups by AgentSystemId and refuses an unstamped binding.
-        "agent_system_id": ASID,
+        # V2 shape: the one pull entry groups by HostDID and refuses an unstamped binding.
+        "host_did": ASID,
         "host_id": HOST_ID,
         "workspace_binding": WORKSPACE_BINDING,
         "mapping_version": 1,
@@ -244,7 +244,7 @@ def test_lifecycle_refuses_another_profile_host_identity(env_home, tmp_path):
     _asid.reset_for_tests()
     foreign = _asid.get_host_identity(str(foreign_home))
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": foreign["host_did"],
+        "host_did": foreign["host_did"],
         "host_id": foreign["host_id"],
         "workspace_path": str(env_home["workspace"]),
         "address_model": "multi",
@@ -270,7 +270,7 @@ def test_lifecycle_refuses_another_workspace_for_the_same_host(env_home, tmp_pat
     foreign_workspace = tmp_path / "foreign-workspace"
     foreign_workspace.mkdir()
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": ASID,
+        "host_did": ASID,
         "host_id": HOST_ID,
         "workspace_path": str(foreign_workspace),
         "address_model": "multi",
@@ -299,7 +299,7 @@ def test_lifecycle_uses_the_current_binding_workspace(env_home, tmp_path):
     wrong_workspace = tmp_path / "wrong-workspace"
     wrong_workspace.mkdir()
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": ASID,
+        "host_did": ASID,
         "host_id": HOST_ID,
         "workspace_path": str(wrong_workspace),
         "address_model": "multi",
@@ -485,10 +485,10 @@ def test_one_entry_arms_one_stream_for_the_bound_addresses(env_home):
 
     from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
-        agent_system_id=ASID, on_email=lambda _c, m: delivered.append(m),
+        host_did=ASID, on_email=lambda _c, m: delivered.append(m),
         client_for=lambda _c: _GroupClient(), log=lambda _l: None)
     try:
-        assert len(handles) == 1, "one stream per (AgentSystemId, Gateway), not one per address"
+        assert len(handles) == 1, "one stream per (HostDID, Gateway), not one per address"
         for _ in range(200):
             if delivered:
                 break
@@ -503,7 +503,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
     """A pause removes one address from delivery — it must NOT tear down the group's stream.
 
     The retired per-address entry watched its own binding file and killed its loop. One stream now
-    serves a whole (AgentSystemId, Gateway); stopping it because one address paused would strand every
+    serves a whole (HostDID, Gateway); stopping it because one address paused would strand every
     other address in the group, so the skip happens per delivery instead: the paused address's mail
     comes back as `skip` (left pending), the live sibling still gets its mail.
     """
@@ -516,7 +516,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
         "agent_id": "agent.paused", "email": paused_addr, "gateway_url": "http://127.0.0.1:1",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-2", "paused": True,
         "did_api": "did:key:test-api-2",
-        "agent_system_id": ASID, "host_id": HOST_ID,
+        "host_did": ASID, "host_id": HOST_ID,
         "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
         "workspace_path": str(env_home["workspace"]),
         "binding_source": "activate-address-code",
@@ -536,7 +536,7 @@ def test_a_paused_address_is_skipped_and_the_group_keeps_streaming(env_home):
 
     from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
-        agent_system_id=ASID, on_email=lambda c, m: (delivered.append(m), None)[1],
+        host_did=ASID, on_email=lambda c, m: (delivered.append(m), None)[1],
         client_for=lambda _c: _GroupClient(), log=lambda _l: None)
     try:
         for _ in range(200):
@@ -572,7 +572,7 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
         "agent_id": "agent.second", "email": second, "gateway_url": "http://127.0.0.1:2",
         "domain": "example.test", "system_id": SID, "did_mail": "did:key:test-3",
         "did_api": "did:key:test-api-3",
-        "agent_system_id": ASID, "host_id": HOST_ID,
+        "host_did": ASID, "host_id": HOST_ID,
         "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
         "workspace_path": str(env_home["workspace"]),
         "binding_source": "activate-address-code",
@@ -585,7 +585,7 @@ def test_one_gateway_is_one_poll_service_and_two_gateways_are_two(env_home):
 
     from aimail.com import system_pull as _sp
     handles = _sp.start_reconcile(
-        agent_system_id=ASID, on_email=lambda _c, _m: None,
+        host_did=ASID, on_email=lambda _c, _m: None,
         client_for=lambda _c: _Client(), log=lambda _l: None)
     try:
         assert len(handles) == 2, "one poll service per gateway, not per address"

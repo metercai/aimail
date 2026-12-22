@@ -66,7 +66,7 @@ async function main() {
         gatewayUrl: 'https://gw.example',
         systemId: 'sys-1',
         address: 'smoke@test.local',
-        agentSystemId: 'z6MkSmokeClient',
+        hostDid: 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1',
         intervalSeconds: 30,
       }),
       getDataPath: async () => home,

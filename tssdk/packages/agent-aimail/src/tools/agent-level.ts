@@ -209,7 +209,7 @@ export async function startAgentLevel(
   // Hot-add: the normal agent-level order is "host boots (0 bindings) →
   // activation later". Start a loop for the binding the moment it is persisted.
   //
-  // V2 (owner ruling 2026-12-06): arming is idempotent per (AgentSystemId, gateway) in the shared
+  // V2 (owner ruling 2026-12-06): arming is idempotent per (HostDID, gateway) in the shared
   // supervisor, so this re-scans and starts only the groups that appeared. The previous
   // `stopAgentPullEntries` first closed the live stream — an abrupt close the gateway treats as a
   // slot release — which is the bug this path must not reintroduce.

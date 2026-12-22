@@ -164,7 +164,7 @@ def main() -> int:
     # The inbound service: one object, five calls, no transport in Python. The scripted link is the
     # only test seam — the same loop runs, over a gateway that answers from JSON.
     service = module.PullService.scripted(
-        '{"base_url":"http://127.0.0.1:9","agent_system_id":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf","identity":"a@test.local","agent_system_id":"z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn","mode":"poll","interval_ms":1}',
+        '{"base_url":"http://127.0.0.1:9","identity":"a@test.local","host_did":"z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn","mode":"poll","interval_ms":1}',
         '{"polls":[{"kind":"mail","deliveries":[{"id":7,"email":"a@test.local",'
         '"headers":{},"body":{"subject":"hi","to":"a@test.local"}}]}]}',
     )

@@ -1,7 +1,7 @@
 //! Client-key authenticated member leave.
 //!
 //! The Gateway removes the membership row; locally the address binding is kept (DID, anchor and mail
-//! stay) but its `agent_system_id` is cleared so the host no longer groups it into the client pull.
+//! stay) but its `host_did` is cleared so the host no longer groups it into the client pull.
 
 use std::path::Path;
 
@@ -115,7 +115,7 @@ pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
     }
     let want_gateway = request.gateway_url.trim_end_matches('/');
     for (_, mut document) in BindingFile::at(request.home).scan("") {
-        if document.text("agent_system_id").trim() != old {
+        if document.text("host_did").trim() != old {
             continue;
         }
         if document.text("host_id").trim() != host_id {
@@ -131,7 +131,7 @@ pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
         {
             continue;
         }
-        document.set("agent_system_id", Value::String(String::new()));
+        document.set("host_did", Value::String(String::new()));
         if let Err(error) = BindingFile::at(request.home).write(&system_id, &address, &document) {
             return json!({
                 "success": false,
@@ -205,7 +205,7 @@ mod tests {
                 "email": "a@test.local",
                 "gateway_url": gateway_url,
                 "system_id": "sys1",
-                "agent_system_id": old,
+                "host_did": old,
                 "host_id": old_host.host_id,
                 "workspace_path": "/work/a",
                 "did_mail": "did:key:mail",
@@ -233,7 +233,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("binding");
-        assert_eq!(updated.text("agent_system_id"), "");
+        assert_eq!(updated.text("host_did"), "");
         assert_eq!(updated.text("host_id"), old_host.host_id);
         assert_eq!(updated.text("did_mail"), "did:key:mail");
         assert_eq!(updated.text("did_api"), "did:key:api");

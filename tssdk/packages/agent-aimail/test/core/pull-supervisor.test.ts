@@ -2,7 +2,7 @@
  * The shared pull lifecycle (owner directive 2026-12-06).
  *
  * These cases pin the three properties the hosts now rely on:
- *   1. a second arm for the same `(AgentSystemId, gateway)` key keeps the live loop — it neither
+ *   1. a second arm for the same `(HostDID, gateway)` key keeps the live loop — it neither
  *      stops it nor opens a second stream;
  *   2. `stop()` interrupts an idle sleep at once (the old `startSystemPull` did that through its
  *      AbortController; a supervisor that only set the kernel stop switch would hang shutdown for

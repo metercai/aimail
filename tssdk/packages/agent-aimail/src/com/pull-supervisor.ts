@@ -39,7 +39,7 @@ import {
 
 /** One desired group: a stable key plus the kernel's ServiceConfig document. */
 export interface PullGroupSpec {
-  /** `<agent_system_id>|<gateway_url>` — the same key the kernel registry uses. */
+  /** `<host_did>|<gateway_url>` — the same key the kernel registry uses. */
   key: string
   /** `ServiceConfig` JSON (see `serviceConfigForClient`). */
   config: string
@@ -81,9 +81,9 @@ export interface DriveGroupOptions {
   stats?: PollStats
 }
 
-/** The stable group key: one stream per `(AgentSystemId, gateway)`. */
-export function pullGroupKey(agentSystemId: string, gatewayUrl: string): string {
-  return `${String(agentSystemId ?? '').trim()}|${String(gatewayUrl ?? '').replace(/\/+$/, '')}`
+/** The stable group key: one stream per `(HostDID, gateway)`. */
+export function pullGroupKey(hostDid: string, gatewayUrl: string): string {
+  return `${String(hostDid ?? '').trim()}|${String(gatewayUrl ?? '').replace(/\/+$/, '')}`
 }
 
 /**

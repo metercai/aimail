@@ -119,7 +119,7 @@ def test_tool_handlers_await_the_shared_dict_handler(home):
 # ── identity ───────────────────────────────────────────────────────────────────
 
 def test_identity_is_instance_scoped_and_multi_address(home):
-    asid = identity_mod.agent_system_id({"home": str(home)})
+    asid = identity_mod.host_did({"home": str(home)})
     assert asid.startswith("z6Mk")
     assert identity_mod.address_model() == "multi"
     assert identity_mod.workspace_path({"home": str(home)}) == str(home)
@@ -130,7 +130,7 @@ def test_identity_is_instance_scoped_and_multi_address(home):
 def _seed(tmp_path, monkeypatch, **over):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
-           "api_key": "sk-x", "agent_system_id": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"}
+           "api_key": "sk-x", "host_did": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"}
     cfg.update(over)
     base.save_agent_config("a", cfg, cfg["system_id"])
     return cfg

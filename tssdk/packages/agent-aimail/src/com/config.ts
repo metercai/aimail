@@ -105,9 +105,9 @@ export const loadAgentConfig = async (
   }
   if (text === null) return undefined
   const cfg = JSON.parse(text) as AgentConfig
-  if (cfg.agent_system_id !== undefined && cfg.agent_system_id !== '') {
-    if (!isValidClientId(cfg.agent_system_id)) {
-      throw new Error(`binding for ${email} has an invalid agent_system_id: ${JSON.stringify(cfg.agent_system_id)}`)
+  if (cfg.host_did !== undefined && cfg.host_did !== '') {
+    if (!isValidClientId(cfg.host_did)) {
+      throw new Error(`binding for ${email} has an invalid host_did: ${JSON.stringify(cfg.host_did)}`)
     }
   }
   cfg._config_path = agentConfigPath(systemId, email)
@@ -234,8 +234,8 @@ export async function loadConfigByAgentId(
 export async function saveAgentConfig(cfg: AgentConfig, systemId: string): Promise<string> {
   assertValidSystemId(systemId)
   assertValidEmail(cfg.email)
-  if (cfg.agent_system_id !== undefined && cfg.agent_system_id !== '') {
-    assertValidClientId(cfg.agent_system_id, 'agent_system_id')
+  if (cfg.host_did !== undefined && cfg.host_did !== '') {
+    assertValidClientId(cfg.host_did, 'host_did')
   }
   if (cfg.system_id !== undefined && cfg.system_id !== '') assertValidSystemId(cfg.system_id)
   // S7-L2: `0700` parent, `0600` at creation and the atomic rename are the kernel's — the same rules the

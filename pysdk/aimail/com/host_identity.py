@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Stable Client Host identity for one Agent instance.
+"""Stable Client Host identity for one Host instance.
 
 The Host home is the host adapter's profile home (for example Hermes' profile home or
 DeerFlow's instance home). The kernel derives the stable HostID (``host_`` + 64 hex) from the
 canonical Host home and the did-sdk machine fingerprint and stores the did-sdk SelfIdentity
 under ``AIMAIL_HOME/hosts/<HostID>/``. The current HostDID is the client key carried in
-protocol fields such as ``agent_system_id`` and ``X-Aimail-Client-Id``.
+protocol fields such as ``host_did`` and ``X-Aimail-Client-Id``.
 """
 from __future__ import annotations
 
@@ -95,6 +95,6 @@ def get_host_id(agent_home: str = "") -> str:
     return str(_ensure_host_identity(agent_home)["host_id"])
 
 
-def get_agent_system_id(agent_home: str = "") -> str:
+def get_host_did(agent_home: str = "") -> str:
     """Current HostDID (the client id used by bindings and aggregate pull)."""
     return str(_ensure_host_identity(agent_home)["host_did"])

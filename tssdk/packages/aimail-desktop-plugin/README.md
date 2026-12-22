@@ -83,7 +83,7 @@ thread index.
 - Direct-reply routing (contract §9 step 3) needs the outbound index, which the agent-side
   face owns. Without it a mail whose parent was ours still lands in the thread's session,
   never in a stranger's.
-- Agent auth is DID-only. The plugin requires `address` and `agentSystemId`; it signs with the
+- Agent auth is DID-only. The plugin requires `address` and `hostDid`; it signs with the
   address binding under the local AIMail home (`~/.aimail` by default) through the bundled
   native addon. There is no agent API-key fallback; management API-key HMAC remains a separate
   gateway surface and is never used by this plugin.

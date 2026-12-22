@@ -1,9 +1,13 @@
 # AIMail 协议规范（一体化）
 
 状态：规范 v1（2026-11-30）。本文**只写规范**：字节、判据、职责、错误码、不变量。
-分层与目标看 [`aimail-core-master-plan.md`](aimail-core-master-plan.md)（总纲）；代码落点看
-[`aimail-core-rust-design.md`](aimail-core-rust-design.md)；实施步骤看 M1–M4；验收看
-[`aimail-core-acceptance.md`](aimail-core-acceptance.md)。
+跨仓可信模型与 Principal/Key/Role/Credential 语义看
+[`Trusted-Service-Environment.md`](https://github.com/metercai/chain-owner/blob/main/docs/guides/Trusted-Service-Environment.md)；
+AIMail 分层与产品/内核目标看 [`aimail-core-master-plan.md`](aimail-core-master-plan.md)；当前客户端身份、
+激活与宿主投递契约分别看
+[`aimail-host-identity-address-binding-client.md`](aimail-host-identity-address-binding-client.md) 与
+[`aimail-host-sse-contract-v2.md`](aimail-host-sse-contract-v2.md)。历史内核设计、M1–M4 与旧验收文档已归档到
+[`docs/archive/`](archive/README.md)。
 
 > 合入说明：本文由 `did` 分支的两份方案文档合并、去重、改写而成（`did-vc-email-authenticity-plan.md` +
 > `did-http-auth-plan.md`）。原文档中属于"概念/威胁/分期/决策/风险/组件映射"的内容已分别归入总纲、设计、
@@ -19,11 +23,12 @@
 |---|---|
 | 字节布局（`Content-v1`、`DID-Signature`、`rh`、preimage、封套）、判据与 reason、职责 R1–R42、错误码、不变量 N1–N33、入口模式 a/b/c、HTTP 认证规范形 | **本文** |
 | 四个目标（G0–G3）、原理（A1–A5）、三条闭环、威胁模型、里程碑总览、术语 | [`aimail-core-master-plan.md`](aimail-core-master-plan.md) |
-| crate 归属（L0–L3）、端口、FFI、数据布局、分发与施工顺序 | [`aimail-core-rust-design.md`](aimail-core-rust-design.md) |
-| 阶段步骤、原子交付、回滚 | `aimail-m1` … `aimail-m4` |
-| 门禁、实测、不能做清单 | [`aimail-core-acceptance.md`](aimail-core-acceptance.md) |
+| crate 归属（L0–L3）、端口、FFI、数据布局、分发与施工顺序 | 以本仓源码与 Cargo 结构为准；历史设计见 [`archive/aimail-core-rust-design.md`](archive/aimail-core-rust-design.md) |
+| 阶段步骤、原子交付、回滚 | 历史记录见 [`archive/`](archive/README.md)（M1–M4） |
+| 门禁、实测、不能做清单 | 当前为 `tests/L0`、`tests/L2`、`tests/L3`；历史验收见 [`archive/aimail-core-acceptance.md`](archive/aimail-core-acceptance.md) |
 
-**冲突时**：字节与判据以本文为准；其余以总纲为准；本文与总纲冲突时，先改总纲再改本文（不允许两处并存）。
+**冲突时**：字节与判据以本文为准；跨仓可信语义以 `Trusted-Service-Environment.md` 为准；AIMail 产品/内核
+规划以 `aimail-core-master-plan.md` 为准；发生冲突先改上级文档再改本文（不允许两处并存）。
 
 ### 0.2 术语对齐（本文只用总纲的编号体系）
 

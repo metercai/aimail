@@ -39,8 +39,8 @@ pub struct BindRequest<'a> {
     pub home: &'a Path,
     /// Host agent id; empty means the address local-part.
     pub agent_id: &'a str,
-    /// AgentSystemId, when the host has one.
-    pub agent_system_id: &'a str,
+    /// HostDID, when the host has one.
+    pub host_did: &'a str,
     /// Stable Client HostID from the Host SelfIdentity.
     pub host_id: &'a str,
     /// Workspace path (local value; only its canonical digest leaves the host).
@@ -146,7 +146,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
-    let requested_client = request.agent_system_id.trim();
+    let requested_client = request.host_did.trim();
     let client_id = if requested_client.is_empty() {
         host_identity.host_did.clone()
     } else {
@@ -155,7 +155,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             None => {
                 return json!({
                     "success": false,
-                    "error": "agent_system_id is not an AIMail HostDID",
+                    "error": "host_did is not an AIMail HostDID",
                     "code": "client_key_unavailable",
                     "retryable": false,
                 });
@@ -165,7 +165,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
     if client_id != host_identity.host_did {
         return json!({
             "success": false,
-            "error": "agent_system_id is not the current HostDID for this HostID",
+            "error": "host_did is not the current HostDID for this HostID",
             "code": "client_key_unavailable",
             "retryable": false,
         });
@@ -543,7 +543,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         gateway_url: request.gateway_url.trim_end_matches('/').to_string(),
         domain,
         system_id: system_id.clone(),
-        agent_system_id: client_id.clone(),
+        host_did: client_id.clone(),
         agent_id,
         expires_at: optional(&reply.fields, "expires_at"),
         manager_address: optional(&reply.fields, "manager_address"),
@@ -601,7 +601,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "domain": binding.domain,
         "expires_at": binding.expires_at,
         "manager_address": binding.manager_address,
-        "agent_system_id": binding.agent_system_id,
+        "host_did": binding.host_did,
         "host_id": host_id,
         "workspace_binding": workspace_binding,
         "mapping_version": mapping_version,
@@ -740,7 +740,7 @@ mod tests {
             email,
             home: &home,
             agent_id: "",
-            agent_system_id: &host.host_did,
+            host_did: &host.host_did,
             host_id: &host.host_id,
             workspace_path,
             now: "2026-12-20T00:00:00Z",
@@ -798,7 +798,7 @@ mod tests {
             email: "second@test.local",
             home: &home,
             agent_id: "",
-            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
             host_id: "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             workspace_path: workspace.to_str().expect("utf-8 workspace"),
             now: "2026-12-19T00:00:00Z",

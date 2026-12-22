@@ -572,7 +572,7 @@ fn versions(root: &Path) -> Finding {
     // existing `PullService`/`PullRegistry`/`HttpLink` contract changed.
     // 29: stable Host SelfIdentity/workspace-binding surfaces replace the old anchor/selector
     // exports and `role_calibrator` is removed; the Gateway now sends the welcome automatically.
-    // 2.0: breaking removal of `anchor_id`, `anchor_header`, `derive_agent_system_id`,
+    // 2.0: breaking removal of `anchor_id`, `anchor_header`, `derive_host_did`,
     // `ensure_client_identity` and `tool_role_calibrator`; no compatibility shims remain.
     finding.expect("abi minor", "0", &minor.to_string());
 

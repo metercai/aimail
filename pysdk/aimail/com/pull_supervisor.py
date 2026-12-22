@@ -4,7 +4,7 @@
 The pull service itself (transport, SSE/poll state machine, routing, ack bookkeeping) lives in
 ``aimail-transport::service``. What this module owns is the *lifecycle above one service*:
 
-  * **one registry per process** keyed by ``<AgentSystemId>|<Gateway>``, so two hosts that arm the
+  * **one registry per process** keyed by ``<HostDID>|<Gateway>``, so two hosts that arm the
     same group share one stream instead of opening a second one (the gateway has one slot per
     client id; a client-side stop/reopen is an abrupt close with zero grace, §12.7 of the L2
     handoff);
@@ -42,15 +42,15 @@ GROUP_SEPARATOR = "|"
 _EMPTY_STATS = {"pulled": 0, "acked": 0, "errors": 0, "skipped": 0, "intercepted": 0}
 
 
-def group_key(agent_system_id: str, gateway_url: str) -> str:
-    """The registry key for one ``(AgentSystemId, Gateway)`` group."""
-    asid = str(agent_system_id or "").strip()
+def group_key(host_did: str, gateway_url: str) -> str:
+    """The registry key for one ``(HostDID, Gateway)`` group."""
+    asid = str(host_did or "").strip()
     gw = str(gateway_url or "").strip().rstrip("/")
     return "%s%s%s" % (asid, GROUP_SEPARATOR, gw)
 
 
 def split_key(key: str) -> tuple:
-    """``(agent_system_id, gateway_url)`` for a group key (``("", "")`` when malformed)."""
+    """``(host_did, gateway_url)`` for a group key (``("", "")`` when malformed)."""
     text = str(key or "")
     if GROUP_SEPARATOR not in text:
         return ("", "")

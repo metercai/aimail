@@ -19,7 +19,7 @@ the platform in its own config) through its normal mechanism; the SDK never writ
 
 | Host | Entry point | What the host does |
 |---|---|---|
-| Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(AgentSystemId, Gateway)` |
+| Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(HostDID, Gateway)` |
 | DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
 
 **Hermes platform enablement:** `pip install` + enabling the plugin registers the mail tools, but
@@ -42,7 +42,7 @@ code). Until a binding exists the adapters register their tools and bind **no** 
 ## How mail flows (SSE-V2)
 
 ```text
-gateway  ──SSE /stream──▶  one aggregate stream per (AgentSystemId, Gateway)
+gateway  ──SSE /stream──▶  one aggregate stream per (HostDID, Gateway)
                               │  delivery: {id, email, headers, body}
                               ├─ binding re-read at delivery time (pause/archive wins)
                               ├─ thread root (references[0] → in-reply-to → message-id)
@@ -78,7 +78,7 @@ This release replaces the webhook/push transport with the SSE-V2 contract. Upgra
   `pip install agent-aimail` and the host loads the `hermes_agent.plugins` entry point. The same
   applies to deer-flow: `pysdk/deer-flow/` left too, and the host loads `deerflow.extensions`.
 * **Activation is code-only.** `aimail_address(action="bind", code=…)` returns a binding
-  that carries `agent_system_id` and `workspace_path`; a single-address host refuses a
+  that carries `host_did` and `workspace_path`; a single-address host refuses a
   second address instead of silently replacing the first.
 * **Transport semantics changed**: ack happens only after the host accepted the mail, and a
   paused/unknown target is reported as `skip` (not ack, not an error) so it is re-evaluated

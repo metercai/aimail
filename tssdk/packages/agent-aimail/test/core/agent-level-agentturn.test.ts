@@ -17,7 +17,7 @@ vi.mock('../../src/com/preprocess.js', () => ({
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { HOST_ID, WORKSPACE_BINDING } from '../helpers/anchor.js'
 import { startAgentLevel } from '../../src/tools/agent-level.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 let tmp: string
 let prevHome: string | undefined
@@ -33,7 +33,7 @@ beforeEach(async () => {
     path.join(dir, BINDING_FILE),
     JSON.stringify({ agent_id: 'a', system_id: 'shared_addr_t', email: 'a@t.local',
       gateway_url: 'http://127.0.0.1:1', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', domain: 't.local',
-      agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ', workspace_path: '/work/t',
+      host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ', workspace_path: '/work/t',
       host_id: HOST_ID, workspace_binding: WORKSPACE_BINDING, mapping_version: 1,
       binding_source: 'activate-address-code', activated_at: '2026-11-25T10:00:00.000Z' }),
   )
@@ -42,7 +42,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
   await fs.rm(tmp, { recursive: true, force: true })

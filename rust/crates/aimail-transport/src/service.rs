@@ -47,11 +47,11 @@ use crate::sse::{SseEvent, SseReader};
 /// Where a pong goes: the ordinary send endpoint (the gateway's interception routes a
 /// `__aimail_pong__:` subject back to the ping instead of out to a recipient).
 pub const SEND_PATH: &str = "/api/v1/send";
-/// The V2 aggregate endpoints: one stream per AgentSystemId, one batch per address.
+/// The V2 aggregate endpoints: one stream per HostDID, one batch per address.
 ///
 /// These are the ONLY pull paths. The per-address / system-scope surface was retired on the gateway
 /// (410 `pull_scope_retired`, owner ruling 2026-11-26) and is gone from here too: a binding without an
-/// `AgentSystemId` has no pull surface, so the SDKs refuse it and tell the operator to re-activate
+/// `HostDID` has no pull surface, so the SDKs refuse it and tell the operator to re-activate
 /// instead of arming a stream that would 410.
 pub const AGENT_SYSTEM_PENDING_PATH: &str = "/api/v1/aimail-client/pending";
 /// The aggregate ack endpoint.
@@ -109,7 +109,7 @@ pub struct ServiceConfig {
     pub anchor: String,
     /// `X-Aimail-Client-Id`, when the binding is agent-scope. Non-empty selects the aggregate
     /// endpoints (the gateway's only pull surface since the retirement) and rides on every leg.
-    pub agent_system_id: String,
+    pub host_did: String,
     /// Batch limit per round.
     pub limit: u32,
     /// Poll interval in milliseconds.
@@ -154,7 +154,7 @@ impl ServiceConfig {
             anchor_source_trust_roots: std::collections::BTreeMap::new(),
             identity: String::new(),
             anchor: String::new(),
-            agent_system_id: String::new(),
+            host_did: String::new(),
             limit: 20,
             interval_ms: 30_000,
             mode: Mode::Auto,
@@ -203,7 +203,7 @@ impl AttachmentSource for HttpAttachments {
         let path = format!("/api/v1/attachments/{id}");
         let http =
             HttpConfig::new(self.config.base_url.clone()).with_timeout_ms(self.config.timeout_ms);
-        // The pull service is one group (AgentSystemId, gateway), but a group can serve several
+        // The pull service is one group (HostDID, gateway), but a group can serve several
         // addresses. Gateway attachment permissions are per recipient address, so a multi-address
         // group cannot fetch every mailbox's bytes as its representative identity. Sign this leg as
         // the delivery's address: the signer and anchor are resolved from the bindings on disk by
@@ -2163,7 +2163,7 @@ pub fn signed_headers_for_home_with_client(
     let mut config = ServiceConfig {
         identity: identity.to_string(),
         anchor: anchor.to_string(),
-        agent_system_id: client_id.unwrap_or("").to_string(),
+        host_did: client_id.unwrap_or("").to_string(),
         ..config
     };
     config.home = home.map(std::path::Path::to_path_buf);
@@ -2205,7 +2205,7 @@ fn resolved_memberships(config: &ServiceConfig) -> Vec<(String, String)> {
     let Some(home) = config.home.as_ref() else {
         return Vec::new();
     };
-    let client_id = config.agent_system_id.trim();
+    let client_id = config.host_did.trim();
     if client_id.is_empty() {
         return Vec::new();
     }
@@ -2228,7 +2228,7 @@ fn resolved_memberships(config: &ServiceConfig) -> Vec<(String, String)> {
             let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
                 continue;
             };
-            if document.text("agent_system_id").trim() != client_id {
+            if document.text("host_did").trim() != client_id {
                 continue;
             }
             if document.text("gateway_url").trim_end_matches('/')
@@ -2285,7 +2285,7 @@ fn client_signature_headers(
     if !client_endpoint(path) {
         return None;
     }
-    let client_id = aimail_store::client::normalize_client_id(config.agent_system_id.trim())?;
+    let client_id = aimail_store::client::normalize_client_id(config.host_did.trim())?;
     let client_id = client_id.as_str();
     let home = config.home.as_ref()?;
     let host_id = aimail_store::client::host_id_for_any_client(home, client_id)?;
@@ -2368,7 +2368,7 @@ pub(crate) fn signed_headers(
         }
     }
     // The claim is resolved HERE, per request, from the bindings on disk — not frozen at arm time.
-    // A gateway verifies the claim against every address of the AgentSystemId that has a registered
+    // A gateway verifies the claim against every address of the HostDID that has a registered
     // anchor (§7.1), so an address activated after the connection was armed invalidated the whole
     // stream: the refusal was indistinguishable from a dead key and the group stayed dead until a
     // restart (measured: pending=1, zero acks, nothing written). Re-resolving costs one directory
@@ -2377,9 +2377,7 @@ pub(crate) fn signed_headers(
     if let Some(claim) = &claim {
         headers.push(("X-Aimail-Anchor".to_string(), claim.clone()));
     }
-    if let Some(client_id) =
-        aimail_store::client::normalize_client_id(config.agent_system_id.trim())
-    {
+    if let Some(client_id) = aimail_store::client::normalize_client_id(config.host_did.trim()) {
         // The gateway authorizes the client per request; a leg without it is refused, so it is
         // added here rather than at each call site (the shipped bug was one endpoint missing it).
         headers.push(("X-Aimail-Client-Id".to_string(), client_id));
@@ -2406,12 +2404,12 @@ pub fn client_request_headers(
 ) -> Vec<(String, String)> {
     let mut config = ServiceConfig::new(base_url.to_string());
     config.home = Some(home.to_path_buf());
-    config.agent_system_id = client_id.to_string();
+    config.host_did = client_id.to_string();
     signed_headers(&config, method, path, body)
 }
 
 impl ServiceConfig {
-    /// The pull surface. There is exactly one: the AgentSystemId aggregate.
+    /// The pull surface. There is exactly one: the HostDID aggregate.
     #[must_use]
     pub fn pending_path(&self) -> &'static str {
         AGENT_SYSTEM_PENDING_PATH
@@ -2982,9 +2980,9 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
     {
         config.attestation_trust_root = Some(root.to_string());
     }
-    // The AgentSystemId a V2 binding carries: it selects the aggregate pull surface and rides on
+    // The HostDID a V2 binding carries: it selects the aggregate pull surface and rides on
     // every leg. Absent means a pre-V2 binding, which keeps the admin endpoints.
-    config.agent_system_id = text_of("agent_system_id");
+    config.host_did = text_of("host_did");
     config.system_id = text_of("system_id");
     config.system_name = text_of("system_name");
     if let Some(limit) = value.get("limit").and_then(Value::as_u64) {
@@ -3281,10 +3279,10 @@ impl Link for AnyLink {
 /// The `X-Aimail-Anchor` value for this request.
 ///
 /// Rebuilt from the bindings on disk whenever the kernel knows where they live (`home` + the
-/// AgentSystemId); otherwise the caller's pre-built claim is used verbatim (a host that keeps its own
+/// HostDID); otherwise the caller's pre-built claim is used verbatim (a host that keeps its own
 /// layout). Rebuilding is what makes a newly activated address join the claim without re-arming.
 fn resolved_claim(config: &ServiceConfig) -> Option<String> {
-    // No home or no AgentSystemId ⇒ the caller's claim stands (a host that keeps its own layout).
+    // No home or no HostDID ⇒ the caller's claim stands (a host that keeps its own layout).
     let fallback = || {
         if config.anchor.is_empty() {
             None
@@ -3295,8 +3293,7 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
     let Some(home) = config.home.as_ref() else {
         return fallback();
     };
-    let Some(asid) = aimail_store::client::normalize_client_id(config.agent_system_id.trim())
-    else {
+    let Some(asid) = aimail_store::client::normalize_client_id(config.host_did.trim()) else {
         return fallback();
     };
     let asid = asid.as_str();
@@ -3316,7 +3313,7 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
             let Ok(document) = aimail_store::binding::BindingDoc::parse(&bytes) else {
                 continue;
             };
-            if document.text("agent_system_id").trim() != asid {
+            if document.text("host_did").trim() != asid {
                 continue;
             }
             if document.text("gateway_url").trim_end_matches('/')
@@ -3347,7 +3344,7 @@ fn resolved_claim(config: &ServiceConfig) -> Option<String> {
     Some(aimail_ident::workspace_binding_header(pairs))
 }
 
-/// Append one kernel record for this AgentSystemId (`<home>/logs/aimail-<asid>.log`).
+/// Append one kernel record for this HostDID (`<home>/logs/aimail-<asid>.log`).
 ///
 /// The address log (`systems/<sid>/<addr>/…`) is a different stream: these are events around the host
 /// and the pull service, not around a mailbox. A missing home falls back to stderr, so a record is
@@ -3358,7 +3355,7 @@ fn write_system_log(config: &ServiceConfig, value: serde_json::Value) {
         eprintln!("[aimail-system] {value}");
         return;
     };
-    let raw = config.agent_system_id.trim();
+    let raw = config.host_did.trim();
     let asid = if raw.is_empty() {
         "unknown".to_string()
     } else {
@@ -3455,7 +3452,7 @@ mod scenarios {
 
     fn poll_config() -> ServiceConfig {
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
+        config.host_did = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
         config
@@ -4683,7 +4680,7 @@ mod scenarios {
             deliveries: vec![mail(11)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
+        config.host_did = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Auto;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
@@ -4714,7 +4711,7 @@ mod scenarios {
             deliveries: vec![mail(21)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
+        config.host_did = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Stream;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
@@ -4735,7 +4732,7 @@ mod scenarios {
     #[test]
     fn an_agent_scoped_binding_pulls_the_aggregate_surface() {
         // The gateway retired the per-address pull endpoints (410 pull_scope_retired): an address whose
-        // binding carries an AgentSystemId must use the aggregate legs, and every leg must carry the
+        // binding carries an HostDID must use the aggregate legs, and every leg must carry the
         // id and the anchor claim — a leg without them is refused, which shows up as a host that
         // queues mail forever.
         let config = config_from_json(
@@ -4743,7 +4740,7 @@ mod scenarios {
                 "base_url": "http://gw.test",
                 "identity": "a@test.local",
                 "anchor": "a@test.local;abc",
-                "agent_system_id": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
+                "host_did": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
             })
             .to_string(),
         )
@@ -4771,7 +4768,7 @@ mod scenarios {
     #[test]
     fn the_retired_admin_pull_surface_is_gone() {
         // Per-address / system-scope pull was retired on the gateway (410) and is now absent here as
-        // well: there is no fallback path, so a binding without an AgentSystemId cannot be aimed at a
+        // well: there is no fallback path, so a binding without an HostDID cannot be aimed at a
         // surface that no longer exists — the SDKs refuse such a binding and say "re-activate".
         let config =
             config_from_json(&serde_json::json!({ "base_url": "http://gw.test" }).to_string())
@@ -4815,7 +4812,7 @@ mod scenarios {
                 "gateway_url": "http://gw.test",
                 "system_id": "sys1",
                 "did_api": did,
-                "agent_system_id": client_id,
+                "host_did": client_id,
                 "host_id": host.host_id,
                 "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
                 "workspace_path": "/work/alice",
@@ -4832,7 +4829,7 @@ mod scenarios {
                 "base_url": "http://gw.test",
                 "identity": email,
                 "home": home,
-                "agent_system_id": client_id,
+                "host_did": client_id,
             })
             .to_string(),
         )

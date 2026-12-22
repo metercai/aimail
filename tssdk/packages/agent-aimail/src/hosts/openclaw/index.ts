@@ -46,7 +46,7 @@ function definePluginEntry<T extends object & { configSchema?: unknown }>(entry:
 // at startup can create one.
 // The pull service is a RESIDENT service: it belongs to the long-lived gateway, not to the
 // short-lived `openclaw agent --local` turn that only needs the tools. Arming it in the agent turn
-// created a SECOND client id on the same (AgentSystemId, Gateway); the gateway's probe then got 409
+// created a SECOND client id on the same (HostDID, Gateway); the gateway's probe then got 409
 // (`occupied`) and slept the 120 s poll lease, so S3/S9 never delivered (measured 2026-12-06:
 // step#1 was `idle 120000`). The agent turn still registers the 14 tools; it just must not own the
 // stream.
@@ -73,7 +73,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // loader; verify the environment matches before activating.
     activateHost('openclaw')
     setProfileDirResolver(() => path.join(os.homedir(), '.openclaw'))
-    // CR-1: AgentSystemId is per agent instance, not the OS user.
+    // CR-1: HostDID is per agent instance, not the OS user.
     setAgentHomeResolver(() => path.join(os.homedir(), '.openclaw'))
 
     // Outbound X-AIMail-Agent header (real detected host version, no guess)

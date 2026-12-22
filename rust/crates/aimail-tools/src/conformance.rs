@@ -135,7 +135,7 @@ pub fn run_case(kind: &str, input: &Value) -> Value {
             let binding = input.get("binding").cloned().unwrap_or(Value::Null);
             match aimail_store::binding::verdict_json(
                 &binding.to_string(),
-                text(input, "agent_system_id"),
+                text(input, "host_did"),
                 input
                     .get("refused_by_gateway")
                     .and_then(Value::as_bool)

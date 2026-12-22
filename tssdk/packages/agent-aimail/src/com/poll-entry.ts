@@ -15,7 +15,7 @@
  *           redeemed under such a host system (a gateway-side guard rejected every other
  *           system_id), and regen/product creation paths **never** produce that prefix
  *           (`products.rs:83` explicitly excludes it) ⇒ the key came from an address code.
- *       V2: the binding carries `agent_system_id` — an address activated under the AgentSystemId
+ *       V2: the binding carries `host_did` — an address activated under the HostDID
  *           aggregation contract. Its `system_id` is a plain `system-*` GatewaySystemId and never
  *           starts with the V1 prefix (see `isAgentScopeBinding`).
  *     The pull endpoint under agent scope only serves the key's own address(es).
@@ -39,14 +39,14 @@ import {
 } from './binding-provenance.js'
 import { buildAgentSystemClient, isV2AgentScopeBinding } from './agent-system-client.js'
 import { PULL_MODE_ENV, parsePullMode, type PullMode } from './pull-contract.js'
-import { getAgentSystemId } from './agent-system-id.js'
+import { getHostDid } from './host-identity.js'
 import { appendSystemLog } from './log.js'
 
 /**
  * V1 system id prefix for address-level activation artifacts — gateway-side fact:
  * a V1 address code could only be redeemed under a `shared_addr_*` host system, and a
  * successful redemption landed the binding on that sid. V2 bindings instead carry an
- * `agent_system_id` and a plain `system-*` id (see `isAgentScopeBinding`).
+ * `host_did` and a plain `system-*` id (see `isAgentScopeBinding`).
  */
 export const AGENT_SCOPE_SYSTEM_PREFIX = 'shared_addr_'
 
@@ -69,8 +69,8 @@ const PULL_LIMIT_ENV = 'AIMAIL_PULL_LIMIT'
  * TWO predicates (V2 fix, B1):
  *   - V1: `shared_addr_*` host system ⇔ activation-code redemption artifact
  *     (gateway-side guard; evidence in module header);
- *   - V2: the binding carries an `agent_system_id` — an address activated under
- *     the V2 (AgentSystemId aggregation) contract. Its `system_id` is a plain
+ *   - V2: the binding carries an `host_did` — an address activated under
+ *     the V2 (HostDID aggregation) contract. Its `system_id` is a plain
  *     `system-*` GatewaySystemId and will NEVER start with the V1 prefix, so
  *     the V1 predicate alone structurally rejected every V2 binding — the
  *     no-pointer pull never armed ("no agent-scope binding", QA B1).
@@ -93,7 +93,7 @@ export function isV1AgentScopeBinding(cfg: AgentConfig | undefined | null): bool
 export { buildAgentSystemClient, isV2AgentScopeBinding }
 
 /**
- * Count the ACTIVE V2 bindings this AgentSystemId owns (optionally on one
+ * Count the ACTIVE V2 bindings this HostDID owns (optionally on one
  * gateway). Hosts use this for the standardized reconcile log line
  * the kernel's `pull.reconcile` ledger line
  * (L2 S2/S4 read this line; REQ-6 diagnostics). Paused addresses and
@@ -101,16 +101,16 @@ export { buildAgentSystemClient, isV2AgentScopeBinding }
  * address.
  */
 export async function countActiveAgentSystemBindings(
-  agentSystemId: string,
+  hostDid: string,
   gatewayUrl?: string,
 ): Promise<number> {
-  const asid = String(agentSystemId ?? '').trim()
+  const asid = String(hostDid ?? '').trim()
   if (!asid) return 0
   const wantGateway = (gatewayUrl ?? '').replace(/\/+$/, '')
   const seen = new Set<string>()
   for (const sid of await listSystemDirs()) {
     for (const c of await listAgentConfigs(sid)) {
-      if (!isV2AgentScopeBinding(c) || c.agent_system_id !== asid) continue
+      if (!isV2AgentScopeBinding(c) || c.host_did !== asid) continue
       if (c.paused === true || !c.did_mail || !c.did_api) continue
       if (wantGateway && (c.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
       const email = String(c.email ?? '').trim().toLowerCase()
@@ -123,10 +123,10 @@ export async function countActiveAgentSystemBindings(
 /**
  * A' grouping (V2, plan §6.1/§6.2): the ONE aggregate implementation behind
  * `startAgentPull`. Groups the given V2 agent-scope bindings
- * by (AgentSystemId, gateway_url) and starts ONE `startSystemPull` per group
+ * by (HostDID, gateway_url) and starts ONE `startSystemPull` per group
  * (rep = the first ACTIVE binding in the group, sorted by address for
  * determinism). The gateway authorizes every address owned by the
- * AgentSystemId with any member's agent-scope key
+ * HostDID with any member's agent-scope key
  * (`require_agent_system_owner`, gateway http.rs) — so one stream per group,
  * never one per binding (that was the pre-V2 topology and the multi-stream
  * defect B1/B2 aimed at).
@@ -152,12 +152,12 @@ export async function startAgentSystemGroups(
     const e = (c.email ?? '').trim().toLowerCase()
     if (e && !dedup.has(e)) dedup.set(e, c)
   }
-  // Group by (AgentSystemId, gateway_url). V2 bindings always carry an
-  // agent_system_id; defensive filter keeps a stray V1 out of the groups.
+  // Group by (HostDID, gateway_url). V2 bindings always carry an
+  // host_did; defensive filter keeps a stray V1 out of the groups.
   const groups = new Map<string, AgentConfig[]>()
   for (const c of [...dedup.values()].sort((a, b) => (a.email ?? '').localeCompare(b.email ?? ''))) {
     if (!isV2AgentScopeBinding(c) || !c.did_mail || !c.did_api) continue
-    const key = `${c.agent_system_id}\u0000${c.gateway_url}`
+    const key = `${c.host_did}\u0000${c.gateway_url}`
     const g = groups.get(key)
     if (g) g.push(c)
     else groups.set(key, [c])
@@ -184,7 +184,7 @@ export async function startAgentSystemGroups(
       : buildAgentSystemClient(rep.gateway_url, asid, rep.email, members)
     const pullHandle = await startSystemPull({
       systemId: rep.email,
-      agentSystemId: asid,
+      hostDid: asid,
       gatewayUrl: rep.gateway_url,
       identity: rep.email,
       ...(opts.log ? { log: opts.log } : {}),
@@ -419,7 +419,7 @@ export async function startAgentPull(opts: StartAgentPullOptions): Promise<Agent
   const handle = await startSystemPull(opts)
   void appendSystemLog({
     event: 'pull-armed',
-    agent_system_id: opts.systemId,
+    host_did: opts.systemId,
     gateway: opts.gatewayUrl,
   })
   return [
@@ -438,8 +438,8 @@ export async function startAgentPull(opts: StartAgentPullOptions): Promise<Agent
 }
 
 /**
- * Arm what this profile owns. BRANCH GUARD (plan §6.5): a V2 binding (`agent_system_id`) always
- * pulls through the (AgentSystemId, Gateway) aggregate — one stream per group, never per binding;
+ * Arm what this profile owns. BRANCH GUARD (plan §6.5): a V2 binding (`host_did`) always
+ * pulls through the (HostDID, Gateway) aggregate — one stream per group, never per binding;
  * V1 bindings have no aggregate and are told to re-activate. `onlyEmail` pins the fan-out to one
  * address (zero matches ⇒ loud log + no loop, never a silent full scan). Every started loop emits
  * the audit line `[aimail-pull] pull scope: … fanout=<bool>`.
@@ -469,24 +469,24 @@ export async function startAgentPullEntries(
   }
 
   // V2 subset of a pool: V2 bindings scoped to THIS profile's
-  // AgentSystemId (never another profile's mailboxes), deduped by address.
+  // HostDID (never another profile's mailboxes), deduped by address.
   //
   // …and the ONE place provenance is enforced, because arming is the point where a binding turns
   // into "we will accept mail for this address". A file that was not minted by
   // activateAddressCodePersist is REFUSED — no switch, no compat mode (nothing has shipped yet, so
   // an unstamped binding is hand-written or a writer bug), and the refusal names the reason.
   const v2Pool = async (pool: AgentConfig[]): Promise<AgentConfig[]> => {
-    const asid = await getAgentSystemId()
+    const asid = await getHostDid()
     const seen = new Set<string>()
     const out: AgentConfig[] = []
     for (const c of pool) {
       const e = (c.email ?? '').toLowerCase()
       // One kernel call decides scope/ownership/refusal/provenance; the log lines stay this host's.
       const verdict = bindingVerdict(c, asid, isRefusedByGateway(c.email))
-      if (!verdict || verdict.groupable.code === 'not-v2' || verdict.groupable.code === 'other-agent-system') {
+      if (!verdict || verdict.groupable.code === 'not-v2' || verdict.groupable.code === 'other-host-did') {
         // Another profile's address: not armed here, and said out loud — a silent skip looked exactly
         // like "pull disabled".
-        log(`[aimail-pull] ${c.email}: agent_system_id ${c.agent_system_id ?? ''} != ${asid} — not armed here`)
+        log(`[aimail-pull] ${c.email}: host_did ${c.host_did ?? ''} != ${asid} — not armed here`)
         continue
       }
       if (seen.has(e)) continue
@@ -514,14 +514,14 @@ export async function startAgentPullEntries(
   }
 
   /**
-   * V1 (pre-AgentSystemId) bindings have no aggregate scope, and the per-address pull endpoints
+   * V1 (pre-HostDID) bindings have no aggregate scope, and the per-address pull endpoints
    * were retired on 2026-11-26 — so the only honest outcome is "re-activate". Say it loudly and
    * start no stream: silently falling back would be a second pull transport that no longer exists
    * on the gateway.
    */
   const refuseV1 = (cfg: AgentConfig): void => {
     log(
-      `[aimail-pull] ${cfg.email}: V1 binding (no agent_system_id) — per-address pull is retired; ` +
+      `[aimail-pull] ${cfg.email}: V1 binding (no host_did) — per-address pull is retired; ` +
         're-activate the address with an activation code to join the aggregate (contract §5.3)',
     )
   }
@@ -599,7 +599,7 @@ export async function startAgentPullEntries(
         for (const cfg of await listAgentConfigs(sid)) all.push(cfg)
       }
       const agentScope = all.filter(isAgentScopeBinding)
-      // V2: self-scoped by AgentSystemId — the O1 full-scan refusal does not
+      // V2: self-scoped by HostDID — the O1 full-scan refusal does not
       // apply (grouping can only deliver THIS profile's own addresses).
       await startGroups(agentScope)
       // V1: the pre-V2 unscoped rules are unchanged.

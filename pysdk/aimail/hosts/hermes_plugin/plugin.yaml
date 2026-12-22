@@ -2,7 +2,7 @@ name: aimail
 version: "0.3.0"
 manifest_version: 2
 kind: platform
-description: AIMail inbound over one aggregate SSE stream per (AgentSystemId, Gateway)
+description: AIMail inbound over one aggregate SSE stream per (HostDID, Gateway)
 author: AIMail
 homepage: https://github.com/metercai/aimail
 license: Apache-2.0

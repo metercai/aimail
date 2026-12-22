@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# S9 — C15 single slot: a second client on the same (AgentSystemId, Gateway) gets 409, and the first
+# S9 — C15 single slot: a second client on the same (HostDID, Gateway) gets 409, and the first
 # client keeps working.
 #
-# The obligation lives in the gateway (contract §16 C15 / §8: "网关用 AgentSystemId 派生单槽"). The host
+# The obligation lives in the gateway (contract §16 C15 / §8: "网关用 HostDID 派生单槽"). The host
 # is client #1 (its stream is already open when this stage runs); the probe is client #2 with a
 # different `X-Aimail-Client`. Two claims are judged separately:
 #   * refusal: the second client must be turned away with 409 (a shared slot would silently steal the
@@ -47,8 +47,8 @@ case "$_second_status" in
   409)
     # The contract names the body token so an operator can tell "occupied" from any other 4xx.
     case "$_second_body" in
-      *occupied*|*holds\ this\ AgentSystemId*)
-        pass "second client on the same (AgentSystemId, Gateway) was refused with 409 (occupied) — the slot is single" ;;
+      *occupied*|*holds\ this\ HostDID*)
+        pass "second client on the same (HostDID, Gateway) was refused with 409 (occupied) — the slot is single" ;;
       *)
         pass "second client was refused with 409; the body did not name 'occupied' ($_second_body)" ;;
     esac

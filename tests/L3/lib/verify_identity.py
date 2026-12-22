@@ -21,7 +21,7 @@ from typing import NoReturn
 REQUIRED_BINDING = (
     "email",
     "gateway_url",
-    "agent_system_id",
+    "host_did",
     "did_mail",
     "did_api",
     "host_id",

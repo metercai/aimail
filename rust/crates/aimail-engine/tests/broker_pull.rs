@@ -673,7 +673,7 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         gateway_url: status_base.clone(),
         domain: "test.local".into(),
         system_id: "sys-1".into(),
-        agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
+        host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
         agent_id: String::new(),
         expires_at: None,
         manager_address: None,

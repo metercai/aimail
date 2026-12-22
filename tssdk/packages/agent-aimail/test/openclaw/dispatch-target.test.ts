@@ -132,10 +132,10 @@ describe('resolveDispatchAgentId — address-level bindings do not pass address 
     expect(resolveDispatchAgentId(SYSTEM_SCOPE, SYSTEM_SCOPE.email as string)).toBe('support')
   })
 
-  it('③b V2 binding (agent_system_id, plain GatewaySystemId) is also address-scope', () => {
+  it('③b V2 binding (host_did, plain GatewaySystemId) is also address-scope', () => {
     const V2_SCOPE: AgentConfig = {
       system_id: 'system-d0a7',
-      agent_system_id: 'z6MkptWaTxNspdYhqCkMgaZWr3oxgJe8WDFdC15CdNt8BjNF',
+      host_did: 'z6MkptWaTxNspdYhqCkMgaZWr3oxgJe8WDFdC15CdNt8BjNF',
       email: ADDR,
       agent_id: 'agenta',
       did_mail: 'did:key:test-mail',

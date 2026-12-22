@@ -125,7 +125,7 @@ export interface KernelNative {
   chatId(root: string, anchor: string): string
   /** H-05: the canonical `system_id` predicate (single path segment, no traversal, no trimming). */
   isValidSystemId(value: string): boolean
-  /** H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`). */
+  /** H-05: the canonical client reference predicate (`host_did` / `X-Aimail-Client-Id`). */
   isValidClientRef(value: string): boolean
   /** H-05: the canonical address predicate (dot-atom local part, DNS labels, no trimming). */
   isValidEmail(value: string): boolean
@@ -148,7 +148,7 @@ export interface KernelNative {
    * (`{ok, reason}`), and `groupable` / `armable` (`{ok, code, detail}` refusal tokens).
    * `refusedByGateway` is the adapter's in-process fact, passed in rather than remembered by the kernel.
    */
-  bindingVerdictJson(jsonText: string, agentSystemId: string, refusedByGateway: boolean): string
+  bindingVerdictJson(jsonText: string, hostDid: string, refusedByGateway: boolean): string
   /** One binding document by address as JSON, `null` when absent (corrupt throws). */
   readBindingJson(home: string, systemId: string, address: string): string | null
   /** Every binding under one system as a JSON array, sorted by path. */
@@ -232,7 +232,7 @@ export interface KernelNative {
     home: string,
     profileDir: string,
     addressModel: string,
-    agentSystemId: string,
+    hostDid: string,
     hostId: string,
     workspacePath: string,
     envGatewayUrl: string,
@@ -249,7 +249,7 @@ export interface KernelNative {
     email: string,
     home: string,
     agentId: string,
-    agentSystemId: string,
+    hostDid: string,
     hostId: string,
     workspacePath: string,
     now: string,

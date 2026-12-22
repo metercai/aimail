@@ -16,9 +16,9 @@
 | **Q3** | 能否由**入站路径唤起指定的既有会话**？**是否稳定**（目标会话正被别人用时？） | 找 `resume`/`attach`/`switch_session`/`turn/start{sessionId}`；**关键**：查会话文件/状态是否有锁/租约（`flock`、`native-pi-session-lease`、`sessions.get` 是否要求驻留） | 不稳定（无锁、探测不到第三方写者）⇒ **S**（硬约束不成立，不能靠适配层"凑"） |
 | **Q4** | 谁**长期存活**、能承载 SSE？ | 看进程模型：每会话一进程（TUI）还是有常驻 host（桌面/服务）；扩展能否脱离会话运行；是否有 `background.service` 类权限 | 没有长期存活者 ⇒ 入站只在"用户开着"时有 ⇒ 必须明确写入限制，否则不算完成 |
 | **Q5** | 注入语义：**排队**还是**打断**？是否幂等？ | 找 `admission`/`deliverAs`/`followUp`/`steer`/`idempotencyKey`；看是否"流式中必须显式传" | 只能打断 ⇒ 会在 agent 工作中途插话；无幂等 ⇒ 重投会重复执行 |
-| **Q6** | 工具面怎么注册？**名字会不会被改写**？调用约定（位置参数/返回值类型）？ | 实测：注册 15 个工具后看模型可见的名字（可能被哈希成 `ext_…_<hash>`）；试位置参数与返回字符串 | 名字被哈希 ⇒ 提示词只能靠**工具描述**触发；返回类型错 ⇒ 模型读不到结果 |
+| **Q6** | 工具面怎么注册？**名字会不会被改写**？调用约定（位置参数/返回值类型）？ | 实测：注册 14 个工具后看模型可见的名字（可能被哈希成 `ext_…_<hash>`）；试位置参数与返回字符串 | 名字被哈希 ⇒ 提示词只能靠**工具描述**触发；返回类型错 ⇒ 模型读不到结果 |
 | **Q7** | 安装与授权模型：安装命令是谁的？能力如何授予？agent 能否自助安装？ | 查安装入口（`pi install` / 插件中心 / `pip install`）、清单里的权限声明、安装期授权 UI | agent 可自助装 ⇒ **自我提权风险**，产品上应禁止，只留"引导" |
-| **Q8** | 实例身份：AgentSystemId / 空间 id 从哪来？多实例如何隔离？ | 找 home/profile 目录、`agent_system_id`、`getSessionDir`、project 注册表 | 身份不稳定 ⇒ 每次重启都换绑定、聚合流失效 |
+| **Q8** | 实例身份：稳定 HostID、当前 `host_did` / 空间 id 从哪来？多实例如何隔离？ | 找 home/profile 目录、`host_id`、`host_did`、`getSessionDir`、project 注册表 | HostID 不稳定 ⇒ 每次重启都换绑定；把 HostDID 当永久主体 ⇒ HostDID 轮换后误判 |
 | **Q9** | 生命周期：pause / resume / unbind / 重启后能否自动 arm？ | 找快照/指针/绑定文件；实测重启后是否自动恢复（契约 C10/C12） | 解绑不停路由 ⇒ 幽灵投递 |
 | **Q10** | 失败语义：宿主拒绝、宿主忙，如何表达？ | 找错误码/异常；确认"投递未成功"是否能被上层识别为**不 ack** | 拒绝被吞 ⇒ 邮件被认为已处理（静默丢信） |
 
@@ -102,7 +102,7 @@
 
 ### 6.2 契约
 
-- **C6** 每 `(AgentSystemId, Gateway)` **一条**聚合流；逐投递按 recipient **重读绑定**（pause/archive 立即生效）。
+- **C6** 每 `(HostDID, Gateway)` **一条**聚合流（HostDID 是当前客户端 key，不是稳定 HostID）；逐投递按 recipient **重读绑定**（pause/archive 立即生效）。
 - **C7** **只在宿主接受后 ack**；拒绝必须表现为错误或 `skip`（不 ack 不报错），**不得静默丢弃**。
 - **C8** 直接回复（`In-Reply-To` 命中我方出站 Message-ID）**必须**回到原 session，禁止降级；隔代回复按 thread 走；新 thread 优先新 session；创建失败按"回退当前会话 → 不 ack 重试"逐级降级。
 - **C9** thread 记录按 `(address, gateway)` 隔离；binding **不保存** session（session 可弃用）。
@@ -129,7 +129,7 @@
 ```text
 [ ] Q1–Q10 全部有书面答案，每条附代码位置或实测日志
 [ ] M/S 判定写入契约 §11，且与 addressModel 自洽（声明与能力一致）
-[ ] 每 (AgentSystemId, Gateway) 一条聚合流；SSE reconcile 行稳定
+[ ] 每 (HostDID, Gateway) 一条聚合流；SSE reconcile 行稳定
 [ ] 直接回复落回原 session（同一会话文件，消息数 +1）
 [ ] 新 thread 新 session；创建失败时的降级路径可复现
 [ ] pause / resume / unbind 生效；重启后自动 arm
@@ -158,14 +158,14 @@ tssdk / pysdk 同时服务多个宿主，识别不能靠单一"猜"，而是四�
 |---|---|---|---|
 | **L0 入口装载** | 谁把我加载起来？ | **宿主自己的 loader 决定**（entry point / 插件目录 / 插件中心），SDK 不猜 | `hermes_agent.plugins`、`deerflow.extensions`、pi 扩展目录、PI-Desktop 插件中心 |
 | **L1 断言** | 我声明自己是 X，环境真的是 X 吗？ | `activateHost(declared)` + `detectHost()`：强信号 = 宿主 SDK 可解析；弱信号 = `$HOME/<configDir>` 存在；**多宿主并存时 `verified=false`，只告警不误判** | tssdk `hosts/activate.ts:52-66`、`hosts/detect.ts` |
-| **L2 实例身份（AgentSystemId）** | 我是哪个实例？ | 由**宿主 home**（profile / 数据目录）+ 机器指纹派生 `sha256`；可用 `AIMAIL_AGENT_SYSTEM_ID` / `AIMAIL_HARDWARE_FINGERPRINT` / `AIMAIL_AGENT_HOME` 覆盖；宿主插件通过 `set_agent_home_resolver` 注入 home | pysdk `com/agent_system_id.py:29-90`；tssdk `core/agent-system-id.ts:73` |
+| **L2 实例身份（HostID + 当前 HostDID）** | 我是哪个实例、当前用哪把 client key？ | **HostID** 由宿主 home（profile / 数据目录）+ 机器指纹派生；可用 `AIMAIL_HARDWARE_FINGERPRINT` / `AIMAIL_AGENT_HOME` 覆盖；宿主插件通过 `set_agent_home_resolver` 注入 home。**HostDID** 是 HostID 下的当前 key（可轮换），不是稳定实例 ID；绑定字段分别为 `host_id` / `host_did` | pysdk `com/host_identity.py`；tssdk `src/com/host-identity.ts` |
 | **L3 对外身份** | 网关侧看到谁？ | `X-AIMail-Agent: <platform>/<version>`；版本用 `--version` 探测，探测不到就是 `unknown/unknown`（**不猜、不伪造**） | pysdk `aimail_tools.py:1173-1212`（`_AGENT_DETECTORS`） |
 | **L4 能力画像** | 这个宿主能做 M 还是只能 S？ | 宿主声明 `address_model`（single/multi）；新宿主需再声明**会话能力**（可创建 / 可稳定唤起） | `set_binding_context_provider`；契约 §11 |
 
 ### 9.1 关键纪律
 
 1. **L0 不用探测结果选入口**。tssdk 注释写明：detection 的两个用途是"断言装错宿主"和"直接 import 时诊断"，**不是**用来选择哪个 entry 运行。
-2. **L2 必须用宿主 home，不能用 cwd**。pi 的 cwd 是"会话容器/workspace"，同一实例可开多个 cwd ⇒ 用 cwd 派生 ASID 会让同一实例变成多个身份（聚合流失效、绑定互不可见）。
+2. **L2 HostID 必须用宿主 home，不能用 cwd**。pi 的 cwd 是"会话容器/workspace"，同一实例可开多个 cwd ⇒ 用 cwd 派生 HostID 会让同一实例变成多个身份。HostDID 是 HostID 下的当前 key，可轮换；字段 `host_id` 和 `host_did` 不能混用。
 3. **L3 探测失败要显式降级**（`unknown/unknown`），不要回落到某个默认名字，否则归因数据被污染。
 4. **L4 必须随能力变化**：同一引擎的不同承载形态（裸 pi vs PI-Desktop）能力不同，必须由**能力探测**而非"引擎名"决定（否则会把 S 误判成 M）。
 
@@ -186,7 +186,7 @@ tssdk / pysdk 同时服务多个宿主，识别不能靠单一"猜"，而是四�
 ## 10. 识别层的三条硬经验（补 §9，务必内化）
 
 1. **"引擎名"不能替代"能力探测"**。裸 pi 与 PI-Desktop 是同一个 pi 引擎，但前者是 S、后者是 M。凡是用宿主名字/引擎名去决定 M/S 的代码，迟早误判；必须探测能力（能否创建会话、能否稳定唤起、能否常驻）。
-2. **`cwd` 是空间，不是实例身份**。pi 的会话按 cwd 分目录、地址也绑 cwd——这是"空间"；而 AgentSystemId 必须由**宿主 home**派生。若把 cwd 当身份：一个实例开两个 workspace 就变成两个身份 ⇒ 聚合流裂开、绑定互不可见。
+2. **`cwd` 是空间，不是实例身份**。pi 的会话按 cwd 分目录、地址也绑 cwd——这是"空间"；而稳定 HostID 必须由**宿主 home**派生。若把 cwd 当 HostID：一个实例开两个 workspace 就变成两个身份。HostDID 只是当前客户端 key，轮换不改变 HostID。
 3. **L4 能力位目前只有 `address_model`，不够**。这次判定证明必须再加**会话能力**（`session_create`: 可创建 / 可稳定唤起）。缺这一位，下一个宿主仍会被硬塞进"M 或 S"的二元判断里，而无法表达"能创建但不能稳定唤起"这种真实存在的能力组合（pi/TUI 就是）。
 
 > 结论：契约 §11 的"多地址前置能力"必须是**可探测、可声明、可校验**的三件事汇总 —— 空间稳定性、地址可绑定、会话可创建/可稳定唤起。任何一项靠"看起来支持"来判断，都会在并发场景下崩掉。

@@ -3,10 +3,10 @@
  * carry a DSH workspace in the tool context (openclaw, pi).
  *
  * `aimail_address`'s kernel lifecycle is address-scoped: it resolves the binding
- * by email. Every active target binding must carry this host's AgentSystemId.
+ * by email. Every active target binding must carry this host's HostDID.
  * openclaw also passes the caller's host-computed workspace anchor, so two
- * agents sharing one AgentSystemId cannot operate each other's addresses (H-09
- * option A). pi is a single-address host and stays AgentSystemId-only.
+ * agents sharing one HostDID cannot operate each other's addresses (H-09
+ * option A). pi is a single-address host and stays HostDID-only.
  *
  * H-09 (owner 2026-12-19): OpenClaw/DSH guarantee one agent per workspace, and
  * the binding layer (kernel lifecycle + bind, DSH's host bind pre-check) now
@@ -15,7 +15,7 @@
  */
 import { promises as fs } from 'node:fs'
 import { findBindingByEmail } from '../com/address-code.js'
-import { getAgentSystemId, getHostId } from '../com/agent-system-id.js'
+import { getHostDid, getHostId } from '../com/host-identity.js'
 import { isValidEmail } from '../com/identifiers.js'
 
 const GUARDED_ACTIONS = new Set(['pause', 'resume', 'unbind', 'move'])
@@ -69,10 +69,10 @@ export async function denyForeignLifecycle(
   }
   const active = loc.active
   if (!active) return undefined // kernel answers not-bound
-  const hostId = await getAgentSystemId()
-  const boundHost = String(active.agent_system_id ?? '').trim()
+  const hostId = await getHostDid()
+  const boundHost = String(active.host_did ?? '').trim()
   if (!boundHost || boundHost !== hostId) {
-    return refusal(act, target, `${target} is not held by this host/profile (agent_system_id mismatch)`)
+    return refusal(act, target, `${target} is not held by this host/profile (host_did mismatch)`)
   }
   const stableHostId = await getHostId()
   const boundStableHost = String(active.host_id ?? '').trim()

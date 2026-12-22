@@ -89,7 +89,7 @@ pub fn rebind_client(request: &ClientRebindRequest<'_>) -> Value {
     }
     let want_gateway = request.gateway_url.trim_end_matches('/');
     for (_, document) in BindingFile::at(request.home).scan("") {
-        if document.text("agent_system_id").trim() != old {
+        if document.text("host_did").trim() != old {
             continue;
         }
         if document.text("host_id").trim() != host_id {
@@ -222,7 +222,7 @@ pub fn rebind_client(request: &ClientRebindRequest<'_>) -> Value {
     // Gateway membership now points at the new HostDID. Move the local bindings before any
     // pull can present the old key; the HostID and workspace binding do not change.
     for (_, mut document) in BindingFile::at(request.home).scan("") {
-        if document.text("agent_system_id").trim() != old {
+        if document.text("host_did").trim() != old {
             continue;
         }
         if document.text("host_id").trim() != host_id {
@@ -240,7 +240,7 @@ pub fn rebind_client(request: &ClientRebindRequest<'_>) -> Value {
         if system_id.is_empty() || email.is_empty() {
             continue;
         }
-        document.set("agent_system_id", Value::String(new.clone()));
+        document.set("host_did", Value::String(new.clone()));
         if let Err(error) = BindingFile::at(request.home).write(&system_id, &email, &document) {
             return json!({
                 "success": false,
@@ -326,7 +326,7 @@ mod tests {
                 "email": "a@test.local",
                 "gateway_url": gateway_url,
                 "system_id": "sys1",
-                "agent_system_id": old.host_did,
+                "host_did": old.host_did,
                 "host_id": old.host_id,
                 "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
                 "workspace_path": "/work/a",
@@ -358,7 +358,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("binding");
-        assert_eq!(updated.text("agent_system_id"), new);
+        assert_eq!(updated.text("host_did"), new);
         assert_eq!(updated.text("host_id"), old.host_id);
         assert_eq!(
             updated.text("workspace_binding"),

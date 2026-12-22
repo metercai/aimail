@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The ONE constructor for an AgentSystemId aggregate pull client (contract §8.1).
+"""The ONE constructor for an HostDID aggregate pull client (contract §8.1).
 
 Why a single constructor: the TS client's defect B2 was exactly "a second entry built a
 plain client and hit the per-address endpoint without the aggregation header", so the
@@ -28,20 +28,20 @@ AGENT_SYSTEM_ACK_PATH = "/api/v1/aimail-client/pending/ack"
 AGENT_SYSTEM_HEADER = "X-Aimail-Client-Id"
 
 
-def build_agent_system_client(gateway_url: str, agent_system_id: str,
+def build_agent_system_client(gateway_url: str, host_did: str,
                               identity: str = "", timeout: Optional[float] = None,
                               members=None):
-    """Aggregate pull client for one ``(AgentSystemId, Gateway)`` pair.
+    """Aggregate pull client for one ``(HostDID, Gateway)`` pair.
 
     ``identity`` is the signing identity (the representative address), NOT the
-    AgentSystemId: the signature scheme signs with the address key, while the header
+    HostDID: the signature scheme signs with the address key, while the header
     tells the gateway which instance's aggregate scope is being read.
     """
     from aimail.tools.aimail_tools import _GatewayClient
 
-    asid = str(agent_system_id or "").strip()
+    asid = str(host_did or "").strip()
     if not asid:
-        raise ValueError("aggregate pull client requires agent_system_id")
+        raise ValueError("aggregate pull client requires host_did")
     return _GatewayClient(
         gateway_url,
         timeout=int(timeout if timeout is not None else PULL_HTTP_TIMEOUT_S),

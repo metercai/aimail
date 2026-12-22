@@ -16,7 +16,7 @@ GOOD = {
     "gateway_url": "http://gw.test",
     "domain": "test.local",
     "system_id": "system-1",
-    "agent_system_id": "z6MkqEkf7VHWGE82KaE8HHnktgK2skKE48zpZthLF6K2ry4U",
+    "host_did": "z6MkqEkf7VHWGE82KaE8HHnktgK2skKE48zpZthLF6K2ry4U",
     "host_id": "host_" + "a" * 64,
     "workspace_binding": "b" * 64,
     "mapping_version": 1,
@@ -83,7 +83,7 @@ def outcome(binding, dir_path, **row_overrides):
             "identities": {
                 binding["host_id"]: {
                     "self_id": binding["host_id"],
-                    "active_did": "did:key:" + binding["agent_system_id"],
+                    "active_did": "did:key:" + binding["host_did"],
                     "key_id": "clientdid:test",
                     "label": "test",
                     "state": "active",
@@ -176,7 +176,7 @@ class CheckBindingTest(unittest.TestCase):
             identity_path.write_text(json.dumps(doc), encoding="utf-8")
             r = run(GOOD, gateway_db=db, aimail_home=aimail_home)
             self.assertEqual(r.returncode, 1)
-            self.assertIn("agent_system_id", r.stderr)
+            self.assertIn("host_did", r.stderr)
 
 
 if __name__ == "__main__":

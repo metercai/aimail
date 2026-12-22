@@ -4,7 +4,7 @@
 One Hermes gateway instance is one **Host**. Its Host home is the gateway's own root (the
 historical ``machine_home`` name means that root, not the OS machine): independent gateways
 started under different roots derive different HostIDs. All profiles served by one gateway share
-that HostID and the current HostDID (``agent_system_id``), so multiplexing keeps one aggregate
+that HostID and the current HostDID (``host_did``), so multiplexing keeps one aggregate
 stream per gateway instead of fragmenting it per profile. The *workspace* is still the profile
 home: ``workspace_path`` in a binding is that directory, and lifecycle ownership requires the
 caller's current workspace to match it. That per-workspace check (plus the strict per-address
@@ -22,7 +22,7 @@ import os
 from typing import Any, Optional
 
 from aimail.com.aimail_contract import BINDING_FILE as _BINDING_FILE
-from aimail.com import agent_system_id as _asid
+from aimail.com import host_identity as _asid
 
 #: Env fallbacks. Called only when the plugin context cannot answer.
 ENV_PROFILE_HOME = ("HERMES_PROFILE_DIR", "HERMES_HOME")
@@ -150,8 +150,8 @@ def profile_home(name: str, ctx: Any = None) -> str:
         return os.path.join(machine_home(ctx), "profiles", prof)
 
 
-def agent_system_id(ctx: Any = None, explicit_home: str = "") -> str:
-    """AgentSystemId of THIS machine (contract §5) — one id per gateway, not per profile.
+def host_did(ctx: Any = None, explicit_home: str = "") -> str:
+    """HostDID of THIS machine (contract §5) — one id per gateway, not per profile.
 
     ``explicit_home`` is accepted for callers that still pass a profile home; it is ignored on purpose:
     deriving from a profile would give every profile its own agent system and its own stream, which the
@@ -161,7 +161,7 @@ def agent_system_id(ctx: Any = None, explicit_home: str = "") -> str:
     # Install the resolver so every later call inside this process agrees, even if a
     # host code path asks without passing the context.
     _asid.set_agent_home_resolver(lambda: home)
-    return _asid.get_agent_system_id(home)
+    return _asid.get_host_did(home)
 
 
 def host_id(ctx: Any = None, explicit_home: str = "") -> str:

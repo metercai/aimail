@@ -87,7 +87,7 @@
 - [ ] gateway platform 宿主（Hermes）在启用插件后必须重启 gateway 并确认宿主日志出现
       `aimail connected`；仅 `pip install`/插件热 reload 只注册工具，不会启动入站拉取
 - [ ] Host 身份使用 SDK 的稳定 HostID + 当前 HostDID：host home 决定 HostID，绑定落盘
-      `host_id` / `agent_system_id` / `workspace_binding` / `mapping_version`；L3 会用
+      `host_id` / `host_did` / `workspace_binding` / `mapping_version`；L3 会用
       Gateway 行与 Host SelfIdentity 状态对照
 - [ ] hook 型宿主必须给宿主配置提供**可派发的默认会话**（例如 `hooks.defaultSessionKey`），
       否则 `/hooks/agent` 返回 **502**、邮件进了 inbound 链却永远不 ack（openclaw 实测）

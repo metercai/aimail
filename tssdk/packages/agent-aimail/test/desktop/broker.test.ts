@@ -52,14 +52,14 @@ describe('desktopBrokerServiceConfig', () => {
         gatewayUrl: 'https://gw.example',
         systemId: 'sys-1',
         address: 'a@gw.example',
-        agentSystemId: 'z6MkkgrixJCfiyXeodiqrc1oCfPpgyWMjYstHXzAGQC4E2Hd',
+        hostDid: 'z6MkkgrixJCfiyXeodiqrc1oCfPpgyWMjYstHXzAGQC4E2Hd',
         intervalSeconds: 12,
       }),
     ) as Record<string, unknown>
     expect(json).toMatchObject({
       base_url: 'https://gw.example',
       identity: 'a@gw.example',
-      agent_system_id: 'z6MkkgrixJCfiyXeodiqrc1oCfPpgyWMjYstHXzAGQC4E2Hd',
+      host_did: 'z6MkkgrixJCfiyXeodiqrc1oCfPpgyWMjYstHXzAGQC4E2Hd',
       system_id: 'sys-1',
       home: '/tmp/aimail-desktop-home',
       interval_ms: 12_000,

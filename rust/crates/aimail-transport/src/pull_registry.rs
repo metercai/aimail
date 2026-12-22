@@ -1,4 +1,4 @@
-//! The shared pull-group lifecycle: one service per `(AgentSystemId, gateway)` group.
+//! The shared pull-group lifecycle: one service per `(HostDID, gateway)` group.
 //!
 //! Why this exists (owner directive 2026-12-06): arm / re-arm / stop / reconcile / group ownership
 //! were duplicated per host. dsh kept its own handle list and re-armed every reconcile — it stopped
@@ -35,7 +35,7 @@ struct Group {
     generation: u64,
 }
 
-/// The process-wide set of pull services, keyed by `<agent_system_id>|<gateway_url>`.
+/// The process-wide set of pull services, keyed by `<host_did>|<gateway_url>`.
 pub struct PullRegistry {
     groups: HashMap<String, Group>,
     next_generation: u64,
@@ -77,7 +77,7 @@ impl PullRegistry {
 
     /// Reconcile the live set against `groups_json`.
     ///
-    /// Input: `[{"key": "<agent_system_id>|<gateway_url>", "config": "<ServiceConfig JSON>"}, …]`.
+    /// Input: `[{"key": "<host_did>|<gateway_url>", "config": "<ServiceConfig JSON>"}, …]`.
     /// Every group in the list is the desired set: unknown keys start, present keys are kept
     /// untouched, missing keys stop.
     ///

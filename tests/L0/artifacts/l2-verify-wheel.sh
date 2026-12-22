@@ -49,7 +49,7 @@ modules = [
     "aimail.com.tool_spec", "aimail.com._ffi", "aimail.com._contract_generated",
     "aimail.com._resources_release", "aimail.com._aimail_bootstrap",
     "aimail.com.binding", "aimail.com.workspace_binding", "aimail.com.thread",
-    "aimail.com.events", "aimail.com.agent_system_id",
+    "aimail.com.events", "aimail.com.host_did",
     "aimail.hosts.hermes_plugin", "aimail.hosts.deerflow_plugin",
 ]
 for m in modules:

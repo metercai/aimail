@@ -12,7 +12,7 @@
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
 import { AIMAIL_HOME, cleanAddr, systemIdForEmail } from './config.js'
-import { getAgentSystemId } from './agent-system-id.js'
+import { getHostDid } from './host-identity.js'
 import { kernel } from './native.js'
 
 // ── level switch ────────────────────────────────────────────────────────────────────────────
@@ -76,12 +76,12 @@ async function appendPrivateLedgerLine(p: string, line: string): Promise<void> {
 
 /**
  * The SDK's own record stream, in the same format the kernel writes: one JSON line per event, in
- * `<AIMAIL_HOME>/logs/aimail-<AgentSystemId>.log`. A check reads `event`/`src` fields instead of
+ * `<AIMAIL_HOME>/logs/aimail-<HostDID>.log`. A check reads `event`/`src` fields instead of
  * grepping prose, and both sides land in one file per agent system.
  */
 export async function appendSystemLog(entry: Record<string, unknown>): Promise<void> {
   try {
-    const asid = String(await getAgentSystemId()).trim() || 'unknown'
+    const asid = String(await getHostDid()).trim() || 'unknown'
     const p = path.join(AIMAIL_HOME(), 'logs', `aimail-${asid.replace(/[/\\ ]/g, '_')}.log`)
     await appendPrivateLedgerLine(
       p,

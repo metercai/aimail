@@ -231,13 +231,13 @@ export { onBindingCreated, fireBindingCreated, onBindingRemoved, fireBindingRemo
 export { packageResourcesRoot } from './resources-root.js'
 
 export {
-  getAgentSystemId,
+  getHostDid,
   getHostId,
   getHostIdentity,
   currentHostHome,
   deriveHostId,
   setAgentHomeResolver,
   setHostIdentityForTests,
-  resetAgentSystemIdForTests,
-} from './agent-system-id.js'
+  resetHostIdentityForTests,
+} from './host-identity.js'
 export { rebindClient, leaveClientMember } from './client-control.js'

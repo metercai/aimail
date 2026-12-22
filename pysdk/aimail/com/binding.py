@@ -3,11 +3,11 @@
 
 Three questions this module answers, and nothing else:
 
-1. **May this binding arm at all?** — a V2 binding (``agent_system_id`` present), with a
-   key, not paused, and owned by THIS AgentSystemId. A binding owned by another instance
+1. **May this binding arm at all?** — a V2 binding (``host_did`` present), with a
+   key, not paused, and owned by THIS HostDID. A binding owned by another instance
    is skipped loudly instead of being pulled (contract §5.3: re-activate, don't share).
 2. **How do bindings group into streams?** — one stream per
-   ``(agent_system_id, gateway_url)``; the group's representative is the first ACTIVE
+   ``(host_did, gateway_url)``; the group's representative is the first ACTIVE
    binding by address, so the choice is deterministic across restarts.
 3. **Where does THIS delivery go, right now?** — the arm-time group is a snapshot; a
    pause/archive that happens while the stream runs must take effect on the very next
@@ -98,10 +98,10 @@ def _report_gateway_refusal(cfg: dict) -> None:
         "re-bind with an activation code (aimail_address)", str(cfg.get("email") or ""))
 
 
-def _admission(cfg, agent_system_id: str, field: str) -> bool:
+def _admission(cfg, host_did: str, field: str) -> bool:
     """Ask the kernel for ``groupable``/``armable``; keep this module's refusal reporting."""
     refused = isinstance(cfg, dict) and is_refused_by_gateway(cfg.get("email"))
-    verdict = _base._binding_verdict(cfg, agent_system_id, refused)
+    verdict = _base._binding_verdict(cfg, host_did, refused)
     if verdict is None:
         return False
     result = verdict.get(field) or {}
@@ -115,25 +115,25 @@ def _admission(cfg, agent_system_id: str, field: str) -> bool:
     return False
 
 
-def is_groupable(cfg: dict, agent_system_id: str = "") -> bool:
-    """Can this binding be reported/grouped for *agent_system_id*, regardless of pause?
+def is_groupable(cfg: dict, host_did: str = "") -> bool:
+    """Can this binding be reported/grouped for *host_did*, regardless of pause?
 
     Mirrors the TS ``v2Pool`` gate: V2, both DID keys, ASID ownership, not gateway-refused,
     provenance. The paused bit is separate so an all-paused group can still be reported.
     """
     # The admission rules (V2, both keys, ASID ownership, gateway refusal, provenance) are the
     # kernel's; this only reports the refusal the way the SDK always has.
-    return _admission(cfg, agent_system_id, "groupable")
+    return _admission(cfg, host_did, "groupable")
 
 
-def is_armable(cfg: dict, agent_system_id: str = "") -> bool:
-    """Can this binding supply or join an aggregate stream for *agent_system_id*?"""
-    return _admission(cfg, agent_system_id, "armable")
+def is_armable(cfg: dict, host_did: str = "") -> bool:
+    """Can this binding supply or join an aggregate stream for *host_did*?"""
+    return _admission(cfg, host_did, "armable")
 
 
-def iter_active(agent_system_id: str, gateway_url: str = "",
+def iter_active(host_did: str, gateway_url: str = "",
                 system_id: str = "", include_paused: bool = False) -> List[dict]:
-    """V2 bindings for this AgentSystemId, deduped by address (sorted).
+    """V2 bindings for this HostDID, deduped by address (sorted).
 
     Copied binding files (the same address present under several system dirs) collapse to
     one entry — otherwise a duplicated file would arm a second stream.
@@ -142,7 +142,7 @@ def iter_active(agent_system_id: str, gateway_url: str = "",
     instead of showing zero bindings; such rows never produce a stream (contract §13.1:
     pause removes the address from the aggregate set).
     """
-    want_asid = str(agent_system_id or "").strip()
+    want_asid = str(host_did or "").strip()
     want_gw = str(gateway_url or "").rstrip("/")
     seen: Dict[str, dict] = {}
     for cfg in _base.iter_agentmail_configs(system_id):
@@ -162,14 +162,14 @@ def iter_active(agent_system_id: str, gateway_url: str = "",
 
 
 def group_by_gateway(bindings: Iterable[dict]) -> Dict[Tuple[str, str], List[dict]]:
-    """Group armable bindings into ``{(agent_system_id, gateway_url): [members…]}``.
+    """Group armable bindings into ``{(host_did, gateway_url): [members…]}``.
 
     Members stay sorted by address, so ``members[0]`` is the stable representative
     (parity: tssdk takes the first ACTIVE binding after sorting).
     """
     groups: Dict[Tuple[str, str], List[dict]] = {}
     for cfg in bindings:
-        asid = str(cfg.get("agent_system_id") or "").strip()
+        asid = str(cfg.get("host_did") or "").strip()
         gw = str(cfg.get("gateway_url") or "").rstrip("/")
         if not asid or not gw:
             continue
@@ -187,9 +187,9 @@ def representative(members: Iterable[dict]) -> Optional[dict]:
     return None
 
 
-def count_active(agent_system_id: str, gateway_url: str = "") -> int:
+def count_active(host_did: str, gateway_url: str = "") -> int:
     """Audit accounting for the ``SSE reconcile`` line (deduped addresses)."""
-    return len(iter_active(agent_system_id, gateway_url))
+    return len(iter_active(host_did, gateway_url))
 
 
 def find_by_email(email: str) -> Optional[dict]:

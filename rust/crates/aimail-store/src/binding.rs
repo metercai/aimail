@@ -35,7 +35,7 @@ pub const REQUIRED_FIELDS: [&str; 11] = [
     "gateway_url",
     "domain",
     "system_id",
-    "agent_system_id",
+    "host_did",
     "host_id",
     "workspace_binding",
     "did_mail",
@@ -52,12 +52,12 @@ pub const BINDING_SOURCE_ACTIVATION: &str = "activate-address-code";
 pub enum Refusal {
     /// Not an agent-scope binding (no DID binding or no gateway SystemId).
     NotAgentScope,
-    /// No `agent_system_id`: a V1 activation artefact, not a V2 binding.
+    /// No `host_did`: a V1 activation artefact, not a V2 binding.
     NotV2,
     /// Locally paused (contract §13.1): the mailbox stays bound, this profile stops polling.
     Paused,
-    /// Owned by another AgentSystemId (contract §5.3: re-activate, do not share).
-    OtherAgentSystemId,
+    /// Owned by another HostDID (contract §5.3: re-activate, do not share).
+    OtherHostDid,
     /// The gateway already rejected this key in this process (401/403).
     RefusedByGateway,
     /// Hand-written or written by another tool: not provenanced by activation.
@@ -72,7 +72,7 @@ impl Refusal {
             Self::NotAgentScope => "not-agent-scope",
             Self::NotV2 => "not-v2",
             Self::Paused => "paused",
-            Self::OtherAgentSystemId => "other-agent-system",
+            Self::OtherHostDid => "other-host-did",
             Self::RefusedByGateway => "refused-by-gateway",
             Self::NotProvenanced(_) => "not-provenanced",
         }
@@ -83,9 +83,9 @@ impl Refusal {
     pub fn detail(&self) -> &str {
         match self {
             Self::NotAgentScope => "no did_mail/did_api binding or no system_id",
-            Self::NotV2 => "no agent_system_id (V1 artefact)",
+            Self::NotV2 => "no host_did (V1 artefact)",
             Self::Paused => "paused",
-            Self::OtherAgentSystemId => "owned by another AgentSystemId",
+            Self::OtherHostDid => "owned by another HostDID",
             Self::RefusedByGateway => "the gateway already rejected this key",
             Self::NotProvenanced(why) => why,
         }
@@ -227,10 +227,10 @@ impl BindingDoc {
             .starts_with(SYSTEM_PREFIX_AGENT_SCOPE)
     }
 
-    /// A V2 binding: the durable fact is the presence of an AgentSystemId.
+    /// A V2 binding: the durable fact is the presence of a HostDID.
     #[must_use]
     pub fn is_v2(&self) -> bool {
-        !self.text("agent_system_id").is_empty()
+        !self.text("host_did").is_empty()
     }
 
     /// Inbound material at all (V1 artefact or V2 binding) and usable: needs both DID keys and a
@@ -263,11 +263,9 @@ impl BindingDoc {
         if !aimail_ident::is_valid_host_id(&host_id) {
             return Err(format!("host_id is not a valid HostID: {host_id:?}"));
         }
-        let agent_system_id = self.text("agent_system_id");
-        if !aimail_ident::is_valid_client_ref(&agent_system_id) {
-            return Err(format!(
-                "agent_system_id is not the current HostDID: {agent_system_id:?}"
-            ));
+        let host_did = self.text("host_did");
+        if !aimail_ident::is_valid_client_ref(&host_did) {
+            return Err(format!("host_did is not the current HostDID: {host_did:?}"));
         }
         let workspace_binding = self.text("workspace_binding");
         if !aimail_ident::is_valid_workspace_binding(&workspace_binding) {
@@ -306,25 +304,21 @@ impl BindingDoc {
         Ok(())
     }
 
-    /// May this binding be grouped/reported for `agent_system_id` (`""` = any), regardless of pause?
+    /// May this binding be grouped/reported for `host_did` (`""` = any), regardless of pause?
     ///
     /// The paused bit is a separate fact: an all-paused group still exists and must be reported,
     /// while an unproven or gateway-refused binding must not. This is the one admission predicate
     /// both SDKs use; `armable` adds only the pause check on top.
-    pub fn groupable(
-        &self,
-        agent_system_id: &str,
-        refused_by_gateway: bool,
-    ) -> Result<(), Refusal> {
+    pub fn groupable(&self, host_did: &str, refused_by_gateway: bool) -> Result<(), Refusal> {
         if !self.is_v2() {
             return Err(Refusal::NotV2);
         }
         if self.text("did_mail").is_empty() || self.text("did_api").is_empty() {
             return Err(Refusal::NotAgentScope);
         }
-        let want = agent_system_id.trim();
-        if !want.is_empty() && self.text("agent_system_id") != want {
-            return Err(Refusal::OtherAgentSystemId);
+        let want = host_did.trim();
+        if !want.is_empty() && self.text("host_did") != want {
+            return Err(Refusal::OtherHostDid);
         }
         if refused_by_gateway {
             return Err(Refusal::RefusedByGateway);
@@ -332,19 +326,19 @@ impl BindingDoc {
         self.provenance().map_err(Refusal::NotProvenanced)
     }
 
-    /// May this binding arm for `agent_system_id` (`""` = any)?
-    pub fn armable(&self, agent_system_id: &str, refused_by_gateway: bool) -> Result<(), Refusal> {
-        self.groupable(agent_system_id, refused_by_gateway)?;
+    /// May this binding arm for `host_did` (`""` = any)?
+    pub fn armable(&self, host_did: &str, refused_by_gateway: bool) -> Result<(), Refusal> {
+        self.groupable(host_did, refused_by_gateway)?;
         if self.paused() {
             return Err(Refusal::Paused);
         }
         Ok(())
     }
 
-    /// The group key: `(agent_system_id, gateway_url)` with the URL's trailing `/` trimmed.
+    /// The group key: `(host_did, gateway_url)` with the URL's trailing `/` trimmed.
     #[must_use]
     pub fn group_key(&self) -> Option<(String, String)> {
-        let asid = self.text("agent_system_id");
+        let asid = self.text("host_did");
         let gateway = self.text("gateway_url");
         let gateway = gateway.trim_end_matches('/').to_string();
         if asid.is_empty() || gateway.is_empty() {
@@ -384,12 +378,12 @@ impl BindingDoc {
 /// The admission verdict for one binding, as JSON for the FFI (the one predicate both SDKs ask).
 ///
 /// `groupable` and `armable` answer with the `Refusal` tokens (`not-v2`, `not-agent-scope`,
-/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// `other-host-did`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
 /// on success `code` and `detail` are empty. `v1`/`v2`/`agent_scope` are the same predicates
 /// `BindingDoc` already exposes, so no caller has to decide "is this V2" on its own.
 pub fn verdict_json(
     json_text: &str,
-    agent_system_id: &str,
+    host_did: &str,
     refused_by_gateway: bool,
 ) -> Result<String, StoreError> {
     let doc = BindingDoc::parse(json_text.as_bytes())?;
@@ -402,8 +396,8 @@ pub fn verdict_json(
         "v2": doc.is_v2(),
         "agent_scope": doc.is_agent_scope(),
         "provenance": provenance,
-        "groupable": refusal_json(doc.groupable(agent_system_id, refused_by_gateway)),
-        "armable": refusal_json(doc.armable(agent_system_id, refused_by_gateway)),
+        "groupable": refusal_json(doc.groupable(host_did, refused_by_gateway)),
+        "armable": refusal_json(doc.armable(host_did, refused_by_gateway)),
     });
     Ok(verdict.to_string())
 }
@@ -661,14 +655,14 @@ impl BindingFile {
             .collect()
     }
 
-    /// The active, deduped bindings for one AgentSystemId (address-sorted).
+    /// The active, deduped bindings for one HostDID (address-sorted).
     ///
     /// `include_paused` keeps paused rows so a caller can report "every member is paused";
     /// such rows never arm a stream (contract §13.1).
     #[must_use]
     pub fn active(
         &self,
-        agent_system_id: &str,
+        host_did: &str,
         gateway_url: &str,
         system_id: &str,
         include_paused: bool,
@@ -677,10 +671,10 @@ impl BindingFile {
         let mut seen: BTreeMap<String, BindingDoc> = BTreeMap::new();
         for (_path, doc) in self.scan(system_id) {
             let ok = if include_paused {
-                doc.groupable(agent_system_id, refused_by_gateway(&doc.text("email")))
+                doc.groupable(host_did, refused_by_gateway(&doc.text("email")))
                     .is_ok()
             } else {
-                doc.armable(agent_system_id, refused_by_gateway(&doc.text("email")))
+                doc.armable(host_did, refused_by_gateway(&doc.text("email")))
                     .is_ok()
             };
             if !ok {
@@ -698,7 +692,7 @@ impl BindingFile {
         seen.into_values().collect()
     }
 
-    /// Group armable bindings into `(agent_system_id, gateway_url) → members` by address.
+    /// Group armable bindings into `(host_did, gateway_url) → members` by address.
     #[must_use]
     pub fn group(bindings: &[BindingDoc]) -> BTreeMap<(String, String), Vec<BindingDoc>> {
         let mut groups: BTreeMap<(String, String), Vec<BindingDoc>> = BTreeMap::new();
@@ -825,7 +819,7 @@ mod tests {
             ("domain", json!("test.local")),
             ("system_id", json!("system-1")),
             (
-                "agent_system_id",
+                "host_did",
                 json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
             ),
             ("host_id", json!(HOST_ID)),
@@ -1032,14 +1026,14 @@ mod tests {
             Ok(()) as Result<(), &str>
         );
         let mut d = doc();
-        d.set("agent_system_id", json!(""));
+        d.set("host_did", json!(""));
         assert_eq!(d.armable("", false), Err(Refusal::NotV2));
         let mut d = doc();
         d.set("paused", json!(true));
         assert_eq!(d.armable("", false), Err(Refusal::Paused));
         assert_eq!(
             doc().armable("z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS", false),
-            Err(Refusal::OtherAgentSystemId)
+            Err(Refusal::OtherHostDid)
         );
         assert_eq!(doc().armable("", true), Err(Refusal::RefusedByGateway));
         let mut d = doc();
@@ -1211,8 +1205,8 @@ mod tests {
     }
 
     /// The JSON one FFI call answers: parsed once here so each assertion names one field.
-    fn verdict(doc: &BindingDoc, agent_system_id: &str, refused: bool) -> Value {
-        let text = verdict_json(&doc.render(), agent_system_id, refused).expect("verdict JSON");
+    fn verdict(doc: &BindingDoc, host_did: &str, refused: bool) -> Value {
+        let text = verdict_json(&doc.render(), host_did, refused).expect("verdict JSON");
         serde_json::from_str(&text).expect("verdict is JSON")
     }
 
@@ -1237,7 +1231,7 @@ mod tests {
     #[test]
     fn verdict_reports_scope_facts_from_the_binding_doc() {
         let mut v1 = doc();
-        v1.set("agent_system_id", json!(""));
+        v1.set("host_did", json!(""));
         v1.set("system_id", json!("shared_addr_abc"));
         let v = verdict(&v1, "", false);
         assert_eq!(v["v1"], json!(true));
@@ -1279,14 +1273,11 @@ mod tests {
     fn verdict_reports_every_refusal_token() {
         // not-v2
         let mut not_v2 = doc();
-        not_v2.set("agent_system_id", json!(""));
+        not_v2.set("host_did", json!(""));
         let v = verdict(&not_v2, "", false);
         assert_eq!(v["groupable"]["ok"], json!(false));
         assert_eq!(v["groupable"]["code"], json!("not-v2"));
-        assert_eq!(
-            v["groupable"]["detail"],
-            json!("no agent_system_id (V1 artefact)")
-        );
+        assert_eq!(v["groupable"]["detail"], json!("no host_did (V1 artefact)"));
 
         // not-agent-scope (the V2 flag is present, but a signing key is missing)
         let mut not_scope = doc();
@@ -1296,15 +1287,15 @@ mod tests {
         assert_eq!(v["groupable"]["code"], json!("not-agent-scope"));
         assert_eq!(v["armable"]["code"], json!("not-agent-scope"));
 
-        // other-agent-system
+        // other-host-did
         let v = verdict(
             &doc(),
             "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS",
             false,
         );
         assert_eq!(v["groupable"]["ok"], json!(false));
-        assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
-        assert_eq!(v["armable"]["code"], json!("other-agent-system"));
+        assert_eq!(v["groupable"]["code"], json!("other-host-did"));
+        assert_eq!(v["armable"]["code"], json!("other-host-did"));
 
         // refused-by-gateway
         let v = verdict(&doc(), "", true);
@@ -1357,8 +1348,8 @@ mod tests {
             "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS",
             true,
         );
-        assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
-        assert_eq!(v["armable"]["code"], json!("other-agent-system"));
+        assert_eq!(v["groupable"]["code"], json!("other-host-did"));
+        assert_eq!(v["armable"]["code"], json!("other-host-did"));
 
         let mut paused_refused = doc();
         paused_refused.set("paused", json!(true));

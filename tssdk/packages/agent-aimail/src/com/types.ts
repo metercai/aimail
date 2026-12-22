@@ -13,8 +13,8 @@ export interface AgentConfig {
   domain: string
   /** system identifier (directory key) */
   system_id: string
-  /** current HostDID carried by the protocol field `agent_system_id` (SSE aggregation) */
-  agent_system_id?: string
+  /** current HostDID carried by the protocol field `host_did` (SSE aggregation) */
+  host_did?: string
   /** stable Client HostID from the Host SelfIdentity */
   host_id?: string
   /** AddressWorkspaceBinding-v1 digest (lower(email) + HostID + canonical workspace) */

@@ -4,7 +4,7 @@ A multiplexed gateway serves several profiles in one process and routes an inbou
 that owns it (`gateway.profile_routes`: `user_id` 16 / `thread_id` 8 / `chat_id` 4 / `guild_id` 2, most
 specific wins, then `_profile_runtime_scope` runs the turn there). Consequences the SDK must honour:
 
-* the AgentSystemId is the MACHINE's (one per gateway), not the profile's — otherwise each profile
+* the HostDID is the MACHINE's (one per gateway), not the profile's — otherwise each profile
   would be its own agent system and need its own stream;
 * an address belongs to a profile by ROUTE, so the anchor of a delivery is the routed profile's
   workspace, resolved per event (not once at plugin register);
@@ -70,8 +70,8 @@ def _deliver(rt, address, message_id="<m1@ext>", **route):
 
 def test_host_did_and_host_id_are_shared_across_profiles_of_one_gateway(machine, monkeypatch, tmp_path):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
-    a = identity.agent_system_id(None, str(machine))
-    b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
+    a = identity.host_did(None, str(machine))
+    b = identity.host_did(None, str(machine / "profiles" / "l2b"))
     assert a == b, "one gateway ⇒ one client key; a per-profile id forces a stream per profile"
     assert a.startswith("z6Mk")
     # One gateway instance is one Host for the same reason: multiplex keeps one Host identity and

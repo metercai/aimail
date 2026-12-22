@@ -26,7 +26,7 @@ def _cfg(**over):
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
-           "did_mail": "did:key:test", "did_api": "did:key:test-api", "agent_system_id": ASID,
+           "did_mail": "did:key:test", "did_api": "did:key:test-api", "host_did": ASID,
            "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
     cfg.update(over)
@@ -86,7 +86,7 @@ def _service_for(batches):
     from aimail.com import _ffi
     import json as _json
     return _ffi.PullService.scripted(_json.dumps({
-        "base_url":"http://127.0.0.1:1","agent_system_id":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf", "identity": "a@test.local",
+        "base_url":"http://127.0.0.1:1","host_did":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf", "identity": "a@test.local",
         "mode": "poll", "interval_ms": 1,
     }), _json.dumps({"polls": polls}))
 
@@ -141,14 +141,14 @@ def test_reconcile_arms_one_stream_per_gateway(tmp_path, monkeypatch):
             return {"pulled": 0, "acked": 0, "errors": 0}
 
     def _start(**kw):
-        started.append((kw["agent_system_id"], kw["gateway_url"]))
-        handle = system_pull_mod.SystemPullHandle(kw["agent_system_id"], kw["gateway_url"], {"enabled": True})
+        started.append((kw["host_did"], kw["gateway_url"]))
+        handle = system_pull_mod.SystemPullHandle(kw["host_did"], kw["gateway_url"], {"enabled": True})
         handle.started = True
         return handle
 
     monkeypatch.setattr(system_pull_mod, "start_system_pull", _start)
     handles = system_pull_mod.start_reconcile(
-        agent_system_id=ASID, on_email=lambda cfg, mail: None,
+        host_did=ASID, on_email=lambda cfg, mail: None,
         client_for=lambda cfg: _FakeClient(), log=lines.append)
     assert len(handles) == 2
     assert started == [(ASID, "http://gw1"), (ASID, "http://gw2")]  # one per Gateway, not per binding
@@ -159,7 +159,7 @@ def test_reconcile_reports_no_binding_without_arming(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     lines = []
     handles = system_pull_mod.start_reconcile(
-        agent_system_id=ASID, on_email=lambda cfg, mail: None, log=lines.append)
+        host_did=ASID, on_email=lambda cfg, mail: None, log=lines.append)
     assert handles == []
     assert any("SSE reconcile: 0 gateway stream(s) from 0 binding(s)" in l for l in lines)
     assert any("no agent-scope binding" in l for l in lines)
@@ -171,7 +171,7 @@ def test_reconcile_skips_all_paused_group(tmp_path, monkeypatch):
     ])
     lines = []
     handles = system_pull_mod.start_reconcile(
-        agent_system_id=ASID, on_email=lambda cfg, mail: None, log=lines.append)
+        host_did=ASID, on_email=lambda cfg, mail: None, log=lines.append)
     assert handles == []
     assert any("all members paused" in l for l in lines)
 
@@ -193,7 +193,7 @@ def test_start_system_pull_delivers_via_fresh_lookup(tmp_path, monkeypatch):
             return {"pulled": 1, "acked": 1, "errors": 0}
 
     handle = system_pull_mod.start_system_pull(
-        agent_system_id=ASID, gateway_url="http://gw",
+        host_did=ASID, gateway_url="http://gw",
         representative_email="a@test.local", members=[_cfg(email="a@test.local")],
         on_email=lambda cfg, mail: binding_mod.accepted_result(),
         client=_FakeClient(), log=lambda l: None)
@@ -205,5 +205,5 @@ def test_start_system_pull_delivers_via_fresh_lookup(tmp_path, monkeypatch):
 def test_start_system_pull_requires_ids():
     with pytest.raises(ValueError):
         system_pull_mod.start_system_pull(
-            agent_system_id="", gateway_url="http://gw",
+            host_did="", gateway_url="http://gw",
             representative_email="a@test.local", members=[], on_email=lambda c, m: None)

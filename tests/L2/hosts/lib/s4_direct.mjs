@@ -27,6 +27,6 @@ const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cf
 if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
 // The caller pins AIMAIL_AGENT_HOME to the SAME host profile home the real host uses, so the
 // standalone helper derives the same HostID/HostDID group instead of the OS home's (measured
-// 2026-12-06: one host, two asids, S9 probe 200). No retired AgentSystemId override.
+// 2026-12-06: one host, two asids, S9 probe 200). No retired HostDID override.
 const r = await tool.handler({}, args)
 console.log(JSON.stringify(r))

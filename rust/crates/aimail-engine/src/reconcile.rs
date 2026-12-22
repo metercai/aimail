@@ -19,8 +19,8 @@ use aimail_store::binding::{BindingDoc, BindingFile};
 /// One armed group: everything the loop needs, and the numbers its evidence line quotes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupPlan {
-    /// The AgentSystemId the group belongs to.
-    pub agent_system_id: String,
+    /// The HostDID the group belongs to.
+    pub host_did: String,
     /// The gateway (trailing `/` trimmed).
     pub gateway_url: String,
     /// Member addresses, sorted (the group's stable order across restarts).
@@ -68,7 +68,7 @@ impl LedgerLine {
 /// The reconcile verdict for one arming pass.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reconcile {
-    /// One plan per `(AgentSystemId, gateway)`, sorted by that key.
+    /// One plan per `(HostDID, gateway)`, sorted by that key.
     pub groups: Vec<GroupPlan>,
     /// How many streams to arm (groups with a representative).
     pub streams: u64,
@@ -105,7 +105,7 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
             .unwrap_or(false);
         let active_members = members.iter().filter(|doc| !doc.paused()).count() as u64;
         plans.push(GroupPlan {
-            agent_system_id: asid.clone(),
+            host_did: asid.clone(),
             gateway_url: gateway.clone(),
             members: members.iter().map(BindingDoc::email).collect(),
             representative,
@@ -145,7 +145,7 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
             (None, _) => lines.push(LedgerLine {
                 template: ledger::PULL_ALL_PAUSED,
                 fields: vec![
-                    ("asid", plan.agent_system_id.clone()),
+                    ("asid", plan.host_did.clone()),
                     ("gateway", plan.gateway_url.clone()),
                     ("members", plan.members.join(", ")),
                 ],
@@ -153,14 +153,14 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
             (Some(_), false) => lines.push(LedgerLine {
                 template: ledger::PULL_NO_KEY,
                 fields: vec![
-                    ("asid", plan.agent_system_id.clone()),
+                    ("asid", plan.host_did.clone()),
                     ("gateway", plan.gateway_url.clone()),
                 ],
             }),
             (Some(rep), true) => lines.push(LedgerLine {
                 template: ledger::PULL_GROUP,
                 fields: vec![
-                    ("asid", plan.agent_system_id.clone()),
+                    ("asid", plan.host_did.clone()),
                     ("gateway", plan.gateway_url.clone()),
                     ("members", plan.members.join(",")),
                     ("rep", rep.clone()),
@@ -188,8 +188,8 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
 pub struct EngineState {
     /// `off` / `stream` / `poll`, whichever the loop is doing now.
     pub mode: String,
-    /// The AgentSystemId the state belongs to.
-    pub agent_system_id: String,
+    /// The HostDID the state belongs to.
+    pub host_did: String,
     /// Gateways currently armed, sorted and deduped.
     pub gateways: Vec<String>,
     /// Monotonic or wall-clock ms of the last delivered mail, if any.
@@ -199,12 +199,12 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    /// A state for one AgentSystemId, before anything is armed.
+    /// A state for one HostDID, before anything is armed.
     #[must_use]
-    pub fn new(agent_system_id: impl Into<String>) -> Self {
+    pub fn new(host_did: impl Into<String>) -> Self {
         Self {
             mode: "off".to_string(),
-            agent_system_id: agent_system_id.into(),
+            host_did: host_did.into(),
             gateways: Vec::new(),
             last_event_at: None,
             last_error: None,
@@ -253,7 +253,7 @@ pub fn member_index(members: &[BindingDoc]) -> BTreeMap<String, String> {
         if email.is_empty() {
             continue;
         }
-        index.insert(email.clone(), doc.text("agent_system_id"));
+        index.insert(email.clone(), doc.text("host_did"));
     }
     index
 }
@@ -274,7 +274,7 @@ mod tests {
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
         fields.insert(
-            "agent_system_id".into(),
+            "host_did".into(),
             json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
         );
         fields.insert(

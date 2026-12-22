@@ -46,7 +46,7 @@ function cases(name: string): Case[] {
 
 /** Vector files this suite recomputes with the shipped TypeScript. */
 const COVERED: Record<string, string> = {
-  'ident.json': 'HostID/workspace-binding/thread identity (com/workspace-binding.ts, com/agent-system-id.ts)',
+  'ident.json': 'HostID/workspace-binding/thread identity (com/workspace-binding.ts, com/host-identity.ts)',
   'did_constants.json': 'mail-layer wire constants (src/core/contract-generated.ts)',
 }
 

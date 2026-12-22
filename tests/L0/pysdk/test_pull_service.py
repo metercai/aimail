@@ -21,7 +21,7 @@ from aimail.com import _ffi  # noqa: E402
 from aimail.tools import aimail_tools  # noqa: E402
 
 CONFIG = json.dumps({
-    "base_url":"http://127.0.0.1:9","agent_system_id":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf",
+    "base_url":"http://127.0.0.1:9","host_did":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf",
     "api_key": "key",
     "identity": "a@test.local",
     "mode": "poll",

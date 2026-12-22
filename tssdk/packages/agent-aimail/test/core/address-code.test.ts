@@ -28,8 +28,8 @@ import { readSystemGatewayConfig } from '../../src/com/provision.js'
 
 class MockClient implements RequestClient {
   baseUrl = 'http://127.0.0.1:38080'
-  // The aggregate surface is the only pull leg and it is addressed by AgentSystemId; a config
-  // without one is a configuration stop (`no-agent-system-id`), not a pull.
+  // The aggregate surface is the only pull leg and it is addressed by HostDID; a config
+  // without one is a configuration stop (`no-host-identity`), not a pull.
   extraHeaders: Record<string, string> = { 'X-Aimail-Client-Id': 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf' }
   calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = []
   /** Queued responses for the pull (list) endpoint, consumed in order. */
@@ -74,7 +74,7 @@ afterEach(async () => {
  * test and by the gateway e2e; these cases stay about the pointer/connection-file behaviour. */
 function fakeBinder(act: Record<string, unknown>) {
   return (gatewayUrl: string, _code: string, _emailAddress: string, _home: string,
-    agentId: string, agentSystemId: string, hostId: string, _workspacePath: string,
+    agentId: string, hostDid: string, hostId: string, _workspacePath: string,
     now: string, _timeoutMs: number): string => {
     const sid = String(act.system_id)
     const email = String(act.email_address)
@@ -85,7 +85,7 @@ function fakeBinder(act: Record<string, unknown>) {
       gateway_url: gatewayUrl,
       domain,
       system_id: sid,
-      agent_system_id: agentSystemId,
+      host_did: hostDid,
       host_id: hostId,
       workspace_binding: WORKSPACE_BINDING,
       mapping_version: 1,

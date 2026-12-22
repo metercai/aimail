@@ -14,7 +14,7 @@ REQUIRED = (
     "gateway_url",
     "domain",
     "system_id",
-    "agent_system_id",
+    "host_did",
     "host_id",
     "workspace_binding",
     "did_mail",
@@ -51,10 +51,10 @@ def main() -> int:
         problems.append("legacy agent api_key is present")
     if b.get("webhook_url"):
         problems.append("webhook_url is present")
-    if str(b.get("agent_system_id") or "").strip() and not str(
-        b["agent_system_id"]
+    if str(b.get("host_did") or "").strip() and not str(
+        b["host_did"]
     ).startswith("z6Mk"):
-        problems.append("agent_system_id is not a bare HostDID did:key")
+        problems.append("host_did is not a bare HostDID did:key")
     host_id = str(b.get("host_id") or "").strip()
     if host_id and not re.fullmatch(r"host_[0-9a-f]{64}", host_id):
         problems.append("host_id is not host_<64 lowercase hex>")
@@ -133,9 +133,9 @@ def main() -> int:
                 if identity.get("state") != "active":
                     problems.append(f"Host SelfIdentity state is {identity.get('state')!r}, expected 'active'")
                 active = str(identity.get("active_did") or "").removeprefix("did:key:")
-                if str(b.get("agent_system_id") or "").removeprefix("did:key:") != active:
+                if str(b.get("host_did") or "").removeprefix("did:key:") != active:
                     problems.append(
-                        "binding agent_system_id is not the current active HostDID in SelfIdentity state"
+                        "binding host_did is not the current active HostDID in SelfIdentity state"
                     )
 
     if problems:

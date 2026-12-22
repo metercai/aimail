@@ -327,7 +327,7 @@ def _is_safe_email(value: Optional[str]) -> bool:
 
 
 def _is_safe_client_ref(value: Optional[str]) -> bool:
-    """Whether *value* is the current HostDID; legacy AgentSystemId selectors are refused."""
+    """Whether *value* is the current HostDID; legacy HostDID selectors are refused."""
     return bool(_ffi.is_valid_client_ref(str(value or "")))
 
 
@@ -737,10 +737,10 @@ def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:  # carr
     address = str(cfg.get("email", "") or "")
     sid = _require_safe_system_id(system_id)
     address = _require_safe_email(address)
-    agent_system_id = str(cfg.get("agent_system_id") or "")
-    if agent_system_id:
-        if not _is_safe_client_ref(agent_system_id):
-            raise ValueError("invalid agent_system_id: not a current HostDID")
+    host_did = str(cfg.get("host_did") or "")
+    if host_did:
+        if not _is_safe_client_ref(host_did):
+            raise ValueError("invalid host_did: not a current HostDID")
     text = json.dumps(cfg, indent=2, ensure_ascii=False)
     path = Path(_ffi.write_binding_json(str(aimail_home()), sid, address, text))
     return _assert_contained(aimail_home(), path)
@@ -1134,7 +1134,7 @@ def iter_agentmail_configs(system_id: str = "") -> list:
 # ═══════════════════════════════════════════════════════════════
 # Pull settings and stream/poll mode decisions
 # ═══════════════════════════════════════════════════════════════
-# The V2 pull entry itself is ``com/system_pull.py``: one stream per (AgentSystemId, Gateway),
+# The V2 pull entry itself is ``com/system_pull.py``: one stream per (HostDID, Gateway),
 # armed by ``aimail_agent.start_agent_level`` and by the host plugins' binding-created hooks.
 # What stays here is the shared configuration surface both languages agree on: the env names,
 # the numeric bounds, and the pure stream/poll state machine.
@@ -1152,7 +1152,7 @@ def iter_agentmail_configs(system_id: str = "") -> list:
 #     ``resolve_agent_pull_settings``.
 #   - **The retired per-address pull entry** (one loop per binding, ``start_polling``) is gone:
 #     the gateway answers 410 for the per-address endpoint, so a profile without an
-#     AgentSystemId has no pull surface left.
+#     HostDID has no pull surface left.
 
 #: System id prefix for address-level activation artifacts (gateway-side fact, see above).
 AGENT_SCOPE_SYSTEM_PREFIX = "shared_addr_"
@@ -1240,7 +1240,7 @@ def _clamp_int(raw, default: int, lo: int, hi: int) -> int:
 
 
 # ── binding context provider (host seam) ────────────────────────────────────────────
-# Contract §7.1 requires every V2 binding to carry the local ``agent_system_id`` and the
+# Contract §7.1 requires every V2 binding to carry the local ``host_did`` and the
 # routing space. Those values belong to the HOST (profile home / gateway home), and core
 # must not import the host layer — so a host plugin installs a provider here at
 # registration time and the activation path reads it. With no provider the fields are
@@ -1249,7 +1249,7 @@ _BINDING_CONTEXT_PROVIDER = None
 
 
 def set_binding_context_provider(fn) -> None:
-    """Install ``fn() -> {"agent_system_id": str, "workspace_path": str}`` (host plugin)."""
+    """Install ``fn() -> {"host_did": str, "workspace_path": str}`` (host plugin)."""
     global _BINDING_CONTEXT_PROVIDER
     _BINDING_CONTEXT_PROVIDER = fn
 
@@ -1278,7 +1278,7 @@ def has_binding_context_provider() -> bool:
     return callable(_BINDING_CONTEXT_PROVIDER)
 
 
-def _binding_verdict(cfg, agent_system_id: str = "", refused_by_gateway: bool = False):
+def _binding_verdict(cfg, host_did: str = "", refused_by_gateway: bool = False):
     """The kernel's admission verdict for one binding, or ``None`` when *cfg* is not a binding.
 
     The rules (scope, provenance, groupable, armable) live in ``aimail-store::binding``; this is
@@ -1292,7 +1292,7 @@ def _binding_verdict(cfg, agent_system_id: str = "", refused_by_gateway: bool = 
     except (TypeError, ValueError):
         return None
     return json.loads(
-        _ffi.binding_verdict_json(text, str(agent_system_id or ""), bool(refused_by_gateway)))
+        _ffi.binding_verdict_json(text, str(host_did or ""), bool(refused_by_gateway)))
 
 
 def is_v1_agent_scope_binding(cfg) -> bool:
@@ -1306,12 +1306,12 @@ def is_v1_agent_scope_binding(cfg) -> bool:
 
 
 def is_v2_agent_scope_binding(cfg) -> bool:
-    """V2 predicate (contract §5): the binding was activated under an AgentSystemId.
+    """V2 predicate (contract §5): the binding was activated under an HostDID.
 
     A V2 address's ``system_id`` is a plain GatewaySystemId (``system-*``), which never
     starts with the V1 prefix — so the V1 predicate alone structurally rejected every V2
     binding and its pull never armed (QA defect B1 on the TS side). The durable fact is
-    the presence of ``agent_system_id``.
+    the presence of ``host_did``.
     """
     verdict = _binding_verdict(cfg)
     return bool(verdict and verdict.get("v2"))
@@ -1321,7 +1321,7 @@ def is_agent_scope_binding(cfg) -> bool:
     """Is this binding inbound material at all — a V1 activation artefact or a V2 binding.
 
     Callers that need to know WHICH contract a binding follows must ask
-    ``is_v2_agent_scope_binding``: aggregation, the AgentSystemId header and the V2 ack
+    ``is_v2_agent_scope_binding``: aggregation, the HostDID header and the V2 ack
     semantics apply only to V2.
     """
     verdict = _binding_verdict(cfg)

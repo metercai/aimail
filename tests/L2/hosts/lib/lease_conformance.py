@@ -51,7 +51,7 @@ def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, bod
     """Sign a request as the Host whose binding ``cfg`` came from.
 
     The address-level API-key signature is gone.  For the aggregate client endpoints the kernel
-    resolves the AgentSystemId membership and X-Aimail-Anchor claims from the local Host tree and
+    resolves the HostDID membership and X-Aimail-Anchor claims from the local Host tree and
     signs with the HostDID; we only add the per-process slot identity (``X-Aimail-Client``).
     """
     email = str(cfg.get("email") or "").lower()
@@ -64,7 +64,7 @@ def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, bod
 
     extra = {
         "X-Aimail-Client": client_id,
-        "X-Aimail-Client-Id": str(cfg.get("agent_system_id") or ""),
+        "X-Aimail-Client-Id": str(cfg.get("host_did") or ""),
     }
     headers = json.loads(_ffi.signed_headers_json(
         email, "", method, path, body, json.dumps(extra)))

@@ -163,7 +163,7 @@ class _GatewayClient:
     def signed_headers(self, method: str, path: str, data: Optional[bytes] = None) -> Dict[str, str]:
         """The DID `AIMail-HttpSig-v1` headers for one request — the transport's rule, not this class's.
 
-        `extra_headers` rides on every leg (the gateway authorizes the AgentSystemId per request).
+        `extra_headers` rides on every leg (the gateway authorizes the HostDID per request).
         """
         return json.loads(_ffi.signed_headers_json(
             self.identity, "", method, path, data,
@@ -285,7 +285,7 @@ class _GatewayClient:
 
     def activate_address_code_persist(
         self, code: str, email_address: str, agent_id: str = "",
-        profile_dir: str = "", *, agent_system_id: str = "",
+        profile_dir: str = "", *, host_did: str = "",
         host_id: str = "", workspace_path: str = "",
     ) -> dict:
         """Activate AND persist — the agent self-service consumption chain
@@ -326,7 +326,7 @@ class _GatewayClient:
         # supplies platform facts (home, ids, workspace, clock) and writes the pointer below.
         home = _abm.aimail_home()
         if not str(host_id or "").strip():
-            from ..com import agent_system_id as _asid
+            from ..com import host_identity as _asid
             host_id = _asid.get_host_id()
         act = json.loads(_ffi.bind_address(
             self.gateway_url,
@@ -334,7 +334,7 @@ class _GatewayClient:
             email_address,
             str(home),
             str(agent_id or ""),
-            str(agent_system_id or "").strip(),
+            str(host_did or "").strip(),
             str(host_id or "").strip(),
             str(workspace_path or "").strip(),
             datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -424,13 +424,13 @@ class _GatewayClient:
         """The one document the kernel needs, from what this client already holds."""
         headers = getattr(self, "extra_headers", None) or {}
         anchor = ""
-        agent_system_id = ""
+        host_did = ""
         for name, value in headers.items():
             lowered = str(name).lower()
             if lowered == "x-aimail-anchor":
                 anchor = str(value)
             elif lowered == "x-aimail-client-id":
-                agent_system_id = str(value)
+                host_did = str(value)
         chosen = mode
         from ..com import aimail_base as _abm
         attestation_trust_root = _abm.attestation_trust_root(_load_profile_config() or {})
@@ -444,7 +444,7 @@ class _GatewayClient:
             "base_url": self.gateway_url,
             "identity": self.identity or "",
             "anchor": anchor,
-            "agent_system_id": agent_system_id,
+            "host_did": host_did,
             "home": str(__import__("aimail.com.aimail_base", fromlist=["aimail_base"]).aimail_home()),
             "system_id": "",
             "system_name": "",
@@ -692,7 +692,7 @@ def aimail_address(
     ctx = _abm.get_binding_context() or {}
     host_id = str(ctx.get("host_id") or "").strip()
     if not host_id:
-        from ..com import agent_system_id as _asid
+        from ..com import host_identity as _asid
         host_id = _asid.get_host_id()
     action_text = str(action or "").strip().lower()
     code_text = str(code or "").strip()
@@ -716,7 +716,7 @@ def aimail_address(
         str(_abm.aimail_home()),
         _lifecycle_profile_dir(profile_home),
         str(ctx.get("address_model") or ""),
-        str(ctx.get("agent_system_id") or ""),
+        str(ctx.get("host_did") or ""),
         host_id,
         workspace_path,
         os.environ.get("AIMAIL_GW_URL", ""),

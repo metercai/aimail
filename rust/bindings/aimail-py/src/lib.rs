@@ -221,7 +221,7 @@ fn is_valid_system_id(value: &str) -> bool {
     aimail_ident::is_valid_system_id(value)
 }
 
-/// H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`).
+/// H-05: the canonical client reference predicate (`host_did` / `X-Aimail-Client-Id`).
 #[pyfunction]
 fn is_valid_client_ref(value: &str) -> bool {
     aimail_ident::is_valid_client_ref(value)
@@ -312,17 +312,17 @@ fn write_binding_json(
 /// The admission verdict for one binding, as JSON (the one predicate both SDKs ask).
 ///
 /// `groupable` / `armable` carry the kernel's refusal tokens (`not-v2`, `not-agent-scope`,
-/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// `other-host-did`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
 /// `v1` / `v2` / `agent_scope` are `BindingDoc`'s predicates and `provenance` is its reason.
 /// `refused_by_gateway` stays the adapter's in-process fact and is passed in, never remembered here.
 #[pyfunction]
-#[pyo3(signature = (json_text, agent_system_id="", refused_by_gateway=false))]
+#[pyo3(signature = (json_text, host_did="", refused_by_gateway=false))]
 fn binding_verdict_json(
     json_text: &str,
-    agent_system_id: &str,
+    host_did: &str,
     refused_by_gateway: bool,
 ) -> PyResult<String> {
-    aimail_store::binding::verdict_json(json_text, agent_system_id, refused_by_gateway)
+    aimail_store::binding::verdict_json(json_text, host_did, refused_by_gateway)
         .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
 }
 
@@ -382,7 +382,7 @@ fn find_binding_by_agent_id(
 /// Every agent-scope binding as a JSON array (the Python `list_agent_scope_bindings`).
 ///
 /// "Agent scope" is the kernel's predicate (`BindingDoc::is_agent_scope`): a system id **and** a key, and
-/// either a V1 activation artefact or a V2 `agent_system_id`. A filter written per SDK is a second
+/// either a V1 activation artefact or a V2 `host_did`. A filter written per SDK is a second
 /// definition of which bindings count as inbound material.
 #[pyfunction]
 #[pyo3(signature = (home, system_id=""))]
@@ -703,7 +703,7 @@ fn parse_json(text: &str, what: &str) -> PyResult<serde_json::Value> {
 
 /// Bind one address: pending key + proof, activation HTTP, adoption, binding file (one kernel call).
 #[pyfunction]
-#[pyo3(signature = (gateway_url, code, email, home, agent_id="", agent_system_id="", host_id="", workspace_path="", now="", timeout_ms=30_000))]
+#[pyo3(signature = (gateway_url, code, email, home, agent_id="", host_did="", host_id="", workspace_path="", now="", timeout_ms=30_000))]
 fn bind_address(
     py: Python<'_>,
     gateway_url: &str,
@@ -711,7 +711,7 @@ fn bind_address(
     email: &str,
     home: &str,
     agent_id: &str,
-    agent_system_id: &str,
+    host_did: &str,
     host_id: &str,
     workspace_path: &str,
     now: &str,
@@ -724,7 +724,7 @@ fn bind_address(
             email,
             home: std::path::Path::new(home),
             agent_id,
-            agent_system_id,
+            host_did,
             host_id,
             workspace_path,
             now,
@@ -1020,7 +1020,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         code: &str,
         email: &str,
         gateway_url: &str,
-        agent_system_id: &str,
+        host_did: &str,
         host_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
@@ -1030,7 +1030,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
             email,
             home: &self.home,
             agent_id: "",
-            agent_system_id,
+            host_did,
             host_id,
             workspace_path,
             now: &self.now,
@@ -1071,7 +1071,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
 /// hot-stop hook.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (action, email, code="", gateway_url="", home="", profile_dir="", address_model="", agent_system_id="", host_id="", workspace_path="", env_gateway_url="", now="", timeout_ms=30_000))]
+#[pyo3(signature = (action, email, code="", gateway_url="", home="", profile_dir="", address_model="", host_did="", host_id="", workspace_path="", env_gateway_url="", now="", timeout_ms=30_000))]
 fn tool_aimail_address(
     py: Python<'_>,
     action: &str,
@@ -1081,7 +1081,7 @@ fn tool_aimail_address(
     home: &str,
     profile_dir: &str,
     address_model: &str,
-    agent_system_id: &str,
+    host_did: &str,
     host_id: &str,
     workspace_path: &str,
     env_gateway_url: &str,
@@ -1092,7 +1092,7 @@ fn tool_aimail_address(
         home: std::path::PathBuf::from(home),
         profile_dir: profile_dir.to_string(),
         address_model: address_model.to_string(),
-        agent_system_id: agent_system_id.to_string(),
+        host_did: host_did.to_string(),
         host_id: host_id.to_string(),
         workspace_path: workspace_path.to_string(),
         env_gateway_url: env_gateway_url.to_string(),
@@ -1479,7 +1479,7 @@ impl PullService {
     }
 }
 
-/// The process-wide pull registry: one service per `(AgentSystemId, gateway)` group.
+/// The process-wide pull registry: one service per `(HostDID, gateway)` group.
 ///
 /// The lifecycle (start new keys, stop removed keys, keep a live key untouched) is
 /// `aimail_transport::pull_registry::PullRegistry`'s; this binding only adds the mutex a Python

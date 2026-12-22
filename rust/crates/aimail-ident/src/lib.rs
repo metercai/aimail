@@ -72,11 +72,11 @@ pub fn is_valid_system_id(value: &str) -> bool {
     chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
 }
 
-/// Whether `value` is a current HostDID used by the `agent_system_id` / `X-Aimail-Client-Id`
+/// Whether `value` is a current HostDID used by the `host_did` / `X-Aimail-Client-Id`
 /// protocol fields.
 ///
 /// Both the bare multibase form (`z6Mk…`) and the explicit `did:key:z6Mk…` form are accepted.
-/// The value must decode as an Ed25519 `did:key`; legacy AgentSystemId selectors, arbitrary client
+/// The value must decode as an Ed25519 `did:key`; legacy HostDID selectors, arbitrary client
 /// references and path-like strings are refused. The protocol itself sends the bare form.
 #[must_use]
 pub fn is_valid_client_ref(value: &str) -> bool {

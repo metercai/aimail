@@ -21,7 +21,7 @@ import {
   type InboundResult,
   type PullDeliveryResult,
 } from '../../com/index.js'
-import { getAgentSystemId, setAgentHomeResolver } from '../../com/agent-system-id.js'
+import { getHostDid, setAgentHomeResolver } from '../../com/host-identity.js'
 import { logAimailEvent } from '../../com/log.js'
 import { isV2AgentScopeBinding } from '../../com/poll-entry.js'
 import { deliverInbound, installDshInboundProviders, toInboundResult } from './inbound.js'
@@ -55,7 +55,7 @@ interface HubService {
 }
 
 /**
- * One `(AgentSystemId, gateway)` group this hub has armed.
+ * One `(HostDID, gateway)` group this hub has armed.
  *
  * The lifecycle (service ownership, diff, idempotent re-arm) is the shared supervisor's; this record
  * is dsh's own bookkeeping for status and for knowing which keys are currently armed. It is not a
@@ -64,7 +64,7 @@ interface HubService {
 interface ArmedGroup {
   handles: AgentPullHandle[]
   gatewayUrl: string
-  agentSystemId: string
+  hostDid: string
   /** The addresses this group serves (status/audit only). */
   members: string[]
 }
@@ -91,12 +91,12 @@ function authFailureLine(email: string, status: number, detail = ''): string {
 export class MailHub {
   private readonly ctx: Context
   private readonly ctrl = new AbortController()
-  /** Armed groups, keyed like the kernel registry: `<agentSystemId>|<gateway>`. */
+  /** Armed groups, keyed like the kernel registry: `<hostDid>|<gateway>`. */
   private readonly armed = new Map<string, ArmedGroup>()
   private started = false
   private lastEventAt = ''
   private lastError = ''
-  private agentSystemId = ''
+  private hostDid = ''
   private memberAddresses: string[] = []
   private statusTimer: NodeJS.Timeout | undefined
 
@@ -149,7 +149,7 @@ export class MailHub {
   }
 
   /**
-   * Diff the desired `(AgentSystemId, gateway)` groups against the armed ones.
+   * Diff the desired `(HostDID, gateway)` groups against the armed ones.
    *
    * A key that is still desired is left ALONE: the shared supervisor keeps its live service and its
    * loop, so a reconcile never closes an unchanged SSE. That is the difference between surviving a
@@ -167,20 +167,20 @@ export class MailHub {
     for (const sid of sids) {
       bindings.push(...(await this.listBindings(sid)))
     }
-    // V2: one stream per (AgentSystemId, Gateway). The group belongs to THIS host/profile, so its
-    // identity comes from this process's persistent host selector (getAgentSystemId) — never from
+    // V2: one stream per (HostDID, Gateway). The group belongs to THIS host/profile, so its
+    // identity comes from this process's persistent host selector (getHostDid) — never from
     // whichever V2 binding happens to be first in the shared global systems directory. Picking a
-    // foreign binding's agent_system_id (H-09) would arm a stream for another host's/mailbox's
-    // identity and could pull/ack mail that belongs to it. A binding whose agent_system_id is not
+    // foreign binding's host_did (H-09) would arm a stream for another host's/mailbox's
+    // identity and could pull/ack mail that belongs to it. A binding whose host_did is not
     // this host's — or is malformed — is skipped and must be re-activated by its owner.
-    const derivedAgentSystemId = await getAgentSystemId()
-    if (!isValidClientId(derivedAgentSystemId)) {
+    const derivedHostDID = await getHostDid()
+    if (!isValidClientId(derivedHostDID)) {
       console.error(
-        `[agent-aimail] this profile's agent_system_id is invalid (${JSON.stringify(derivedAgentSystemId)}); no stream will arm`,
+        `[agent-aimail] this profile's host_did is invalid (${JSON.stringify(derivedHostDID)}); no stream will arm`,
       )
     }
-    const agentSystemId = isValidClientId(derivedAgentSystemId) ? derivedAgentSystemId : ''
-    this.agentSystemId = agentSystemId
+    const hostDid = isValidClientId(derivedHostDID) ? derivedHostDID : ''
+    this.hostDid = hostDid
     const v2ByGateway = new Map<string, AgentConfig[]>()
     const legacy: AgentConfig[] = []
     let activeBindings = 0
@@ -188,16 +188,16 @@ export class MailHub {
       if (b.paused === true || !b.did_mail || !b.did_api) continue
       activeBindings++
       if (!isV2AgentScopeBinding(b)) {
-        // V1 binding (no agent_system_id): the per-address pull endpoints were retired
+        // V1 binding (no host_did): the per-address pull endpoints were retired
         // (gateway v1.0.20) — there is nothing to arm. Say it once, loudly, per reconcile.
         legacy.push(b)
         continue
       }
-      if (!isValidClientId(b.agent_system_id) || b.agent_system_id !== agentSystemId) {
+      if (!isValidClientId(b.host_did) || b.host_did !== hostDid) {
         // Another instance/profile owns this address. Do not pull it; the
         // owner must re-activate after an identity change (contract §5.3).
         console.error(
-          `[agent-aimail] skip binding ${b.email}: agent_system_id ${b.agent_system_id} != ${agentSystemId} or invalid (re-activate)`,
+          `[agent-aimail] skip binding ${b.email}: host_did ${b.host_did} != ${hostDid} or invalid (re-activate)`,
         )
         continue
       }
@@ -208,7 +208,7 @@ export class MailHub {
     }
     const desired = new Map<string, { gatewayUrl: string; members: AgentConfig[] }>()
     for (const [gatewayUrl, members] of v2ByGateway) {
-      desired.set(pullGroupKey(agentSystemId, gatewayUrl), { gatewayUrl, members })
+      desired.set(pullGroupKey(hostDid, gatewayUrl), { gatewayUrl, members })
     }
     const streams = v2ByGateway.size + legacy.length
     console.error(kernel().ledgerLine('pull.reconcile', JSON.stringify({
@@ -284,14 +284,14 @@ export class MailHub {
         // already rejected the key). Do not mark the group armed: status must not claim a stream
         // that was never started, and a later re-activation may make it armable again.
         console.error(
-          `[agent-aimail] mail hub: agent:${agentSystemId} gw=${group.gatewayUrl} produced no armable handle — not armed`,
+          `[agent-aimail] mail hub: agent:${hostDid} gw=${group.gatewayUrl} produced no armable handle — not armed`,
         )
         continue
       }
       this.armed.set(key, {
         handles,
         gatewayUrl: group.gatewayUrl,
-        agentSystemId,
+        hostDid,
         members: members
           .map((m) => String(m.email ?? '').toLowerCase())
           .filter(Boolean),
@@ -322,7 +322,7 @@ export class MailHub {
     await this.reconcile()
   }
 
-  /** Contract §8.4: mode/agentSystemId/gateways[]; `streams` lists addresses only (no key/body). */
+  /** Contract §8.4: mode/hostDid/gateways[]; `streams` lists addresses only (no key/body). */
   private statusBody(): Record<string, unknown> {
     const connected = this.armed.size > 0 && !this.ctrl.signal.aborted
     const seen = new Set<string>()
@@ -340,7 +340,7 @@ export class MailHub {
     }
     return {
       mode: 'stream',
-      agentSystemId: this.agentSystemId,
+      hostDid: this.hostDid,
       connected,
       streams: this.memberAddresses,
       gateways,
@@ -365,7 +365,7 @@ export class MailHub {
       if (!cfg) continue
       // Only this host/profile's binding can answer a lifecycle/delivery lookup. A same-email
       // binding owned by another profile must not be paused/resumed or delivered by this hub.
-      if (this.agentSystemId && String(cfg.agent_system_id ?? '').trim() !== this.agentSystemId) continue
+      if (this.hostDid && String(cfg.host_did ?? '').trim() !== this.hostDid) continue
       // §9.1: route by gateway_url + recipient. A same-named address on another
       // gateway must not receive this delivery.
       if (wantGateway && (cfg.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
@@ -482,7 +482,7 @@ export class MailHub {
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
-  // CR-1: derive the AgentSystemId from this DSH profile's home, not the OS
+  // CR-1: derive the HostDID from this DSH profile's home, not the OS
   // user's home (otherwise DSH/Pi/OpenClaw on one machine merge).
   setAgentHomeResolver(agentHome)
   const hub = new MailHub(ctx, config)
@@ -508,7 +508,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }).catch((e) => {
       console.warn(`[aimail-hub] start failed: ${e instanceof Error ? e.message : String(e)}`)
     })
-    // The host reconcile cadence: one aggregate stream per (AgentSystemId, Gateway) must cover
+    // The host reconcile cadence: one aggregate stream per (HostDID, Gateway) must cover
     // every bound address. Without this, a second binding written by an external activator (the
     // S4 direct helper) stayed out of the pull until a process restart (measured 2026-12-06:
     // max_bindings=2 but no "from 2" reconcile line, S4 GAP). reconcile() is a diff and keeps live

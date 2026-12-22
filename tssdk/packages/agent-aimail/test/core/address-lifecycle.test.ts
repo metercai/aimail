@@ -29,9 +29,9 @@ import {
 import { onBindingCreated } from '../../src/com/binding-hooks.js'
 import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
 import {
-  resetAgentSystemIdForTests,
+  resetHostIdentityForTests,
   setHostIdentityForTests,
-} from '../../src/com/agent-system-id.js'
+} from '../../src/com/host-identity.js'
 
 const SID = 'shared_addr_ts123'
 const ADDR = 'ts-agent@e2e.local'
@@ -429,7 +429,7 @@ describe('aimailAddress — pause / resume', () => {
         expect(await sha256(bp)).toBe(before)
       } finally {
         setHostIdentityForTests(undefined)
-        resetAgentSystemIdForTests()
+        resetHostIdentityForTests()
       }
     } finally {
       await gw.close()

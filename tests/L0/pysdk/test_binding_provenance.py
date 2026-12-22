@@ -32,7 +32,7 @@ def _activated(**over):
         "gateway_url": "https://gw.test",
         "domain": "example.com",
         "system_id": "sys-1",
-        "agent_system_id": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+        "host_did": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
         "did_mail": "did:key:test",
         "did_api": "did:key:test-api",
         "agent_id": "agent",
@@ -60,6 +60,14 @@ def _clean_state(tmp_path, monkeypatch):
 
 def test_activation_stamped_binding_is_proven():
     assert B.binding_provenance(_activated()) == (True, "")
+
+
+def test_retired_agent_system_id_does_not_satisfy_host_did():
+    cfg = _activated()
+    cfg["agent_system_id"] = cfg.pop("host_did")
+    ok, reason = B.binding_provenance(cfg)
+    assert ok is False
+    assert "host_did" in reason
 
 
 def test_hand_written_binding_has_no_stamp():
@@ -103,7 +111,7 @@ def test_binding_verdict_ffi_is_the_shared_admission_decision():
 
 @pytest.mark.parametrize("field", (
     "email", "gateway_url", "domain", "system_id",
-    "agent_system_id", "did_mail", "did_api", "agent_id",
+    "host_did", "did_mail", "did_api", "agent_id",
     "host_id", "workspace_binding", "mapping_version",
 ))
 def test_every_contract_7_1_field_is_required(field):

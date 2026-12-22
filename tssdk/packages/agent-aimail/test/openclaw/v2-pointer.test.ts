@@ -9,7 +9,7 @@
  * the aggregate/pull client is a poll-only fake via the startInboundPull
  * clientFor seam.
  */
-import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { setHostIdentityForTests } from '../../src/com/host-identity.js'
 import { ACTIVATION_STAMP } from '../helpers/anchor.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -23,7 +23,7 @@ import {
   setSoulProvider,
   setSkillsProvider,
   setToolsetProvider,
-  resetAgentSystemIdForTests,
+  resetHostIdentityForTests,
   type AgentConfig,
   type GatewayResponse,
   type RequestClient,
@@ -43,7 +43,7 @@ function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: email.split('@')[0],
-    agent_system_id: ASID,
+    host_did: ASID,
     workspace_id: '/tmp/aimail-anchor-ws',
     workspace_path: '/tmp/aimail-anchor-ws',
     // Provenance stamp (activateAddressCodePersist writes it); the anchor record is written by
@@ -189,7 +189,7 @@ afterEach(async () => {
   if (prevAimailHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevAimailHome
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
 })
 
 describe('§6.7 #10-#13 — tier-2 pointer decision tree (openclaw)', () => {

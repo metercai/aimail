@@ -2868,7 +2868,7 @@ mod tests {
             gateway_url: "http://gw.test".into(),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
+            host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -2936,7 +2936,7 @@ mod tests {
             gateway_url: "http://gw.test".into(),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
+            host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -3177,7 +3177,7 @@ mod tests {
             "gateway_url": "https://gw.test",
             "domain": "test.local",
             "system_id": "sys",
-            "agent_system_id": "z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh"
+            "host_did": "z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh"
         }))
         .unwrap();
         binding.did_mail = Some(did.clone());

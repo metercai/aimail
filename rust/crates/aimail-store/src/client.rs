@@ -2,7 +2,7 @@
 //!
 //! The Host identity is did-sdk's stable-ID `SelfIdentity`: a stable HostID
 //! (`host_<64 lowercase hex>`) plus the rotatable HostDID (the current client key).
-//! Protocol fields such as `agent_system_id` and `X-Aimail-Client-Id` keep carrying the
+//! Protocol fields such as `host_did` and `X-Aimail-Client-Id` keep carrying the
 //! bare HostDID.
 //!
 //! Layout:
@@ -238,7 +238,7 @@ pub fn current_host_identity(home: &Path, host_home: &Path) -> Option<HostIdenti
 
 /// Resolve the Host identity for a HostDID from local address bindings.
 ///
-/// A binding carries both the current HostDID (`agent_system_id`) and the stable HostID.
+/// A binding carries both the current HostDID (`host_did`) and the stable HostID.
 /// This is the path client-request signing uses: it never keys an identity directory by the
 /// HostDID itself.
 #[must_use]
@@ -246,7 +246,7 @@ pub fn host_identity_for_client(home: &Path, client_id: &str) -> Option<HostIden
     let client_id = normalize_client_id(client_id)?;
     let mut host_ids: Vec<String> = Vec::new();
     for (_, document) in crate::binding::BindingFile::at(home).scan("") {
-        if document.text("agent_system_id").trim() != client_id {
+        if document.text("host_did").trim() != client_id {
             continue;
         }
         let host_id = document.text("host_id");
@@ -277,7 +277,7 @@ pub fn host_id_for_client(home: &Path, client_id: &str) -> Option<String> {
 pub fn host_id_for_any_client(home: &Path, client_id: &str) -> Option<String> {
     let client_id = normalize_client_id(client_id)?;
     for (_, document) in crate::binding::BindingFile::at(home).scan("") {
-        if document.text("agent_system_id").trim() != client_id {
+        if document.text("host_did").trim() != client_id {
             continue;
         }
         let host_id = document.text("host_id");
@@ -415,7 +415,7 @@ pub fn client_memberships(
     let want_gateway = gateway_url.trim_end_matches('/');
     let mut rows = Vec::new();
     for (_, document) in crate::binding::BindingFile::at(home).scan("") {
-        if document.text("agent_system_id").trim() != client_id {
+        if document.text("host_did").trim() != client_id {
             continue;
         }
         let doc_gateway = document
@@ -986,7 +986,7 @@ mod tests {
                 "email": "a@test.local",
                 "gateway_url": "http://gw.invalid",
                 "system_id": "sys1",
-                "agent_system_id": host.host_did,
+                "host_did": host.host_did,
                 "host_id": host.host_id,
                 "workspace_binding": BINDING,
             })

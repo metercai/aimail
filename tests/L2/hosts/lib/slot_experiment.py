@@ -62,7 +62,7 @@ class Reader:
             "Accept": "text/event-stream",
             "X-Aimail-Client": self.client_id,
             "X-Api-Identity": email,
-            "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or ""),
+            "X-Aimail-Client-Id": str(self.cfg.get("host_did") or ""),
         }
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
@@ -137,7 +137,7 @@ class Reader:
         anchor = str(self.cfg.get("workspace_path") or "")
         h = {"Content-Type": "application/json", "X-Aimail-Client": self.client_id,
              "X-Api-Identity": email,
-             "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or "")}
+             "X-Aimail-Client-Id": str(self.cfg.get("host_did") or "")}
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
                 email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())
@@ -164,7 +164,7 @@ class Reader:
         anchor = str(self.cfg.get("workspace_path") or "")
         h = {"Content-Type": "application/json", "X-Aimail-Client": client_id,
              "X-Api-Identity": email,
-             "X-Aimail-Client-Id": str(self.cfg.get("agent_system_id") or "")}
+             "X-Aimail-Client-Id": str(self.cfg.get("host_did") or "")}
         if email and anchor:
             h["X-Aimail-Anchor"] = "%s;%s" % (
                 email, hashlib.sha256((email + "\u0000" + anchor).encode()).hexdigest())

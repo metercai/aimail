@@ -145,7 +145,7 @@ def home(tmp_path, monkeypatch):
 
 def _seed_binding(system_id="system-1", email="a@test.local", **over):
     cfg = {"email": email, "gateway_url": "http://gw", "system_id": system_id,
-           "api_key": "sk-x", "agent_system_id": identity_mod.agent_system_id()}
+           "api_key": "sk-x", "host_did": identity_mod.host_did()}
     cfg.update(over)
     base.save_agent_config(email.split("@")[0], cfg, system_id)
     return cfg
@@ -188,7 +188,7 @@ def test_register_platform_reports_connected_without_waiting_for_a_binding(home)
     ctx = FakeCtx()
     register(ctx)
     assert is_connected(None, ctx) is True
-    _seed_binding(agent_system_id=identity_mod.agent_system_id(ctx))
+    _seed_binding(host_did=identity_mod.host_did(ctx))
     assert is_connected(None, ctx) is True
 
 # ── thread identity ────────────────────────────────────────────────────────────
@@ -334,13 +334,13 @@ def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
     armed = []
 
     def _fake_reconcile(**kwargs):
-        armed.append(kwargs["agent_system_id"])
+        armed.append(kwargs["host_did"])
         handle = types.SimpleNamespace(started=True, stop=lambda: armed.append("stopped"))
         return [handle]
 
     monkeypatch.setattr("aimail.hosts.hermes_plugin.runtime._system_pull.start_reconcile", _fake_reconcile)
     handles = rt.reconcile()
-    assert armed[0] == identity_mod.agent_system_id(None, str(home)) and len(handles) == 1
+    assert armed[0] == identity_mod.host_did(None, str(home)) and len(handles) == 1
     rt.stop()
     assert "stopped" in armed
 
@@ -359,7 +359,7 @@ def test_runtime_start_keeps_discovering_out_of_process_bindings(home, monkeypat
     calls = []
 
     def _fake_reconcile(**kwargs):
-        calls.append(kwargs["agent_system_id"])
+        calls.append(kwargs["host_did"])
         return []
 
     monkeypatch.setattr(

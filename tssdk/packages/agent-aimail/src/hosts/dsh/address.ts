@@ -23,7 +23,7 @@ import {
 import { AIMAIL_HOME, aimailAddress, archiveLocalBinding, loadAgentConfig, listSystemDirs, saveAgentConfig, isValidEmail } from '../../com/index.js'
 import type { AgentConfig } from '../../com/index.js'
 import { currentWorkspacePath, ensureWorkspace } from './workspace.js'
-import { getAgentSystemId, getHostId } from '../../com/agent-system-id.js'
+import { getHostDid, getHostId } from '../../com/host-identity.js'
 import { kernel } from '../../com/native.js'
 import { findExistingSystem } from './system-core.js'
 
@@ -52,7 +52,7 @@ function fail(
 
 export async function findBinding(email: string): Promise<{ sid: string; cfg: AgentConfig } | undefined> {
   const target = email.trim().toLowerCase()
-  const hostId = await getAgentSystemId()
+  const hostId = await getHostDid()
   const stableHostId = await getHostId()
   for (const sid of await listSystemDirs()) {
     const cfg = await loadAgentConfig(sid, target)
@@ -60,7 +60,7 @@ export async function findBinding(email: string): Promise<{ sid: string; cfg: Ag
     // binding under another host/profile must not be paused, unbound or re-anchored from here.
     if (
       cfg
-      && String(cfg.agent_system_id ?? '').trim() === hostId
+      && String(cfg.host_did ?? '').trim() === hostId
       && String(cfg.host_id ?? '').trim() === stableHostId
     ) return { sid, cfg }
   }
@@ -110,7 +110,7 @@ async function workspaceClaim(
  *
  * The actor is the current DSH session. It must (a) exist, (b) run in the
  * binding's canonical workspace, and (c) belong to this host/profile's
- * AgentSystemId. A missing session/workspace or a different address's binding
+ * HostDID. A missing session/workspace or a different address's binding
  * fails closed — a prompt-injected mail must not be able to pause or unbind
  * another mailbox from an unrelated conversation.
  */
@@ -132,14 +132,14 @@ async function verifyCallerOwns(
       error: 'no current workspace for this session — cannot verify address ownership',
     }
   }
-  const hostId = await getAgentSystemId()
+  const hostId = await getHostDid()
   const stableHostId = await getHostId()
-  const boundHost = String(found.cfg.agent_system_id ?? '').trim()
+  const boundHost = String(found.cfg.host_did ?? '').trim()
   if (!boundHost || boundHost !== hostId) {
     return {
       ok: false,
       errorCode: 'not_owner',
-      error: `${email} is not held by this host/profile (agent_system_id mismatch)`,
+      error: `${email} is not held by this host/profile (host_did mismatch)`,
     }
   }
   const boundStableHost = String(found.cfg.host_id ?? '').trim()
@@ -301,7 +301,7 @@ export async function runAddressTool(
       gatewayUrl: gw,
       code,
       email,
-      agentSystemId: await getAgentSystemId(),
+      hostDid: await getHostDid(),
       // The workspace is the anchor source the kernel records at activation.
       workspacePath: workspace.path,
     })

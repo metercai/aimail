@@ -8,7 +8,7 @@ These pin the Python side of the audit:
   fails closed;
 * activation no longer rewrites the process-wide loader/env, and never replaces the
   per-turn resolver;
-* system_id/email/agent_system_id are validated before they become path components;
+* system_id/email/host_did are validated before they become path components;
 * attachment workspace roots never include ``$HOME`` or ``AIMAIL_HOME``.
 """
 from __future__ import annotations
@@ -100,7 +100,7 @@ def test_system_id_paths_reject_traversal(home, tmp_path, bad):
         client = _GatewayClient("http://gw")
         res = client.activate_address_code_persist(
             "code", "a@test.local", profile_dir=str(tmp_path / "profile"),
-            agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
+            host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             host_id="host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         assert res.get("success") is False, res
     finally:
@@ -160,7 +160,7 @@ def test_kernel_identifier_rules_are_the_single_source(home):
     assert base._is_safe_email(" a@example.com") is False
     assert base._is_safe_email("a" * 64 + "@b.c") is True
     assert base._is_safe_email("a" * 65 + "@b.c") is False
-    # agent_system_id now carries the current HostDID; legacy selectors are refused.
+    # host_did now carries the current HostDID; legacy selectors are refused.
     assert base._is_safe_client_ref("z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh") is True
     assert base._is_safe_client_ref("z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA") is True
     assert base._is_safe_client_ref("did:key:z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA") is True
@@ -405,7 +405,7 @@ def test_host_first_bind_uses_binding_context_without_a_binding(home, tmp_path, 
     workspace = tmp_path / "ws"
     workspace.mkdir()
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": "z6MkgCHN1m5D8m9e5LcnDrdMBMNKthqqkS4SNCwci555YZHo",
+        "host_did": "z6MkgCHN1m5D8m9e5LcnDrdMBMNKthqqkS4SNCwci555YZHo",
         "workspace_path": str(workspace),
         "address_model": "multi",
     })

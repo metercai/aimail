@@ -18,7 +18,7 @@ import * as path from 'node:path'
 import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
 import { workspaceBindingHeader } from '../../src/com/workspace-binding.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 const ASID = 'z6MknFM1o1Rjz6wk5s48zwen8pfQ8tWPzWaLvBqqBfoTiKkf'
 const BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
@@ -47,7 +47,7 @@ async function seedBinding(email: string, workspace: string): Promise<void> {
     gateway_url: 'https://gw.example',
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
-    agent_system_id: ASID,
+    host_did: ASID,
     agent_id: 'agent',
     domain: 'test.local',
     workspace_path: workspace,
@@ -73,7 +73,7 @@ afterEach(async () => {
   else process.env.AIMAIL_HOME = prevAimail
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   await fs.rm(home, { recursive: true, force: true })

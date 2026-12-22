@@ -14,7 +14,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { aimailAddressTool } from '../../src/tools/tools.js'
-import { getHostIdentity } from '../../src/com/agent-system-id.js'
+import { getHostIdentity } from '../../src/com/host-identity.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { setProfileDirResolver } from '../../src/com/index.js'
 

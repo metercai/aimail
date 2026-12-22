@@ -676,7 +676,7 @@ fi
 python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" \
   --gateway-db "$GW_HOME/data/aimail.db" --aimail-home "$AIMAIL_HOME" \
   || die "binding is missing required fields or disagrees with Gateway/Host identity state"
-ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
+ok "binding landed: $BINDING (host_did, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
 l3cp_pass C7 "gateway restarted; the tool was visible to the next turn (bind succeeded)"
 case "${L3CP_RESTARTED:-0}" in

@@ -1,11 +1,11 @@
 /**
  * External identifier validation and path containment (audit H-05).
  *
- * `system_id` is a local label; `agent_system_id`/client id is the current HostDID
+ * `system_id` is a local label; `host_did`/client id is the current HostDID
  * (an Ed25519 `did:key`); and the address `email` arrives in a gateway activation
  * response. They are joined into filesystem paths under `AIMAIL_HOME`, so every
  * one is validated and every join is contained under the directory that owns it.
- * Legacy AgentSystemId selectors and values like `..`, `.`, `/abs/path` or `a/b`
+ * Legacy HostDID selectors and values like `..`, `.`, `/abs/path` or `a/b`
  * are refused, never used as path components.
  */
 import * as fs from 'node:fs'

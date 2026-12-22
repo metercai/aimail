@@ -219,15 +219,15 @@ pub struct Binding {
     pub domain: String,
     /// Gateway system id.
     pub system_id: String,
-    /// Current HostDID carried by the protocol field `agent_system_id` (bare Ed25519 did:key).
+    /// Current HostDID carried by the protocol field `host_did` (bare Ed25519 did:key).
     ///
-    /// Required for current bindings. Legacy bindings without this field, and legacy
-    /// AgentSystemId/`asid_…` values, are not accepted or derived.
-    pub agent_system_id: String,
+    /// Required for current bindings. The retired `agent_system_id` field and legacy
+    /// `asid_…` values are not accepted or derived.
+    pub host_did: String,
     /// Agent id inside the host.
     ///
-    /// Defaulted for the same reason as `agent_system_id`: 66 of the 249 committed L2 evidence
-    /// bindings have no `agent_id`. An empty value means the host never supplied one.
+    /// Defaulted because older committed L2 evidence bindings have no `agent_id`.
+    /// An empty value means the host never supplied one.
     #[serde(default)]
     pub agent_id: String,
     /// Activation expiry, verbatim.
@@ -861,7 +861,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:18080",
             "domain": "test.local",
             "system_id": "system-1",
-            "agent_system_id": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            "host_did": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
             "agent_id": "l2dsh",
             "paused": false,
             "binding_source": "activate-address-code"

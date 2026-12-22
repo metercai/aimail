@@ -111,8 +111,7 @@ def test_address_tool_has_no_system_onboarding_params():
     assert set(props) == {"action", "code", "email", "gateway_url", "workspace_path"}
 
 
-def test_v2_docs_do_not_advertise_legacy_install():
-    for rel in ("docs/aimail-host-sse-contract-v2.md", "docs/v2-release-notes.md"):
-        text = _read(REPO / rel)
-        assert "agent-install.sh" not in text
-        assert "Follow the step-by-step" not in text
+def test_current_host_contract_does_not_advertise_legacy_install():
+    text = _read(REPO / "docs/aimail-host-sse-contract-v2.md")
+    assert "agent-install.sh" not in text
+    assert "Follow the step-by-step" not in text

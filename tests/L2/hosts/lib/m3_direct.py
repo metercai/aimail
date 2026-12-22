@@ -77,13 +77,13 @@ def main():
                 break
             except Exception:
                 continue
-        asid = str(args.get("agent_system_id") or cfg.get("agent_system_id") or "")
+        asid = str(args.get("host_did") or cfg.get("host_did") or "")
         if not asid:
-            from aimail.com import agent_system_id as _asid
-            asid = _asid.get_agent_system_id()
+            from aimail.com import host_identity as _asid
+            asid = _asid.get_host_did()
         _base.set_binding_context_provider(lambda: {
             "address_model": args.get("address_model") or "single",
-            "agent_system_id": asid,
+            "host_did": asid,
             "host_id": str(args.get("host_id") or cfg.get("host_id") or ""),
             "workspace_path": str(args.get("workspace") or cfg.get("workspace_path") or ""),
         })

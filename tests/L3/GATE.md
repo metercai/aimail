@@ -127,7 +127,7 @@ a host-list lag into a silent SKIP.
 
 The post-welcome query-mail + whoami assertion no longer uses a binding `api_key`/HMAC secret.
 The binding must carry the current activation fields: `email`/`gateway_url`/`domain`/`system_id`/
-`agent_id`, the bare HostDID in `agent_system_id`, the Host/workspace provenance (`host_id`,
+`agent_id`, the bare HostDID in `host_did`, the Host/workspace provenance (`host_id`,
 `workspace_binding`, `mapping_version`), both DID keys (`did_mail`/`did_api`) and the DID anchors;
 the check is `tests/L3/lib/check_binding.py`.
 
@@ -217,7 +217,7 @@ turn, and verify what happened. Anything the fixture installs itself is a **fake
    turn**, and the host transcript shows the agent's own install command (bash/tool call);
    the fixture's own command log must show no install;
 3. then the bind: binding file with `host_id`, `workspace_binding`, `mapping_version`, the HostDID
-   in `agent_system_id`, `gateway_url`, and no `webhook_url`;
+   in `host_did`, `gateway_url`, and no `webhook_url`;
 4. then the closed loop: welcome queued → applicant approves → `whoami` returns persona +
    signature;
 5. install evidence and bind evidence are asserted separately, so "agent installed but never
@@ -271,7 +271,7 @@ record; current pins live in `tests/env/pins.env`).
 [2] clean pi env (no plugin, no binding, no settings reference)
 [3] ✓ agent bootstrapped the plugin itself: agent-aimail@0.5.2 (= npm latest), installed_by=agent
 [4] next pi process picks it up
-[5] ✓ binding landed (agent_system_id=asid_…, gateway_url, no webhook_url)
+[5] ✓ binding landed (host_did=asid_…, gateway_url, no webhook_url)
 [6] ✓ welcome queued → applicant approves → persona applied
 [7] ✓ whoami: persona + signature in effect
 VERDICT: PASS

@@ -10,7 +10,7 @@
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { getAgentSystemId, getHostId } from './agent-system-id.js'
+import { getHostDid, getHostId } from './host-identity.js'
 import { fireBindingCreated, fireBindingRemoved } from './binding-hooks.js'
 import { kernel } from '../com/native.js'
 import {
@@ -59,7 +59,7 @@ export interface RequestClient {
     body?: Record<string, unknown>,
     headers?: Record<string, string>,
   ): Promise<GatewayResponse>
-  /** Optional endpoint overrides for AgentSystemId aggregation. */
+  /** Optional endpoint overrides for HostDID aggregation. */
   pendingPath?: string
   ackPath?: string
   streamProbe?(): Promise<boolean>
@@ -150,7 +150,7 @@ export interface ActivateAddressCodePersistOptions {
   workspacePath?: string
   /** @internal test seam; production uses kernel().bindAddress. */
   binder?: (gatewayUrl: string, code: string, email: string, home: string,
-    agentId: string, agentSystemId: string, hostId: string, workspacePath: string,
+    agentId: string, hostDid: string, hostId: string, workspacePath: string,
     now: string, timeoutMs: number) => string | Promise<string>
 }
 
@@ -212,7 +212,7 @@ export async function activateAddressCodePersist(
   const hostId = await getHostId()
   const rawBound = await (opts.binder ?? kernel().bindAddress)(
     gatewayUrl, code, emailAddress, AIMAIL_HOME(), opts.agentId ?? '',
-    String(await getAgentSystemId()), hostId, anchoredWorkspace,
+    String(await getHostDid()), hostId, anchoredWorkspace,
     new Date().toISOString(), 30_000,
   )
   const bound = JSON.parse(rawBound) as Record<string, unknown> & { success: boolean }
@@ -249,8 +249,8 @@ export async function activateAddressCodePersist(
       error: 'the binding written by the kernel could not be read back',
     }
   }
-  if (cfg.agent_system_id !== undefined && cfg.agent_system_id !== '' && !isValidClientId(cfg.agent_system_id)) {
-    return invalidActivationResponse('agent_system_id', cfg.agent_system_id)
+  if (cfg.host_did !== undefined && cfg.host_did !== '' && !isValidClientId(cfg.host_did)) {
+    return invalidActivationResponse('host_did', cfg.host_did)
   }
   // hot-add: the runtime that is already running must start polling this
   // mailbox now, not after the next host restart.
@@ -571,7 +571,7 @@ export function serviceConfigForClient(
     base_url: client.baseUrl,
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
-    agent_system_id: client.extraHeaders?.['X-Aimail-Client-Id'] ?? '',
+    host_did: client.extraHeaders?.['X-Aimail-Client-Id'] ?? '',
     ...(attestationTrustRoot ? { attestation_trust_root: attestationTrustRoot } : {}),
     // The kernel resolves the binding, ledger and thread edge under `home`; the per-profile dir has no
     // `systems/`, which made every delivery skip (measured 2026-12-04: zero inbound, zero ack).
@@ -896,7 +896,7 @@ export async function aimailAddress(args: AimailAddressArgs): Promise<AimailAddr
   // the activation persist and every refusal.
   //
   // What stays here is what only this host knows: the profile directory that owns the pointer, the
-  // address model and the AgentSystemId it declares, and the runtime hooks below.
+  // address model and the HostDID it declares, and the runtime hooks below.
   const act = String(args.action ?? '').trim().toLowerCase()
   const addr = String(args.email ?? '').trim()
   const profileDir = lifecycleProfileDir(args.profileHome)
@@ -910,7 +910,7 @@ export async function aimailAddress(args: AimailAddressArgs): Promise<AimailAddr
       AIMAIL_HOME(),
       profileDir,
       getAddressModel(),
-      await getAgentSystemId(),
+      await getHostDid(),
       await getHostId(),
       String(args.workspacePath ?? '').trim(),
       String(process.env.AIMAIL_GW_URL ?? '').trim(),

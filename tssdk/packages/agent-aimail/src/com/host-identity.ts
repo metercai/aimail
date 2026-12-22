@@ -1,11 +1,11 @@
 /**
- * Stable Client Host identity for one Agent-system instance.
+ * Stable Client Host identity for one Host instance.
  *
  * The Host home is the host adapter's profile home (e.g. ~/.dsh/profiles/web, ~/.pi,
  * ~/.openclaw). The kernel derives the stable HostID (`host_` + 64 hex) from the canonical
  * Host home and the did-sdk machine fingerprint, and stores the did-sdk SelfIdentity under
  * `AIMAIL_HOME/hosts/<HostID>/`. The current HostDID is the client key used in protocol
- * fields (`agent_system_id`, `X-Aimail-Client-Id`); rotating it leaves the HostID unchanged.
+ * fields (`host_did`, `X-Aimail-Client-Id`); rotating it leaves the HostID unchanged.
  */
 import { kernel } from '../com/native.js'
 import { AIMAIL_HOME } from '../com/config.js'
@@ -76,11 +76,11 @@ export async function getHostId(): Promise<string> {
 }
 
 /** Current HostDID (the client id carried by protocol headers and binding fields). */
-export async function getAgentSystemId(): Promise<string> {
+export async function getHostDid(): Promise<string> {
   return (await getHostIdentity()).host_did
 }
 
-/** Test seam: pin the process identity without touching disk (pair with resetAgentSystemIdForTests). */
+/** Test seam: pin the process identity without touching disk (pair with resetHostIdentityForTests). */
 export function setHostIdentityForTests(identity: HostIdentity | undefined): void {
   testOverride = identity
   cached = undefined
@@ -88,7 +88,7 @@ export function setHostIdentityForTests(identity: HostIdentity | undefined): voi
 }
 
 /** Test seam: clear the process cache after changing env/resolver. */
-export function resetAgentSystemIdForTests(): void {
+export function resetHostIdentityForTests(): void {
   testOverride = undefined
   cached = undefined
   cachedKey = ''

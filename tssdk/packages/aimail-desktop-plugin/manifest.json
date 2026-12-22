@@ -45,10 +45,10 @@
         "default": ""
       },
       {
-        "key": "agentSystemId",
+        "key": "hostDid",
         "type": "string",
-        "title": "AgentSystemId (required)",
-        "description": "Aggregates every address of this agent system into one pull stream; required for M3 DID pull auth.",
+        "title": "HostDID (required)",
+        "description": "Aggregates every address of this HostDID into one pull stream; required for M3 DID pull auth.",
         "default": ""
       },
       {

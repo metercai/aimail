@@ -553,7 +553,7 @@ BINDING=""
 for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
 [ -n "$BINDING" ] || die "the agent never bound: no $BINDING_FILE under $AIMAIL_HOME (see $WORK/pi-turns.log)"
 python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" || die "binding is missing required fields"
-ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
+ok "binding landed: $BINDING (host_did, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════

@@ -8,7 +8,7 @@ What the host gets from this file:
     ``handle_message`` path (contract §9);
   * the shared toolset (``aimail_address`` + mail + board) registered through
     ``ctx.register_tool`` from the single JSON spec;
-  * one aggregate stream per ``(AgentSystemId, Gateway)``, re-armed on activation,
+  * one aggregate stream per ``(HostDID, Gateway)``, re-armed on activation,
     pause/resume and unbind, torn down on plugin unload.
 
 Install is a plain ``pip install agent-aimail`` (wheel declares the
@@ -180,13 +180,13 @@ def register(ctx: Any) -> None:
     _tools.register_tools(ctx, log=log)
     _hook_binding_created(ctx)
     # Contract §7.1: tell the CORE who this instance is and where it routes, so a binding
-    # created by activation carries agent_system_id + workspace_path. Core stays free of
+    # created by activation carries host_did + workspace_path. Core stays free of
     # any host/v2 import — this is the provider seam.
     try:
         from aimail.com import aimail_base as _base_for_ctx
 
         _base_for_ctx.set_binding_context_provider(lambda: {
-            "agent_system_id": _identity.agent_system_id(ctx),
+            "host_did": _identity.host_did(ctx),
             "host_id": _identity.host_id(ctx),
             "workspace_path": _identity.workspace_path(ctx),
             # Contract §11.2 / C1. A SINGLE-profile gateway is one address per host, and the

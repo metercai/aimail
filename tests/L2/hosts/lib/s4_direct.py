@@ -5,7 +5,7 @@ S4 proves the HOST BINDING LAYER (two bindings coexist on a multi-address host; 
 host refuses before spending the code), not whether the model emits a tool call. This calls the
 SAME `aimail_address` handler the model would call, with the host's binding context installed:
 - address_model: single (hermes) -> the kernel's SINGLE_ADDRESS_HOST refusal;
-- multi (deerflow) -> the second binding, pinned to the first binding's AgentSystemId and anchor
+- multi (deerflow) -> the second binding, pinned to the first binding's HostDID and anchor
   (a standalone process would otherwise derive a different id/workspace).
 """
 import glob
@@ -30,9 +30,9 @@ for path in sorted(glob.glob(os.path.join(home, "systems", "*", "*", "agentmail.
     break
 _base.set_binding_context_provider(lambda: {
     "address_model": model,
-    "agent_system_id": str(cfg.get("agent_system_id") or ""),
+    "host_did": str(cfg.get("host_did") or ""),
     # Host identity/host-home equivalent for the standalone helper: the first binding's stable
-    # HostID, not the retired AgentSystemId environment override.
+    # HostID, not the retired HostDID environment override.
     "host_id": str(cfg.get("host_id") or ""),
     "workspace_path": str(cfg.get("workspace_path") or ""),
 })

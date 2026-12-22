@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""V2 core: AgentSystemId derivation and binding selection/grouping (contract §5/§6).
+"""V2 core: stable HostID/current HostDID and binding selection/grouping (contract §5/§6).
 
 These pin the behaviours the release must keep, mirroring the TS suite item by item
-(``agent-system-id`` / ``poll-entry`` / ``stream/plan``) so a py/ts drift is a red test
+(``host-identity`` / ``poll-entry`` / ``stream/plan``) so a py/ts drift is a red test
 rather than a field bug.
 """
 import json
@@ -11,7 +11,7 @@ import os
 import pytest
 
 from aimail.com import aimail_base as base
-from aimail.com import agent_system_id as asid_mod
+from aimail.com import host_identity as asid_mod
 from aimail.com import binding as binding_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
@@ -89,11 +89,11 @@ def test_home_resolver_is_the_host_seam(tmp_path, monkeypatch):
     other_profile = _profile(tmp_path, "other")
     asid_mod.set_agent_home_resolver(lambda: one_profile)
     try:
-        got = asid_mod.get_agent_system_id()
+        got = asid_mod.get_host_did()
         assert got.startswith("z6Mk")
         asid_mod.reset_for_tests()
         asid_mod.set_agent_home_resolver(lambda: other_profile)
-        other = asid_mod.get_agent_system_id()
+        other = asid_mod.get_host_did()
         assert other.startswith("z6Mk")
         assert other != got
     finally:
@@ -125,7 +125,7 @@ def _cfg(**over):
     ("mapping_version", None),
 ))
 def test_legacy_host_binding_fields_do_not_arm(field, value):
-    cfg = _cfg(agent_system_id="z6MkfX9ycHVScqEbJ9s8iL33WbnjqS616ipSWfJcbSbz7mn2")
+    cfg = _cfg(host_did="z6MkfX9ycHVScqEbJ9s8iL33WbnjqS616ipSWfJcbSbz7mn2")
     if value is None:
         del cfg[field]
     else:
@@ -136,7 +136,7 @@ def test_legacy_host_binding_fields_do_not_arm(field, value):
 
 def test_v2_binding_is_agent_scope_even_without_v1_prefix():
     """B1: a V2 binding's system_id is ``system-*`` — the V1 prefix alone rejected it."""
-    cfg = _cfg(agent_system_id="z6MkfX9ycHVScqEbJ9s8iL33WbnjqS616ipSWfJcbSbz7mn2")
+    cfg = _cfg(host_did="z6MkfX9ycHVScqEbJ9s8iL33WbnjqS616ipSWfJcbSbz7mn2")
     assert base.is_v1_agent_scope_binding(cfg) is False
     assert base.is_v2_agent_scope_binding(cfg) is True
     assert base.is_agent_scope_binding(cfg) is True
@@ -159,18 +159,18 @@ def test_binding_without_system_is_not_agent_scope():
 def test_is_armable_filters_paused_keyless_and_foreign(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     asid = "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"
-    assert binding_mod.is_armable(_cfg(agent_system_id=asid), asid) is True
-    assert binding_mod.is_armable(_cfg(agent_system_id=asid, paused=True), asid) is False
-    assert binding_mod.is_armable(_cfg(agent_system_id=asid, did_mail=""), asid) is False
-    assert binding_mod.is_armable(_cfg(agent_system_id=asid, did_api=""), asid) is False
-    assert binding_mod.is_armable(_cfg(agent_system_id="z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS"), asid) is False
+    assert binding_mod.is_armable(_cfg(host_did=asid), asid) is True
+    assert binding_mod.is_armable(_cfg(host_did=asid, paused=True), asid) is False
+    assert binding_mod.is_armable(_cfg(host_did=asid, did_mail=""), asid) is False
+    assert binding_mod.is_armable(_cfg(host_did=asid, did_api=""), asid) is False
+    assert binding_mod.is_armable(_cfg(host_did="z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS"), asid) is False
     assert binding_mod.is_armable(_cfg(system_id="shared_addr_x"), asid) is False
 
 
 def test_group_by_gateway_uses_host_did_and_normalised_url():
-    a = _cfg(email="b@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw/")
-    b = _cfg(email="a@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw")
-    c = _cfg(email="c@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw2")
+    a = _cfg(email="b@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw/")
+    b = _cfg(email="a@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw")
+    c = _cfg(email="c@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", gateway_url="http://gw2")
     groups = binding_mod.group_by_gateway([a, b, c])
     assert set(groups) == {("z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "http://gw"), ("z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "http://gw2")}
     gw_members = groups[("z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "http://gw")]
@@ -179,8 +179,8 @@ def test_group_by_gateway_uses_host_did_and_normalised_url():
 
 
 def test_representative_skips_paused_and_reports_all_paused():
-    paused = _cfg(email="a@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", paused=True)
-    active = _cfg(email="b@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1")
+    paused = _cfg(email="a@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", paused=True)
+    active = _cfg(email="b@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1")
     assert binding_mod.representative([paused, active]) is active
     assert binding_mod.representative([paused]) is None
 
@@ -189,11 +189,11 @@ def test_iter_active_reads_disk_and_dedupes(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     asid = "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"
     for sid, addr, extra in (
-        ("system-1", "a@test.local", {"agent_system_id": asid}),
-        ("system-1", "b@test.local", {"agent_system_id": asid}),
-        ("system-2", "a@test.local", {"agent_system_id": asid}),      # copied file
-        ("system-1", "c@test.local", {"agent_system_id": "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS"}),  # foreign
-        ("system-1", "d@test.local", {"agent_system_id": asid, "paused": True}),
+        ("system-1", "a@test.local", {"host_did": asid}),
+        ("system-1", "b@test.local", {"host_did": asid}),
+        ("system-2", "a@test.local", {"host_did": asid}),      # copied file
+        ("system-1", "c@test.local", {"host_did": "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS"}),  # foreign
+        ("system-1", "d@test.local", {"host_did": asid, "paused": True}),
     ):
         cfg = _cfg(email=addr, system_id=sid, **extra)
         base.save_agent_config(addr.split("@")[0], cfg, sid)
@@ -212,7 +212,7 @@ def test_iter_active_include_paused_still_filters_unproven_and_refused(tmp_path,
         ("unproven", "unproven@test.local", {"binding_source": ""}),
         ("refused", "refused@test.local", {}),
     ):
-        base.save_agent_config(prefix, _cfg(email=email, agent_system_id=asid, **extra), "system-1")
+        base.save_agent_config(prefix, _cfg(email=email, host_did=asid, **extra), "system-1")
     binding_mod.refuse_after_gateway_rejection("refused@test.local")
     try:
         got = [c["email"] for c in binding_mod.iter_active(asid, include_paused=True)]
@@ -225,8 +225,8 @@ def test_iter_active_include_paused_still_filters_unproven_and_refused(tmp_path,
 
 def test_fresh_target_skip_reasons(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
-    base.save_agent_config("a", _cfg(email="a@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1"), "system-1")
-    base.save_agent_config("p", _cfg(email="p@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", paused=True),
+    base.save_agent_config("a", _cfg(email="a@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1"), "system-1")
+    base.save_agent_config("p", _cfg(email="p@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", paused=True),
                            "system-1")
 
     cfg, skip = binding_mod.fresh_target("a@test.local", "http://gw")
@@ -247,7 +247,7 @@ def test_fresh_target_skips_an_unproven_v2_binding(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path))
     base.save_agent_config(
         "u",
-        _cfg(email="unproven@test.local", agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", binding_source=""),
+        _cfg(email="unproven@test.local", host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", binding_source=""),
         "system-1",
     )
     cfg, skip = binding_mod.fresh_target("unproven@test.local", "http://gw")
@@ -269,7 +269,7 @@ def test_single_address_host_refuses_second_bind_without_spending_the_code(tmp_p
     from aimail.com import aimail_base as base_mod
 
     base_mod.save_agent_config("first", _cfg(email="first@test.local",
-                                             agent_system_id="z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"), "system-1")
+                                             host_did="z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"), "system-1")
     calls = []
 
     class _Client:
@@ -282,7 +282,7 @@ def test_single_address_host_refuses_second_bind_without_spending_the_code(tmp_p
 
     monkeypatch.setattr(tools, "_GatewayClient", _Client)
     monkeypatch.setattr(base_mod, "get_binding_context",
-                        lambda: {"agent_system_id": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw", "address_model": "single"})
+                        lambda: {"host_did": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw", "address_model": "single"})
     out = tools.aimail_address(action="bind", code="addr-x", email="second@test.local",
                                gateway_url="http://gw")
     assert out["success"] is False and out["reason"] == "second-address"

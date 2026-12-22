@@ -5,7 +5,7 @@
  * every binding in its scope, and this loop hands each delivery to the caller for recipient routing.
  *
  * Since 2026-12-06 it is a thin entry over the shared `pull-supervisor`: the group is registered in
- * the kernel's `PullRegistry` (one service per `(AgentSystemId, gateway)`) and `driveGroup` runs the
+ * the kernel's `PullRegistry` (one service per `(HostDID, gateway)`) and `driveGroup` runs the
  * advance/feed loop. A second call for the same key is idempotent — it keeps the live service and
  * never re-opens the stream — which is what makes a host's periodic reconcile safe.
  */
@@ -31,13 +31,13 @@ export type SystemPullMail = KernelDelivery
 
 export interface SystemPullOptions {
   systemId: string
-  /** Aggregate by local AgentSystemId instead of one system/address. */
-  agentSystemId?: string
+  /** Aggregate by local HostDID instead of one system/address. */
+  hostDid?: string
   /** The gateway this group lives on (the anchor claims are scoped to it). */
   gatewayUrl: string
   /**
    * This group's bindings. Their anchors are claimed on every aggregate request (§7.1); omitted ⇒
-   * resolved from the binding store for this `(agentSystemId, gatewayUrl)`.
+   * resolved from the binding store for this `(hostDid, gatewayUrl)`.
    */
   members?: readonly Pick<AgentConfig, 'email' | 'workspace_path'>[]
   /** DID identity used for signing; defaults to systemId (a representative address in agent scope). */
@@ -78,15 +78,15 @@ export interface SystemPullHandle {
 
 export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPullHandle> {
   const client = opts.client
-    ?? (opts.agentSystemId
+    ?? (opts.hostDid
       ? buildAgentSystemClient(
           opts.gatewayUrl,
-          opts.agentSystemId,
+          opts.hostDid,
           opts.identity ?? opts.systemId,
           // Resolved HERE when the caller omits them on purpose: an aggregate request without
           // anchor claims is refused (403 `anchor_mismatch`) the moment the address has a recorded
           // anchor, and the refusal used to look like a dead key (silent zero delivery).
-          opts.members ?? (await resolveAgentSystemMembers(opts.agentSystemId, opts.gatewayUrl)),
+          opts.members ?? (await resolveAgentSystemMembers(opts.hostDid, opts.gatewayUrl)),
           opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {},
         )
       : new GatewayClient(opts.gatewayUrl, PULL_HTTP_TIMEOUT_MS, opts.identity ?? opts.systemId))
@@ -96,7 +96,7 @@ export async function startSystemPull(opts: SystemPullOptions): Promise<SystemPu
     ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
     ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
   })
-  const key = pullGroupKey(opts.agentSystemId ?? '', opts.gatewayUrl)
+  const key = pullGroupKey(opts.hostDid ?? '', opts.gatewayUrl)
   const controller = new AbortController()
   const signal = opts.signal
   const onAbort = () => controller.abort()

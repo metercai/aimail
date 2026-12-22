@@ -3,7 +3,7 @@
  * spelling with the host anchor on bind. A case-mismatched action used to skip injection; a
  * snake_case workspace_path used to beat the camelCase host anchor in the handler wrapper.
  */
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -53,7 +53,7 @@ afterEach(() => {
   else process.env.AIMAIL_HOME = prevAimail
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   fs.rmSync(temp, { recursive: true, force: true })
 })
 
@@ -94,7 +94,7 @@ describe('pi bind anchor injection', () => {
   })
 })
 
-function seedBinding(email: string, agentSystemId: string, workspacePath?: string): void {
+function seedBinding(email: string, hostDid: string, workspacePath?: string): void {
   const dir = path.join(process.env.AIMAIL_HOME as string, 'systems', 'sys-1', email.replace('@', '_'))
   fs.mkdirSync(dir, { recursive: true })
   const binding: Record<string, unknown> = {
@@ -102,7 +102,7 @@ function seedBinding(email: string, agentSystemId: string, workspacePath?: strin
     gateway_url: 'https://gw.example',
     domain: 'test.local',
     system_id: 'sys-1',
-    agent_system_id: agentSystemId,
+    host_did: hostDid,
     host_id: HOST_ID,
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
@@ -170,7 +170,7 @@ describe('openclaw/pi lifecycle ownership guard (H-09)', () => {
 })
 
 describe('openclaw per-agent workspace ownership (H-09 option A)', () => {
-  it('isolates two agents that share one AgentSystemId but use different workspaces', async () => {
+  it('isolates two agents that share one HostDID but use different workspaces', async () => {
     const wsA = makeWorkspace('ws-a')
     const wsB = makeWorkspace('ws-b')
     seedBinding('a@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', wsA)

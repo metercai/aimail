@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from aimail.com import agent_system_id as _asid
+from aimail.com import host_identity as _asid
 from aimail.com.aimail_contract import BINDING_FILE
 from aimail.tools import aimail_tools as T
 

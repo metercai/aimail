@@ -32,7 +32,7 @@ from _anchor import HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "email" / "SKILL.md"
 SID = "shared_addr_abc123"
-ASID = "z6MkjTxegAdCTwwf1rQymW9EvycxDEjvbT6741sT61C7gtuZ"  # ONE grouped pull entry: one stream per (AgentSystemId, gateway)
+ASID = "z6MkjTxegAdCTwwf1rQymW9EvycxDEjvbT6741sT61C7gtuZ"  # ONE grouped pull entry: one stream per (HostDID, gateway)
 ADDR = "agent.demo@example.test"
 
 PULL_ENVS = ("AIMAIL_PULL", "AIMAIL_PULL_INTERVAL_MS", "AIMAIL_PULL_LIMIT",
@@ -51,7 +51,7 @@ def clean_env(monkeypatch, tmp_path):
     saved_env = {k: os.environ.get(k) for k in
                  ("AIMAIL_AGENT_EMAIL", "AIMAIL_AGENT_ID", "AIMAIL_SYSTEM_ID")}
     base._ACTIVE_AGENT_CONFIG, base._CONFIG_LOADER, base._CONFIG_RESOLVER = None, None, None
-    monkeypatch.setattr(A._asid, "get_agent_system_id", lambda *_a, **_k: ASID, raising=False)
+    monkeypatch.setattr(A._asid, "get_host_did", lambda *_a, **_k: ASID, raising=False)
     # The live-handle registry is process-wide and keyed by (asid, gateway): a handle an earlier
     # test armed with its own fake client would be "reused" here, so this test's client never
     # started and the assertion read like a product race (measured on a loaded CI runner).
@@ -86,7 +86,7 @@ def _binding(sid: str, addr: str, **over) -> dict:
            "domain": "a1.local", "did_mail": "did:key:test",
            "did_api": "did:key:test-api",
            "gateway_url": "http://127.0.0.1:1",
-           "agent_system_id": ASID, "host_id": HOST_ID,
+           "host_did": ASID, "host_id": HOST_ID,
            "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
            "binding_source": "activate-address-code",
            "activated_at": "2026-12-04T00:00:00Z"}
@@ -227,7 +227,7 @@ def test_runtime_starts_with_no_binding_and_hot_adds_the_activated_one(tmp_path,
         "gateway_url": "http://127.0.0.1:1", "domain": "a1.local",
         "system_id": "shared_addr_a1", "did_mail": "did:key:test",
         "did_api": "did:key:test-api", "scope": "agent",
-        "agent_system_id": ASID, "host_id": HOST_ID,
+        "host_did": ASID, "host_id": HOST_ID,
         "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
         "binding_source": "activate-address-code",
         "activated_at": "2026-12-04T00:00:00Z",

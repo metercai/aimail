@@ -4,7 +4,7 @@
  * Bundle rows (cordis.patch.yml):
  *   dsh-aimail/mail-service  → ctx.mail (binding resolution)
  *   dsh-aimail/tools         → shared 15 AIMail tools (dsh `aimail_address` override)
- *   dsh-aimail/mail-hub      → SSE pull hub (one AgentSystemId aggregate stream)
+ *   dsh-aimail/mail-hub      → SSE pull hub (one HostDID aggregate stream)
  *
  * No HTTP inbound listener or push endpoint in the dsh path.
  */

@@ -8,7 +8,7 @@
  * exactly what an activation would have granted (the gateway resolves the address from the key, so
  * a forged `email` field fetches nothing).
  *
- * What was missing is the *diagnostic* half: a half-invented file (no AgentSystemId, no expiry, no
+ * What was missing is the *diagnostic* half: a half-invented file (no HostDID, no expiry, no
  * proof it ever went through activation) armed silently. The activation path now stamps
  * `binding_source` + `activated_at`, and this suite pins both the stamp and the judgement. The
  * judgement is unconditional — there is no switch and no "compat" mode (nothing has shipped yet, so
@@ -31,7 +31,7 @@ const ACTIVATED = {
   gateway_url: 'https://gw.test',
   domain: 'example.com',
   system_id: 'sys-1',
-  agent_system_id: 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1',
+  host_did: 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1',
   host_id: HOST_ID,
   workspace_binding: WORKSPACE_BINDING,
   mapping_version: 1,
@@ -67,7 +67,7 @@ describe('binding provenance', () => {
 
   test('the DID binding fields are required, so a stub cannot pass by adding a stamp', () => {
     for (const field of [
-      'email', 'gateway_url', 'domain', 'system_id', 'agent_system_id',
+      'email', 'gateway_url', 'domain', 'system_id', 'host_did',
       'host_id', 'workspace_binding', 'did_mail', 'did_api', 'agent_id', 'mapping_version',
     ]) {
       const partial: Record<string, unknown> = { ...ACTIVATED }
@@ -127,7 +127,7 @@ describe('the kernel verdict (the FFI path both SDKs share)', () => {
 
   test('refusal tokens are the kernel predicates the adapters report', () => {
     expect(bindingVerdict({ ...ACTIVATED, did_api: '' })!.groupable.code).toBe('not-agent-scope')
-    expect(bindingVerdict(ACTIVATED, 'z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS', false)!.groupable.code).toBe('other-agent-system')
+    expect(bindingVerdict(ACTIVATED, 'z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS', false)!.groupable.code).toBe('other-host-did')
     expect(bindingVerdict(ACTIVATED, '', true)!.groupable.code).toBe('refused-by-gateway')
     const unproven = bindingVerdict({ ...ACTIVATED, binding_source: '' }, '', false)!
     expect(unproven.groupable.code).toBe('not-provenanced')

@@ -25,7 +25,7 @@ import type { MailService } from './mail-service.js'
 import { runAddressTool } from './address.js'
 
 import { agentHome } from './workspace.js'
-import { setAgentHomeResolver } from '../../com/agent-system-id.js'
+import { setAgentHomeResolver } from '../../com/host-identity.js'
 export const name = 'tool-mail'
 export const inject = ['tools', 'mail']
 

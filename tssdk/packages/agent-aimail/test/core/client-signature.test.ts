@@ -47,7 +47,7 @@ describe('real kernel client signature (H-07)', () => {
       gateway_url: GW,
       domain: 'test.local',
       system_id: 'sys-1',
-      agent_system_id: clientId,
+      host_did: clientId,
       host_id: host.host_id,
       workspace_binding: WORKSPACE_BINDING,
       did_mail: 'did:key:test-mail',

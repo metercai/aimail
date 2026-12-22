@@ -36,7 +36,7 @@ m3 = os.environ.get("L2_M3") == "1"
 checks = {
     "system_id_is_gateway": sid.startswith("system-") or sid.startswith("system_"),
     # The binding MUST carry the client key identity (AimailClientId = did:key).
-    "agent_system_id": str(d.get("agent_system_id", "")).startswith("z6Mk"),
+    "host_did": str(d.get("host_did", "")).startswith("z6Mk"),
     "workspace_path": bool(d.get("workspace_path") or d.get("workspace_id")),
     "no_webhook": not d.get("webhook_url"),
     # Contract §7.1: `email`/`domain` are MUST, so they are judged; `expires_at` is SHOULD, so it is

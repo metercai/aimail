@@ -388,12 +388,12 @@ impl Store {
 fn validate_binding_host_identity(
     binding: &aimail_types::Binding,
 ) -> std::result::Result<(), String> {
-    if aimail_ident::is_valid_client_ref(&binding.agent_system_id) {
+    if aimail_ident::is_valid_client_ref(&binding.host_did) {
         Ok(())
     } else {
         Err(format!(
-            "agent_system_id is not the current HostDID: {:?}",
-            binding.agent_system_id
+            "host_did is not the current HostDID: {:?}",
+            binding.host_did
         ))
     }
 }
@@ -662,7 +662,19 @@ mod tests {
         });
         assert!(
             serde_json::from_value::<aimail_types::Binding>(missing).is_err(),
-            "a legacy binding without agent_system_id must not deserialize"
+            "a legacy binding without host_did must not deserialize"
+        );
+
+        let retired_field = serde_json::json!({
+            "email": "a@test.local",
+            "gateway_url": "https://gw.test",
+            "domain": "test.local",
+            "system_id": "system-1",
+            "agent_system_id": "z6Mknkm1figyGzeG2WUHoiF7C2vucmdisY3sp1pbeMcbcgyH"
+        });
+        assert!(
+            serde_json::from_value::<aimail_types::Binding>(retired_field).is_err(),
+            "the retired agent_system_id field must not satisfy host_did"
         );
 
         let legacy = serde_json::json!({
@@ -670,7 +682,7 @@ mod tests {
             "gateway_url": "https://gw.test",
             "domain": "test.local",
             "system_id": "system-1",
-            "agent_system_id": "asid_legacy"
+            "host_did": "asid_legacy"
         });
         let binding: aimail_types::Binding =
             serde_json::from_value(legacy).expect("shape is valid");
@@ -690,7 +702,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:18080",
             "domain": "test.local",
             "system_id": "system-1",
-            "agent_system_id": "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1",
+            "host_did": "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1",
             "did_mail": "did:key:test",
             "agent_id": "agent",
             "future_field": {"nested": 1}

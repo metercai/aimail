@@ -24,10 +24,10 @@ import {
 
 export interface DesktopInboxSettings {
   gatewayUrl: string
-  /** GatewaySystemId: one SSE/pull stream per (AgentSystemId, Gateway). */
+  /** GatewaySystemId: one SSE/pull stream per (HostDID, Gateway). */
   systemId: string
-  /** Aggregates every binding of this AgentSystemId (the v2 pull path). */
-  agentSystemId?: string
+  /** Aggregates every binding of this HostDID (the v2 pull path). */
+  hostDid?: string
   /** Owning address, for logs and the delivered preamble. */
   address?: string
   /** Host project id (numeric) used as the session's space; metadata, not identity. */
@@ -52,8 +52,8 @@ export function resolveDesktopConfig(raw: Record<string, unknown>): DesktopConfi
 
   const address = text(raw['address'])
   if (!address) return { ok: false, reason: 'address is required for DID signing' }
-  const agentSystemId = text(raw['agentSystemId'])
-  if (!agentSystemId) return { ok: false, reason: 'agentSystemId is required for the aggregate pull' }
+  const hostDid = text(raw['hostDid'])
+  if (!hostDid) return { ok: false, reason: 'hostDid is required for the aggregate pull' }
   const projectId = text(raw['projectId'])
   if (projectId && !/^[1-9]\d*$/.test(projectId)) {
     return { ok: false, reason: 'projectId must be a host project id (a positive integer)' }
@@ -71,7 +71,7 @@ export function resolveDesktopConfig(raw: Record<string, unknown>): DesktopConfi
       systemId,
       intervalSeconds,
       ...(address ? { address } : {}),
-      ...(agentSystemId ? { agentSystemId } : {}),
+      ...(hostDid ? { hostDid } : {}),
       ...(projectId ? { projectId } : {}),
     },
   }

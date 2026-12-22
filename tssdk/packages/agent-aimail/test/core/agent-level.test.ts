@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 import {
   AGENT_TOOL_NAMES,
   agentTools,
@@ -51,7 +51,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
   await fs.rm(tmp, { recursive: true, force: true })
@@ -121,7 +121,7 @@ describe('startAgentLevel', () => {
         did_mail: 'did:key:test-mail',
         did_api: 'did:key:test-api',
         // V2: the only armable shape (per-address pull is retired) — asid + provenance stamp.
-        agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
+        host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
         workspace_path: '/work/e2e',
         host_id: HOST_ID,
         workspace_binding: WORKSPACE_BINDING,

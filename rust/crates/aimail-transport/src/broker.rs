@@ -373,7 +373,7 @@ mod tests {
 
     fn poll_config() -> ServiceConfig {
         let mut config = ServiceConfig::new("https://gw.test");
-        config.agent_system_id = "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA".to_string();
+        config.host_did = "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA".to_string();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
         config
@@ -541,7 +541,7 @@ mod tests {
             &home,
             "a@test.local",
             serde_json::json!({
-                "agent_system_id": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
+                "host_did": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
                 "host_id": host_id,
                 "workspace_binding": workspace_binding,
                 "workspace_path": "/work/a",

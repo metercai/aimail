@@ -15,9 +15,9 @@ import {
 import { isValidClientId } from './identifiers.js'
 
 export interface GatewayClientOptions {
-  /** SSE endpoint override (AgentSystemId aggregation). */
+  /** SSE endpoint override (HostDID aggregation). */
   streamPath?: string
-  /** Pending/ack endpoint overrides (AgentSystemId aggregation). */
+  /** Pending/ack endpoint overrides (HostDID aggregation). */
   pendingPath?: string
   ackPath?: string
   extraHeaders?: Record<string, string>

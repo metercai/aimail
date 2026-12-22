@@ -673,7 +673,7 @@ for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break;
 python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" \
   --gateway-db "$GW_HOME/data/aimail.db" --aimail-home "$AIMAIL_HOME" \
   || die "binding is missing required fields or disagrees with Gateway/Host identity state"
-ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
+ok "binding landed: $BINDING (host_did, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
 
 # ── the Gateway's automatic welcome is gated on the first successful claim-bearing pull.

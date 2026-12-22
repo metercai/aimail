@@ -45,7 +45,7 @@ vi.mock('../../src/com/index.js', async (importOriginal) => {
 
 import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
-import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 const ASID = 'z6MkfXAxXU1Fz9783i3FHv1fP1V9yLmn8fYoFwrbJLw51FAb'
 let home = ''
@@ -71,7 +71,7 @@ async function seedBinding(email: string, paused = false): Promise<void> {
       gateway_url: 'https://gw.example',
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
-      agent_system_id: ASID,
+      host_did: ASID,
       agent_id: 'agent',
       domain: 'test.local',
       workspace_path: '/work/a',
@@ -106,7 +106,7 @@ afterEach(async () => {
   else process.env.DSH_HOME = prevDsh
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(dsh, { recursive: true, force: true })
 })

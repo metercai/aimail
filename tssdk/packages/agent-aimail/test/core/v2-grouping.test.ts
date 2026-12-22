@@ -1,8 +1,8 @@
 /**
- * §6.7 M3 tests — the V2 (AgentSystemId aggregate) pull contract.
+ * §6.7 M3 tests — the V2 (HostDID aggregate) pull contract.
  *
  * Covers the 18 acceptance items in the plan (v8): A' grouping (one stream
- * per (AgentSystemId, Gateway)), the delivery-level typed skip (paused/unknown
+ * per (HostDID, Gateway)), the delivery-level typed skip (paused/unknown
  * ⇒ left pending, never acked, never an error), the 401/403 auth-fatal (3
  * strikes ⇒ PullAuthError settles done, with the REAL status), the branch
  * guard (V2 always groups; a V1 binding is refused with a re-activation hint), the direct-entry
@@ -10,7 +10,7 @@
  * without stream methods goes straight to the long-poll path in startPolling)
  * + bindings on disk under a temp AIMAIL_HOME.
  */
-import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { setHostIdentityForTests } from '../../src/com/host-identity.js'
 import { ACTIVATION_STAMP } from '../helpers/anchor.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -22,7 +22,7 @@ import {
   findBindingByEmail,
   setBindingPaused,
   fireBindingCreated,
-  resetAgentSystemIdForTests,
+  resetHostIdentityForTests,
   PullAuthError,
   type AgentConfig,
   type GatewayResponse,
@@ -41,7 +41,7 @@ const ASID = 'z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh'
 const ASID2 = 'z6MkpPcLvComhgWAhnf6rE3NUym7GQoXJECj3uvZp6H4aR5y'
 const GW = 'http://127.0.0.1:1'
 
-/** V2 binding (carries agent_system_id ⇒ pulls by aggregate). */
+/** V2 binding (carries host_did ⇒ pulls by aggregate). */
 function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
   return {
     email,
@@ -51,7 +51,7 @@ function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     did_mail: 'did:key:test-mail',
     did_api: 'did:key:test-api',
     agent_id: email.split('@')[0],
-    agent_system_id: ASID,
+    host_did: ASID,
     // The anchor (contract §7.1): the address ↔ workspace relation the routing edges are judged in.
     // Its digest is registered with the gateway at activation; nothing local is required now.
     workspace_id: WS,
@@ -155,7 +155,7 @@ afterEach(async () => {
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
 })
 

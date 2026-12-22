@@ -2,7 +2,7 @@
  * H-09 regression for the DSH address lifecycle:
  *   - no-code bind must not rewrite an existing binding's workspace/anchor;
  *   - pause/resume/unbind must be performed by the session that holds the address
- *     (current workspace + this host/profile's AgentSystemId), never across addresses.
+ *     (current workspace + this host/profile's HostDID), never across addresses.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -12,7 +12,7 @@ import * as path from 'node:path'
 
 import { runAddressTool } from '../../src/hosts/dsh/address.js'
 import { agentConfigPath, saveAgentConfig, loadAgentConfig } from '../../src/com/index.js'
-import { resetAgentSystemIdForTests } from '../../src/com/agent-system-id.js'
+import { resetHostIdentityForTests } from '../../src/com/host-identity.js'
 import { kernel, setKernelForTests } from '../../src/com/native.js'
 
 let ASID = ''
@@ -57,7 +57,7 @@ async function seedBinding(over: Record<string, unknown> = {}): Promise<void> {
     gateway_url: gatewayUrl,
     domain: 'test.local',
     system_id: SID,
-    agent_system_id: ASID,
+    host_did: ASID,
     host_id: HOST_ID,
     workspace_binding: WORKSPACE_BINDING,
     mapping_version: 1,
@@ -99,7 +99,7 @@ beforeEach(async () => {
   ) as { host_id: string; host_did: string }
   HOST_ID = host.host_id
   ASID = host.host_did
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   releaseServer = http.createServer((req, res) => {
     req.resume()
     req.on('end', () => {
@@ -127,7 +127,7 @@ afterEach(async () => {
   else process.env.AIMAIL_AGENT_HOME = prevAgentHome
   if (prevAsid === undefined) delete process.env.AIMAIL_AGENT_SYSTEM_ID
   else process.env.AIMAIL_AGENT_SYSTEM_ID = prevAsid
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   await new Promise<void>(resolve => releaseServer.close(() => resolve()))
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(wsA, { recursive: true, force: true })
@@ -191,13 +191,13 @@ describe('DSH lifecycle ownership (H-09)', () => {
   it('refuses lifecycle operations on a same-workspace binding owned by another host/profile', async () => {
     // replace the binding with a foreign host's binding anchored at the same workspace
     const cfg = await loadAgentConfig(SID, EMAIL)
-    await saveAgentConfig({ ...cfg!, agent_system_id: 'z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA' }, SID)
+    await saveAgentConfig({ ...cfg!, host_did: 'z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA' }, SID)
     const ctx = makeCtx({ sA: wsA })
     for (const action of ['pause', 'resume', 'unbind']) {
       const r = await runAddressTool(ctx, exec('sA'), { action, email: EMAIL })
       expect(r['success'], action).toBe(false)
       const still = await readBinding()
-      expect(still?.['agent_system_id'], action).toBe('z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA')
+      expect(still?.['host_did'], action).toBe('z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA')
     }
   })
 

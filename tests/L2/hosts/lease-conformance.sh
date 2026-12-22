@@ -100,7 +100,7 @@ if [ -z "$CODE" ]; then
 fi
 
 # Fixture setup, not a product claim: activate through the same self-service chain a host uses,
-# so the checker presents an agent-scope key + AgentSystemId + anchor exactly like a host's
+# so the checker presents an agent-scope key + HostDID + anchor exactly like a host's
 # request. Without that, a 403 would be read as a slot verdict.
 echo "── activating $ADDR"
 BINDING="$OUT/binding.json"
@@ -116,13 +116,13 @@ if site:
 else:
     sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
 from aimail.tools.aimail_tools import _GatewayClient
-from aimail.com import agent_system_id as _asid
+from aimail.com import host_did as _asid
 
 gw, code, addr, home, dst = sys.argv[1:6]
 ident = _asid.get_host_identity()
 res = _GatewayClient(gw, "").activate_address_code_persist(
     code, addr, agent_id="l2lease", profile_dir=home,
-    agent_system_id=ident["host_did"], host_id=ident["host_id"],
+    host_did=ident["host_did"], host_id=ident["host_id"],
     workspace_path=os.environ["L2_LEASE_WORKSPACE"])
 if not res.get("success"):
     print(json.dumps(res, ensure_ascii=False))

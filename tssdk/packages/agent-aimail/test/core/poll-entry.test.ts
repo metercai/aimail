@@ -3,7 +3,7 @@
  *
  * Pinned contracts (L1, no container, no network):
  * 1. **Enablement** (`isAgentScopeBinding` / `resolveAgentPullSettings`): only an
- *    address-code binding (V1 `shared_addr_*` host system, or V2 `agent_system_id`)
+ *    address-code binding (V1 `shared_addr_*` host system, or V2 `host_did`)
  *    polls. A plain system id ⇒ `not-agent-scope`; a missing binding ⇒ `no-binding`;
  *    `AIMAIL_PULL=0|false|off|no` on an agent-scope binding ⇒ `disabled-by-config`.
  * 2. **Interval / batch**: defaults, env override, lower+upper clamp, and
@@ -15,7 +15,7 @@
  *    (host-scoped, stoppable, idempotent stop) and starts NONE for
  *    non-address-scope bindings.
  */
-import { setHostIdentityForTests } from '../../src/com/agent-system-id.js'
+import { setHostIdentityForTests } from '../../src/com/host-identity.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
@@ -29,7 +29,7 @@ import {
   isAgentScopeBinding,
   resolveAgentPullSettings,
   stopAgentPullEntries,
-  resetAgentSystemIdForTests,
+  resetHostIdentityForTests,
   saveAgentConfig,
   type AgentConfig,
   type GatewayResponse,
@@ -118,13 +118,13 @@ beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-core-poll-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
-  // The aggregator only arms bindings whose agent_system_id is THIS process' id.
+  // The aggregator only arms bindings whose host_did is THIS process' id.
   setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ' })
 })
 
 afterEach(async () => {
   delete process.env.AIMAIL_AGENT_SYSTEM_ID
-  resetAgentSystemIdForTests()
+  resetHostIdentityForTests()
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
   await fs.rm(home, { recursive: true, force: true })
@@ -138,7 +138,7 @@ describe('isAgentScopeBinding — address-code artifact is the pull side', () =>
   it('rejects a plain system id, a shared-domain SYSTEM id, and an unsigned binding', () => {
     expect(isAgentScopeBinding(binding({ system_id: PUSH_SID }))).toBe(false)
     // `shared-<name>-xxxx` is the SYSTEM-level (non-address) id shape — it must not
-    // arm polling. A V2 address-level binding is instead marked by `agent_system_id`.
+    // arm polling. A V2 address-level binding is instead marked by `host_did`.
     expect(isAgentScopeBinding(binding({ system_id: 'shared-public-a1b2c3d4' }))).toBe(false)
     expect(isAgentScopeBinding(binding({ did_mail: '', did_api: '' }))).toBe(false)
     expect(isAgentScopeBinding(undefined)).toBe(false)
@@ -226,11 +226,11 @@ describe('resolveAgentPullSettings — enablement judgment / interval / batch', 
   })
 })
 
-describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gateway)', () => {
+describe('startAgentPullEntries — one aggregate stream per (HostDID, Gateway)', () => {
   // V2 fixture: the ONLY armable shape now that per-address pull is retired.
   const v2b = (over: Partial<AgentConfig> = {}): AgentConfig =>
     binding({
-      agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
+      host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
       workspace_path: '/work/e2e',
       ...over,
     })
@@ -318,7 +318,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
   it('⑤ two addresses of one group ⇒ exactly ONE stream; a V1 binding is refused', async () => {
     await saveAgentConfig(v2b({ email: 'a@e2e.local' }), AGENT_SID)
     await saveAgentConfig(v2b({ email: 'b@e2e.local' }), AGENT_SID)
-    await saveAgentConfig(binding({ email: 'v1@e2e.local' }), AGENT_SID) // no agent_system_id
+    await saveAgentConfig(binding({ email: 'v1@e2e.local' }), AGENT_SID) // no host_did
     const lines: string[] = []
     let built = 0
     const handles = await startAgentPullEntries({

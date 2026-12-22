@@ -104,7 +104,7 @@ function config(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     base_url: 'https://gw.example',
     identity: 'a@test.local',
-    agent_system_id: 'z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA',
+    host_did: 'z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA',
     // Deliberately asks for a stream: the broker constructor must force poll.
     mode: 'sse',
     interval_ms: 1,

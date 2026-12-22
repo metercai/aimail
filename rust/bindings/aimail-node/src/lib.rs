@@ -226,7 +226,7 @@ pub fn is_valid_system_id(value: String) -> bool {
     aimail_ident::is_valid_system_id(&value)
 }
 
-/// H-05: the canonical client reference predicate (`agent_system_id` / `X-Aimail-Client-Id`).
+/// H-05: the canonical client reference predicate (`host_did` / `X-Aimail-Client-Id`).
 #[napi]
 pub fn is_valid_client_ref(value: String) -> bool {
     aimail_ident::is_valid_client_ref(&value)
@@ -304,16 +304,16 @@ pub fn write_binding_json(
 /// The admission verdict for one binding, as JSON (the one predicate both SDKs ask).
 ///
 /// `groupable` / `armable` carry the kernel's refusal tokens (`not-v2`, `not-agent-scope`,
-/// `other-agent-system`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
+/// `other-host-did`, `refused-by-gateway`, `not-provenanced`, plus `paused` for `armable`);
 /// `v1` / `v2` / `agent_scope` are `BindingDoc`'s predicates and `provenance` is its reason.
 /// `refused_by_gateway` stays the adapter's in-process fact and is passed in, never remembered here.
 #[napi]
 pub fn binding_verdict_json(
     json_text: String,
-    agent_system_id: String,
+    host_did: String,
     refused_by_gateway: bool,
 ) -> napi::Result<String> {
-    aimail_store::binding::verdict_json(&json_text, &agent_system_id, refused_by_gateway)
+    aimail_store::binding::verdict_json(&json_text, &host_did, refused_by_gateway)
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
@@ -795,7 +795,7 @@ pub async fn bind_address(
     email: String,
     home: String,
     agent_id: String,
-    agent_system_id: String,
+    host_did: String,
     host_id: String,
     workspace_path: String,
     now: String,
@@ -810,7 +810,7 @@ pub async fn bind_address(
             email: &email,
             home: std::path::Path::new(&home),
             agent_id: &agent_id,
-            agent_system_id: &agent_system_id,
+            host_did: &host_did,
             host_id: &host_id,
             workspace_path: &workspace_path,
             now: &now,
@@ -1022,7 +1022,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
         code: &str,
         email: &str,
         gateway_url: &str,
-        agent_system_id: &str,
+        host_did: &str,
         host_id: &str,
         workspace_path: &str,
     ) -> serde_json::Value {
@@ -1032,7 +1032,7 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
             email,
             home: &self.home,
             agent_id: "",
-            agent_system_id,
+            host_did,
             host_id,
             workspace_path,
             now: &self.now,
@@ -1075,7 +1075,7 @@ pub fn tool_aimail_address(
     home: String,
     profile_dir: String,
     address_model: String,
-    agent_system_id: String,
+    host_did: String,
     host_id: String,
     workspace_path: String,
     env_gateway_url: String,
@@ -1090,7 +1090,7 @@ pub fn tool_aimail_address(
         home,
         profile_dir,
         address_model,
-        agent_system_id,
+        host_did,
         host_id,
         workspace_path,
         env_gateway_url,
@@ -1108,7 +1108,7 @@ pub struct AddressLifecycle {
     home: String,
     profile_dir: String,
     address_model: String,
-    agent_system_id: String,
+    host_did: String,
     host_id: String,
     workspace_path: String,
     env_gateway_url: String,
@@ -1125,7 +1125,7 @@ impl Task for AddressLifecycle {
             home: std::path::PathBuf::from(&self.home),
             profile_dir: self.profile_dir.clone(),
             address_model: self.address_model.clone(),
-            agent_system_id: self.agent_system_id.clone(),
+            host_did: self.host_did.clone(),
             host_id: self.host_id.clone(),
             workspace_path: self.workspace_path.clone(),
             env_gateway_url: self.env_gateway_url.clone(),

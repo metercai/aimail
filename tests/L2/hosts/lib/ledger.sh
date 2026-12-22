@@ -119,7 +119,7 @@ ledger_flatten_final() {  # ledger_flatten_final <container> <out> <find-root>..
     docker exec "$c" bash -lc "find $roots -name agentmail.log -exec cat {} +" 2>/dev/null
   } | awk '!seen[$0]++' > "$out/audit.log.new" 2>/dev/null || true
   [ -s "$out/audit.log.new" ] && mv "$out/audit.log.new" "$out/audit.log"
-  # The second native file: the AgentSystemId's own log (`<home>/logs/aimail-<asid>.log`). One exec,
+  # The second native file: the HostDID's own log (`<home>/logs/aimail-<asid>.log`). One exec,
   # resolved inside the container from $HOME — four guessed paths meant four round trips per flatten.
   docker exec "$c" bash -lc 'cat "$HOME"/.aimail/logs/aimail-*.log 2>/dev/null' 2>/dev/null \
     | awk '!seen[$0]++' >> "$out/aimail-system.log" || true

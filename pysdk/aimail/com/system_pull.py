@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""One stream per ``(AgentSystemId, Gateway)`` — the V2 pull entry (contract §6/§8).
+"""One stream per ``(HostDID, Gateway)`` — the V2 pull entry (contract §6/§8).
 
 Responsibilities kept deliberately small:
 
@@ -13,7 +13,7 @@ Not responsibilities (they live with the host adapters): preprocessing, session
 creation, thread routing, and deciding whether a delivery was accepted.
 
 The service behind the loop is the process-wide ``pull_supervisor`` registry: a second
-``start_system_pull`` for the same ``(AgentSystemId, Gateway)`` key returns the live handle
+``start_system_pull`` for the same ``(HostDID, Gateway)`` key returns the live handle
 instead of closing and reopening the stream. Older builds without the native registry fall
 back to one ``PullService`` per group inside the supervisor, so the public behaviour — and
 the tests — are unchanged.
@@ -56,12 +56,12 @@ class SystemPullHandle:
     """Handle for one aggregate stream (shape mirrors the legacy per-address
     handle, tssdk ``AgentPullHandle``)."""
 
-    def __init__(self, agent_system_id: str, gateway_url: str, settings: dict,
+    def __init__(self, host_did: str, gateway_url: str, settings: dict,
                  key: str = "") -> None:
-        self.agent_system_id = agent_system_id
+        self.host_did = host_did
         self.gateway_url = gateway_url
-        self.key = key or _supervisor.group_key(agent_system_id, gateway_url)
-        self.email = "agent:%s" % agent_system_id  # audit label (the rep address is not the key)
+        self.key = key or _supervisor.group_key(host_did, gateway_url)
+        self.email = "agent:%s" % host_did  # audit label (the rep address is not the key)
         self.started = True
         self.reason = str(settings.get("reason", "enabled"))
         self.interval_ms = int(settings.get("interval_ms", _base.DEFAULT_PULL_INTERVAL_MS))
@@ -102,7 +102,7 @@ class SystemPullHandle:
 
     def __repr__(self) -> str:  # pragma: no cover - diagnostics only
         return "<SystemPullHandle %s gw=%s %s>" % (
-            self.agent_system_id, self.gateway_url, self.reason)
+            self.host_did, self.gateway_url, self.reason)
 
 
 def _drop_handle(handle: "SystemPullHandle") -> None:
@@ -151,13 +151,13 @@ def _service_config_json(client, resolved: dict) -> str:
     # values this module already has. (The aggregate client always exposes it; this is a seam.)
     headers = getattr(client, "extra_headers", None) or {}
     anchor = ""
-    agent_system_id = ""
+    host_did = ""
     for name, value in headers.items():
         lowered = str(name).lower()
         if lowered == "x-aimail-anchor":
             anchor = str(value)
         elif lowered == "x-aimail-client-id":
-            agent_system_id = str(value)
+            host_did = str(value)
     try:
         home = str(_base.aimail_home())
     except Exception:  # noqa: BLE001 — an env failure degrades to no routing, as before
@@ -167,7 +167,7 @@ def _service_config_json(client, resolved: dict) -> str:
         "base_url": getattr(client, "gateway_url", "") or "",
         "identity": getattr(client, "identity", "") or "",
         "anchor": anchor,
-        "agent_system_id": agent_system_id,
+        "host_did": host_did,
         "home": home,
         "system_id": "",
         "system_name": "",
@@ -209,7 +209,7 @@ def _as_int(value: Any, default: Any) -> int:
         return int(default)
 
 
-def start_system_pull(*, agent_system_id: str, gateway_url: str,
+def start_system_pull(*, host_did: str, gateway_url: str,
                       representative_email: str, members: list,
                       on_email: Callable[[dict, dict], Any],
                       settings: Optional[dict] = None,
@@ -218,7 +218,7 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str,
                       log: Optional[Callable[[str], None]] = None,
                       stop_event: Optional[threading.Event] = None,
                       thread_name: str = "") -> SystemPullHandle:
-    """Start the aggregate stream for one ``(AgentSystemId, Gateway)`` group.
+    """Start the aggregate stream for one ``(HostDID, Gateway)`` group.
 
     ``on_email(cfg, mail)`` receives the CURRENT binding (re-read per delivery) and the
     mail envelope; returning ``{"status": "skip", ...}`` leaves the mail pending.
@@ -230,17 +230,17 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str,
     """
     log = log or (lambda line: None)
     env = dict(os.environ if env is None else env)
-    asid = str(agent_system_id or "").strip()
+    asid = str(host_did or "").strip()
     gw = str(gateway_url or "").rstrip("/")
     if not asid:
-        raise ValueError("start_system_pull requires agent_system_id")
+        raise ValueError("start_system_pull requires host_did")
     if not gw:
         raise ValueError("start_system_pull requires gateway_url")
 
     rep = str(representative_email or "").strip()
     resolved = settings or _base.resolve_agent_pull_settings(
         {"system_id": "agent:" + asid,
-         "gateway_url": gw, "agent_system_id": asid, "email": rep,
+         "gateway_url": gw, "host_did": asid, "email": rep,
          # A lower-level group entry is already past admission; these marker DIDs let the shared
          # settings resolver see the V2 agent-scope shape when no explicit settings were supplied.
          "did_mail": "group", "did_api": "group"}, env=env)
@@ -299,7 +299,7 @@ def start_system_pull(*, agent_system_id: str, gateway_url: str,
             for _m in members:
                 _events.log_event(str(_m.get("email") or ""), "stream",
                                   streams=len(members), transport="sse", gateway=gw,
-                                  agent_system_id=asid)
+                                  host_did=asid)
         except Exception:  # noqa: BLE001 - the ledger never gates arming
             pass
 
@@ -403,13 +403,13 @@ def start_agent_pull(*args: Any, **kwargs: Any) -> SystemPullHandle:
     return start_system_pull(*args, **kwargs)
 
 
-def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], Any],
+def start_reconcile(*, host_did: str, on_email: Callable[[dict, dict], Any],
                     settings_for: Optional[Callable[[dict], dict]] = None,
                     client_for: Optional[Callable[[dict], Any]] = None,
                     env: Optional[dict] = None,
                     log: Optional[Callable[[str], None]] = None,
                     system_id: str = "") -> list:
-    """Arm ONE stream per ``(AgentSystemId, Gateway)`` from the bindings on disk.
+    """Arm ONE stream per ``(HostDID, Gateway)`` from the bindings on disk.
 
     The single production entry a host adapter calls on load, on binding-created, and
     after pause/resume/unbind. It prints the standardized reconcile line the L2 gate
@@ -420,7 +420,7 @@ def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], An
     stopped passes its previous handles to :func:`stop_removed`.
     """
     log = log or (lambda line: None)
-    asid = str(agent_system_id or "").strip()
+    asid = str(host_did or "").strip()
     active = _binding.iter_active(asid, system_id=system_id) if asid else []
     # Group over WITH-paused rows so an all-paused group is reported as such (contract
     # §13.1 removes a paused address from the aggregate set; it does not hide the group).
@@ -440,7 +440,7 @@ def start_reconcile(*, agent_system_id: str, on_email: Callable[[dict, dict], An
                         members=", ".join(str(m.get("email", "")) for m in members)))
             continue
         handle = start_system_pull(
-            agent_system_id=group_asid,
+            host_did=group_asid,
             gateway_url=gw,
             representative_email=str(rep.get("email") or ""),
             members=members,

@@ -176,7 +176,7 @@ class DeerFlowRuntime:
         self.api_base = (api_base or str(self._cfg.get("api_base") or "")
                          or os.environ.get("AIMAIL_DEERFLOW_API") or DEFAULT_API_BASE).rstrip("/")
         self.agent_home = _identity.resolve_home(self._cfg, agent_home)
-        self.agent_system_id = _identity.agent_system_id(self._cfg, self.agent_home)
+        self.host_did = _identity.host_did(self._cfg, self.agent_home)
         self.workspace_path = _identity.workspace_path(self._cfg, self.agent_home)
         self.handles: list = []
         self._reconcile_timer: Optional[threading.Timer] = None
@@ -187,7 +187,7 @@ class DeerFlowRuntime:
         # activation writes a binding (core never imports a host layer).
         try:
             _base.set_binding_context_provider(lambda: {
-                "agent_system_id": self.agent_system_id,
+                "host_did": self.host_did,
                 "host_id": _identity.host_id(self._cfg, self.agent_home),
                 "workspace_path": self.workspace_path,
                 "address_model": "multi",
@@ -195,7 +195,7 @@ class DeerFlowRuntime:
         except Exception as e:  # noqa: BLE001
             self._log("[aimail-deerflow] binding context provider not installed: %s" % e)
         handles = _system_pull.start_reconcile(
-            agent_system_id=self.agent_system_id,
+            host_did=self.host_did,
             on_email=self.deliver,
             client_for=self._client_for,
             log=self._log,
@@ -204,7 +204,7 @@ class DeerFlowRuntime:
         _system_pull.stop_removed(self.handles, handles)
         self.handles = handles
         self._log("[aimail-deerflow] armed %d stream(s) for agent:%s (home %s, api %s)"
-                  % (len(self.handles), self.agent_system_id, self.agent_home, self.api_base))
+                  % (len(self.handles), self.host_did, self.agent_home, self.api_base))
         self._arm_reconcile_timer()
         return self.handles
 

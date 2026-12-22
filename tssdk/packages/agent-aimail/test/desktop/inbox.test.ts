@@ -49,7 +49,7 @@ describe('resolveDesktopConfig', () => {
       gatewayUrl: 'https://gw.example/',
       systemId: 'sys-1',
       address: 'a@gw.example',
-      agentSystemId: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
+      hostDid: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
       projectId: '7',
       intervalSeconds: 12.6,
     })
@@ -59,7 +59,7 @@ describe('resolveDesktopConfig', () => {
         gatewayUrl: 'https://gw.example',
         systemId: 'sys-1',
         address: 'a@gw.example',
-        agentSystemId: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
+        hostDid: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
         projectId: '7',
         intervalSeconds: 13,
       },
@@ -89,13 +89,13 @@ describe('resolveDesktopConfig', () => {
         systemId: 's',
         address: 'a@gw.example',
       }),
-    ).toEqual({ ok: false, reason: 'agentSystemId is required for the aggregate pull' })
+    ).toEqual({ ok: false, reason: 'hostDid is required for the aggregate pull' })
     expect(
       resolveDesktopConfig({
         gatewayUrl: 'https://gw',
         systemId: 's',
         address: 'a@gw.example',
-        agentSystemId: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
+        hostDid: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
         projectId: 'p1',
       }),
     ).toEqual({ ok: false, reason: 'projectId must be a host project id (a positive integer)' })
@@ -106,7 +106,7 @@ describe('resolveDesktopConfig', () => {
       gatewayUrl: 'https://gw',
       systemId: 's',
       address: 'a@gw.example',
-      agentSystemId: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
+      hostDid: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
     })
     expect(res).toEqual({
       ok: true,
@@ -114,7 +114,7 @@ describe('resolveDesktopConfig', () => {
         gatewayUrl: 'https://gw',
         systemId: 's',
         address: 'a@gw.example',
-        agentSystemId: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
+        hostDid: 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
         intervalSeconds: 30,
       },
     })

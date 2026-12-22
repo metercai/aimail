@@ -544,7 +544,7 @@ def stage_s11(args):
         keep = {
             key: binding.get(key)
             for key in (
-                "email", "system_id", "agent_system_id", "workspace_path", "did_mail", "did_api",
+                "email", "system_id", "host_did", "workspace_path", "did_mail", "did_api",
                 "did_mail_primary", "did_anchor_id", "did_api_anchor_id", "did_issuer",
                 "key_encryption_ref", "expires_at", "binding_source",
             )

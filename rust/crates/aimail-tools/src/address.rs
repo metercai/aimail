@@ -24,7 +24,7 @@ pub const ACTIONS: [&str; 4] = ["bind", "pause", "resume", "unbind"];
 /// The active binding's local facts, as the store reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
-    /// Local `AgentSystemId` (what the aggregate stream authorizes).
+    /// Local `HostDID` (what the aggregate stream authorizes).
     pub system_id: String,
     /// The address the file belongs to (compared lowercased).
     pub email: String,

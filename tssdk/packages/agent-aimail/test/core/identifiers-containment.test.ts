@@ -106,17 +106,17 @@ describe('path containment', () => {
     }
   })
 
-  it('refuses to save a binding with a malformed agent_system_id / system_id / email', async () => {
+  it('refuses to save a binding with a malformed host_did / system_id / email', async () => {
     const base = {
       email: 'a@test.local',
       gateway_url: 'http://gw.invalid',
       domain: 'test.local',
       system_id: 'sys-1',
-      agent_system_id: 'z6MkgFn8PNY7yZyh6GBJ4DbbLDWPYoJB2iVFu7phPStD9E9p',
+      host_did: 'z6MkgFn8PNY7yZyh6GBJ4DbbLDWPYoJB2iVFu7phPStD9E9p',
       did_mail: 'did:key:m',
       did_api: 'did:key:a',
     }
-    await expect(saveAgentConfig({ ...base, agent_system_id: '../escape' }, 'sys-1')).rejects.toThrow()
+    await expect(saveAgentConfig({ ...base, host_did: '../escape' }, 'sys-1')).rejects.toThrow()
     await expect(saveAgentConfig({ ...base, system_id: '../escape' }, 'sys-1')).rejects.toThrow()
     await expect(saveAgentConfig({ ...base, email: '../a@test.local' }, 'sys-1')).rejects.toThrow()
     await expect(loadAgentConfig('..', 'a@test.local')).rejects.toThrow()

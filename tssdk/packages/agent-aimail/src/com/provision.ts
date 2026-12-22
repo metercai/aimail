@@ -21,7 +21,7 @@ import { GatewayClient } from './gateway.js'
 import { AIMAIL_HOME, gatewayConfigPath, systemDir } from './config.js'
 import { POINTER_FILE } from './contract.js'
 import { kernel } from './native.js'
-import { getAgentSystemId, getHostId } from './agent-system-id.js'
+import { getHostDid, getHostId } from './host-identity.js'
 import { sanitizeSystemGatewayConfig } from './system-config.js'
 import { assertPathWithin, isValidEmail, isValidSystemId } from './identifiers.js'
 
@@ -155,13 +155,13 @@ export async function activateAddressCode(opts: {
   gatewayUrl: string
   code: string
   email: string
-  agentSystemId?: string
+  hostDid?: string
   /** Workspace path is the activation anchor source for the DID binding. */
   workspacePath?: string
 }): Promise<ActivatedAddress> {
   const gatewayUrl = opts.gatewayUrl.replace(/\/+$/, '')
   const email = opts.email.trim().toLowerCase()
-  const agentSystemId = String(opts.agentSystemId ?? (await getAgentSystemId())).trim()
+  const hostDid = String(opts.hostDid ?? (await getHostDid())).trim()
   const hostId = await getHostId()
   const now = new Date().toISOString()
   const rawBound = await kernel().bindAddress(
@@ -170,7 +170,7 @@ export async function activateAddressCode(opts: {
     email,
     AIMAIL_HOME(),
     '',
-    agentSystemId,
+    hostDid,
     hostId,
     String(opts.workspacePath ?? ''),
     now,

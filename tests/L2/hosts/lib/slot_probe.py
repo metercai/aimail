@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""slot_probe.py — C15: a second client on the same (AgentSystemId, Gateway) slot must get 409.
+"""slot_probe.py — C15: a second client on the same (HostDID, Gateway) slot must get 409.
 
-Contract §16 C15: "同 (AgentSystemId, Gateway) 第二客户端 409，第一个不受影响". The slot belongs to
+Contract §16 C15: "同 (HostDID, Gateway) 第二客户端 409，第一个不受影响". The slot belongs to
 the *gateway* (`http.rs`), so this probe runs from the harness against the shared gateway using the
 host's own binding — the second client is simply a different `X-Aimail-Client` value.
 
@@ -50,7 +50,7 @@ def main() -> int:
     gateway = str(cfg.get("gateway_url") or "").rstrip("/")
     api_key = str(cfg.get("api_key") or "")
     email = str(cfg.get("email") or "")
-    asid = str(cfg.get("agent_system_id") or "")
+    asid = str(cfg.get("host_did") or "")
     m3 = os.environ.get("L2_M3") == "1"
     if m3:
         site = os.environ.get("M3_PYTHONPATH") or ""

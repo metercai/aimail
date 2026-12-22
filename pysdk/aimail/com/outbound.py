@@ -17,7 +17,7 @@ aliases, and a reply-to-our-reply lands back on the original thread.
 Deliberate policies (contract §6.6):
 
 * **scoped per binding** — the alias index lives in the binding's own directory, so an
-  address under another profile/AgentSystemId can never resolve here. No cross-profile,
+  address under another profile/HostDID can never resolve here. No cross-profile,
   no cross-ASID guessing: an unknown id is simply unknown.
 * **no subject matching** — ``Subject: Re: …`` is never used to infer a thread (two
   unrelated conversations share subjects constantly). Off by default means never.

@@ -54,7 +54,7 @@ def render_inbound(enriched: Dict[str, Any]) -> str:
 
 
 class HermesRuntime:
-    """Owns the aggregate streams for ONE profile (one AgentSystemId)."""
+    """Owns the aggregate streams for ONE profile (one HostDID)."""
 
     def __init__(self, bridge: Any, *, ctx: Any = None, agent_home: str = "",
                  log: Optional[Callable[[str], None]] = None,
@@ -65,7 +65,7 @@ class HermesRuntime:
         self._log = log or (lambda line: logger.info("%s", line))
         self._client_for = client_for
         self.agent_home = _identity.resolve_agent_home(ctx, agent_home)
-        self.agent_system_id = _identity.agent_system_id(ctx, self.agent_home)
+        self.host_did = _identity.host_did(ctx, self.agent_home)
         self.workspace_path = _identity.workspace_path(ctx, self.agent_home)
         self.handles: List[_system_pull.SystemPullHandle] = []
         self._lock = threading.RLock()
@@ -90,7 +90,7 @@ class HermesRuntime:
         return handles
 
     def reconcile(self) -> List[_system_pull.SystemPullHandle]:
-        """(Re)arm one stream per (AgentSystemId, Gateway) from the bindings on disk.
+        """(Re)arm one stream per (HostDID, Gateway) from the bindings on disk.
 
         Idempotent: an unchanged group keeps its live stream (the registry returns the live
         handle), and only groups whose bindings disappeared are stopped.
@@ -99,7 +99,7 @@ class HermesRuntime:
             if self._stopped:
                 return []
             handles = _system_pull.start_reconcile(
-                agent_system_id=self.agent_system_id,
+                host_did=self.host_did,
                 on_email=self.deliver,
                 client_for=self._client_for,
                 log=self._log,
@@ -107,7 +107,7 @@ class HermesRuntime:
             _system_pull.stop_removed(self.handles, handles)
             self.handles = handles
             self._log("[aimail-hermes] armed %d stream(s) for agent:%s (profile home %s)"
-                      % (len(self.handles), self.agent_system_id, self.agent_home))
+                      % (len(self.handles), self.host_did, self.agent_home))
             return list(self.handles)
 
     def _ensure_reconcile_timer(self) -> None:
