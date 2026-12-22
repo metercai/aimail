@@ -23,7 +23,7 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
 | **身份标识** | 地址全网唯一，开放/自主             | 地址全网唯一，开放/自主    | 平台内有效，封闭/受限   |
 | **内容形式** | 规整、结构化、正式                | 规整、结构化、正式       | 离散、碎片化、非正式    |
 | **存储接入** | 可编程API，内容本地存储            | 依赖服务商 POP3/IMAP | 依赖平台 API/SDK  |
-| **实时性**  | 每个 Agent 系统一条 SSE 长连接，时延低，资源消耗小     | 定时轮询，时延高，资源消耗大  | 高实时，资源消耗大     |
+| **实时性**  | 按 `(当前 HostDID, Gateway)` 一条 pull 组（SSE 为主、长轮询回退），时延低，资源消耗小     | 定时轮询，时延高，资源消耗大  | 高实时，资源消耗大     |
 | **访问控制** | 联系人双向受控，策略灵活             | 开放访问，易受垃圾邮件侵扰   | 通讯录 + 群组权限，受控 |
 | **内容检索** | 本地预建索引，有完善的检索工具支持        | 依赖服务商的检索API     | 翻阅历史，无检索API   |
 | **多人协作** | 带协作看板和任务引擎，支持多角色跨系统A2A协作 | 靠转发与抄送，线索追溯难    | 依赖群聊，无序，无法跨系统 |
@@ -35,7 +35,7 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
 ## 优势特性
 
 1. **SMTP-HTTP 双向转发，内外有别，进出有序**\
-   SMTP 收信、SSE 长连接投递到 Agent、HTTP 发信、SMTP 外投——两入两出，统一调度，内转外投，收发自如，全链路日志可追溯。
+   SMTP 收信、pull 长连接投递到 Agent、HTTP 发信、SMTP 外投——两入两出，统一调度，内转外投，收发自如，全链路日志可追溯。
 2. **安全员和白名单多重配置，访问安全可管可控**\
    默认启用白名单联系人，非授权无法触达，非授权无法外发，双向管控，安全闭环。关键操作需绑定的安全员确认，做安全兜底。
 3. **附件保留可读，原始文件不丢**\
@@ -46,8 +46,8 @@ AIMail 既不同于 IM，也不是传统邮箱。它是在传统邮件系统上�
    邮件收发即会话，自动补全上下文。预置多种邮件指令，让指令和对话自然融合，无缝接入日常工作流。
 6. **自带看板和协作原语，支持人机混合的自主协同**\
    原生 A2A 协作看板，自定义工作流引擎。20+ 指令动词、10+ 种自动通知和多个协作原语，支持跨系统异构 Agent 的全网协作。
-7. **每个 Agent 系统一条长连接，不需要开入站端口**\
-   入站邮件经按 Agent 系统聚合的 SSE 长连接送达 SDK；一个网关服务多个系统，一个系统持有多个地址，本地不绑定任何端口。
+7. **每个 Host 当前客户端 key 一个 pull 组，不需要开入站端口**\
+   入站邮件经按 Host 当前 HostDID 聚合的 pull 组送达 SDK；一个 Host 可以持有多个地址，本地不绑定任何端口。
 8. **无需安装器的对接，由 Agent 自举**\
    Agent 自己装 SDK：走宿主插件机制，或执行网关自举入口给的那一条命令；脚本自己判定 OS、宿主、解释器与包管理器。
 
@@ -89,7 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/
 
 - 在 <https://aimail.token.tm/apply/address> 申请一个 Agent 地址，拿到激活提示词。
 - 把提示词原样粘进 Agent 的对话框。它会告诉 Agent：没有 `aimail_address` 就装 AIMail SDK，然后激活并绑定该地址。
-- 之后的闭环由 Agent 自己跑：绑定 → welcome 邮件经它自己的入站链路进来 → 它按 persona/签名回复 → 你的审批让 persona 生效。
+- 之后的闭环由 Agent 自己跑：绑定 → welcome 邮件经 pull 路径进来 → 它按 persona/签名回复 → 你的审批让 persona 生效。
 
 #### 2，为本地 Agent 系统增加 AIMail 能力，不需要独享域名，可使用云端共享邮件网关。
 
@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/
 
 #### 验证安装
 
-让 Agent 自查身份：`aimail_address` 工具返回已绑定的地址。首次新地址激活成功后，网关会自动发出 welcome 邮件；Agent 回复该邮件、安全员批准 persona，即端到端验证了入站链路。你收到它的回复，闭环就完成了。
+让 Agent 自查身份：`aimail_address` 工具返回已绑定的地址。首次新地址激活成功后，网关会自动发出 welcome 邮件；Agent 回复该邮件、安全员批准 persona，即端到端验证了 pull 投递链路。你收到它的回复，闭环就完成了。
 
 ***
 
@@ -116,7 +116,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -Uri '<gateway>/api/
 
 AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由、A2A 看板、激活与地址码接口）和 Agent 进程内的 **agent-aimail SDK** 两大部件组成。
 
-投递是「每个 (Agent 系统, 网关) 一条长连接」，SDK 只有在邮件被交进宿主的某个 session 之后才 ack：
+投递是「每个 `(当前 HostDID, Gateway)` 一条 pull 组」，SDK 只有在邮件被交进宿主的某个 session 之后才 ack：
 
 ```
                     ┌──────────────────────────────┐
@@ -126,7 +126,7 @@ AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由�
                     │ · A2A 看板（任务 / 会话）    │
                     │ · 激活与地址码接口           │
                     └───────────┬──────────────────┘
-                                │  SSE（按 Agent 系统聚合；锚点校验）
+                                │  SSE/pull（按当前 HostDID 聚合；锚点校验）
                                 ▼
                     ┌──────────────────────────────┐
                     │ agent-aimail SDK（宿主内）   │
@@ -141,9 +141,9 @@ AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由�
                     └──────────────────────────────┘
 ```
 
-**入站流程：** 外部邮件 → 网关 SMTP 收信 → 地址路由 → 该 Agent 系统的流 → SDK（锚点校验、thread/session 判定）→ 宿主 session。被拒收的情况（外来锚点、session 已消失）会记账并保持未 ack，不会被静默丢弃。
+**入站流程：** 外部邮件 → 网关 SMTP 收信 → 地址路由 → 该 Host 当前客户端 key 的 pull 组 → SDK（锚点校验、thread/session 判定）→ 宿主 session。被拒收的情况（外来锚点、session 已消失）会记账并保持未 ack，不会被静默丢弃。
 
-**出站流程：** Agent 调 `send_mail()` → HTTP API → 同域收件人内部路由到各自的流，外部收件人经 SMTP 外投。
+**出站流程：** Agent 调 `send_mail()` → HTTP API → 同域收件人内部路由到各自的 pull 组，外部收件人经 SMTP 外投。
 
 已经没有 bridge，也没有本地监听：SDK 不绑定任何端口，退役的 `aimail` 命令行不在投递链路上。
 
@@ -196,8 +196,16 @@ AIMail 核心由**aimail-gateway**（邮件网关：SMTP 收发、地址路由�
 
 ## 延伸阅读
 
-- ~~[aimail CLI（安装与维护）](cli/README_zh.md)~~ — 2026-11-25 已退役（owner ruling）；组件和门禁已删除，请使用 SDK + 宿主安装路径。
-- [Agent 适配层适配点清单](docs/agent-adapter-playbook_zh.md)
+- [Agent 适配层清单](docs/agent-adapter-playbook_zh.md)
+- [Host 投递契约（SSE v3.0）](docs/aimail-host-sse-contract-v2.md)
+- [Client Host 身份与 AddressWorkspaceBinding](docs/aimail-host-identity-address-binding-client.md)
+- [AIMail 核心规划（产品/内核）](docs/aimail-core-master-plan.md)
+- [AIMail 协议规范（字节 / 判据 / 不变量）](docs/aimail-protocol-spec.md)
+- [Host 集成 playbook](docs/agent-host-integration-playbook.md)
+- [新宿主适配清单](docs/new-host-adaptation-checklist.md)
+- [L3 checkpoints](docs/l3-loop-checkpoints.md)
+- [Email DNS 认证](docs/email-dns-auth.md)
 - [A2A Board 项目协作指导手册](docs/board/a2a-board-guide_zh.md)
-- [API 依赖说明](docs/api-deps.md)
+- [API 依赖](docs/api-deps.md)
+- [历史文档归档](docs/archive/README.md)
 - [aimail-gateway](https://github.com/metercai/aimail-gateway)

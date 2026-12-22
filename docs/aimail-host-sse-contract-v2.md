@@ -98,7 +98,7 @@ HostDID，陈旧值只能被校验并拒绝，不得用来决定 pull group 或�
 
 - MUST NOT 接受 `system_code`、`manager`、`system_name`、`domain`；
 - MUST NOT 暴露独立 `aimail_system` 工具或系统作用域凭据；
-- 整个 toolset 名为 `agentmail`，当前共 14 个工具（§14）；`role_calibrator` 已移除。
+- 整个 toolset 名为 `agentmail`，当前共 14 个工具（§14）；`role_calibrator` 已移除。 <!-- contract-allowed: current naming surface, single source = pysdk/aimail_contract.py -->
 
 ### 3.2 激活请求与失败
 
@@ -202,7 +202,7 @@ Gateway MUST：
 └── systems/
     ├── <GatewaySystemId>/
     │   ├── aimail_gateway.json        # 网关连接事实（无管理密钥）
-    │   └── <clean_addr>/agentmail.json # 地址 binding
+    │   └── <clean_addr>/agentmail.json # 地址 binding  <!-- contract-allowed: current binding file name, single source = pysdk/aimail_contract.py -->
     └── mail/<clean_addr>/             # 邮件/会话本地存储（由内核管理）
 ```
 
@@ -239,11 +239,11 @@ Gateway MUST：
 
 | 名称 | 值 | 来源 |
 |---|---|---|
-| skill 注册名（邮件） | `agentmail` | SKILL frontmatter `name:` |
+| skill 注册名（邮件） | `agentmail` | SKILL frontmatter `name:` | <!-- contract-allowed: current naming surface, single source = pysdk/aimail_contract.py -->
 | skill 注册名（board） | `agentmail-board` | board SKILL frontmatter `name:` |
-| toolset 注册名 | `agentmail` | SKILL frontmatter `toolset:` |
-| binding 文件名 | `agentmail.json` | 地址目录 |
-| pointer 文件名 | `.agentmail` | 宿主根目录 |
+| toolset 注册名 | `agentmail` | SKILL frontmatter `toolset:` | <!-- contract-allowed: current naming surface, single source = pysdk/aimail_contract.py -->
+| binding 文件名 | `agentmail.json` | 地址目录 | <!-- contract-allowed: current binding file name, single source = pysdk/aimail_contract.py -->
+| pointer 文件名 | `.agentmail` | 宿主根目录 | <!-- contract-allowed: current pointer file name, single source = pysdk/aimail_contract.py -->
 
 机器可读副本唯一来源是 `pysdk/aimail_contract.py`，由 L0 与 TypeScript 镜像逐项比对。
 
@@ -736,8 +736,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 - `tssdk/packages/agent-aimail/resources/skills/{activation,email,board}/SKILL.md`
 - 仓库根镜像：`resources/skills/{activation,email,board}/SKILL.md`
 
-三个 SKILL 共享 toolset `agentmail`，但 `name` 各自独立；安装器 MUST 把它们分别注册，不得用其中一个覆盖
-另一个。<!-- contract-allowed: toolset name, single source = pysdk/aimail_contract.py -->
+三个 SKILL 共享 toolset `agentmail`，但 `name` 各自独立；安装器 MUST 把它们分别注册，不得用其中一个覆盖另一个。 <!-- contract-allowed: current naming surface, single source = pysdk/aimail_contract.py -->
 
 禁止：用 URL 直接加载 SKILL；用 CLI/外部安装器完成地址激活；手写 binding；传 manager/raw key/system_code；
 循环安装；未收到 `[AIMail] Persona applied` 就声称校准完成。
@@ -906,9 +905,9 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 | stream / poll / auto 状态机 | 已实现 | `src/com/pull-contract.ts`、`src/com/address-code.ts::startPolling` |
 | 地址激活仅 code | 已实现 | `src/com/address-code.ts`、`pysdk/aimail/tools/aimail_tools.py::activate_address_code` |
 | 目录按 GatewaySystemId | 已实现 | `src/com/address-code.ts` 写 binding 路径 |
-| 映射三条边（E1/E2/E3） | 已实现 | `src/runtime/routing.ts`、`src/runtime/session-router.ts`、`src/desktop/inbox.ts` |
-| 出站索引 | 已实现 | `src/runtime/session-router.ts`、`pysdk/com/outbound.py` |
-| 空间能力三层判定 | 已实现（声明 + 探测） | `src/core/host-capabilities.ts` + 各宿主入口声明 |
-| 导入等价创建（§11.5） | 已实现 | `src/desktop/delivery.ts` |
+| 映射三条边（E1/E2/E3） | 已实现 | kernel `rust/crates/aimail-transport/src/service.rs` + 宿主 delivery |
+| 出站索引 | 已实现 | `pysdk/com/outbound.py` + kernel thread store |
+| 空间能力三层判定 | 已实现（声明 + 探测） | `src/com/host-capabilities.ts` + 各宿主入口声明 |
+| 导入等价创建（§11.5） | 已实现 | `src/hosts/desktop/inbox.ts`、`src/hosts/desktop/delivery.ts` |
 | 解绑/迁移 | 部分（本地归档 + move；远端注销需网关配合） | `address-code.ts::archiveBinding`、`aimailAddress(move)` |
 | board SKILL | 未发布（工具已实现） | `resources/skills/` 下无 board 目录 |

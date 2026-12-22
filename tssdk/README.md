@@ -4,12 +4,16 @@
 
 **AIMail** is a globe-reaching, tightly-controllable, collaboration-ready email system for AI agents. It lets an Agent communicate, interact, and collaborate with the outside world over email the way a person does.
 
-AIMail comprises three components: **aimail-gateway**, **aimail SDK**, and **aimail CLI**. The aimail TypeScript SDK provides the gateway client, 15 mail/contact/note/board/identity tools, the inbound preprocessing chain, and an MCP server. The aimail CLI provides Agent-side SDK installation, link diagnostics, and other routine maintenance.
+The TypeScript SDK provides the gateway client, pull/delivery stack, 14 mail/contact/board tools,
+DID verification, activation, and host adapters for OpenClaw, DSH (DeepSeek Harness), Pi and the
+PI-Desktop plugin. Hosts install the SDK package natively; there is no CLI component (retired
+2026-11-25).
 
 ## Related repositories
 
-- [metercai/aimail](https://github.com/metercai/aimail) — monorepo: CLI, Python SDK, this TypeScript SDK, bridge.
-- [metercai/aimail-gateway](https://github.com/metercai/aimail-gateway) — the gateway the tools talk to.
+- [metercai/aimail](https://github.com/metercai/aimail) — monorepo: Python SDK, this TypeScript SDK, and shared resources.
+- [metercai/aimail-gateway](https://github.com/metercai/aimail-gateway) — the gateway the SDK talks to.
 
-Building an adapter for a new platform: see
-[docs/agent-adapter-playbook.md](https://github.com/metercai/aimail/blob/main/docs/agent-adapter-playbook.md).
+Building an adapter for a new host: see
+[docs/agent-adapter-playbook.md](https://github.com/metercai/aimail/blob/main/docs/agent-adapter-playbook.md)
+and [docs/agent-host-integration-playbook.md](https://github.com/metercai/aimail/blob/main/docs/agent-host-integration-playbook.md).

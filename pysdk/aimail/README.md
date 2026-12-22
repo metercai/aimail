@@ -4,7 +4,8 @@
 
 **AIMail** is a globe-reaching, tightly-controllable, collaboration-ready email system for AI agents. It lets an Agent communicate, interact, and collaborate with the outside world over email the way a person does.
 
-This package is the Python SDK: the gateway client, the 14 mail/contact/note/board/identity tools, the inbound preprocessing chain, and host adapters for **Hermes** and **DeerFlow**.
+This package is the Python SDK: the gateway client, the 14 mail/contact/board/identity tools, the
+delivery preprocessing chain, and host adapters for **Hermes** and **DeerFlow**.
 
 ## Install
 
@@ -19,8 +20,8 @@ the platform in its own config) through its normal mechanism; the SDK never writ
 
 | Host | Entry point | What the host does |
 |---|---|---|
-| Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(HostDID, Gateway)` |
-| DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
+| Hermes | `hermes_agent.plugins` → `aimail.hosts.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(HostDID, Gateway)` |
+| DeerFlow | `deerflow.extensions` → `aimail.hosts.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
 
 **Hermes platform enablement:** `pip install` + enabling the plugin registers the mail tools, but
 the Hermes gateway constructs the AIMail platform adapter only when the host config enables it
@@ -88,7 +89,7 @@ This release replaces the webhook/push transport with the SSE-V2 contract. Upgra
 
 ## Related
 
-- [aimail](https://github.com/metercai/aimail) — CLI (`cli/`), TypeScript SDK (`tssdk/`), bridge.
+- [aimail](https://github.com/metercai/aimail) — Python SDK (`pysdk/`), TypeScript SDK (`tssdk/`), shared resources.
 - [aimail-gateway](https://github.com/metercai/aimail-gateway) — the mail service this SDK talks to.
 
 Building an adapter for a new platform: see

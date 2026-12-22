@@ -1,498 +1,199 @@
-# Agent Adapter Playbook (SDK Adapter-Layer Adaptation Points)
+# Agent Adapter Playbook (SDK Adapter Layer)
 
-🇨🇳 中文 (agent-adapter-playbook_zh.md) | English
+Status: current (2026-12-22). This replaces the 2026-10-23 point-by-point version, which
+described the retired CLI, push/inbound, and old `src/core` layout. The current contract lives in:
 
-> Purpose: the **single maintained doc** for SDK adapter layers — what a
-> single agent host must adapt, point by point, inside the two isomorphic
-> SDK packages, plus the known implementations and verification criteria per
-> point. (CLI/SDK boundary content lives in
-> `cli/contract-boundary.md`; CLI contracts / config-field tables in
-> `cli/README.md`.)
-> Paths are relative to the repo root `/aimail`; line numbers reflect the
-> 2026-10-23 code state.
+- [Client Host Identity & AddressWorkspaceBinding](./aimail-host-identity-address-binding-client.md)
+  — HostID/HostDID, activation/rebind/release, and binding fields.
+- [Host Delivery Contract (SSE v3.0)](./aimail-host-sse-contract-v2.md) — pull, delivery, ack,
+  session mapping and the welcome gate.
+- [Host integration playbook](./agent-host-integration-playbook.md) — how to choose M vs S for a
+  new host before writing an adapter.
 
-## 0. Boundary Iron Rules (what the adapter does / does not do)
+This page covers how the two SDK packages implement host adapters. Paths are relative to the
+repository root. There is **no CLI component** in the tree (`cli/` was retired on 2026-11-25);
+there is no local inbound listener, port, webhook, or host-source patch in either SDK.
 
-1. **Platform knowledge lives only in the host modules** (TS
-   `tssdk/packages/agent-aimail/src/{host}/`, py `pysdk/{host}/`);
-   core / mail / identity / board / skill / pull are host-agnostic and are
-   **never duplicated** (see the `src/hosts/registry.ts` header and the
-   §1 isomorphism discipline).
-2. **core never touches the filesystem**: core passes the agent identity
-   (`AgentConfig` / `config` dict) to the providers injected by the adapter;
-   SOUL/skills file resolution is entirely the adapter's job
-   (`src/core/preprocess.ts:383-415`, `pysdk/aimail_base.py:350-376`).
-3. **Single inbound entry**: every host, every inbound path funnels into the
-   same `processInboundMail` / `process_inbound_mail` (HMAC verify →
-   preprocessing → ping/pong interception → delivery). The adapter only
-   "plugs the request into this function".
-4. **Tools have a single source of truth**: `MAIL_TOOLS`
-   (`src/core/tool-registry.ts:66`, 15 tools). The adapter only translates
-   "registry entry → host tool format"; it never keeps its own tool table.
-5. **Contract constants have a single source of truth**: repo-root
-   `pysdk/aimail_contract.py` → `src/core/contract.ts` (hardcoded +
-   L0 gate asserts equality) → `pysdk/aimail_contract.py`. Adapters import
-   the constants, never write literals; new literals must go into the
-   constants module or carry a `contract-allowed` marker (L0 ratchet:
-   `agentmail.json` literal counts may only decrease).
-6. **The CLI holds zero platform protocol**: the CLI only reads the host
-   registry and runs generic executors; adding a platform must never touch
-   `cli/src/hosts/mod.rs` or the `cli/src/hosts/*.rs` data files (the L0
-   gate fails on any platform literal there). The finalized boundary lives
-   in `cli/contract-boundary.md`.
+## 0. Current boundary rules
 
-## 1. The Two Isomorphic SDK Packages
+1. **Pull only.** Mail arrives through the Gateway pull surface (SSE, with long-poll fallback).
+   An adapter registers tools and starts/reconciles the pull runtime; it does not expose an HTTP
+   route or accept push.
+2. **Host identity is SelfIdentity.** A Host has a stable HostID and a current HostDID.
+   `host_id` is the stable principal field; `host_did` is the current client key carried in
+   bindings and protocol headers. Host home decides the HostID; cwd/workspace never does. The
+   retired identity field is not read or accepted.
+3. **Pull grouping uses the current HostDID.** One aggregate group per
+   `(current HostDID, Gateway)` covers all addresses bound to that client key. A Client Rebind
+   updates the current HostDID and the group; HostID and the AddressWorkspaceBinding digest stay
+   unchanged.
+4. **Bindings are activation artefacts.** The kernel writes the binding; the adapter supplies
+   the host's profile/gateway home, current workspace, and address model. The host-local H-09
+   rule (one active address per workspace) is enforced before a code is consumed or a second
+   address is bound. A hand-written or legacy binding does not arm.
+5. **Delivery is acknowledged only after the host accepts it.** A pulled delivery is re-checked
+   against the current binding, routed to the host session, and acked only after acceptance.
+   Paused or unknown targets are reported as `skip`, not acked and not silently dropped.
+6. **Automatic welcome is pull-gated.** The Gateway queues it only after the first successful
+   claim-bearing pull. A resident host therefore needs a re-arm/reconcile cadence that discovers
+   bindings written by another process. Pi is session-scoped (single-address); see §3.
+7. **One tool surface.** The shared registry defines 14 tools, including `aimail_address`;
+   `role_calibrator` is no longer a tool. An adapter translates that registry into the host's
+   tool format; it does not keep a private tool table.
+8. **Contract names have one source.** The Python constants module and its TS mirror are checked
+   by L0. The naming values are listed in §4.
 
-### 1.1 The two packages
+## 1. Package structure
 
-Adapting a new agent lands entirely in two isomorphic SDK packages (the
-side is chosen by the host's language):
-
-| | TS package | Python package |
+| Surface | TypeScript package | Python package |
 |---|---|---|
-| Published as | npm `agent-aimail` (`tssdk/packages/agent-aimail/`) | PyPI `agent-aimail` (`pysdk/`, in-wheel package name `aimail/`) |
-| Current hosts | openclaw / dsh / pi | hermes / deer-flow |
-| Entries | `dist/{host}/index.js` (consumed by the host loader) | per-host plugin package (`hermes_plugin` / `deerflow_plugin`, discovered by the host) |
-| Host loader | npm extension mechanisms (plugin entry / cordis bundle / pi.extensions) | in-process import / host-source patches (see P4/P5) |
+| Host-agnostic core (identity, config, pull, delivery, preprocessing) | `tssdk/packages/agent-aimail/src/com/` | `pysdk/aimail/com/` |
+| Host registry and adapters | `tssdk/packages/agent-aimail/src/hosts/` | `pysdk/aimail/hosts/` |
+| Tool registry / implementations | `tssdk/packages/agent-aimail/src/tools/` | `pysdk/aimail/tools/` |
+| Contract constants | `tssdk/packages/agent-aimail/src/com/contract.ts` | `pysdk/aimail/com/aimail_contract.py` |
+| Shared native kernel | Rust FFI (`rust/bindings/aimail-node`) | Rust FFI (`rust/bindings/aimail-py`) |
+| Packaged resources | `resources/` staged into the package | `resources/` staged into the wheel |
 
-Both packages share the name `agent-aimail` but live on separate registries
-(npm and PyPI) and do not depend on each other. The host's language picks
-the side: TS/JS runtime ⇒ TS package; Python runtime ⇒ Python package. A
-host appears in exactly one package — never both.
+The TS package is published as `agent-aimail`; its current host subpaths are exported from
+`package.json` (`./openclaw`, `./dsh`, `./pi`, `./desktop`, plus core/tools entries). The Python
+package is also published as `agent-aimail` and declares the two host entry points in
+`pyproject.toml`.
 
-### 1.2 Layer-by-layer isomorphism
+Core code must not import a host adapter. Host facts are injected through the provider seams
+(TS core setters and Python module-level providers) so the same core serves every host.
 
-| Layer | TS package | Python package |
-|---|---|---|
-| Host registry | `src/hosts/registry.ts` (`HostSpec`: sdkSpecs/configDir/entry/registerCli/peer) | `pysdk/hosts/registry.py` (`HostSpec`: home_dir/marker/adapter_dir/register_module/register_fn/install_fn) |
-| Host detection / self-check | `src/hosts/detect.ts` (multi-signal) + `activate.ts` (`activateHost` assertion) | `pysdk/hosts/{detect,activate}.py` (port of the tssdk trio) |
-| Shared core | `src/core/` (preprocess / contract / tool-registry / skill-roots / ensure-binding / release-resources) | `pysdk/aimail_base.py` (injection-point group) + `aimail_tools.py` + `aimail_board.py` + `_resources_release.py` |
-| Host adapter layer | `src/{host}/` (`index` / `identity` / `inbound` / `tools` / `skills`) | `pysdk/{host}/` (`aimail_{host}.py` + patch/ensure family) |
-| Contract constants | `src/core/contract.ts` (hardcoded + L0 asserts == manifest) | `pysdk/aimail_contract.py` (same) |
-| Resource release | `src/core/release-resources.ts` (prepack stages into the package) | wheel force-include `resources/` → `aimail/resources/` |
+## 2. Adapter responsibilities
 
-**Isomorphism discipline**: both packages' cores implement the same
-contract (`pysdk/aimail_contract.py` is the single source of truth,
-with L0 gates asserting equality both ways); the injection-point lists map
-one-to-one across the two sides (§2 P9); tool semantics have the single
-source `MAIL_TOOLS`, each side translating them into its host's format.
-The adapter layer does exactly three things — host translation,
-injection-point assignment, registration — and never duplicates core.
+### 2.1 Entry and host self-check
 
-### 1.3 Where a new host goes (decision tree)
+- **TS:** the host loader imports the exported host subpath; the entry calls `activateHost('<host>')`
+  and sets its host-home resolver. The registry is in
+  `tssdk/packages/agent-aimail/src/hosts/registry.ts`; detection lives in
+  `src/hosts/detect.ts`.
+- **Python:** Hermes discovers `aimail.hosts.hermes_plugin:register` via
+  `hermes_agent.plugins`; DeerFlow discovers `aimail.hosts.deerflow_plugin:install` via
+  `deerflow.extensions`. Hermes additionally needs the host's own platform enablement
+  (`platforms.aimail.enabled: true`) and a gateway start/restart before its platform adapter (and
+  therefore pull) exists.
+- Loading must not write host config or patch host source. Missing host configuration degrades
+  with a diagnostic; it must not silently claim a binding or start a pull with the wrong identity.
 
-1. **Host language**: TS/JS runtime → TS package; Python runtime →
-   Python package.
-2. **Inside the package** (expanded in the §4 checklist): add a registry
-   entry → create the `{host}/` adapter dir → inject providers → wire
-   inbound → translate tools → release resources → registration entry.
-3. **CLI side (companion, not the SDK adapter layer)**: the CLI's host
-   table is declarative registration (`cli/src/hosts/{name}.rs` + one line
-   in `ALL`; six facets = identity/runtime/exec/health/pointer/catalog,
-   the engine is untouched — `cli/src/hosts/mod.rs`). The CLI holds zero
-   platform protocol (enforced by the L0 gate) and only "reads the registry
-   and runs executors"; but it drives install/check/repair, so a new host
-   must be registered there too, or the CLI side goes blind.
+### 2.2 Host home, HostID and HostDID
 
-### 1.4 Package layout at a glance (TS package; py package is isomorphic)
+- Resolve the **Host home** from the host's profile/gateway instance:
+  - OpenClaw: `~/.openclaw`; Pi: `~/.pi`; DSH: `$DSH_HOME/profiles/${DSH_PROFILE:-web}`.
+  - Hermes and DeerFlow: one Host per gateway instance; the gateway root/home is the Host home,
+    not the OS user's home. Per-profile/per-thread directories are mapping spaces, not identity.
+- Derive stable HostID from that home and the machine fingerprint; read current HostDID from the
+  Host SelfIdentity. Use `host-identity.ts` / `host_identity.py`; never mint a local selector.
+- The host identity resolver must be installed before any activation or pull path can run.
+  DSH sets the home seam at module load for that reason; other adapters set it at entry.
+- Bindings written by the SDK carry both `host_id` and `host_did`. Keep current HostDID at use
+  time. A rotated HostDID is handled by the Client Rebind flow; the stable HostID does not rotate.
 
-```
-tssdk/packages/agent-aimail/
-├── src/
-│   ├── core/        # host-agnostic: preprocess/contract/tools/skills/ensure-binding
-│   ├── hosts/       # registry + detection + assertion
-│   ├── openclaw/    # adapter: index/identity/inbound/tools/skills
-│   ├── dsh/         # adapter: index/mail-service/inbound/tools/skills
-│   └── pi/          # adapter: index/identity/inbound/tools
-├── resources/skills/  # prepack staging (source of truth = repo-root resources/)
-└── test/            # per-host sandbox unit tests
-pysdk/
-├── aimail_base.py   # core: injection-point group + process_inbound_mail
-├── aimail_tools.py  # core: tool implementations (spec: aimail_mcp_server.py TOOLS, 15 tools)
-├── hermes_plugin/   # v2 hermes plugin (entry point hermes_agent.plugins) — v1 adapter retired 2026-11-25
-└── deer-flow/       # adapter: aimail_deerflow + manage + inbound
-```
+### 2.3 Workspace and binding context
 
-## 2. The Ten Adaptation Points
+- The adapter supplies the current canonical workspace, not a cwd guess. DSH, OpenClaw, Pi, Hermes
+  and DeerFlow each resolve their active workspace for the address being bound.
+- Python hosts install `set_binding_context_provider` with `host_id`, `host_did`,
+  `workspace_path` and `address_model`; TS activation derives HostID/HostDID from the host-identity
+  helpers and takes the workspace from the host entry.
+- Declare `address_model`:
+  - Pi is `single`: its session files have no safe cross-session wake/lock, so it refuses a
+    second address before spending a code.
+  - DSH, OpenClaw and DeerFlow are `multi`; Hermes is `multi` when multiplexed, otherwise
+    `single`.
+- One active address per workspace is a host-local invariant. The Gateway enforces one active
+  workspace per address; the host must refuse a second address in the same workspace before the
+  activation call. The raw workspace path never leaves the Host; only the
+  AddressWorkspaceBinding-v1 digest is sent.
 
-### P1 Host Declaration & Entry Registration
+### 2.4 Activation and lifecycle
 
-- **Responsibility**: declare "which hosts this package supports and how
-  each is loaded", plus the published entry subpaths.
-- **Contract**: on the TS side, the `HostSpec` in
-  `src/hosts/registry.ts` (`host / label / sdkSpecs / configDir / entry /
-  registerCli / peer`), one entry per host; on the py side, the isomorphic
-  `pysdk/hosts/registry.py`.
-- **Known methods**:
-  - openclaw: `openclaw.plugin.json` + package.json `openclaw.extensions`
-    → `dist/openclaw/index.js` (plugin entry).
-  - dsh: `cordis.patch.yml` self-mounting bundle with 3 subpaths
-    (`dsh-aimail/mail-service` → `ctx.mail`; `/tools`; `/inbound` →
-    node:http endpoint), see `src/dsh/index.ts:1-14`.
-  - pi: package.json `pi.extensions` → `dist/pi/index.js`.
-  - hermes: no npm extension and **no host-source patch** any more — `pip install agent-aimail`
-    publishes the `hermes_agent.plugins` entry point and the host loads the v2 plugin
-    (`pysdk/hermes_plugin/`). The v1 patcher family was deleted on 2026-11-25.
-- **Verification**: both registries declare the same host set; a load probe
-  assertion pass; the artifact `dist/{host}/index.js` exists.
+- Only `activate-address-code` (the tool action `aimail_address(action="bind", code=...)`) creates a
+  binding. There is no legacy activation path, no code-less restore and no old client directory to
+  import.
+- Pause, resume, rebind and owner unbind go through the supported kernel/tool flow. An unbind must
+  call the Gateway owner-release endpoint before local archiving; a failed network/4xx response
+  leaves the binding intact.
+- Do not fabricate a HostDID or copy a Host identity from another profile. Same-HostID key
+  recovery uses did-sdk rekey under the existing HostID; it still needs the safety-officer flow
+  for address memberships.
 
-### P2 Host Detection & Self-Check
+### 2.5 Pull lifecycle
 
-- **Responsibility**: catch "package installed under the wrong host"
-  half-failures; provide diagnostics.
-- **Contract**: `src/hosts/detect.ts` — multi-signal, lazy, never throws.
-  Signal 1 (strong): the host SDK is resolvable (`sdkSpecs`, e.g.
-  `openclaw/plugin-sdk/plugin-entry`, `@deepseek-ai/cordis`);
-  Signal 2 (weak): `~/{configDir}` exists.
-- **Known methods**: each host entry calls `activateHost('<host>')` at
-  register time to assert "the host that loaded me == the host I claim to
-  be" (e.g. `src/openclaw/index.ts:41`).
-- **Verification**: inside a host process, `detectHost()` returns the
-  correct host key; in a bare node/python process it returns null/None
-  without throwing.
+- Use the shared pull entry (`startAgentPull` / the aggregate system pull in the Python SDK). Do
+  not write a second HTTP/auth loop in the adapter.
+- Resident hosts must reconcile on a cadence (5 s in DSH, OpenClaw, Hermes and DeerFlow) because
+  binding-created hooks only fire in the process that wrote the binding. Reconcile must be a diff:
+  unchanged live groups stay open.
+- HostDID rotation changes the pull group key; the client key is current HostDID, not HostID.
+- Pi is session-scoped and has no resident reconcile loop. Its release/process lifetime bounds
+  the pull; if activation happens in another process while no Pi session is active, the first
+  claim-bearing pull (and therefore the automatic welcome) waits until the host starts a pull.
+  This is a known limit of the S host, not a Gateway retry failure.
+- The PI-Desktop plugin is a separate package (`tssdk/packages/aimail-desktop-plugin`). It uses
+  `agent-aimail/desktop` and a kernel broker pull over `pi.net.fetch` with poll-only transport.
+  It is not one of the five SDK host adapters above.
 
-### P3 Identity Resolution (binding + auto-bind + outbound identity)
+### 2.6 Delivery, ack and welcome
 
-- **Responsibility**: resolve `{system_id, email}` → `AgentConfig` from the
-  host environment; carry the outbound `X-AIMail-Agent: platform/ver`
-  header.
-- **Contract**: pointer file `POINTER_FILE` (`.agentmail`) + binding file
-  `BINDING_FILE` (`systems/{sid}/{cleaned_addr}/agentmail.json`)
-  (`src/core/contract.ts`). **The pointer is the package-level identity's
-  single source of truth** — no cross-system scanning, no env override
-  (see `src/openclaw/identity.ts:1-13`, `src/pi/identity.ts:1-14`).
-- **Known methods**:
-  - openclaw: factory `ctx.agentId` → `~/.openclaw/.agentmail` →
-    mail-core `loadConfigByAgentId`; when the pointer is missing but the
-    machine has a system config, **auto-bind** (mail-core
-    `ensureAgentBinding`, the three-host single source, batch 2026-10-16).
-  - pi: same chain via `~/.pi/.agentmail`; the entry calls
-    `ensureAgentBinding` **before** the inbound listener is gated up
-    ("port up = binding written", see `src/pi/index.ts:135-147`).
-  - dsh: identity taken from `exec.agent.id`.
-  - hermes: the profile is the identity (`_resolve_profile_dir()`, see P6).
-  - deer-flow: the `systems/{sid}/{cleaned_addr}/` directory IS the agent
-    (`pysdk/deer-flow/aimail_deerflow.py:116-134`).
-- **Agent-scope binding prefix**: bindings produced by agent-level
-  conversational installs (address codes) live under a system with the
-  **`shared_addr_`** prefix (the system the gateway auto-creates for
-  address codes; implementation source of truth
-  `AGENT_SCOPE_SYSTEM_PREFIX`, `src/core/poll-entry.ts:36`); system-level
-  bindings use the system's own id. Adapter identity resolution
-  distinguishes the two binding classes by the system_id prefix and never
-  mixes them.
-- **Outbound identity**: `setAgentIdentity()` /
-  `_AGENT_IDENTITY_OVERRIDE`, version taken from the host install
-  **actually measured** (walking up the installed package), never guessed.
-- **Verification**: binding-file fields match the host environment; the
-  `X-AIMail-Agent` header's `platform/ver` matches the host's real version.
+- Re-read the binding at delivery time (pause/archive/rebind wins over an in-flight scan).
+- Route through the existing host session/thread mapping. Preserve the E1/E2/E3 mapping and the
+  direct-reply rule; never silently drop an unmapped or refused mail.
+- Acknowledge only after the host accepted the mail. A pause or unknown target is a `skip` (not an
+  ack, not an error). A failure that the host refused stays pending for retry.
+- Do not call `role_calibrator` or a separate welcome API. The welcome mail arrives through the
+  ordinary pull after the Gateway's first-pull gate opens.
 
-### P4 Inbound Wiring
+### 2.7 Tools and host context
 
-- **Responsibility**: plug the host's inbound traffic into the single entry function; attach
-  ping/pong health probing.
-- **Contract**: there is **no endpoint any more**. Mail arrives by pulling the gateway stream
-  (SSE + long-poll, contract v2 §8): no adapter binds a loopback port, exposes an HTTP route,
-  verifies an HMAC push body, or reports an "inbound live" URL. `INBOUND_PATH` / `INBOUND_PORT`
-  left the naming contract on 2026-11-25 (they were never delivery semantics — a host answering on
-  a local port is not "more deliverable"), and the v1 hermes webhook path left with its adapter the
-  same day.
-- **Known methods** (all pull):
-  - pi: `startInboundPull` (mail-core) → `deliverPiInbound`; nothing listens.
-  - dsh: the `mail-hub` row owns the streams and calls `deliverInbound` — the ONE delivery path
-    (E1/E2/E3 + C16 + C17 + the dispatch line). Its former `inbound` row (node:http listener + a
-    second, weaker router) was dead in the shipped bundle and was removed on 2026-11-25.
-  - openclaw: `startInboundPull` → `deliverInbound`; the in-gateway route is gone.
-  - hermes: **retired (2026-11-25)** — the v1 adapter patched `gateway/platforms/webhook.py` and
-    rewrote `platform_toolsets`; both are gone. The v2 plugin is discovered through the
-    `hermes_agent.plugins` entry point (`pip install agent-aimail`) and pulls the gateway stream
-    itself, with no host-tree edit (see `pysdk/hermes_plugin/`).
-  - deer-flow (v1, still shipped): in-process `POST /aimail/inbound` inside the host's own gateway
-    process — the only surviving push surface, with its own route literal until that adapter retires.
-- **Verification**: gateway original → bodyproc → local entry full chain
-  measured end-to-end; the ping/pong contract holds; inbound logs land in
-  `~/.aimail/systems/{sid}/{cleaned_addr}/agentmail.log`.
+- Register exactly the shared registry's tool surface; tool names and parameter schemas must not
+  be rewritten by an adapter. The current surface is 14 tools.
+- Supply host-visible SOUL, skills and toolset names through the core providers. If a provider is
+  absent the core must degrade to `""` or `[]`; never invent a default list.
+- Keep host detection and outbound agent identity (`X-AIMail-Agent`) sourced from the host's
+  actual installed version; do not guess a version.
+- Board/skill resources are released from the package's `resources/` by the shared release
+  helper. Release is idempotent and must not overwrite user-modified files.
 
-### P5 Tool Registration
+## 3. Current host implementations
 
-- **Responsibility**: translate `MAIL_TOOLS` (15: send_mail,
-  manage_contacts, contact_profile, set_contact_profile, email_summary,
-  set_email_summary, search_mail, board_status, board_task_list,
-  board_task_show, board_heartbeat, board_members, board_roles,
-  aimail_address, role_calibrator — single source
-  `src/core/tool-registry.ts:66`) into the host tool format and register
-  them.
-- **Known methods**:
-  - openclaw: `definePluginEntry` factory form iterating `MAIL_TOOLS`
-    (`src/openclaw/index.ts:38` header, `src/openclaw/tools.ts`).
-  - dsh: `for (const tool of MAIL_TOOLS)` → dsh `defineTool`
-    (`src/dsh/tools.ts:89-94`).
-  - pi: same `MAIL_TOOLS` iteration (`src/pi/tools.ts`).
-  - hermes: patch `hermes-agent/toolsets.py` to register the 7 mail tool
-    names into `_HERMES_CORE_TOOLS`; `who patches, who unpatches` (exact-
-    text stripping, `pysdk/hermes/toolsets.py:57-63`).
-- **Verification**: tools are visible in the host with parameter schemas
-  matching the registry; tool **counts** in comments drift as tools are
-  added/removed (e.g. `src/dsh/index.ts:6` still says "15", while after
-  whoami's removal the truth is 14) — for counts, trust the registry
-  only; never hardcode numbers in comments.
+| Host | Side / entry | Host home | Address model | Resident pull |
+|---|---|---|---|---|
+| OpenClaw | TS `./openclaw` | `~/.openclaw` | multi | 5 s reconcile |
+| DSH | TS `./dsh` (`hosts/dsh`) | `$DSH_HOME/profiles/<profile>` | multi | `mailHub` + 5 s reconcile |
+| Pi | TS `./pi` | `~/.pi` | single | session-scoped, no resident loop |
+| Hermes | Python `hermes_agent.plugins` | gateway root | single/multi by multiplexing | 5 s reconcile |
+| DeerFlow | Python `deerflow.extensions` | gateway home | multi | 5 s reconcile |
 
-#### P5b Toolset Provider (board ctx `{{TOOLSET_LIST}}`, 2026-10-25)
+The host entries are in `src/hosts/openclaw/`, `src/hosts/dsh/`, `src/hosts/pi/`,
+`pysdk/aimail/hosts/hermes_plugin/` and `pysdk/aimail/hosts/deerflow_plugin/`.
 
-- **Responsibility**: the fill source for the board context template
-  `{{TOOLSET_LIST}}` — the tool names **actually registered on this host
-  for this agent**. The adapter injects the toolset provider; core invokes
-  it in `build_ctx` (`src/core/preprocess.ts:384`,
-  `pysdk/aimail_base.py:235`).
-- **Contract** (owner ruling 2026-10-25): the value is **host actual
-  state** — same semantics as SOUL/SKILLS. The adapter resolves it from the
-  host's own state at render time; a host with no stable tool-introspection
-  anchor leaves the provider **uninjected ⇒ `""`** (never a static constant
-  fallback). `AGENT_TOOL_NAMES` (py `pysdk/aimail_agent.py` / ts
-  `src/core/agent-tools.ts`) stays the registry-side single source for
-  registration filtering — it is NOT the value source of
-  `{{TOOLSET_LIST}}`.
-- **Known anchors** (per host interface difference):
-  - hermes: live registry introspection
-    `registry.get_tool_names_for_toolset(_TOOLSET)` (the same live shape as
-    `_read_skills` querying the host skills entry;
-    `pysdk/hermes/aimail_hermes.py:160-182`, injection `:906`).
-  - deer-flow: the host's own extensions config — the mcpServers entry for
-    aimail and its exposed tool list (absent/disabled ⇒ `[]`),
-    `pysdk/deer-flow/aimail_deerflow.py:167`, injection `:253`.
-  - pi: `pi.getActiveTools()` ∩ the adapter's `registeredToolNames`
-    (`src/pi/index.ts:258-272`).
-  - openclaw: the factory reports the tools it actually produced when the
-    host invoked registration (`src/openclaw/tools.ts:42-50`).
-  - dsh: `apply()` reports the tools it actually registered
-    (`src/dsh/tools.ts:108-116`).
-- **Measured snapshot (2026-10-25, local)**: hermes live value = the
-  registry's actual aimail set (14 names; `role_calibrator` not registered
-  on that host ⇒ the value is NOT the 15-name constant — proof the source
-  is live state); deer-flow enabled = 15 MCP tools / disabled = empty.
-  Counts drift as registrations change — trust the live introspection.
-- **Verification**: rendered `{{TOOLSET_LIST}}` == what the host's own
-  introspection returns for this agent; a host where nothing is registered
-  renders `""`.
+## 4. Contract naming surface
 
-### P6 SOUL (per-agent) Resolution
+These literals are part of the package contract; adapters and tests must use the shared constants,
+not paraphrase them:
 
-- **Responsibility**: the fill source for the board context template
-  `{{SOUL_MD_CONTENT}}`. The adapter injects `_SOUL_PROVIDER`; core
-  invokes it in `build_ctx` (`src/core/preprocess.ts:378`,
-  `pysdk/aimail_base.py:230`).
-- **Contract**: signature TS `(cfg: AgentConfig) => string`,
-  py `(config: Optional[dict]) -> str`; **uninjected ⇒ empty string**
-  (whoever has a SOUL fills it; core never touches the FS);
-  **missing ⇒ ''** (the template renders empty, documented).
-- **Known anchors** (per host layout; multi-agent platforms resolve by
-  agent identity):
-  - openclaw: `{resolveAgentWorkspaceDir(agentId)}/SOUL.md`,
-    `agentId = cfg.agent_id ?? 'main'` (`src/openclaw/index.ts:78-87`).
-  - dsh: `~/.dsh/profiles/{DSH_PROFILE}/SOUL.md` (env
-    `DSH_HOME`/`DSH_PROFILE`, defaults `~/.dsh`/`web`,
-    `src/dsh/inbound.ts:329-336`).
-  - pi: `~/.pi/agent/SOUL.md` (`~/.pi/agent/` IS the per-agent dir,
-    `src/pi/index.ts:184-193`).
-  - hermes: `_resolve_profile_dir()/SOUL.md`, anchor chain
-    `HERMES_PROFILE_DIR` env → live `HERMES_HOME` (contextvar
-    `get_hermes_home()`, set per profile by the gateway spawner) →
-    `~/.hermes` (`pysdk/hermes/aimail_hermes.py:103-160`).
-  - deer-flow: `systems/{sid}/{cleaned_addr}/SOUL.md` (the directory is
-    the agent, `pysdk/deer-flow/aimail_deerflow.py:116-121`).
-- **Pitfall (fixed 2026-10-23)**: hermes's old anchor only honored
-  `HERMES_PROFILE_DIR` (which hermes at runtime does **not** set) → fell
-  back to the generic `~/.hermes/SOUL.md` (513B) instead of the
-  per-profile SOUL (907B). The true per-agent anchor is `HERMES_HOME`.
-- **Verification**: the SOUL read out matches, byte for byte, the file
-  corresponding to "this agent's identity" (size + first line); hosts
-  without an authored SOUL return ''.
+| Meaning | Value |
+|---|---|
+| Agent skill / toolset registration name | `agentmail` |
+| Board skill name | `agentmail-board` |
+| Binding file name under a system/address directory | `agentmail.json` |
+| Pointer file name | `.agentmail` |
 
-### P7 Skills Enumeration
+The binding layout is `AIMAIL_HOME/systems/{system_id}/{cleaned_addr}/agentmail.json`; pointer files
+and the binding filename come from the constants above.
 
-- **Responsibility**: the fill source for the board context template
-  `{{SKILLS_LIST}}`. The adapter injects `_SKILLS_PROVIDER`; core does
-  `", ".join(...)` in `build_ctx` (`src/core/preprocess.ts:379`,
-  `pysdk/aimail_base.py:231`).
-- **Contract**: signature TS `(cfg: AgentConfig) => string[]`,
-  py `(config: Optional[dict]) -> list[str]`; **uninjected ⇒ []**.
-- **Ruling (2026-10-23, owner)**: the reporting standard = "the skills
-  list this agent's configuration can load"; skills in shared roots count,
-  never return empty just because "the directory is shared".
-- **Discovery granularity** (shared enumerator
-  `src/core/skill-roots.ts` `listSkillNames` / `combineSkillNames`):
-  top-level subdirectory containing a `SKILL.md`, or a bare `.md`;
-  name = frontmatter `name:` ?? directory basename; `fs.statSync`
-  **follows symlinks** (`readdir` `withFileTypes` `isDirectory()` does
-  not — plugin-skills symlinks would all be missed).
-- **Known methods** (each host mirrors the host runtime's own discovery
-  chain):
-  - openclaw: mirrors `resolveWorkspaceSkillSourcePlan` root order —
-    extraDirs → bundled (+custodian, owner only) → workshop → managed →
-    personal (default state only) → workspace (`.agents/skills` +
-    `skills`) → plugin-skills; bundled anchored via
-    `createRequire(...).resolve('openclaw/plugin-sdk/plugin-entry')` then
-    walk up to `skills/` (`src/openclaw/skills.ts`).
-  - dsh: mirrors `FileSystemSkillProvider.roots`: project (walk up from
-    cwd to `.git` for `.dsh/skills` + `.agents/skills`) → user
-    (`$DSH_HOME/skills` + `$DSH_AGENTS_HOME/skills`) → bundled
-    (`$DSH_BUNDLED_SKILL_DIR`) (`src/dsh/skills.ts`).
-  - pi: skills are naturally per-agent, single root
-    `~/.pi/agent/skills/` (`src/pi/index.ts:196-200`).
-  - hermes: does **not** re-implement walk+filter; directly imports the
-    host's own authoritative entry, `tools/skills_tool` (the `skills_list`
-    tool's underlying `_find_all_skills`: live profile-scoped
-    `HERMES_HOME` + external_dirs + platform/env/disabled gates + dedupe,
-    including plugin skills); import failure (non-hermes process) falls
-    back to `[]` (`pysdk/hermes/aimail_hermes.py:121-158`).
-- **Pitfall (fixed 2026-10-23)**: hermes's old implementation read the
-  `config.yaml → skills:` field — that is the skills **subsystem config
-  block** (dict: external_dirs / template_vars / inline_shell…), not a
-  name list; `", ".join(dict)` spliced the key names into a garbage
-  string in SKILLS_LIST.
-- **Verification criterion**: cross-check against the host's own visible
-  list. Measured locally (2026-10-23): openclaw 86, dsh 32, pi 0, hermes
-  (agentmail profile) 147 (147 < raw walk's 151; the 4 missing are
-  correctly filtered by the host's platform/env/disabled gates — the
-  criterion is exactly "what the agent can actually see").
+## 5. Verification checklist for an adapter change
 
-### P8 Resource Release (board / skill, idempotent)
-
-- **Responsibility**: release SDK-shipped resources to host-readable
-  locations, covering machines that install only the TS package and never
-  the Python SDK/CLI.
-- **Known methods** (`src/core/release-resources.ts` +
-  `packageResourcesRoot()`):
-  - board resources → `~/.aimail/systems/*/board/` (idempotent, **never
-    overwrites** user-personalized files; `releaseAllSystems`).
-  - agentmail skill resources → the host skills dir `agentmail/`
-    (idempotent, identical-content skip): openclaw
-    `~/.openclaw/skills/agentmail/`, dsh `<dshHome>/skills/agentmail/`,
-    pi `~/.pi/agent/skills/agentmail/`, hermes
-    `_release_hermes_skills` (`pysdk/install.py:265`, invoked by the
-    install chain).
-- **Verification**: a second install produces no diff (idempotent);
-  user-modified files are not overwritten.
-
-### P9 Injection Point Assignment (adapter ↔ core interface)
-
-- **Responsibility**: after importing the shared core, assign the host
-  implementations to core's injection points (isomorphic on both sides;
-  TS via functions like `setSoulProvider`, py via module-level
-  assignment): `_CONFIG_LOADER` (agent config loader `/ () ->
-  Optional[dict]`), `_PROFILE_DIR_RESOLVER` (agent dir `/ () ->
-  Optional[str]`), `_PERSONAS_PROVIDER` (personas config),
-  `_SOUL_PROVIDER`, `_SKILLS_PROVIDER`, `_TOOLSET_PROVIDER` (toolset names
-  actually registered on the host; uninjected ⇒ `""`, no constant
-  fallback), `_BOARD_GATEWAY_SINK` (board
-  gateway registration callback), `PERSONA_SUPPORTED` (capability switch;
-  False → normalized base address), `_AGENT_IDENTITY_OVERRIDE` (outbound
-  identity header), `_PERSONA_NAME_PROVIDER` (current persona name).
-- **Known methods**:
-  - TS: `setSoulProvider` / `setSkillsProvider` / `setToolsetProvider`
-    (`src/core/preprocess.ts:392-412`) + the remaining assignments inside
-    the entry (e.g. `src/openclaw/index.ts:38-111`).
-  - py: module-level direct assignment, hermes visible in one screen
-    (`pysdk/hermes/aimail_hermes.py:904-906`);
-    deer-flow (`pysdk/deer-flow/aimail_deerflow.py:251-253`).
-- **Discipline**: core-side injection-point defaults must be **parity with
-  the worst case** (None → empty string/empty list); an uninjected host
-  must not hard-fail.
-
-### P10 Agent-level Pull
-
-- **Responsibility**: agent-level pull (the dual of system-level push:
-  **pull = agent-level, push = system-level**).
-- **Known methods**: the decision lives in mail-core
-  `startAgentPullEntries` (host-agnostic single source); host entries only
-  call it (e.g. `src/pi/index.ts:147`, `src/dsh/inbound.ts`). The adapter
-  does not implement pull logic.
-
-## 3. Per-Host Cheat Sheet (local state 2026-10-23)
-
-| Point | openclaw (TS) | dsh (TS) | pi (TS) | hermes (py) | deer-flow (py) |
-|---|---|---|---|---|---|
-| P1 entry | plugin entry + extensions | cordis.patch.yml self-mounts 3 subpaths | pi.extensions | host-source patch family | local gateway process |
-| P2 self-check | activateHost('openclaw')@register | activateHost('dsh')@mail-service load | activateHost('pi')@entry | the process IS the host | the process IS the host |
-| P3 identity | `~/.openclaw/.agentmail` + auto-bind | exec.agent.id | `~/.pi/.agentmail` + auto-bind | the profile is the identity | `systems/{sid}/{cleaned_addr}/` dir is the agent |
-| P4 inbound | pull (no route) | pull via `mail-hub` → `deliverInbound` (no listener) | pull (no listener) | pull only (no webhook, no port) | v1 in-process `POST` inside the host gateway |
-| P5 tools | iterate MAIL_TOOLS (factory) | iterate MAIL_TOOLS (defineTool) | iterate MAIL_TOOLS | plugin registers MAIL_TOOLS through the host plugin API | core tool functions exposed directly |
-| P6 SOUL | `{workspaceDir(agentId)}/SOUL.md` | `~/.dsh/profiles/{DSH_PROFILE}/SOUL.md` | `~/.pi/agent/SOUL.md` | `{HERMES_HOME}/SOUL.md` (env→live→~/.hermes) | `systems/{sid}/{cleaned}/SOUL.md` |
-| P7 skills | mirrors resolveWorkspaceSkillSourcePlan (86 local) | mirrors FileSystemSkillProvider.roots (32 local) | `~/.pi/agent/skills/` (0 local) | imports host `tools/skills_tool` (147 local) | `systems/{sid}/{cleaned}/skills/` |
-| P8 resources | `~/.openclaw/skills/agentmail/` | `<dshHome>/skills/agentmail/` | `~/.pi/agent/skills/agentmail/` | shipped in the wheel (`resources/`), released by the plugin | — |
-| P9 injection | in index.ts register | in inbound.ts startup | in index.ts | `hermes_plugin/adapter.py` (host plugin API) | aimail_deerflow.py:193-195 (`set_agent_context`) |
-| P10 pull | startAgentPullEntries | same | same | aggregate pull via `pysdk/com/system_pull.py` | — |
-
-## 4. New-Host Onboarding Checklist
-
-**TS host** (five steps):
-1. Add one `HostSpec` entry in `src/hosts/registry.ts` (sdkSpecs/
-   configDir/entry/registerCli/peer).
-2. Create `src/{host}/`: `index.ts` (activateHost → identity → inbound →
-   tools → resources → SOUL/skills providers), `identity.ts`,
-   `inbound.ts`, `tools.ts`; if multiple skill roots are needed, add
-   `{host}/skills.ts` mirroring the host runtime's discovery chain.
-3. Add the peer in package.json (all optional at install) + the host
-   extension manifest.
-4. Tests: `test/{host}/` sandbox unit tests (build layouts in temp dirs,
-   never depend on local machine state).
-5. Verification: `npx tsc -b tsconfig.json` rc=0 + vitest all green +
-   L0 contract gate + **real-layout cross-check** (the host-visible skills
-   count matches item by item).
-
-**Python host**:
-1. Add a host entry in `pysdk/hosts/registry.py`.
-2. Create `pysdk/{host}/`: `aimail_{host}.py` (provider definitions +
-   injection assignments, signatures `(config) -> str | list[str]`),
-   inbound wiring, tool registration; hosts that patch host source (like
-   hermes) must provide a symmetric unpatch (who patches, who
-   unpatches) and **version adaptation** (auto-detect the host commit and
-   adjust insertion points).
-3. Idempotent ensure-config (each break point lands in an
-   `ensure_config`-style module).
-4. Verification: pytest all green + measured in the host process
-   environment (hermes = venv python + per-profile `HERMES_HOME`).
-
-## 5. Experience & Rulings (dated)
-
-1. **Read the host's own authoritative entry > re-implementing discovery
-   logic** (2026-10-23, hermes): re-implementing walk+filter inside the
-   SDK is guaranteed to drift; if you can import the host's authoritative
-   entry, import it (hermes `tools/skills_tool`); on import failure, fall
-   back to `[]` (parity with the uninjected worst case — no new hard
-   failure). When the host deploys as a source tree + venv, note that the
-   import only holds inside the host process — the fallback exists
-   precisely for that.
-2. **Config fields are not name lists** (2026-10-23, hermes): the
-   `skills:` field in `config.yaml` is the subsystem config block (dict),
-   not a skill list; verify the "config is the list" assumption against
-   real config before coding.
-3. **The per-agent anchor = the variable the host actually partitions
-   directories by** (2026-10-23, hermes): hermes does not set
-   `HERMES_PROFILE_DIR` at runtime; the true anchor is the live
-   `HERMES_HOME` (contextvar) set per profile. A wrong anchor = silently
-   reading someone else's SOUL.
-4. **Shared directory ≠ not reported** (2026-10-23, owner ruling): the
-   reporting standard is "the list this agent's configuration can load";
-   shared roots count.
-5. **Symlink trap** (2026-10-23, openclaw): plugin-skills are symlinks;
-   `readdir withFileTypes` `isDirectory()` does not follow them → use
-   `fs.statSync`.
-6. **Trust the registry for tool counts**: counts in comments (e.g. dsh's
-   "15") drift as tools are added/removed — stale after whoami's removal;
-   never hardcode numbers in docs/comments.
-7. **Verification must cross-check against the real layout**: unit tests
-   (sandbox) prove only the logic; whether the criterion is right is
-   settled by comparing item by item against the host's own visible list
-   (local 86/32/0/147).
-8. **L0 contract ratchet**: new contract literals go into the constants
-   module; `agentmail.json` literal counts may only decrease; criteria
-   may be fixed when wrong, but never turned into fake-green.
-9. **Discipline for patching host source** (hermes): who patches, who
-   unpatches; version adaptation (auto-detect insertion points);
-   idempotent (no diff on a second run); every install-chain break point
-   lands in an ensure module (root-cause sediment from the 2026-08-16
-   break).
-10. **Uninjected = parity with the worst case**: all injection-point
-    defaults (empty string/empty list/None) guarantee that an unadapted
-    host behaves exactly as before adaptation — no new failure surface.
+- `cargo test`/`cargo clippy` for the shared Rust kernel and `python3` tests under `tests/L0`.
+- `pnpm build` in `tssdk/`, then the TS tests (Vitest) for the touched host and shared core.
+- Full `tests/L0/run.sh` passes (contract, freeze, vectors, isolation, no-legacy checks).
+- Confirm the host's real home/profile layout for identity; never use cwd or the OS home as a
+  substitute for a profile/gateway Host home.
+- Confirm a second address in one workspace is refused before the Gateway call, and that a
+  resident host discovers a binding written by another process through its reconcile cadence.
+- Confirm the pull group is one per `(current HostDID, Gateway)`, delivery is acked only after the
+  host accepted it, and the welcome still arrives through the pull path.
+- No SDK release, tag, or version bump is implied by an adapter change.

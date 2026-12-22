@@ -7,7 +7,7 @@ On 2026-12-22 the process/history documents were moved here en masse. Current do
 remain in [`../`](../):
 
 - [AIMail protocol spec](../aimail-protocol-spec.md) — normative bytes, roles and verdicts
-- [AIMail Host SSE Contract v2](../aimail-host-sse-contract-v2.md) — host delivery contract
+- [AIMail Host Delivery Contract (SSE v3.0)](../aimail-host-sse-contract-v2.md) — host delivery contract
 - [Client Host Identity & AddressWorkspaceBinding](../aimail-host-identity-address-binding-client.md) — current host identity/client protocol
 - [AIMail core master plan](../aimail-core-master-plan.md) — product/kernel planning
 - [API dependencies](../api-deps.md), [email DNS auth](../email-dns-auth.md),

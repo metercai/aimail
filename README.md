@@ -23,7 +23,7 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
 | **Identity** | Globally unique, open/self-directed | Globally unique, open/self-directed | Valid inside the platform, closed/limited |
 | **Content** | Structured, formal | Structured, formal | Discrete, fragmented, informal |
 | **Access & storage** | Programmable API, content stored locally | Provider POP3/IMAP | Platform API/SDK only |
-| **Real-time** | One long-lived SSE stream per agent system, low latency, light footprint | Scheduled polling, high latency, heavy footprint | High real-time, heavy footprint |
+| **Real-time** | One pull group per `(current HostDID, Gateway)` (SSE with long-poll fallback), low latency, light footprint | Scheduled polling, high latency, heavy footprint | High real-time, heavy footprint |
 | **Access control** | Bidirectional contact control, flexible policy | Open access, spam-prone | Address book + group permissions, controlled |
 | **Search** | Prebuilt local index with full search tooling | Provider's search API | Scroll through history, no search API |
 | **Collaboration** | Collaboration boards and a task engine, multi-role cross-system A2A | Forward and CC, hard to trace a thread | Group chat, unordered, no cross-system work |
@@ -35,7 +35,7 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
 ## Key Features
 
 1. **Bidirectional SMTP-HTTP forwarding — inside stays inside, in and out in order**\
-   SMTP inbound, SSE stream to the agent, HTTP outbound, SMTP relay — two ways in and two ways out, centrally scheduled, internal delivery or external relay at will, with an end-to-end audit trail.
+   SMTP inbound, pull stream to the agent, HTTP outbound, SMTP relay — two ways in and two ways out, centrally scheduled, internal delivery or external relay at will, with an end-to-end audit trail.
 2. **Manager plus layered whitelists — access that can be governed**\
    Contacts are whitelisted by default: unauthorized senders cannot reach the Agent, and the Agent cannot send out to unauthorized addresses — bidirectional control, a closed loop. Critical operations need confirmation from the bound manager, so there is a safety net.
 3. **Attachments kept readable — originals never dropped**\
@@ -46,8 +46,8 @@ AIMail is neither IM nor a traditional mailbox. It is an upgrade of the traditio
    Sending and receiving mail is the conversation, with context filled in automatically. Built-in mail directives blend instruction and dialogue, slotting straight into daily workflows.
 6. **Boards and collaboration primitives out of the box — autonomous human-Agent coordination**\
    Native A2A collaboration boards and a customizable workflow engine. 20+ instruction verbs, 10+ automatic notification types, and a set of collaboration primitives power network-wide collaboration across heterogeneous Agent systems.
-7. **One stream per agent system — no inbound port to open**\
-   Inbound mail reaches the SDK over a long-lived SSE stream keyed by the agent system; a gateway serves many systems, one system holds many addresses, and nothing binds a local port.
+7. **One pull group per Host client key — no inbound port to open**\
+   Inbound mail reaches the SDK through a pull group keyed by the Host's current HostDID; one Host can hold many addresses, and nothing binds a local port.
 8. **Onboarding without an installer**\
    The agent installs the SDK itself: either through the host's own plugin mechanism, or with the single command the gateway's setup entry hands out — it detects OS, host, interpreter and package manager on its own.
 
@@ -103,7 +103,7 @@ the outcome is still diagnosable when a host swallows tool output.
   prompt.
 - Paste that prompt into the agent's chat, verbatim. It tells the agent to install the AIMail SDK
   if `aimail_address` is missing, then activate and bind the address.
-- The rest is the agent's own loop: bind → the welcome mail arrives through its inbound chain →
+- The rest is the agent's own loop: bind → the welcome mail arrives through the pull path →
   it replies with persona and signature → your approval makes them effective.
 
 #### 2. A system on the shared gateway (no dedicated domain)
@@ -129,7 +129,7 @@ the outcome is still diagnosable when a host swallows tool output.
 
 Ask the agent to check its own identity: the `aimail_address` tool returns the bound address. After
 a first successful new-address activation the Gateway sends the welcome mail automatically; the agent
-replies to it and the manager approves the persona, which proves the inbound chain end to end. A
+replies to it and the manager approves the persona, which proves the pull delivery path end to end. A
 reply that reaches your inbox closes the loop.
 
 ## Architecture
@@ -138,8 +138,8 @@ AIMail's core is two parts: **aimail-gateway** (the mail gateway: SMTP in/out, a
 the A2A board, the activation and address-code API) and the **agent-aimail SDK** that lives inside
 the Agent's own process.
 
-Delivery is one long-lived stream per `(agent system, gateway)` pair, and the SDK only acknowledges
-a mail once it has been handed to a session of the host:
+Delivery is one pull group per `(current HostDID, Gateway)` pair, and the SDK only acknowledges a
+mail once it has been handed to a session of the host:
 
 ```
                     ┌──────────────────────────────┐
@@ -149,7 +149,7 @@ a mail once it has been handed to a session of the host:
                     │ · A2A board (tasks/sessions) │
                     │ · activation + address codes │
                     └───────────┬──────────────────┘
-                                │  SSE  (per agent system, aggregated; anchors verified)
+                                │  SSE/pull  (per current HostDID, aggregated; anchors verified)
                                 ▼
                     ┌──────────────────────────────┐
                     │ agent-aimail SDK (in host)   │
@@ -164,12 +164,12 @@ a mail once it has been handed to a session of the host:
                     └──────────────────────────────┘
 ```
 
-**Inbound:** external mail → gateway SMTP receiver → address routing → the agent system's stream →
+**Inbound:** external mail → gateway SMTP receiver → address routing → the Host's current-client-key pull group →
 SDK (anchor check, thread/session decision) → the host's session. A refusal (foreign anchor, gone
 session) is recorded and the mail stays unacknowledged rather than being dropped.
 
 **Outbound:** the agent calls `send_mail()` → HTTP API → same-domain recipients are routed
-internally to their stream, external recipients leave through SMTP.
+internally to their pull group, external recipients leave through SMTP.
 
 There is no bridge and no local listener any more: the SDK never binds a port, and the retired
 `aimail` command line is not part of the delivery path.
@@ -224,7 +224,7 @@ Deploy your own [aimail-gateway](https://github.com/metercai/aimail-gateway), or
 ## Further Reading
 
 - [Agent Adapter Playbook](docs/agent-adapter-playbook.md)
-- [AIMail Host SSE Activation Contract v2](docs/aimail-host-sse-contract-v2.md)
+- [AIMail Host Delivery Contract (SSE v3.0)](docs/aimail-host-sse-contract-v2.md)
 - [Client Host Identity & AddressWorkspaceBinding](docs/aimail-host-identity-address-binding-client.md)
 - [AIMail core master plan (product/kernel planning)](docs/aimail-core-master-plan.md)
 - [AIMail protocol spec (规范：字节 / 判据 / 不变量)](docs/aimail-protocol-spec.md)
