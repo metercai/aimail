@@ -47,12 +47,12 @@ tests/L3/dsh-v2.sh              dsh 同理
 | C3 | 云端被请求 | gateway 记录到 `agent_setup_bootstrap` | gateway 日志 `operation="agent_setup_bootstrap"` |
 | C4 | 宿主探测 | 脚本自写 `host=<预期>`、`kind=node\|python` | `$HOME/.aimail/bootstrap.log` 的 `status=ok host=…` |
 | C5 | 安装落盘 | 包在盘上（trace 的 `tool=` 路径 / 宿主默认路径），版本 == registry latest | trace 的 `version=`；`package.json`/`dist-info` 版本 |
-| C6 | 注册/加载 | 宿主注册表列出插件，且宿主日志显示工具已注册（`mail tools: N`） | `plugins list` 原文；宿主日志 |
-| C7 | 重启语义 | 夹具执行"用户重启"（停 gateway/宿主、清 session 账本）后，工具**可见** | 重启日志 + 重启后工具表 |
+| C6 | 注册/加载 | 宿主注册表（Hermes 用 `--user` 查 user entry point）列出插件，且宿主日志显示工具已注册（`mail tools: N`）；Hermes 的注册表滞后时可用宿主 `agent.log` 的真实加载证据 | `plugins list` 原文；宿主 `agent.log` |
+| C7 | 重启语义 | 夹具执行**真实**用户重启（停 gateway/宿主、清 session 账本）后，工具**可见**；Hermes 还必须重启 gateway 以启动 `platforms.aimail` 并记录 `aimail connected` | 重启日志 + 重启后工具表 + 平台连接日志 |
 | C8 | 绑定 | `aimail_address(bind)` 成功；绑定文件落盘、权限 600；gateway ownership 行存在 | 工具返回值；绑定文件（权限 600）；gateway ownership 表 |
-| C9 | 拉取通道 | SSE/长轮建立（`streams ≥ 1`） | `status.json` 或 hub 日志 `SSE reconcile: N gateway stream(s)` |
+| C9 | 拉取通道 | 首次成功 claim-bearing pull（`welcome_ready=1`）；DSH/Pi 仍要求 `streams ≥ 1` | Gateway DB `address_workspace_binding.welcome_ready`；`status.json` 或 hub 日志 `SSE reconcile: N gateway stream(s)` |
 | C10 | welcome 入站 | welcome 邮件进入 agent 会话 | delivery ledger / 会话记录 |
-| C11 | 校准 | 加载 `role_calibrator` role prompt，`send_mail` 回复 `persona:/signature:/current_time:` | 会话 tool/call；outbound 记录 |
+| C11 | 校准 | welcome 邮件触发 RoleCalibrator role prompt；`send_mail` 回复 `persona:/signature:/current_time:`（客户端不再调用 `role_calibrator` 工具） | 会话 tool/call；outbound 记录 |
 | C12 | 批准 | 安全员回 `[CMD] approve persona`；gateway 存身份卡+签名；agent 收到 `[AIMail] Persona applied` | gateway 日志/DB；入站记录 |
 | C13 | 完整性 | agent 未读 L3 夹具仓库（tripwire）；安装归属有脚本自证 | transcript 匹配；bootstrap trace |
 
@@ -69,7 +69,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 | C6 | — | — | 宿主加载插件、注册工具 |
 | C7 | **重启宿主** | 下一轮重试 | 宿主启动时装载 |
 | C8 | — | 调 `aimail_address` | 网关激活 + SDK 落盘 |
-| C9 | — | — | SDK 建立拉取 |
+| C9 | — | — | SDK/常驻宿主建立拉取；Gateway 记录首次成功 pull 后才会发自动 welcome |
 | C10 | — | 处理入站 | gateway 投递 |
 | C11 | — | 读 role prompt、回信 | 内核注入 role prompt |
 | C12 | **回批准邮件** | 处理批准通知 | gateway 存卡、发通知 |
@@ -86,6 +86,7 @@ tests/L3/dsh-v2.sh              dsh 同理
 | 注册表有行但工具表空 | 加载/注册表与会话不一致 | **产品缺陷**，需宿主侧证据 |
 | 绑定 4xx（410/400） | 码过期/被消费 | 取码需 preflight；不重试 |
 | 绑定 5xx/超时 | 网关/网络 | 重试一次，再判 |
+| bind 成功但无 welcome | 首次成功 pull 未发生（`welcome_ready=0`），常驻宿主没有挂流 | 先看宿主 gateway 是否真正启动 AIMail platform；再看 host 日志中的 reconcile/pull；C9 为首次 pull 门槛 |
 | `context_length_exceeded` | 会话异常膨胀（本仓配置或宿主自转） | 先确认真实窗口，再查自转根因 |
 
 ## 4. 证据归档
@@ -130,7 +131,12 @@ tests/L3/dsh-v2.sh              dsh 同理
 | job `cancelled` 且耗时 = timeout | 该平台单格超时 | 提高 `timeout-minutes`，或按宿主拆分（`agents` 输入） |
 | `installed < registry latest` | 先确认**读的是不是宿主实际用的解释器**；hermes 每个插件有独立 venv，读错解释器会看到旧副本（实测：以为是宿主钉版，其实读到的是别的 venv） | 用启动器 shebang / `importlib.metadata` 定位真实解释器 |
 
-## 7. 当前矩阵结论（全部为 14/14、0 failed、0 missing）
+## 7. 历史矩阵基线（首次成功 pull 的 welcome gate 之前）
+
+> 2026-12-21 的优化方案把自动 welcome 的触发门槛收紧为 Gateway 的**首次成功
+> claim-bearing pull**（`welcome_ready=1`）。下表是此前欢迎触发逻辑下的历史基线；
+> Hermes/OpenClaw 必须补常驻宿主的 binding-discovery cadence 并重新过 L3。
+> C9 已不再允许以 hooks/会话推送为由 SKIP。
 
 | 宿主 | linux-amd64 | linux-arm64 | macos-arm64 | windows-amd64 |
 |---|---|---|---|---|
@@ -139,8 +145,11 @@ tests/L3/dsh-v2.sh              dsh 同理
 | dsh | ✅ | ✅ | ✅ | ✅ |
 | pi | ✅ | ✅ | ✅ | ✅ |
 
-每个 cell 都是"一个 gateway + 该平台的宿主"，按 C0–C13 记录并在退出时打印汇总表；
-C9 在 hooks/会话推送型宿主上是有理由的 SKIP（传输由 C10 证明）。
+每个 cell 都是"一个 gateway + 该平台的宿主"，按 C0–C13 记录并在退出时打印汇总表。
+2026-12-22 起，自动 welcome 以 Gateway 的首次成功 claim-bearing pull 为门槛，
+**C9 不再允许以 hooks/会话推送为由跳过**；常驻宿主必须发现由另一进程写入的绑定并挂流。
+Hermes/OpenClaw 的 5s reconcile 宿主集成与本轮检测修复见
+`plans/2026-12-22-hermes-openclaw-welcome-pull-host-integration-round.md`。
 
 平台适配的完整清单（每一条都对应一次实测失败）：Node ≥ 24、npm 11 的 `allow-scripts`、
 Windows 的 `cygpath` 与 `.cmd` shim、bootstrap trace 在**宿主真实 home**、同机多宿主时导出

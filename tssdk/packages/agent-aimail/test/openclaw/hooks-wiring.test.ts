@@ -25,7 +25,11 @@ describe('openclaw-aimail B3 hooks wiring in register()', () => {
     process.env.HOME = tmpHome
     process.env.AIMAIL_TRANSPORT = 'sse'
   })
-  afterEach(() => {
+  afterEach(async () => {
+    const mod = (await import('../../src/hosts/openclaw/index.js')) as {
+      stopPullReconcile?: () => void
+    }
+    mod.stopPullReconcile?.()
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
     if (prevTransport === undefined) delete process.env.AIMAIL_TRANSPORT

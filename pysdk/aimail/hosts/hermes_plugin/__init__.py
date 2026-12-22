@@ -12,9 +12,13 @@ What the host gets from this file:
     pause/resume and unbind, torn down on plugin unload.
 
 Install is a plain ``pip install agent-aimail`` (wheel declares the
-``hermes_agent.plugins`` entry point) plus the host's own opt-in
-(``plugins.enabled``). Nothing here writes host config, patches host source, or shells
-out to a CLI.
+``hermes_agent.plugins`` entry point) plus the host's own opt-in:
+``plugins.enabled`` and the gateway platform enablement
+(``platforms.aimail.enabled: true``), followed by a gateway
+start/restart. Loading the entry point alone registers the tools; the
+gateway constructs the platform adapter only during gateway startup.
+Nothing here writes host config, patches host source, or shells out to
+a CLI.
 
 Host imports are lazy on purpose: importing this module must work where Hermes does not
 exist (unit tests, wheel smoke checks, other hosts).
@@ -59,7 +63,10 @@ def check_requirements() -> bool:
 
 
 def validate_config(_config: Any = None) -> bool:
-    """No host config is required: bindings are the activation artefacts."""
+    """No platform-specific credentials are required: bindings are the activation artefacts.
+
+    This does not replace the host's own gateway-platform enablement.
+    """
     return True
 
 
@@ -163,7 +170,10 @@ def register(ctx: Any) -> None:
         validate_config=validate_config,
         is_connected=lambda config=None: is_connected(config, ctx),
         required_env=[],
-        install_hint="pip install agent-aimail (then enable the plugin in the host)",
+        install_hint=(
+            "pip install agent-aimail; enable the plugin and its gateway platform in the host "
+            "(e.g. plugins.enabled + platforms.aimail.enabled: true), then start/restart the gateway"
+        ),
         trusted_inbound=True,          # service-type inbound: no human sender to pair
         platform_hint=_PLATFORM_HINT,
     )

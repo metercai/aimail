@@ -32,7 +32,11 @@ describe('openclaw-aimail op-path stdout cleanliness (Contract §4.1(2))', () =>
     )
     process.env.HOME = tmpHome
   })
-  afterEach(() => {
+  afterEach(async () => {
+    const mod = (await import('../../src/hosts/openclaw/index.js')) as {
+      stopPullReconcile?: () => void
+    }
+    mod.stopPullReconcile?.()
     vi.restoreAllMocks()
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome

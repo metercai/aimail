@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import sys
+from pathlib import Path
 
 REQUIRED = (
     "email",
@@ -28,6 +30,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("binding")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--gateway-db", help="Gateway SQLite DB: compare the authoritative AddressWorkspaceBinding row")
+    ap.add_argument("--aimail-home", help="AIMAIL_HOME: verify the binding's Host SelfIdentity state")
     args = ap.parse_args()
 
     try:
@@ -72,6 +76,67 @@ def main() -> int:
     did_api = str(b.get("did_api") or "").strip()
     if did_mail and did_api and did_mail == did_api:
         problems.append("mail-signing and api-access DID must be distinct")
+
+    if args.gateway_db:
+        try:
+            db_path = Path(args.gateway_db)
+            if not db_path.is_file():
+                raise FileNotFoundError(f"gateway DB not found: {db_path}")
+            con = sqlite3.connect(str(db_path), timeout=5)
+            con.execute("PRAGMA query_only=ON")
+            row = con.execute(
+                "SELECT holder_host_id, workspace_binding, mapping_version, state, "
+                "welcome_state, welcome_ready FROM address_workspace_binding "
+                "WHERE lower(email_address)=lower(?)",
+                (b.get("email", ""),),
+            ).fetchone()
+            con.close()
+        except Exception as exc:  # noqa: BLE001 - report the DB as an unreadable authority
+            problems.append(f"gateway binding row unreadable: {exc}")
+        else:
+            if row is None:
+                problems.append("gateway has no address_workspace_binding row for this address")
+            else:
+                holder_host_id, ws_binding, mapping_version, state, welcome_state, welcome_ready = row
+                if host_id and holder_host_id != host_id:
+                    problems.append(
+                        f"gateway holder_host_id {holder_host_id!r} != binding host_id {host_id!r}"
+                    )
+                if workspace_binding and ws_binding != workspace_binding:
+                    problems.append("gateway workspace_binding != local binding")
+                if isinstance(b.get("mapping_version"), int) and mapping_version != b["mapping_version"]:
+                    problems.append(
+                        f"gateway mapping_version {mapping_version!r} != binding mapping_version "
+                        f"{b['mapping_version']!r}"
+                    )
+                if state != "active":
+                    problems.append(f"gateway binding state is {state!r}, expected 'active'")
+                if welcome_state == "none":
+                    problems.append("gateway welcome_state is 'none' for a first activation")
+                if welcome_ready not in (0, 1):
+                    problems.append(f"gateway welcome_ready is {welcome_ready!r}")
+
+    if args.aimail_home and host_id:
+        identity_path = Path(args.aimail_home) / "hosts" / host_id / "self-identity.json"
+        try:
+            state_doc = json.loads(identity_path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"Host SelfIdentity state unreadable at {identity_path}: {exc}")
+        else:
+            identities = state_doc.get("identities") if isinstance(state_doc, dict) else None
+            identity = identities.get(host_id) if isinstance(identities, dict) else None
+            if not isinstance(identity, dict):
+                problems.append(f"Host SelfIdentity state has no active identity for {host_id}")
+            else:
+                if identity.get("self_id") != host_id:
+                    problems.append("Host SelfIdentity self_id != binding host_id")
+                if identity.get("state") != "active":
+                    problems.append(f"Host SelfIdentity state is {identity.get('state')!r}, expected 'active'")
+                active = str(identity.get("active_did") or "").removeprefix("did:key:")
+                if str(b.get("agent_system_id") or "").removeprefix("did:key:") != active:
+                    problems.append(
+                        "binding agent_system_id is not the current active HostDID in SelfIdentity state"
+                    )
 
     if problems:
         print("binding incomplete: " + "; ".join(problems), file=sys.stderr)

@@ -422,21 +422,26 @@ l3cp_pass C1 "address $ADDR; activation prompt captured"
 # (gateway_runtime_start.py: "Refuse Windows no-breakaway fallback" →
 # RuntimeStartError("windows_breakaway_unavailable")). A gateway started in THIS job needs no
 # breakaway, so start one before any turn; the client then attaches instead of spawning.
+hermes_gateway_start_in_job() {
+  HERMES_HOME="$HERMES_HOME" \
+    env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+      -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+      -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+      AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
+    nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
+  HERMES_GATEWAY_PID=$!
+  for _w in $(seq 1 30); do
+    sleep 2
+    hermes gateway status >>"$WORK/hermes-gateway.log" 2>&1 || true
+    grep -qiE "running|listening|serving" "$WORK/hermes-gateway.log" 2>/dev/null && break
+  done
+  tail -5 "$WORK/hermes-gateway.log" 2>/dev/null | sed 's/^/      /' || true
+}
+
 case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*)
     say "  [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)"
-    HERMES_HOME="$HERMES_HOME" \
-      env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
-        -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
-        -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-        AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
-      nohup hermes gateway run --quiet >>"$WORK/hermes-gateway.log" 2>&1 &
-    for _w in $(seq 1 30); do
-      sleep 2
-      hermes gateway status >>"$WORK/hermes-gateway.log" 2>&1 || true
-      grep -qiE "running|listening|serving" "$WORK/hermes-gateway.log" 2>/dev/null && break
-    done
-    tail -5 "$WORK/hermes-gateway.log" 2>/dev/null | sed 's/^/      /' || true
+    hermes_gateway_start_in_job
     ;;
 esac
 
@@ -526,8 +531,10 @@ if [ -n "$_user_site" ]; then
 fi
 
 # The gateway is LONG-LIVED and shared by the whole cell (owner ruling: it may serve the entire
-# test run). Killing `hermes_cli.main` therefore killed the cell's own gateway, which is why the
-# bind turn then had no tools. The restart is: a fresh session ledger + a plugin reload.
+# test run). A plugin platform adapter is only created during GATEWAY STARTUP from the host's
+# configured enabled platforms; hot-reloading the Python entry point registers tools but does
+# not arm the pull. The user must enable the AIMail platform in the host config and restart the
+# gateway before the bind turn. Merely killing hermes_cli.main is not a restart.
 rm -rf "$HERMES_HOME/sessions" 2>/dev/null || true
 # Entry points alone are not enough: hermes keeps an enabled-plugin list, and the agent's own
 # successful run did `hermes plugins enable aimail` before the gateway picked the tools up
@@ -539,7 +546,7 @@ if command -v hermes >/dev/null 2>&1; then
   # install/enable mechanism (not the entry point) is what we are missing.
   say "  [evidence] hermes plugins --help:"
   hermes plugins --help 2>&1 | head -20 | sed 's/^/    /' || true
-  say "  [evidence] hermes plugins list: $(hermes plugins list 2>/dev/null | grep -c '│') row(s) total"
+  say "  [evidence] hermes plugins list --user: $(hermes plugins list --user --plain 2>/dev/null | grep -c . || true) row(s) total"
   for _name in aimail agent-aimail agent_aimail aimail.hosts.hermes_plugin; do
     # Keep the FULL output in the journey log: on macos the SDK ended up downgraded to 0.4.0 and
     # the only trace was a sentence in the agent's summary. Whatever installs/updates the plugin
@@ -555,20 +562,104 @@ if command -v hermes >/dev/null 2>&1; then
       esac
     fi
   done
-  _rows="$(hermes plugins list 2>/dev/null | grep -ci aimail | head -1 | tr -d '\r' || true)"
+  _rows="$(hermes plugins list --user --plain 2>/dev/null | grep -ci aimail | head -1 | tr -d '\r' || true)"
   [ -n "$_rows" ] || _rows=0
-  say "  [evidence] aimail rows after enable: $_rows"
-  l3cp_registered "$_rows" "$WORK/hermes-turns.log" 'agent-aimail|aimail' \
-    || l3cp_skip C6 "host registry does not list aimail yet (enable+restart is the documented path)"
-  l3cp_pass C7 "restart performed (gateway stopped, session ledger cleared) before the bind turn"
+  say "  [evidence] aimail rows after enable (plugins list --user --plain): $_rows"
+  # The host's pip entry-point panel can lag or omit user rows; the host's own agent.log is
+  # equally authoritative for a plugin-load check. The L2 fixture uses `plugins list --user`
+  # and proves the row normally exists. Accept either host-registry + log evidence or the log
+  # alone, and never let C6 pass on the agent's prose alone.
+  _load_pat='\[aimail-hermes\].*(mail tools: [1-9][0-9]*|plugin registered \(platform=aimail)'
+  _load_ev=""
+  for _f in "$HERMES_HOME/logs/agent.log" "$HERMES_HOME/logs/gateway.log"; do
+    if [ -f "$_f" ] && grep -qaE "$_load_pat" "$_f" 2>/dev/null; then _load_ev="$_f"; break; fi
+  done
+  if [ -n "$_load_ev" ]; then
+    if [ "$_rows" -ge 1 ]; then
+      l3cp_pass C6 "host registry lists aimail; host log has plugin registration/tools ($_load_ev)"
+    else
+      l3cp_pass C6 "host log has pip entry-point plugin registration/tools ($_load_ev; plugins list has no user row)"
+    fi
+  elif [ "$_rows" -ge 1 ]; then
+    l3cp_registered "$_rows" "$WORK/hermes-turns.log" 'agent-aimail|aimail' \
+      || l3cp_skip C6 "aimail listed but no host log tools evidence yet"
+  else
+    l3cp_skip C6 "host registry and host log lack aimail load evidence (enable+restart path)"
+  fi
+
+  # User enablement of the gateway platform (host config, not an SDK write). Without this the
+  # plugin's tools work but its platform adapter is never constructed, so no pull and no welcome.
+  _cfg_out="$(hermes config set platforms.aimail.enabled true 2>&1)"
+  _cfg_rc=$?
+  printf '%s\n' "$_cfg_out" >>"$WORK/hermes-turns.log"
+  if [ "$_cfg_rc" -ne 0 ]; then
+    l3cp_fail C7 "cannot enable platforms.aimail in host config"
+    die "could not enable the Hermes AIMail gateway platform: $_cfg_out"
+  fi
+  say "  [evidence] hermes config set platforms.aimail.enabled true: $(printf '%s' "$_cfg_out" | tr '\n' ' ' | cut -c1-200)"
+
+  # A real host restart (the user action required by plugin platform activation).
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+      # Windows runners cannot spawn a detached replacement from this job: stop the in-job
+      # gateway and start a fresh one with the configured platform.
+      hermes gateway stop --yes >>"$WORK/hermes-gateway.log" 2>&1 || true
+      if [ -n "${HERMES_GATEWAY_PID:-}" ] && kill -0 "$HERMES_GATEWAY_PID" 2>/dev/null; then
+        kill "$HERMES_GATEWAY_PID" 2>/dev/null || true
+        wait "$HERMES_GATEWAY_PID" 2>/dev/null || true
+      fi
+      for _w in $(seq 1 20); do
+        hermes gateway status 2>/dev/null | grep -q "Gateway is not running" && break
+        sleep 1
+      done
+      hermes_gateway_start_in_job
+      ;;
+    *)
+      _restart_out="$(hermes gateway restart --yes 2>&1)"
+      _restart_rc=$?
+      printf '%s\n' "$_restart_out" >>"$WORK/hermes-turns.log"
+      if [ "$_restart_rc" -ne 0 ]; then
+        l3cp_fail C7 "hermes gateway restart failed after enabling the platform"
+        die "could not restart the Hermes gateway after enabling platforms.aimail: $_restart_out"
+      fi
+      say "  [evidence] hermes gateway restart: $(printf '%s' "$_restart_out" | tr '\n' ' ' | cut -c1-240)"
+      ;;
+  esac
+
+  _gw_up=0
+  for _w in $(seq 1 60); do
+    if hermes gateway status 2>/dev/null | grep -q "Gateway is running"; then _gw_up=1; break; fi
+    sleep 2
+  done
+  if [ "$_gw_up" != 1 ]; then
+    l3cp_fail C7 "Hermes gateway did not come back after the platform restart"
+    die "Hermes gateway did not come back after enabling platforms.aimail (see $HERMES_HOME/logs/gateway.log)"
+  fi
+
+  # The restart must actually construct the AIMail platform adapter. Check the host's own log
+  # before spending a bind turn on a gateway that has no inbound platform.
+  _platform_ok=0
+  for _w in $(seq 1 60); do
+    for _f in "$HERMES_HOME/logs/gateway.log" "$HERMES_HOME/logs/agent.log" "$WORK/hermes-gateway.log"; do
+      if [ -f "$_f" ] && grep -qai "aimail connected" "$_f" 2>/dev/null; then _platform_ok=1; break; fi
+    done
+    [ "$_platform_ok" = 1 ] && break
+    sleep 2
+  done
+  if [ "$_platform_ok" != 1 ]; then
+    l3cp_fail C7 "Hermes restarted but did not connect the AIMail platform adapter"
+    die "Hermes gateway is running but the AIMail platform adapter did not connect; check platforms.aimail.enabled and $HERMES_HOME/logs/gateway.log"
+  fi
+  say "  [evidence] host gateway connected the AIMail platform adapter"
+  l3cp_pass C7 "host gateway restarted with platforms.aimail; session ledger cleared before the bind turn"
 fi
 
 export HERMES_TURN_WS="$WORK/ws-restart"
 # Same question for hermes: does the host list the plugin after the restart, and does the entry
 # point resolve in the interpreter the next turn will use?
-say "  [evidence] hermes plugins list (aimail rows):"
-hermes plugins list 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
-say "  [evidence] entry point: $(hermes plugins list 2>&1 | grep -ci 'aimail') row(s); PYTHONPATH=${PYTHONPATH:-<unset>}"
+say "  [evidence] hermes plugins list --user (aimail rows):"
+hermes plugins list --user --plain 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
+say "  [evidence] entry point: $(hermes plugins list --user --plain 2>&1 | grep -ci 'aimail') row(s); PYTHONPATH=${PYTHONPATH:-<unset>}"
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
@@ -579,9 +670,22 @@ pi_host_turn "$WORK/turn2-prompt.txt" || say "  turn 2 exited non-zero"
 BINDING=""
 for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
 [ -n "$BINDING" ] || die "the agent never bound: no $BINDING_FILE under $AIMAIL_HOME (see $WORK/hermes-turns.log)"
-python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" || die "binding is missing required fields"
+python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" \
+  --gateway-db "$GW_HOME/data/aimail.db" --aimail-home "$AIMAIL_HOME" \
+  || die "binding is missing required fields or disagrees with Gateway/Host identity state"
 ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
+
+# ── the Gateway's automatic welcome is gated on the first successful claim-bearing pull.
+# A host that never re-arms pull for a binding written by the (possibly separate) agent
+# process will never receive welcome; gate C9 here, before waiting for the welcome mail.
+if ! python3 "$AIMAIL_REPO/tests/L3/lib/check_first_pull.py" \
+    --db "$GW_HOME/data/aimail.db" --address "$ADDR" --timeout "${FIRST_PULL_TIMEOUT:-45}"; then
+  l3cp_fail C9 "no first claim-bearing pull after bind (welcome_ready=0)"
+  die "host welcome/pull integration failed: no successful claim-bearing pull after the local bind; the automatic welcome cannot be queued (host log: $(tail -15 "$WORK/hermes-turns.log" | tr '
+' ' '))"
+fi
+l3cp_pass C9 "first claim-bearing pull accepted (welcome_ready=1)"
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
@@ -625,11 +729,6 @@ fi
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
 l3cp_welcome 1
 l3cp_pass C11 "automatic welcome queued for the agent"
-if ! l3cp_pull "${HERMES_HOME:-$HOME/.hermes}/aimail/status.json" "${HOME}/.aimail/aimail/status.json" "$WORK/hermes-turns.log" >/dev/null 2>&1; then
-  # No local SSE loop in this host: the gateway pushes into the session (the welcome arriving is
-  # the end-to-end proof). Say so instead of pretending to have checked a stream.
-  l3cp_skip C9 "hermes receives mail through the gateway's session push; transport proven by C10 (welcome delivered)"
-fi
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).

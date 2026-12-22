@@ -22,7 +22,11 @@ describe('openclaw-aimail entry smoke', () => {
     )
     process.env.HOME = tmpHome
   })
-  afterEach(() => {
+  afterEach(async () => {
+    const mod = (await import('../../src/hosts/openclaw/index.js')) as {
+      stopPullReconcile?: () => void
+    }
+    mod.stopPullReconcile?.()
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
     fs.rmSync(tmpHome, { recursive: true, force: true })

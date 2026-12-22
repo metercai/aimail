@@ -42,12 +42,17 @@
 - [ ] 注册失败的判定：日志里出现 host 自己的错误串（如 openclaw 的
       `exclusive offline state ownership`）→ 走重启分支，不要重装
 - [ ] 需要时写入"按路径加载"的配置（openclaw: `plugins.load.paths`）
-- [ ] 注册后必须**等到工具注册日志出现**（openclaw: `[agent-aimail] mail tools: 15`）再进绑定轮
+- [ ] 注册后必须**等到工具注册日志出现**（openclaw: `[agent-aimail] mail tools: 14`）再进绑定轮
+- [ ] platform 型插件（Hermes）要区分“插件入口已加载”和“gateway platform 已启用”：用户必须在宿主
+      配置里启用该平台（`platforms.aimail.enabled: true`）并重启 gateway；热 reload 只重挂已有
+      adapter 的 handler，不会构造新的 platform adapter
+- [ ] C6 检测要能看到 user entry-point 插件（Hermes 用 `plugins list --user --plain`）；宿主 registry
+      展示滞后时，以宿主 `agent.log` 中插件注册/工具数日志为加载证据，不要把真实加载误记成 SKIP
 
 ### D. 工具注册与命名
 
-- [ ] 15 个工具的**名称与 schema** 由共享 registry 提供，不允许宿主各自改名
-- [ ] `aimail_address` / `role_calibrator` / `send_mail` 必须在 agent 可见工具表里
+- [ ] 14 个工具的**名称与 schema** 由共享 registry 提供，不允许宿主各自改名（`role_calibrator` 已随 Host 身份方案删除）
+- [ ] `aimail_address` / `send_mail` 等工具必须在 agent 可见工具表里
 - [ ] 若宿主有 toolset/平台门控（hermes 的 `platform_toolsets`），必须把邮件工具集的名字加进去（以契约命名面为准）
 - [ ] 证据：`[evidence] … mail tools: N` 或等价日志
 
@@ -77,15 +82,23 @@
 ### H. 拉取与入站
 
 - [ ] 确认宿主的**投递模型**：常驻拉取（dsh/gateway 型）还是"会话内拉取"（turn 型）
+- [ ] 常驻宿主必须周期 reconcile 本地绑定（DSH/DeerFlow/Hermes/OpenClaw 为 5s），因为激活工具
+      可能由另一个短命 agent 进程执行；binding-created hook 只覆盖同进程
+- [ ] gateway platform 宿主（Hermes）在启用插件后必须重启 gateway 并确认宿主日志出现
+      `aimail connected`；仅 `pip install`/插件热 reload 只注册工具，不会启动入站拉取
+- [ ] Host 身份使用 SDK 的稳定 HostID + 当前 HostDID：host home 决定 HostID，绑定落盘
+      `host_id` / `agent_system_id` / `workspace_binding` / `mapping_version`；L3 会用
+      Gateway 行与 Host SelfIdentity 状态对照
 - [ ] hook 型宿主必须给宿主配置提供**可派发的默认会话**（例如 `hooks.defaultSessionKey`），
       否则 `/hooks/agent` 返回 **502**、邮件进了 inbound 链却永远不 ack（openclaw 实测）
 - [ ] 判定 ack 只能用 SDK 自己的 ledger：`event=ack` 且要能归属到**这一封**（subject/计数），
       不能用"pending 表为空"或"任意一条 ack"
 
 
-- [ ] `aimail_address(bind)` 成功后 SDK 建立 SSE/长轮（或宿主 push 通道）
+- [ ] `aimail_address(bind)` 成功后宿主必须建立 claim-bearing SSE/长轮；Gateway 的自动 welcome
+      以**首次成功 pull**（`welcome_ready=1`）为门槛，push 通道不绕过该 gate，L3 C9 不允许 skip
 - [ ] 入站邮件必须能进入 agent 会话（welcome / 批准通知）
-- [ ] 校准：`role_calibrator` 的 role prompt 能被注入（技能 + 内核 prompt chain）
+- [ ] 校准：welcome 邮件的 RoleCalibrator role prompt 能被注入（技能 + 内核 prompt chain）；客户端不调用独立的 `role_calibrator` 工具
 - [ ] 批准：`[CMD] approve persona` 能被 gateway 识别并存卡
 
 ## 3. 需要新增/修改的文件（对照本仓）

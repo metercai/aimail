@@ -17,6 +17,7 @@ not produce a session that then has to be cleaned up (refactor plan §7.1).
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from aimail.com import binding as _binding
@@ -58,7 +59,8 @@ class HermesRuntime:
     def __init__(self, bridge: Any, *, ctx: Any = None, agent_home: str = "",
                  log: Optional[Callable[[str], None]] = None,
                  client_for: Optional[Callable[[dict], Any]] = None,
-                 agent_system_id: str = "") -> None:
+                 agent_system_id: str = "",
+                 reconcile_interval: float = 5.0) -> None:
         self._bridge = bridge
         self._ctx = ctx
         self._log = log or (lambda line: logger.info("%s", line))
@@ -67,9 +69,27 @@ class HermesRuntime:
         self.agent_system_id = agent_system_id or _identity.agent_system_id(ctx, self.agent_home)
         self.workspace_path = _identity.workspace_path(ctx, self.agent_home)
         self.handles: List[_system_pull.SystemPullHandle] = []
-        self._lock = __import__("threading").RLock()
+        self._lock = threading.RLock()
+        self._reconcile_interval = max(0.0, float(reconcile_interval))
+        self._reconcile_timer: Optional[threading.Timer] = None
+        self._stopped = False
 
     # ── streams ──────────────────────────────────────────────────────────
+    def start(self) -> List[_system_pull.SystemPullHandle]:
+        """Start the resident streams and keep discovering out-of-process bindings.
+
+        Binding-created hooks are per process. The long-lived Hermes gateway may not be
+        the process that ran the activation tool (the CLI/agent process writes the local
+        binding), and the Gateway's automatic welcome is gated on a successful
+        claim-bearing pull. Reconcile periodically, like DSH's mail hub and the DeerFlow
+        runtime, so a newly written binding joins the resident pull group without a host
+        restart. ``reconcile`` is a diff: unchanged groups keep their live streams.
+        """
+        self._stopped = False
+        handles = self.reconcile()
+        self._ensure_reconcile_timer()
+        return handles
+
     def reconcile(self) -> List[_system_pull.SystemPullHandle]:
         """(Re)arm one stream per (AgentSystemId, Gateway) from the bindings on disk.
 
@@ -77,6 +97,8 @@ class HermesRuntime:
         handle), and only groups whose bindings disappeared are stopped.
         """
         with self._lock:
+            if self._stopped:
+                return []
             handles = _system_pull.start_reconcile(
                 agent_system_id=self.agent_system_id,
                 on_email=self.deliver,
@@ -89,8 +111,34 @@ class HermesRuntime:
                       % (len(self.handles), self.agent_system_id, self.agent_home))
             return list(self.handles)
 
+    def _ensure_reconcile_timer(self) -> None:
+        with self._lock:
+            if self._stopped or self._reconcile_interval <= 0 or self._reconcile_timer is not None:
+                return
+            timer = threading.Timer(self._reconcile_interval, self._reconcile_tick)
+            timer.daemon = True
+            self._reconcile_timer = timer
+            timer.start()
+
+    def _reconcile_tick(self) -> None:
+        with self._lock:
+            self._reconcile_timer = None
+            if self._stopped:
+                return
+            try:
+                self.reconcile()
+            except Exception as e:  # noqa: BLE001 — cadence must survive one failed tick
+                self._log("[aimail-hermes] reconcile tick failed: %s" % e)
+            finally:
+                self._ensure_reconcile_timer()
+
     def stop(self) -> None:
         with self._lock:
+            self._stopped = True
+            timer = self._reconcile_timer
+            self._reconcile_timer = None
+            if timer is not None:
+                timer.cancel()
             _system_pull.stop_all(self.handles)
             self.handles = []
 

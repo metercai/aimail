@@ -31,7 +31,7 @@ l3cp_title() {
     C6)  echo "注册/加载：宿主注册表列出插件且工具已注册" ;;
     C7)  echo "重启语义：夹具重启后工具可见" ;;
     C8)  echo "绑定：aimail_address(bind) 成功、绑定落盘、ownership 存在" ;;
-    C9)  echo "拉取通道：streams >= 1" ;;
+    C9)  echo "拉取通道：首次成功 pull / streams >= 1" ;;
     C10) echo "welcome 入站进入 agent 会话" ;;
     C11) echo "校准：role prompt 注入并由 send_mail 回复" ;;
     C12) echo "批准：安全员批准、身份卡+签名生效、agent 收到通知" ;;

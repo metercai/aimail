@@ -25,6 +25,12 @@ the activation prompt's job, not this skill's: if the tool is missing, follow
 that prompt (it carries the installer), or tell the user the plugin is not
 installed yet — then come back here when the tool is available.
 
+On a gateway-platform host (Hermes), enabling the Python plugin only loads its
+tools. Inbound mail also requires the host's gateway platform to be enabled
+(for Hermes: `platforms.aimail.enabled: true` in the host config) and the
+gateway restarted. If `aimail_address` works but no welcome arrives, check that
+host-side platform enablement; do not wait indefinitely or claim calibration.
+
 ## 2. Bind
 
 From the activation prompt extract:

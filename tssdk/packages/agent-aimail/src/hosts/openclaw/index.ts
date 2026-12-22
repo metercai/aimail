@@ -27,6 +27,7 @@ import { startInboundPull } from './inbound.js'
 import { agentIdentity, ensureHooksWiring } from './identity.js'
 import { resolveOpenclawSkillRoots } from './skills.js'
 import { activateHost } from '../activate.js'
+import { startPullReconcile } from './pull-reconcile.js'
 
 // SDK-shipped board resources (role prompts/souls) live at the package root.
 const boardRoot = path.join(packageResourcesRoot(), 'board')
@@ -51,6 +52,16 @@ function definePluginEntry<T extends object & { configSchema?: unknown }>(entry:
 // stream.
 const _hostArgv = process.argv.slice(1).join(' ').toLowerCase()
 const _embeddedAgentTurn = /\bagent\b/.test(_hostArgv) && !/\bgateway\b/.test(_hostArgv)
+
+// The resident gateway owns the one pull supervisor. Keep the stop seam module-local so
+// a plugin reload in the same process clears the previous cadence instead of stacking timers.
+let _stopPullReconcile: (() => void) | undefined
+
+/** Test seam: stop the resident binding-discovery cadence (the host has no dispose hook). */
+export function stopPullReconcile(): void {
+  _stopPullReconcile?.()
+  _stopPullReconcile = undefined
+}
 
 const entry: OpenClawPluginDefinition = definePluginEntry({
   id: 'agent-aimail',
@@ -182,45 +193,42 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // there is no eager default-agent bind any more (owner 2026-11-25: "no automatic default binding; every address needs an activation code").
     // What remains here is arming the pull entry for whatever bindings exist.
     if (!_embeddedAgentTurn) {
-      void (async () => {
-        // Startup never creates a mailbox; an activation code does.
-        // Pull entry: the push route is retired, so mail arrives by pulling the
-        // gateway stream. Only agent-scope bindings are armed — the decision
-        // lives in mail-core (`startAgentPull`: V2 `agent_system_id` / V1
-        // `shared_addr_*`), never here. OpenClaw's plugin API exposes no dispose
-        // hook: the poll timers are unref'd by mail-core, so they die with the
-        // process and can never keep it alive (see poll-entry.ts pollSleep).
-        void startInboundPull(api, {
-          // Diagnostic line ⇒ stderr: op path stdout exactly one line JSON (Contract §4.1(2)); stdout pollution ⇒ CLI Transport judges "gate output abnormal"
-          log: (line: string) => console.error(line),
-        }).then((handles) => {
+      let arming = false
+      const armResidentPull = async (): Promise<void> => {
+        if (arming) return
+        arming = true
+        try {
+          const handles = await startInboundPull(api, {
+            // Diagnostic line ⇒ stderr: op path stdout exactly one line JSON (Contract §4.1(2)); stdout pollution ⇒ CLI Transport judges "gate output abnormal"
+            log: (line: string) => console.error(line),
+          })
           if (handles.length) {
             console.error(
               `[agent-aimail] pull entry armed for ${handles.length} agent-scope binding(s)`,
             )
           }
-        }).catch((e: unknown) => {
+        } catch (e: unknown) {
           console.warn(
             `[agent-aimail] pull entry failed to start: ${e instanceof Error ? e.message : String(e)}`,
           )
-        })
-
-      })().catch((e: unknown) => {
-        console.warn(
-          `[agent-aimail] eager binding gate failed (degraded to unbound path): ${e instanceof Error ? e.message : String(e)}`,
-        )
+        } finally {
+          arming = false
+        }
+      }
+      void armResidentPull()
+      // A binding can be written by a different process (the short-lived in-agent
+      // activation turn). The in-process hook below cannot see it, so re-run the shared
+      // idempotent arm entry on a cadence. The supervisor keeps live groups and only
+      // starts new ones; the Gateway's automatic welcome is gated on the first
+      // claim-bearing pull, which this cadence is what makes possible.
+      stopPullReconcile()
+      _stopPullReconcile = startPullReconcile(async () => {
+        await armResidentPull()
+      })
+      onBindingCreated(async () => {
+        await armResidentPull()
       })
     }
-
-    // Hot-add after in-agent address/system activation. Re-run the shared arm entry: the supervisor
-    // keeps every live group, so a new binding joins without stopping (and re-opening) a stream that
-    // is already delivering.
-    onBindingCreated(async () => {
-      if (_embeddedAgentTurn) return
-      try {
-        await startInboundPull(api, { log: (line: string) => console.error(line) })
-      } catch { /* next restart retries */ }
-    })
 
   },
 })

@@ -12,14 +12,22 @@ This package is the Python SDK: the gateway client, the 14 mail/contact/note/boa
 pip install agent-aimail
 ```
 
-That is the whole installation. There is **no CLI install step, no source patch and no
+That is the whole package installation. There is **no CLI install step, no source patch and no
 per-profile port**: the package declares two host entry points and each host discovers it
-on its own.
+on its own. The host still has to enable the plugin (and, for a gateway-platform host, enable
+the platform in its own config) through its normal mechanism; the SDK never writes host config.
 
 | Host | Entry point | What the host does |
 |---|---|---|
 | Hermes | `hermes_agent.plugins` → `aimail.hermes_plugin:register` | registers the platform adapter + the mail tools, then starts one aggregate stream per `(AgentSystemId, Gateway)` |
 | DeerFlow | `deerflow.extensions` → `aimail.deerflow_plugin:install` | registers the 14 mail tools and starts the same aggregate stream |
+
+**Hermes platform enablement:** `pip install` + enabling the plugin registers the mail tools, but
+the Hermes gateway constructs the AIMail platform adapter only when the host config enables it
+(`platforms.aimail.enabled: true`, in addition to the host's plugin enable) and the gateway is
+started/restarted. Hot plugin reload re-wires existing adapters; it does not construct a new
+platform adapter. Without that host-config step the agent can bind but no pull starts, so the
+Gateway's first-pull-gated automatic welcome never arrives.
 
 Both Python hosts use **one Host per gateway instance**. The Host home is the gateway's own root
 (not the OS machine): independent gateways started under different roots derive different

@@ -348,6 +348,43 @@ def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
     assert "stopped" in armed
 
 
+def test_runtime_start_keeps_discovering_out_of_process_bindings(home, monkeypatch):
+    """The long-lived Hermes host must re-read bindings written by another process.
+
+    The activation tool can run in a short-lived CLI process; its binding-created hook
+    cannot reach the resident runtime. The welcome gate waits for a successful pull, so
+    the resident runtime must persist a reconcile cadence rather than only react to
+    in-process hooks.
+    """
+    import time
+
+    bridge = FakeBridge()
+    calls = []
+
+    def _fake_reconcile(**kwargs):
+        calls.append(kwargs["agent_system_id"])
+        return []
+
+    monkeypatch.setattr(
+        "aimail.hosts.hermes_plugin.runtime._system_pull.start_reconcile",
+        _fake_reconcile,
+    )
+    rt = HermesRuntime(
+        bridge, agent_home=str(home), agent_system_id=ASID, reconcile_interval=0.05
+    )
+    rt.start()
+    try:
+        deadline = time.time() + 1.0
+        while len(calls) < 2 and time.time() < deadline:
+            time.sleep(0.02)
+        assert len(calls) >= 2, "resident runtime did not re-reconcile"
+    finally:
+        rt.stop()
+    settled = len(calls)
+    time.sleep(0.2)
+    assert len(calls) == settled, "reconcile timer kept running after stop()"
+
+
 def test_render_inbound_marks_external_provenance():
     text = render_inbound({"subject": "s", "from": "x@ext", "body": "b"})
     assert text.startswith("[AIMail inbound]")

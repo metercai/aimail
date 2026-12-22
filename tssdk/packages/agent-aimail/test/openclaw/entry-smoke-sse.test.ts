@@ -29,10 +29,12 @@ describe('openclaw-aimail SSE entry smoke', () => {
     const prev = process.env.AIMAIL_TRANSPORT
     process.env.AIMAIL_TRANSPORT = 'sse'
     vi.resetModules()
+    let mod: {
+      default?: { register?: (api: unknown) => void }
+      stopPullReconcile?: () => void
+    } | undefined
     try {
-      const mod = (await import('../../src/hosts/openclaw/index.js')) as {
-        default?: { register?: (api: unknown) => void }
-      }
+      mod = (await import('../../src/hosts/openclaw/index.js')) as typeof mod
       let tools = 0
       let routes = 0
       let commands = 0
@@ -49,6 +51,7 @@ describe('openclaw-aimail SSE entry smoke', () => {
       expect(routes).toBe(0)
       expect(commands).toBe(0)
     } finally {
+      mod?.stopPullReconcile?.()
       if (prev === undefined) delete process.env.AIMAIL_TRANSPORT
       else process.env.AIMAIL_TRANSPORT = prev
       vi.resetModules()

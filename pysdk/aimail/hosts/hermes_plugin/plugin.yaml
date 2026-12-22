@@ -9,7 +9,9 @@ license: Apache-2.0
 # Tools are registered by register(ctx) from the shared JSON spec (tool-spec.json); the
 # manifest deliberately lists none so the two surfaces cannot drift.
 provides_tools: []
-# No host config is required: bindings are the activation artefacts (contract §3).
+# No AIMail-specific host config is required: bindings are the activation artefacts (contract §3).
+# The host must still enable this plugin's gateway platform (e.g. platforms.aimail.enabled: true)
+# and start/restart the gateway; only then is the platform adapter constructed.
 # These settings are read through ctx.get_config, never os.environ (multiplex safety).
 config_schema:
   AIMAIL_PULL:

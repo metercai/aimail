@@ -199,13 +199,28 @@ gateway-instance Host.
 
 ## 8. Welcome and identity calibration
 
-After the first successful **new-address** activation, the Gateway queues the welcome mail
-automatically (subject/body marker preserved). The client no longer calls `role_calibrator`, and
-that tool/FFI/agent-list export is removed from Rust, TypeScript and Python. The activation skill
-waits for the welcome, follows its persona/signature/time instructions, replies in the same thread,
-and does not claim calibration until `[AIMail] Persona applied` arrives. The RoleCalibrator prompt
-template and prompt-chain recognition remain because the welcome still enters the agent through
-them.
+After the first successful **new-address** activation, the Gateway records
+`welcome_state=pending`; the automatic welcome is **gated on the first successful
+claim-bearing pull** (the pull/stream/ack that presents the matching active
+`AddressWorkspaceBinding` claim, persisted as `welcome_ready=1`). Once that first pull is
+accepted the Gateway worker queues the welcome mail automatically (subject/body marker
+preserved). The client no longer calls `role_calibrator`, and that tool/FFI/agent-list export is
+removed from Rust, TypeScript and Python. The activation skill waits for the welcome, follows its
+persona/signature/time instructions, replies in the same thread, and does not claim calibration
+until `[AIMail] Persona applied` arrives. The RoleCalibrator prompt template and prompt-chain
+recognition remain because the welcome still enters the agent through them.
+
+Because the first pull is now a delivery prerequisite, a long-lived host adapter must keep
+discovering local bindings that were written by another process (for example an activation tool
+turned in the short-lived agent session while the host gateway is resident). DSH's mail hub,
+DeerFlow, Hermes and OpenClaw therefore reconcile their local pull groups on a 5 s cadence;
+binding-created hooks alone only reach the process that wrote the binding.
+
+On a host whose plugin registers a gateway platform (Hermes), loading the Python entry point only
+registers tools. The user must enable the platform in the host config (`platforms.aimail.enabled:
+true` for Hermes) and start/restart the gateway; the platform adapter — and therefore the pull
+that opens the welcome gate — is constructed only at gateway startup. Hot plugin reload does not
+start a newly registered platform adapter.
 
 The client surface has 14 tools. `role_calibrator` is not registered.
 

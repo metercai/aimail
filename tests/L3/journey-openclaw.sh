@@ -629,7 +629,7 @@ fi
 
 # Bring the Gateway back so the bind turn talks to a host that knows the plugin.
 if command -v openclaw >/dev/null 2>&1; then
-  _before="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+  _before="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
   [ -n "$_before" ] || _before=0
   env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
     -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
@@ -637,12 +637,12 @@ if command -v openclaw >/dev/null 2>&1; then
     AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
   # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
-  # `[agent-aimail] mail tools: 15` when its register() runs, and the bind turn only sees tools
-  # registered in the process serving it (measured: 15 tools logged, session still empty).
+  # `[agent-aimail] mail tools: 14` when its register() runs, and the bind turn only sees tools
+  # registered in the process serving it (measured: 14 tools logged, session still empty).
   _ready=0
   for _ in $(seq 1 60); do
     sleep 2
-    _now="$(grep -ac 'mail tools: 15' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+    _now="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
     [ -n "$_now" ] || _now=0
     if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
   done
@@ -673,7 +673,9 @@ if [ -z "$BINDING" ]; then
   for _w in $(seq 1 90); do BINDING="$(binding_path)"; [ -n "$BINDING" ] && break; sleep 2; done
 fi
 [ -n "$BINDING" ] || die "the agent never bound: no $BINDING_FILE under $AIMAIL_HOME (see $WORK/oc-turns.log)"
-python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" || die "binding is missing required fields"
+python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" \
+  --gateway-db "$GW_HOME/data/aimail.db" --aimail-home "$AIMAIL_HOME" \
+  || die "binding is missing required fields or disagrees with Gateway/Host identity state"
 ok "binding landed: $BINDING (agent_system_id, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
 l3cp_pass C7 "gateway restarted; the tool was visible to the next turn (bind succeeded)"
@@ -681,6 +683,17 @@ case "${L3CP_RESTARTED:-0}" in
   1) : ;;
   *) say "  (the new gateway did not log its tool count; visibility is proven by the bind)" ;;
 esac
+
+# ── the Gateway's automatic welcome is gated on the first successful claim-bearing pull.
+# The short-lived in-agent bind process cannot arm the resident gateway's pull itself; the
+# resident host must discover the binding on its cadence. Gate C9 here, before welcome.
+if ! python3 "$AIMAIL_REPO/tests/L3/lib/check_first_pull.py" \
+    --db "$GW_HOME/data/aimail.db" --address "$ADDR" --timeout "${FIRST_PULL_TIMEOUT:-45}"; then
+  l3cp_fail C9 "no first claim-bearing pull after bind (welcome_ready=0)"
+  die "host welcome/pull integration failed: no successful claim-bearing pull after the local bind; the automatic welcome cannot be queued (host log: $(tail -15 "$WORK/oc-turns.log" | tr '
+' ' '))"
+fi
+l3cp_pass C9 "first claim-bearing pull accepted (welcome_ready=1)"
 
 # ═══ [6] welcome closed loop (agent calibrates → applicant approves) ═══════════
 say "[6/7] welcome closed loop — agent calibrates, applicant (default manager) approves"
@@ -724,11 +737,6 @@ fi
 ok "welcome queued (ledger row $WELCOME_ROW) — the agent calibrated"
 l3cp_welcome 1
 l3cp_pass C11 "automatic welcome queued for the agent"
-if ! l3cp_pull "" "$WORK/oc-turns.log" >/dev/null 2>&1; then
-  # This host delivers inbound mail through its hooks path, not an SSE loop; the transport is
-  # proven end-to-end by the welcome arriving (C10). Say so instead of pretending to check SSE.
-  l3cp_skip C9 "openclaw delivers via hooks; inbound transport proven by C10 (welcome delivered)"
-fi
 # the agent's reply turn (persona + signature tags) must be a REAL LLM call.
 # Snapshot the host-wide LLM time before the approval triggers the reply turn;
 # the delta after is the evidence (the reply may attach to any session).

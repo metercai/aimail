@@ -86,6 +86,34 @@ every step is skipped, so the job reports `success`. Their log says
 `::notice::skipped by dispatch filter`. Count only the dispatched cell; never read a
 one-cell dispatch as "4/4 green".
 
+### 5.2 Automatic welcome gate and C9
+
+The approved Host-identity plan moved the automatic welcome to the Gateway: after the first
+new-address activation the worker queues it server-side, but only after the address has had
+one successful **claim-bearing pull** whose `X-Aimail-Anchor` matches the active
+`AddressWorkspaceBinding` (`welcome_ready=1`). The client no longer calls `role_calibrator()`
+to trigger welcome, and hooks/session-push hosts do not bypass this gate.
+
+Consequently C9 cannot be a SKIP for Hermes/OpenClaw: before C10 every host must prove the
+first successful pull. Hermes/OpenClaw run checks
+`tests/L3/lib/check_first_pull.py` against the Gateway DB (`welcome_ready` and
+`welcome_state`), and both also compare the local binding against the authoritative
+`address_workspace_binding` row and the Host's current `SelfIdentity` state
+(`check_binding.py --gateway-db --aimail-home`). A resident host whose agent binding was
+written by another process must re-discover bindings without waiting for a restart
+(Hermes/OpenClaw use a 5 s reconcile cadence, matching DSH/DeerFlow).
+
+Hermes has one additional host rule: its Python entry point lives in the gateway process,
+but a plugin platform adapter is only constructed during **gateway startup** from the
+host's configured enabled platforms. `pip install` + enabling the plugin registers the
+mail tools; it does not start inbound. The L3 fixture therefore performs the user's
+host-config step (`hermes config set platforms.aimail.enabled true`) and a real
+`hermes gateway restart` before the bind turn, then requires the host gateway to log the
+AIMail platform as connected. Hot plugin reload only re-wires existing adapters.
+Its C6 detection uses `hermes plugins list --user --plain` and accepts the host's own
+`agent.log` registration/tools evidence for pip entry-point plugins, rather than turning
+a host-list lag into a silent SKIP.
+
 ## 6. Evidence per cell
 
 - `l3-<platform>-<agent>-logs` artifact: full stdout, gateway log, dsh host log, session
@@ -151,6 +179,9 @@ cleanup (shared children never stop the session owner's processes).
 | every cell died at ② with `LOGDIR: unbound variable` | the per-cell gateway-pin evidence redirected to `$LOGDIR`, never assigned; `set -u` makes that fatal right after the gateway sha256 check | writes to `$LOG_ARCHIVE`; observed in run 45109593307 / job 137478660334 |
 | `pins.env: line 27: GATEWAY_SHA256_linux-amd64=…: command not found` (×4) in every run | the file is *sourced*; `-` in a key is not a valid assignment, so bash executed the line — rc=127 aborts `host-images.yml` under `set -e`, and only polluted L3 | keys renamed to `GATEWAY_SHA256_linux_amd64` / `_linux_arm64` / `_macos_arm64` / `_windows_amd64`; the two grep consumers translate with `${plat//-/_}` |
 | pi/hermes/openclaw turns died with `env: '-u': No such file or directory` on every platform | GNU env stops parsing options at the first `name=value`; `env AIMAIL_ATTESTATION_TRUST_ROOT=… -u …` made `-u` the command | put `AIMAIL_ATTESTATION_TRUST_ROOT=…` after all `env -u …` options and before the host command (also when `env` is invoked through `run_timeout`); never place assignments before env options |
+| Hermes/OpenClaw waited for welcome forever after a successful bind; C9 was skipped as “session push/hooks” | the welcome trigger is now the Gateway's first-successful-pull gate; the binding was created by the short-lived agent process and the long-lived host only armed pull at startup or from an in-process hook, so no pull ever happened | C9 requires `welcome_ready=1` before welcome (`check_first_pull.py`), the skip is removed, and Hermes/OpenClaw resident hosts reconcile discovered bindings every 5 s |
+| Hermes bound successfully but never had a pull; `hermes plugins list` showed no aimail row | the L3 fixture enabled the Python plugin but never enabled the host's gateway platform (`platforms.aimail.enabled`), and its "restart" only cleared sessions/reloaded plugins — plugin tools appeared, but the gateway never constructed the platform adapter | fixture sets the user platform config and performs a real gateway restart; C7 waits for `aimail connected`, C6 also accepts host-log load evidence, and C9 still gates on the Gateway's first pull |
+| OpenClaw C7 waited 120 s for `mail tools: 15` and reported no reload | the retired `role_calibrator` tool left the manifest at 14 tools; the journey's stale count turned a healthy hot-loaded gateway into a false negative | OpenClaw C7 waits for the actual `mail tools: 14`; the TS registry/manifest tests pin 14 |
 
 Known accepted flake: a single Windows cell red with `No reply within …s` plus gateway
 `partial MX delivery failure` — record it, rerun once, escalate on a repeat.

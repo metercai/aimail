@@ -81,8 +81,11 @@ def build_adapter_class(base_cls, *, event_module=None, name: str = "aimail"):
             self._mark_connected()
             runtime = self.runtime
             if runtime is not None:
-                # reconcile() starts threads and must not block the gateway loop.
-                asyncio.get_event_loop().run_in_executor(None, runtime.reconcile)
+                # start() reconciles now and keeps a binding-discovery cadence. It starts
+                # threads, so keep it off the gateway loop. Older/test runtimes may only
+                # expose reconcile(); keep that seam alive.
+                starter = getattr(runtime, "start", None) or runtime.reconcile
+                asyncio.get_event_loop().run_in_executor(None, starter)
             return True
 
         async def disconnect(self) -> None:
