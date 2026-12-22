@@ -20,7 +20,7 @@ import { workspaceBindingHeader } from '../../src/com/workspace-binding.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
-const ASID = 'as-dsh-hub'
+const ASID = 'z6MknFM1o1Rjz6wk5s48zwen8pfQ8tWPzWaLvBqqBfoTiKkf'
 const BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 
 let home = ''

@@ -179,7 +179,10 @@ mod tests {
         fields.insert("gateway_url".into(), json!(gateway));
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
-        fields.insert("agent_system_id".into(), json!("asid_abc"));
+        fields.insert(
+            "agent_system_id".into(),
+            json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
+        );
         fields.insert(
             "did_mail".into(),
             json!(if key.is_empty() { "" } else { "did:key:test" }),
@@ -202,7 +205,10 @@ mod tests {
     fn snapshot(bindings: &[BindingDoc]) -> Reconcile {
         let active: Vec<BindingDoc> = bindings
             .iter()
-            .filter(|doc| doc.armable("asid_abc", false).is_ok())
+            .filter(|doc| {
+                doc.armable("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1", false)
+                    .is_ok()
+            })
             .cloned()
             .collect();
         reconcile(&active, bindings)
@@ -296,7 +302,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![ArmAction::Keep {
-                agent_system_id: "asid_abc".into(),
+                agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".into(),
                 gateway_url: "https://gw.test".into(),
             }]
         );

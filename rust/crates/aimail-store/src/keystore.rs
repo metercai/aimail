@@ -566,6 +566,7 @@ mod tests {
             "gateway_url": "https://gw.test",
             "domain": "test.local",
             "system_id": "sys",
+            "agent_system_id": "z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh",
             "did_mail": "did:key:test"
         }))
         .expect("binding fixture")

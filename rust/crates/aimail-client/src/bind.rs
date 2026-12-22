@@ -798,7 +798,7 @@ mod tests {
             email: "second@test.local",
             home: &home,
             agent_id: "",
-            agent_system_id: "",
+            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
             host_id: "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             workspace_path: workspace.to_str().expect("utf-8 workspace"),
             now: "2026-12-19T00:00:00Z",

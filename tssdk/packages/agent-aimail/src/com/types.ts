@@ -13,7 +13,7 @@ export interface AgentConfig {
   domain: string
   /** system identifier (directory key) */
   system_id: string
-  /** stable local Agent-system instance identity (SSE aggregation) */
+  /** current HostDID carried by the protocol field `agent_system_id` (SSE aggregation) */
   agent_system_id?: string
   /** stable Client HostID from the Host SelfIdentity */
   host_id?: string

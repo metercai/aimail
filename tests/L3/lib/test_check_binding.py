@@ -16,7 +16,7 @@ GOOD = {
     "gateway_url": "http://gw.test",
     "domain": "test.local",
     "system_id": "system-1",
-    "agent_system_id": "z6MkClient",
+    "agent_system_id": "z6MkqEkf7VHWGE82KaE8HHnktgK2skKE48zpZthLF6K2ry4U",
     "host_id": "host_" + "a" * 64,
     "workspace_binding": "b" * 64,
     "mapping_version": 1,

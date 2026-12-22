@@ -32,18 +32,12 @@ use crate::{create_private_dirs, AimailClientKeyVault, FileKeystore};
 /// is the implicit default and is not stored or transmitted.
 #[must_use]
 pub fn normalize_client_id(input: &str) -> Option<String> {
-    let bare = input
-        .trim()
-        .strip_prefix("did:key:")
-        .unwrap_or(input.trim());
-    if bare.starts_with("z6Mk")
-        && bare.len() <= 128
-        && bare.chars().all(|ch| ch.is_ascii_alphanumeric())
-    {
-        Some(bare.to_string())
-    } else {
-        None
+    let trimmed = input.trim();
+    if !aimail_ident::is_valid_client_ref(trimmed) {
+        return None;
     }
+    let bare = trimmed.strip_prefix("did:key:").unwrap_or(trimmed);
+    Some(bare.to_string())
 }
 
 /// Whether an input names a HostDID/client id (bare or fully-qualified did:key spelling).

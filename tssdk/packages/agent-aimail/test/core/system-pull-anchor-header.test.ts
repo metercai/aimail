@@ -26,7 +26,7 @@ import { startSystemPull } from '../../src/com/system-pull.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 
 const GW = 'https://gw.example'
-const ASID = 'as-abc'
+const ASID = 'z6MkqnoUUJhYJSCpuSmP963Tw9BJRX4ea2BLVU9fYwpSRjPf'
 const BINDING_A = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
 const BINDING_B = '6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01'
 

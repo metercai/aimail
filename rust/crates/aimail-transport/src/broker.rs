@@ -373,7 +373,7 @@ mod tests {
 
     fn poll_config() -> ServiceConfig {
         let mut config = ServiceConfig::new("https://gw.test");
-        config.agent_system_id = "z6MkTestClient".to_string();
+        config.agent_system_id = "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA".to_string();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
         config
@@ -505,7 +505,7 @@ mod tests {
         );
         assert_eq!(
             header(poll, "X-Aimail-Client-Id"),
-            Some("z6MkTestClient"),
+            Some("z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA"),
             "the aggregate client id is a signing input and a header"
         );
         assert_eq!(
@@ -541,7 +541,7 @@ mod tests {
             &home,
             "a@test.local",
             serde_json::json!({
-                "agent_system_id": "z6MkTestClient",
+                "agent_system_id": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
                 "host_id": host_id,
                 "workspace_binding": workspace_binding,
                 "workspace_path": "/work/a",
@@ -564,7 +564,7 @@ mod tests {
         );
         assert_eq!(
             header(&requests[0], "X-Aimail-Client-Id"),
-            Some("z6MkTestClient")
+            Some("z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA")
         );
     }
 

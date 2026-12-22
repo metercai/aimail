@@ -30,7 +30,7 @@ class MockClient implements RequestClient {
   baseUrl = 'http://127.0.0.1:38080'
   // The aggregate surface is the only pull leg and it is addressed by AgentSystemId; a config
   // without one is a configuration stop (`no-agent-system-id`), not a pull.
-  extraHeaders: Record<string, string> = { 'X-Aimail-Client-Id': 'asid_test' }
+  extraHeaders: Record<string, string> = { 'X-Aimail-Client-Id': 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf' }
   calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = []
   /** Queued responses for the pull (list) endpoint, consumed in order. */
   responses: Array<Record<string, unknown>> = []

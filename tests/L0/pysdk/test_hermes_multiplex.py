@@ -33,6 +33,7 @@ from aimail.com import thread as thread_mod  # noqa: E402
 def machine(tmp_path, monkeypatch):
     """A machine home with a gateway config: multiplex on, one address routed to `l2b`."""
     monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path))
+    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     (tmp_path / "config.yaml").write_text(
         "gateway:\n"
         "  multiplex_profiles: true\n"
@@ -67,7 +68,7 @@ def _deliver(rt, address, message_id="<m1@ext>", **route):
     return rt.deliver({"email": address, "gateway_url": "http://gw"}, mail)
 
 
-def test_asid_and_host_id_are_shared_across_profiles_of_one_gateway(machine, monkeypatch, tmp_path):
+def test_host_did_and_host_id_are_shared_across_profiles_of_one_gateway(machine, monkeypatch, tmp_path):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     a = identity.agent_system_id(None, str(machine))
     b = identity.agent_system_id(None, str(machine / "profiles" / "l2b"))
@@ -100,13 +101,13 @@ def test_a_single_profile_gateway_stays_single(machine):
 
 def test_delivery_runs_in_the_routed_workspace(machine):
     bridge = Bridge()
-    rt = HermesRuntime(bridge, agent_home=str(machine), agent_system_id="asid_x")
+    rt = HermesRuntime(bridge, agent_home=str(machine))
     _deliver(rt, "owner@test.local")
     routed_anchor = thread_mod.anchor_of("owner@test.local", str(machine / "profiles" / "l2b"))
     assert bridge.calls[0]["user_id"] == "owner@test.local"
     assert bridge.calls[0]["chat_id"] == thread_mod.chat_id_for("m1@ext", routed_anchor)
     other = Bridge()
-    _deliver(HermesRuntime(other, agent_home=str(machine), agent_system_id="asid_x"),
+    _deliver(HermesRuntime(other, agent_home=str(machine)),
              "nobody@test.local")
     default_anchor = thread_mod.anchor_of("nobody@test.local", str(machine))
     assert other.calls[0]["chat_id"] == thread_mod.chat_id_for("m1@ext", default_anchor)
@@ -117,7 +118,7 @@ def test_a_route_change_is_an_anchor_move(machine, monkeypatch):
     address = "owner@test.local"
     # First the address lives in the default profile (no route yet).
     (machine / "config.yaml").write_text("gateway:\n  multiplex_profiles: true\n", encoding="utf-8")
-    rt = HermesRuntime(Bridge(), agent_home=str(machine), agent_system_id="asid_x")
+    rt = HermesRuntime(Bridge(), agent_home=str(machine))
     _deliver(rt, address, "<m1@ext>")
     first = rt._bridge.calls[0]["chat_id"]  # noqa: SLF001 - the evidence is the call
 
@@ -126,7 +127,7 @@ def test_a_route_change_is_an_anchor_move(machine, monkeypatch):
         "gateway:\n  multiplex_profiles: true\n  profile_routes:\n"
         "    - {platform: aimail, user_id: owner@test.local, profile: l2b}\n", encoding="utf-8")
     bridge = Bridge()
-    rt2 = HermesRuntime(bridge, agent_home=str(machine), agent_system_id="asid_x")
+    rt2 = HermesRuntime(bridge, agent_home=str(machine))
     # Same thread root (the mail is a reply in that thread), new workspace: the kernel abandons the
     # old edge and says so — the host's job is to record the marker, not to notice the move.
     _deliver(rt2, address, "<m1@ext>", resolution="anchor-moved",

@@ -40,7 +40,7 @@ beforeEach(() => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = temp
   process.env.AIMAIL_HOME = path.join(temp, 'aimail-home')
-  setHostIdentityForTests({ host_id: HOST_ID, host_did: 'asid_host_anchor_test' })
+  setHostIdentityForTests({ host_id: HOST_ID, host_did: 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5' })
   calls = []
   stubToolAddress()
 })
@@ -125,7 +125,7 @@ function openclawAddressTool(workspace: string) {
 
 describe('openclaw/pi lifecycle ownership guard (H-09)', () => {
   it('refuses pause/unbind on a binding owned by another host/profile', async () => {
-    seedBinding('foreign@test.local', 'asid_other_host', makeWorkspace('foreign-ws'))
+    seedBinding('foreign@test.local', 'z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA', makeWorkspace('foreign-ws'))
     const openclaw = createMailTools({ agentId: 'main' } as never, () => path.join(temp, 'ws'))
     const ocTool = openclaw.find((t) => t.name === 'aimail_address')!
     for (const action of ['PAUSE', 'RESUME', 'UNBIND']) {
@@ -147,7 +147,7 @@ describe('openclaw/pi lifecycle ownership guard (H-09)', () => {
   })
 
   it('lets this host/profile reach the kernel for its own binding', async () => {
-    seedBinding('own@test.local', 'asid_host_anchor_test', makeWorkspace('pi-ws'))
+    seedBinding('own@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', makeWorkspace('pi-ws'))
     const pi = buildPiTools()
     const piTool = pi.find((t) => t.name === 'aimail_address')!
     await piTool.execute('call-own', { action: 'pause', email: 'own@test.local' }, undefined, {})
@@ -157,7 +157,7 @@ describe('openclaw/pi lifecycle ownership guard (H-09)', () => {
 
   it('passes the host workspace on every lifecycle action, not only bind', async () => {
     const ws = makeWorkspace('ws-lifecycle')
-    seedBinding('own-life@test.local', 'asid_host_anchor_test', ws)
+    seedBinding('own-life@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', ws)
     const tool = openclawAddressTool(ws)
     for (const action of ['pause', 'resume', 'unbind']) {
       await tool.execute('call-life', { action, email: 'own-life@test.local' })
@@ -173,8 +173,8 @@ describe('openclaw per-agent workspace ownership (H-09 option A)', () => {
   it('isolates two agents that share one AgentSystemId but use different workspaces', async () => {
     const wsA = makeWorkspace('ws-a')
     const wsB = makeWorkspace('ws-b')
-    seedBinding('a@test.local', 'asid_host_anchor_test', wsA)
-    seedBinding('b@test.local', 'asid_host_anchor_test', wsB)
+    seedBinding('a@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', wsA)
+    seedBinding('b@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', wsB)
     const toolA = openclawAddressTool(wsA)
     const toolB = openclawAddressTool(wsB)
 
@@ -209,8 +209,8 @@ describe('openclaw per-agent workspace ownership (H-09 option A)', () => {
     const ws = makeWorkspace('ws-canonical')
     fs.mkdirSync(path.join(ws, 'nested'))
     const nonCanonical = `${ws}${path.sep}nested${path.sep}..`
-    seedBinding('canonical-bound@test.local', 'asid_host_anchor_test', nonCanonical)
-    seedBinding('canonical-caller@test.local', 'asid_host_anchor_test', ws)
+    seedBinding('canonical-bound@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', nonCanonical)
+    seedBinding('canonical-caller@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', ws)
     await openclawAddressTool(ws).execute('call-bound', { action: 'pause', email: 'canonical-bound@test.local' })
     await openclawAddressTool(nonCanonical).execute('call-caller', { action: 'pause', email: 'canonical-caller@test.local' })
     expect(calls.length).toBe(2)
@@ -219,10 +219,10 @@ describe('openclaw per-agent workspace ownership (H-09 option A)', () => {
   it('fails closed when the target or caller workspace cannot be verified', async () => {
     const ws = makeWorkspace('ws-fail-closed')
     const missing = path.join(temp, 'missing-workspace')
-    seedBinding('no-anchor@test.local', 'asid_host_anchor_test')
-    seedBinding('empty-anchor@test.local', 'asid_host_anchor_test', '')
-    seedBinding('missing-anchor@test.local', 'asid_host_anchor_test', missing)
-    seedBinding('valid@test.local', 'asid_host_anchor_test', ws)
+    seedBinding('no-anchor@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5')
+    seedBinding('empty-anchor@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', '')
+    seedBinding('missing-anchor@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', missing)
+    seedBinding('valid@test.local', 'z6MkrX7ZF5Fi9oPu7nvb9956TjNaAUSDxNvG5ByzkDdDeFA5', ws)
     const tool = openclawAddressTool(ws)
     for (const email of ['no-anchor@test.local', 'empty-anchor@test.local', 'missing-anchor@test.local']) {
       const out = await tool.execute('call-target-fail', { action: 'pause', email }) as {

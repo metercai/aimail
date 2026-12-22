@@ -191,13 +191,13 @@ describe('DSH lifecycle ownership (H-09)', () => {
   it('refuses lifecycle operations on a same-workspace binding owned by another host/profile', async () => {
     // replace the binding with a foreign host's binding anchored at the same workspace
     const cfg = await loadAgentConfig(SID, EMAIL)
-    await saveAgentConfig({ ...cfg!, agent_system_id: 'asid_other_host' }, SID)
+    await saveAgentConfig({ ...cfg!, agent_system_id: 'z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA' }, SID)
     const ctx = makeCtx({ sA: wsA })
     for (const action of ['pause', 'resume', 'unbind']) {
       const r = await runAddressTool(ctx, exec('sA'), { action, email: EMAIL })
       expect(r['success'], action).toBe(false)
       const still = await readBinding()
-      expect(still?.['agent_system_id'], action).toBe('asid_other_host')
+      expect(still?.['agent_system_id'], action).toBe('z6MkvMmdE9sCnUgVpdnC3YV8haGfiXWVqxrQEBYmGr5kmxDA')
     }
   })
 

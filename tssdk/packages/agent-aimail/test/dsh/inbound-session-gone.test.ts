@@ -41,7 +41,7 @@ beforeEach(async () => {
       gateway_url: 'http://127.0.0.1:1',
       domain: 'dsh.local',
       system_id: SID,
-      agent_system_id: 'asid_test',
+      agent_system_id: 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf',
       did_mail: 'did:key:test-mail',
       did_api: 'did:key:test-api',
       agent_id: 'agent',

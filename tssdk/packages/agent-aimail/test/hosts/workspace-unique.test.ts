@@ -15,7 +15,7 @@ import * as path from 'node:path'
 import { createMailTools } from '../../src/hosts/openclaw/tools.js'
 import { resetAgentSystemIdForTests, saveAgentConfig } from '../../src/com/index.js'
 
-const ASID = 'asid_h09_workspace_unique'
+const ASID = 'z6MkfiFpqVxLZfiCPa5DSisV57fnw8waL9rEWH6skD12aPpv'
 const SID = 'system-1'
 const FIRST = 'first@test.local'
 

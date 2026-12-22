@@ -87,6 +87,88 @@ fn poll_reply(id: u64, body: Value) -> Result<HostReply, String> {
     )
 }
 
+/// A one-shot local chain-owner attestation endpoint for the mail-credential
+/// status check. The host transport is not used for this leg: the send path
+/// resolves credential status through its own HTTP client.
+fn spawn_anchor_status_server(
+    anchor_json: String,
+    attestation_seed: [u8; 32],
+) -> (String, std::thread::JoinHandle<bool>) {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind status listener");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let base_url = format!("http://{}", listener.local_addr().expect("addr"));
+    let attestation_did = did_sdk::crypto::encode_did_key(
+        &did_sdk::crypto::ed25519::public_key_from_seed(&attestation_seed),
+    );
+    let handle = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            let (mut stream, _) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(_) => return false,
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            while let Ok(read) = stream.read(&mut buffer) {
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let head = String::from_utf8_lossy(&request);
+            let first_line = head.lines().next().unwrap_or_default();
+            if !first_line.starts_with("GET /api/v1/did/anchor/") {
+                return false;
+            }
+            let nonce = first_line
+                .split_once("nonce=")
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .unwrap_or_default();
+            let attested_at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or_default();
+            let signing_input =
+                format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+            let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
+                &attestation_seed,
+                signing_input.as_bytes(),
+            ));
+            let body = serde_json::json!({
+                "anchor_json": anchor_json,
+                "proof": {
+                    "version": 1,
+                    "nonce": nonce,
+                    "attested_at": attested_at,
+                    "signer": attestation_did,
+                    "signature": signature,
+                }
+            })
+            .to_string();
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(reply.as_bytes());
+            return true;
+        }
+        false
+    });
+    (base_url, handle)
+}
+
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "aimail-engine-broker-{tag}-{}-{}",
@@ -548,7 +630,39 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     let mail_key = keystore
         .generate(KeyPurpose::MailSigning)
         .expect("mail key");
+    let mail_did = keystore.key_did(&mail_key).expect("mail did");
     let api_key = keystore.generate(KeyPurpose::ApiAccess).expect("api key");
+    let vc = aimail_testkit::issue_email_binding_vc(&mail_did, email, "anchor-mail")
+        .expect("issue EmailBindingVC");
+    let issuer_did = vc.issuer.clone();
+    let preimage =
+        email_binding_preimage(&mail_did, email, &issuer_did).expect("email binding preimage");
+    let anchor_payload_hash = payload_hash(&preimage);
+    let attestation_seed = [0x77u8; 32];
+    let attestation_did = did_sdk::crypto::encode_did_key(
+        &did_sdk::crypto::ed25519::public_key_from_seed(&attestation_seed),
+    );
+    let anchor_json = serde_json::json!({
+        "anchor_id": "anchor-mail",
+        "anchor_type": {"kind": "EmailBinding"},
+        "issuer_did": issuer_did,
+        "subject": {"kind": "Email", "value": email},
+        "payload_hash": anchor_payload_hash,
+        "revoked": false,
+        "valid_until": 0,
+    })
+    .to_string();
+    let (status_base, status_server) = spawn_anchor_status_server(anchor_json, attestation_seed);
+    let seed_signer = aimail_store::AimailDid::for_address(
+        &leaf,
+        &mail_did,
+        &mail_key,
+        Some("mail-signing".into()),
+    )
+    .expect("seed signer");
+    seed_signer
+        .store_email_binding_vc(vc)
+        .expect("store EmailBindingVC");
     let mut extra = JsonMap::new();
     extra.insert(
         "did_anchor_id".to_string(),
@@ -556,10 +670,10 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     );
     let binding = Binding {
         email: email.to_string(),
-        gateway_url: "https://gw.test".to_string(),
+        gateway_url: status_base.clone(),
         domain: "test.local".into(),
         system_id: "sys-1".into(),
-        agent_system_id: String::new(),
+        agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
         agent_id: String::new(),
         expires_at: None,
         manager_address: None,
@@ -569,7 +683,7 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         binding_source: None,
         activated_at: None,
         system_name: None,
-        did_mail: Some(keystore.key_did(&mail_key).expect("mail did")),
+        did_mail: Some(mail_did),
         did_api: Some(keystore.key_did(&api_key).expect("api did")),
         did_mail_primary: None,
         key_encryption_ref: None,
@@ -612,38 +726,41 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         attachments_md: Vec::new(),
         attachment_bytes: Vec::new(),
     };
-    let host = FakeHost::new(|request| {
-        if request
-            .url
-            .starts_with("https://gw.test/api/v1/did/keys/bob%40test.local?purpose=key-encryption")
-        {
+    let host_base = status_base.clone();
+    let host = FakeHost::new(move |request| {
+        if request.url.starts_with(&format!(
+            "{host_base}/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+        )) {
             reply(200, r#"{"keys":[{"anchor_id":"anchor-sender"}]}"#)
-        } else if request.url == "https://gw.test/api/v1/send" {
+        } else if request.url == format!("{host_base}/api/v1/send") {
             reply(200, "{}")
         } else {
             Err(format!("unexpected request {}", request.url))
         }
     });
-    let verifier =
-        HttpDidVerifier::new("https://gw.test", 1_000, &home, "sys-1").with_host(host.clone());
+    let mut service_config = config(&home);
+    service_config.base_url = status_base.clone();
+    service_config.attestation_trust_root = Some(attestation_did);
+    let verifier = HttpDidVerifier::from_service_config(&service_config).with_host(host.clone());
     assert_eq!(
         verifier.open_sealed(&mut envelope).as_deref(),
         Some("sealed_unsupported")
     );
+    assert!(status_server.join().expect("status server"));
 
     let requests = host.requests();
     let keys = requests
         .iter()
         .find(|request| {
-            request.url.starts_with(
-                "https://gw.test/api/v1/did/keys/bob%40test.local?purpose=key-encryption",
-            )
+            request.url.starts_with(&format!(
+                "{status_base}/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+            ))
         })
         .expect("sender key lookup through the host");
     assert_eq!(keys.method, "GET");
     let receipt = requests
         .iter()
-        .find(|request| request.url == "https://gw.test/api/v1/send")
+        .find(|request| request.url == format!("{status_base}/api/v1/send"))
         .expect("receipt POST through the host");
     assert_eq!(receipt.method, "POST");
     assert!(receipt.headers.iter().any(|(name, value)| {

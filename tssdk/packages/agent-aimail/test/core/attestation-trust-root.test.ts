@@ -27,7 +27,7 @@ function client(): RequestClient {
   return {
     baseUrl: 'https://gw.example',
     identity: EMAIL,
-    extraHeaders: { 'X-Aimail-Client-Id': 'asid_test' },
+    extraHeaders: { 'X-Aimail-Client-Id': 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf' },
     async request() {
       return { status: 200 }
     },

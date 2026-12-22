@@ -32,7 +32,7 @@ def _activated(**over):
         "gateway_url": "https://gw.test",
         "domain": "example.com",
         "system_id": "sys-1",
-        "agent_system_id": "asid_abc",
+        "agent_system_id": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
         "did_mail": "did:key:test",
         "did_api": "did:key:test-api",
         "agent_id": "agent",
@@ -82,7 +82,7 @@ def test_stamp_needs_a_real_timestamp():
 
 def test_binding_verdict_ffi_is_the_shared_admission_decision():
     """The verdict the adapters call: scope, provenance and both admission answers, one FFI."""
-    verdict = json.loads(_ffi.binding_verdict_json(json.dumps(_activated()), "asid_abc", False))
+    verdict = json.loads(_ffi.binding_verdict_json(json.dumps(_activated()), "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1", False))
     assert verdict["v1"] is False
     assert verdict["v2"] is True
     assert verdict["agent_scope"] is True
@@ -91,7 +91,7 @@ def test_binding_verdict_ffi_is_the_shared_admission_decision():
     assert verdict["armable"] == {"ok": True, "code": "", "detail": ""}
 
     paused = json.loads(
-        _ffi.binding_verdict_json(json.dumps(_activated(paused=True)), "asid_abc", False))
+        _ffi.binding_verdict_json(json.dumps(_activated(paused=True)), "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1", False))
     assert paused["groupable"]["ok"] is True
     assert paused["armable"] == {"ok": False, "code": "paused", "detail": "paused"}
 
@@ -129,27 +129,27 @@ def test_arming_refuses_an_unstamped_binding():
     # stamp removed ⇒ the provenance check is what refuses (the anchor is the gateway's business)
     cfg = _activated()
     del cfg["binding_source"]
-    assert B.is_armable(cfg, "asid_abc") is False
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is False
     assert B._REPORTED_PROVENANCE, "the refusal must be reported, not silent"
     # …once per address, not on every beat
-    B.is_armable(cfg, "asid_abc")
+    B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1")
     assert len(B._REPORTED_PROVENANCE) == 1
 
 
 def test_a_stamped_binding_still_arms():
-    assert B.is_armable(_activated(), "asid_abc") is True
+    assert B.is_armable(_activated(), "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is True
 
 
 def test_paused_binding_is_groupable_but_not_armable():
     cfg = _activated(paused=True)
-    assert B.is_groupable(cfg, "asid_abc") is True
-    assert B.is_armable(cfg, "asid_abc") is False
+    assert B.is_groupable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is True
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is False
 
 
 def test_paused_but_unproven_binding_is_not_even_groupable():
     cfg = _activated(paused=True)
     del cfg["binding_source"]
-    assert B.is_groupable(cfg, "asid_abc") is False
+    assert B.is_groupable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is False
 
 
 def test_no_escape_hatch_in_the_environment(monkeypatch):
@@ -157,11 +157,11 @@ def test_no_escape_hatch_in_the_environment(monkeypatch):
     monkeypatch.setenv("AIMAIL_STRICT_BINDING", "0")
     cfg = _activated()
     del cfg["binding_source"]
-    assert B.is_armable(cfg, "asid_abc") is False
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is False
 
 
 def test_a_binding_owned_by_another_agent_system_never_arms():
-    assert B.is_armable(_activated(), "asid_other") is False
+    assert B.is_armable(_activated(), "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS") is False
 
 
 # ── gateway verdict: the authority, reflected back into arming ────────────────────
@@ -169,12 +169,12 @@ def test_a_binding_owned_by_another_agent_system_never_arms():
 def test_gateway_rejection_stops_rearming():
     """401/403 from the gateway is the authoritative verdict — the binding must not re-arm."""
     cfg = _activated()
-    assert B.is_armable(cfg, "asid_abc") is True
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is True
     B.refuse_after_gateway_rejection(cfg["email"])
     assert B.is_refused_by_gateway(cfg["email"]) is True
-    assert B.is_armable(cfg, "asid_abc") is False
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is False
     B.reset_gateway_rejections()
-    assert B.is_armable(cfg, "asid_abc") is True
+    assert B.is_armable(cfg, "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is True
 
 
 def test_gateway_rejection_is_case_insensitive():
@@ -185,5 +185,5 @@ def test_gateway_rejection_is_case_insensitive():
 
 def test_gateway_rejection_of_one_address_does_not_affect_another():
     B.refuse_after_gateway_rejection("other@example.com")
-    assert B.is_armable(_activated(), "asid_abc") is True
+    assert B.is_armable(_activated(), "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1") is True
     B.reset_gateway_rejections()

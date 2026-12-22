@@ -100,7 +100,7 @@ def test_system_id_paths_reject_traversal(home, tmp_path, bad):
         client = _GatewayClient("http://gw")
         res = client.activate_address_code_persist(
             "code", "a@test.local", profile_dir=str(tmp_path / "profile"),
-            agent_system_id="asid_1",
+            agent_system_id="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             host_id="host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         assert res.get("success") is False, res
     finally:
@@ -160,10 +160,12 @@ def test_kernel_identifier_rules_are_the_single_source(home):
     assert base._is_safe_email(" a@example.com") is False
     assert base._is_safe_email("a" * 64 + "@b.c") is True
     assert base._is_safe_email("a" * 65 + "@b.c") is False
-    # Client references are wider than system ids (optional did:key/host selector), never traversal.
-    assert base._is_safe_client_ref("asid_test_0001") is True
-    assert base._is_safe_client_ref("z6MkTestClient") is True
-    assert base._is_safe_client_ref("did:key:z6MkTestClient") is True
+    # agent_system_id now carries the current HostDID; legacy selectors are refused.
+    assert base._is_safe_client_ref("z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh") is True
+    assert base._is_safe_client_ref("z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA") is True
+    assert base._is_safe_client_ref("did:key:z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA") is True
+    assert base._is_safe_client_ref("asid_test_0001") is False
+    assert base._is_safe_client_ref("z6MkTestClient") is False
     assert base._is_safe_client_ref("../x") is False
     assert base._is_safe_client_ref("a" * 257) is False
     # Empty / dot-only directory names take the kernel fallback, not a local `_`.
@@ -403,7 +405,7 @@ def test_host_first_bind_uses_binding_context_without_a_binding(home, tmp_path, 
     workspace = tmp_path / "ws"
     workspace.mkdir()
     base.set_binding_context_provider(lambda: {
-        "agent_system_id": "asid_test_first_bind",
+        "agent_system_id": "z6MkgCHN1m5D8m9e5LcnDrdMBMNKthqqkS4SNCwci555YZHo",
         "workspace_path": str(workspace),
         "address_model": "multi",
     })

@@ -219,14 +219,10 @@ pub struct Binding {
     pub domain: String,
     /// Gateway system id.
     pub system_id: String,
-    /// Agent system id (`asid_…`).
+    /// Current HostDID carried by the protocol field `agent_system_id` (bare Ed25519 did:key).
     ///
-    /// Real files predate it: 19 of the 249 committed L2 evidence bindings have no
-    /// `agent_system_id` at all, because they were activated before V2 wrote it. The field is
-    /// therefore defaulted rather than required — an empty value means "pre-V2 binding, derive or
-    /// re-activate", which the caller can detect with `is_empty()`. Making it required would have
-    /// meant the kernel cannot read a fifth of the bindings that exist in the field.
-    #[serde(default)]
+    /// Required for current bindings. Legacy bindings without this field, and legacy
+    /// AgentSystemId/`asid_…` values, are not accepted or derived.
     pub agent_system_id: String,
     /// Agent id inside the host.
     ///
@@ -865,7 +861,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:18080",
             "domain": "test.local",
             "system_id": "system-1",
-            "agent_system_id": "asid_abc",
+            "agent_system_id": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
             "agent_id": "l2dsh",
             "paused": false,
             "binding_source": "activate-address-code"

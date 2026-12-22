@@ -104,7 +104,7 @@ function config(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     base_url: 'https://gw.example',
     identity: 'a@test.local',
-    agent_system_id: 'z6MkTestClient',
+    agent_system_id: 'z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA',
     // Deliberately asks for a stream: the broker constructor must force poll.
     mode: 'sse',
     interval_ms: 1,
@@ -215,7 +215,7 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
     expect(first.headers?.['Accept']).toBe('application/json')
     expect(first.headers?.['Content-Type']).toBe('application/json')
     expect(first.headers?.['X-Aimail-Client']).toMatch(/^[0-9a-f]{32}$/)
-    expect(first.headers?.['X-Aimail-Client-Id']).toBe('z6MkTestClient')
+    expect(first.headers?.['X-Aimail-Client-Id']).toBe('z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA')
 
     service.resolve(first.id!, httpAnswer(401, { error: 'unauthorized' }))
 

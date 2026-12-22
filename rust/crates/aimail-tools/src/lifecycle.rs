@@ -1164,7 +1164,7 @@ mod tests {
             home: space.home.clone(),
             profile_dir: space.profile.to_string_lossy().to_string(),
             address_model: String::new(),
-            agent_system_id: "asid_1".to_string(),
+            agent_system_id: "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1".to_string(),
             host_id: HOST_ID.to_string(),
             workspace_path: space.workspace.to_string_lossy().to_string(),
             env_gateway_url: String::new(),
@@ -1205,7 +1205,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:9",
             "domain": "test.local",
             "system_id": system,
-            "agent_system_id": "asid_1",
+            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
             "workspace_path": space.workspace.to_string_lossy(),
@@ -1238,7 +1238,7 @@ mod tests {
             "gateway_url": "http://gw.test",
             "domain": "test.local",
             "system_id": "system-2",
-            "agent_system_id": "asid_1",
+            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING,
             "mapping_version": 1,
@@ -1334,7 +1334,7 @@ mod tests {
         let document = json!({
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
-            "system_id": "system-2", "agent_system_id": "asid_1",
+            "system_id": "system-2", "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
@@ -1396,7 +1396,7 @@ mod tests {
             "agent_id": "agent", "email": ADDR,
             "gateway_url": "http://gw.test", "domain": "test.local",
             "system_id": "system-9",
-            "agent_system_id": "asid_1", "host_id": HOST_ID,
+            "agent_system_id": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new", "did_api": "did:key:api",
@@ -1421,7 +1421,7 @@ mod tests {
         assert_eq!(out.value["gateway_calls"], json!(1));
         assert_eq!(script.calls.borrow()[0].0, "addr-9");
         assert!(script.calls.borrow()[0].2.starts_with(&format!(
-            "http://gw.test|asid_1|{}",
+            "http://gw.test|z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1|{}",
             space.workspace.to_string_lossy()
         )));
 
@@ -1653,7 +1653,8 @@ mod tests {
                     "host_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
                         .to_string();
             } else {
-                host.agent_system_id = "did:key:foreign".to_string();
+                host.agent_system_id =
+                    "z6Mknkm1figyGzeG2WUHoiF7C2vucmdisY3sp1pbeMcbcgyH".to_string();
             }
             for action in ["pause", "resume", "unbind", "bind"] {
                 let out = lifecycle(&ask(action, ""), &host, &script);

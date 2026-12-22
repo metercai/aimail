@@ -98,7 +98,7 @@ def main() -> int:
         "thread_root": lambda: module.thread_root('{"references": ["<r1>"]}', "{}"),
         "chat_id": lambda: module.chat_id("root-1", ""),
         "is_valid_system_id": lambda: module.is_valid_system_id("sys-1"),
-        "is_valid_client_ref": lambda: module.is_valid_client_ref("asid_test_0001"),
+        "is_valid_client_ref": lambda: module.is_valid_client_ref("z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh"),
         "is_valid_email": lambda: module.is_valid_email("agent@example.com"),
         "address_dir_name": lambda: module.address_dir_name("agent@example.com"),
         "sanitize_message_id": lambda: module.sanitize_message_id("<m@test.local>"),
@@ -164,7 +164,7 @@ def main() -> int:
     # The inbound service: one object, five calls, no transport in Python. The scripted link is the
     # only test seam — the same loop runs, over a gateway that answers from JSON.
     service = module.PullService.scripted(
-        '{"base_url":"http://127.0.0.1:9","agent_system_id":"asid_test","identity":"a@test.local","agent_system_id":"asid_smoke","mode":"poll","interval_ms":1}',
+        '{"base_url":"http://127.0.0.1:9","agent_system_id":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf","identity":"a@test.local","agent_system_id":"z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn","mode":"poll","interval_ms":1}',
         '{"polls":[{"kind":"mail","deliveries":[{"id":7,"email":"a@test.local",'
         '"headers":{},"body":{"subject":"hi","to":"a@test.local"}}]}]}',
     )

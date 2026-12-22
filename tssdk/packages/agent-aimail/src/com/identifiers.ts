@@ -1,12 +1,12 @@
 /**
  * External identifier validation and path containment (audit H-05).
  *
- * `system_id`, `agent_system_id`/client id and the address `email` are either
- * local labels or values that arrive in a gateway activation response. They are
- * joined into filesystem paths under `AIMAIL_HOME`, so every one of them is
- * checked against a strict whitelist and every join is contained under the
- * directory that owns it. A value like `..`, `.`, `/abs/path` or `a/b` is a
- * refusal, never a path component.
+ * `system_id` is a local label; `agent_system_id`/client id is the current HostDID
+ * (an Ed25519 `did:key`); and the address `email` arrives in a gateway activation
+ * response. They are joined into filesystem paths under `AIMAIL_HOME`, so every
+ * one is validated and every join is contained under the directory that owns it.
+ * Legacy AgentSystemId selectors and values like `..`, `.`, `/abs/path` or `a/b`
+ * are refused, never used as path components.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -33,7 +33,7 @@ export function assertValidSystemId(value: unknown, what = 'system_id'): asserts
 
 export function assertValidClientId(value: unknown, what = 'client id'): asserts value is string {
   if (!isValidClientId(value)) {
-    throw new Error(`invalid ${what}: ${JSON.stringify(value)} (allowed: client id / did:key, no path traversal)`)
+    throw new Error(`invalid ${what}: ${JSON.stringify(value)} (expected current HostDID / Ed25519 did:key)`)
   }
 }
 

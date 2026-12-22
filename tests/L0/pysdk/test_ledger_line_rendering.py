@@ -38,11 +38,11 @@ def test_counts_are_rendered_not_left_as_placeholders():
 def test_strings_and_booleans_render_side_by_side():
     line = _line(
         "pull.group",
-        '{"asid": "asid_x", "gateway": "http://gw", "members": "a@x, b@x", '
+        '{"asid": "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1", "gateway": "http://gw", "members": "a@x, b@x", '
         '"rep": "a@x", "active": 1, "total": 2}',
     )
     assert line == (
-        "[aimail-pull] aggregate agent:asid_x gw=http://gw members=[a@x, b@x] "
+        "[aimail-pull] aggregate agent:z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1 gw=http://gw members=[a@x, b@x] "
         "(rep a@x, 1/2 active)"
     )
 

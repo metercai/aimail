@@ -419,7 +419,7 @@ describe('aimailAddress — pause / resume', () => {
 
       setHostIdentityForTests({
         host_id: 'host_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-        host_did: 'did:key:foreign',
+        host_did: 'z6Mknkm1figyGzeG2WUHoiF7C2vucmdisY3sp1pbeMcbcgyH',
       })
       try {
         const foreign = await aimailAddressTool({ action: 'pause', email: ADDR, workspacePath: workspace })

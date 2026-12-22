@@ -31,7 +31,7 @@ const ACTIVATED = {
   gateway_url: 'https://gw.test',
   domain: 'example.com',
   system_id: 'sys-1',
-  agent_system_id: 'asid_abc',
+  agent_system_id: 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1',
   host_id: HOST_ID,
   workspace_binding: WORKSPACE_BINDING,
   mapping_version: 1,
@@ -109,7 +109,7 @@ describe('binding provenance', () => {
 
 describe('the kernel verdict (the FFI path both SDKs share)', () => {
   test('carries scope, provenance and both admission answers', () => {
-    const verdict = bindingVerdict(ACTIVATED, 'asid_abc', false)
+    const verdict = bindingVerdict(ACTIVATED, 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1', false)
     expect(verdict).not.toBeNull()
     expect(verdict!.v1).toBe(false)
     expect(verdict!.v2).toBe(true)
@@ -120,14 +120,14 @@ describe('the kernel verdict (the FFI path both SDKs share)', () => {
   })
 
   test('a paused binding is groupable but not armable', () => {
-    const verdict = bindingVerdict({ ...ACTIVATED, paused: true }, 'asid_abc', false)
+    const verdict = bindingVerdict({ ...ACTIVATED, paused: true }, 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1', false)
     expect(verdict!.groupable.ok).toBe(true)
     expect(verdict!.armable).toEqual({ ok: false, code: 'paused', detail: 'paused' })
   })
 
   test('refusal tokens are the kernel predicates the adapters report', () => {
     expect(bindingVerdict({ ...ACTIVATED, did_api: '' })!.groupable.code).toBe('not-agent-scope')
-    expect(bindingVerdict(ACTIVATED, 'asid_other', false)!.groupable.code).toBe('other-agent-system')
+    expect(bindingVerdict(ACTIVATED, 'z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS', false)!.groupable.code).toBe('other-agent-system')
     expect(bindingVerdict(ACTIVATED, '', true)!.groupable.code).toBe('refused-by-gateway')
     const unproven = bindingVerdict({ ...ACTIVATED, binding_source: '' }, '', false)!
     expect(unproven.groupable.code).toBe('not-provenanced')

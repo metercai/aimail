@@ -26,7 +26,7 @@ def clean_process_registry():
     supervisor.reset_for_tests()
 
 
-def config(base_url="http://127.0.0.1:9", asid="asid_test"):
+def config(base_url="http://127.0.0.1:9", asid="z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf"):
     return json.dumps({
         "base_url": base_url,
         "identity": "a@test.local",
@@ -42,28 +42,28 @@ def config(base_url="http://127.0.0.1:9", asid="asid_test"):
 def test_registry_configure_starts_keeps_and_stops_groups():
     registry = _ffi.PullRegistry()
     two = [
-        {"key": "asid_a|http://gw1", "config": config("http://gw1", "asid_a")},
-        {"key": "asid_a|http://gw2", "config": config("http://gw2", "asid_a")},
+        {"key": "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1", "config": config("http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")},
+        {"key": "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw2", "config": config("http://gw2", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")},
     ]
     first = json.loads(registry.configure(json.dumps(two)))
-    assert first["started"] == ["asid_a|http://gw1", "asid_a|http://gw2"]
+    assert first["started"] == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw2"]
     assert first["stopped"] == [] and first["kept"] == []
 
     # Same desired set: nothing is recreated, so the live service (and its stream) survives.
     second = json.loads(registry.configure(json.dumps(two)))
     assert second["started"] == [] and second["stopped"] == []
-    assert second["kept"] == ["asid_a|http://gw1", "asid_a|http://gw2"]
+    assert second["kept"] == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw2"]
 
     # One key removed: only that one stops; the other is kept.
     third = json.loads(registry.configure(json.dumps(two[:1])))
-    assert third["stopped"] == ["asid_a|http://gw2"] and third["kept"] == ["asid_a|http://gw1"]
-    assert registry.keys() == ["asid_a|http://gw1"]
+    assert third["stopped"] == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw2"] and third["kept"] == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1"]
+    assert registry.keys() == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1"]
 
     # A removed key that comes back is a fresh service; stop() forgets, so a re-arm works.
-    registry.stop("asid_a|http://gw1")
+    registry.stop("z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1")
     assert registry.keys() == []
     fourth = json.loads(registry.configure(json.dumps(two[:1])))
-    assert fourth["started"] == ["asid_a|http://gw1"]
+    assert fourth["started"] == ["z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ|http://gw1"]
 
 
 def test_registry_unknown_key_is_a_nonfatal_stop_step():
@@ -79,10 +79,10 @@ def test_registry_unknown_key_is_a_nonfatal_stop_step():
 # ── the supervisor over the registry ───────────────────────────────────────────
 
 def test_configure_groups_reports_the_same_lifecycle():
-    key = supervisor.group_key("asid_a", "http://gw1")
-    first = supervisor.configure_groups([{"key": key, "config": config("http://gw1", "asid_a")}])
+    key = supervisor.group_key("z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ", "http://gw1")
+    first = supervisor.configure_groups([{"key": key, "config": config("http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")}])
     assert first["started"] == [key] and first["stopped"] == []
-    again = supervisor.configure_groups([{"key": key, "config": config("http://gw1", "asid_a")}])
+    again = supervisor.configure_groups([{"key": key, "config": config("http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")}])
     assert again["kept"] == [key] and again["started"] == []
     removed = supervisor.configure_groups([])
     assert removed["stopped"] == [key]
@@ -95,11 +95,11 @@ def test_ensure_group_is_additive_and_never_stops_another_live_group():
     Sending only the new key made `PullRegistry` stop every other group — the exact
     "reconcile closed the live stream" defect this lifecycle exists to remove.
     """
-    first = supervisor.group_key("asid_a", "http://gw1")
-    second = supervisor.group_key("asid_a", "http://gw2")
-    assert supervisor.ensure_group(first, config("http://gw1", "asid_a")) is True
-    assert supervisor.ensure_group(second, config("http://gw2", "asid_a")) is True
-    assert supervisor.ensure_group(first, config("http://gw1", "asid_a")) is False
+    first = supervisor.group_key("z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ", "http://gw1")
+    second = supervisor.group_key("z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ", "http://gw2")
+    assert supervisor.ensure_group(first, config("http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")) is True
+    assert supervisor.ensure_group(second, config("http://gw2", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")) is True
+    assert supervisor.ensure_group(first, config("http://gw1", "z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ")) is False
     assert set(supervisor._registry().keys()) == {first, second}
 
 
@@ -143,7 +143,7 @@ def test_drive_group_maps_verdicts_like_the_old_loop(monkeypatch):
     monkeypatch.setattr(supervisor, "_REGISTRY", None)
     monkeypatch.setattr(supervisor, "_new_service", lambda _config: service)
 
-    key = supervisor.group_key("asid_a", "http://gw1")
+    key = supervisor.group_key("z6MknkEkbprALm5B7pnanmgN2ZTZK3kD3DB6bPFn7X8qXhUJ", "http://gw1")
     assert supervisor.configure_groups([{"key": key, "config": config()}])["started"] == [key]
 
     seen = []
@@ -196,7 +196,7 @@ class _BlockingClient:
 def test_start_system_pull_returns_the_live_handle_for_the_same_group():
     client = _BlockingClient()
     kwargs = dict(
-        agent_system_id="asid_live", gateway_url="http://gw-live",
+        agent_system_id="z6Mkw5givhsgoxxqMvp8AJdhKkP2WpdkM5uNWnEaM3qBaVZa", gateway_url="http://gw-live",
         representative_email="a@test.local", members=[],
         on_email=lambda cfg, mail: None, client=client, log=lambda line: None,
     )

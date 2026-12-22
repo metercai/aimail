@@ -27,7 +27,7 @@ beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-hotadd-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = path.join(tmp, 'aimail')
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ' })
   await fs.mkdir(process.env.AIMAIL_HOME, { recursive: true })
 })
 
@@ -64,7 +64,7 @@ const cfg = {
   did_api: 'did:key:test-api',
   domain: 'h.local',
   // V2: only an AgentSystemId group is armable now (per-address pull retired).
-  agent_system_id: 'as-e2e',
+  agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
   workspace_path: '/work/hot',
   host_id: HOST_ID,
   workspace_binding: WORKSPACE_BINDING,
@@ -88,7 +88,7 @@ describe('agent-level hot-add', () => {
     await saveAgentConfig(cfg, cfg.system_id)
     await fireBindingCreated(cfg)
     expect(rt.handles.length).toBe(1)
-    expect(rt.handles[0]?.email).toBe('agent:as-e2e')
+    expect(rt.handles[0]?.email).toBe('agent:z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ')
 
     // idempotent: the same binding must not start a second loop
     await fireBindingCreated(cfg)

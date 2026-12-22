@@ -30,7 +30,7 @@ import {
 } from '../../src/com/index.js'
 import { startInboundPull } from '../../src/hosts/openclaw/inbound.js'
 
-const ASID = 'asid_ptr_0001'
+const ASID = 'z6MkqnoUUJhYJSCpuSmP963Tw9BJRX4ea2BLVU9fYwpSRjPf'
 const GW = 'http://127.0.0.1:9'
 const SID = 'system-b237'
 

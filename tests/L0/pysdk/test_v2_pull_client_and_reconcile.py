@@ -17,7 +17,7 @@ from aimail.com import pull_client as pull_client_mod
 from aimail.com import system_pull as system_pull_mod
 from _anchor import ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
-ASID = "asid_0123456789abcdef0123456789abcdef"
+ASID = "z6MkfX9ycHVScqEbJ9s8iL33WbnjqS616ipSWfJcbSbz7mn2"
 
 
 def _cfg(**over):
@@ -86,7 +86,7 @@ def _service_for(batches):
     from aimail.com import _ffi
     import json as _json
     return _ffi.PullService.scripted(_json.dumps({
-        "base_url":"http://127.0.0.1:1","agent_system_id":"asid_test", "identity": "a@test.local",
+        "base_url":"http://127.0.0.1:1","agent_system_id":"z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf", "identity": "a@test.local",
         "mode": "poll", "interval_ms": 1,
     }), _json.dumps({"polls": polls}))
 

@@ -273,7 +273,10 @@ mod tests {
         fields.insert("gateway_url".into(), json!(gateway));
         fields.insert("domain".into(), json!("test.local"));
         fields.insert("system_id".into(), json!("system-1"));
-        fields.insert("agent_system_id".into(), json!("asid_abc"));
+        fields.insert(
+            "agent_system_id".into(),
+            json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
+        );
         fields.insert(
             "did_mail".into(),
             json!(if key.is_empty() { "" } else { "did:key:test" }),
@@ -317,12 +320,12 @@ mod tests {
         );
         assert_eq!(
             lines[1],
-            "[aimail-pull] aggregate agent:asid_abc gw=https://gw1.test \
+            "[aimail-pull] aggregate agent:z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1 gw=https://gw1.test \
              members=[a@test.local,b@test.local] (rep a@test.local, 2/2 active)"
         );
         assert_eq!(
             lines[2],
-            "[aimail-pull] aggregate agent:asid_abc gw=https://gw2.test: \
+            "[aimail-pull] aggregate agent:z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1 gw=https://gw2.test: \
              all members paused — no stream (members: c@test.local)"
         );
     }
@@ -348,7 +351,7 @@ mod tests {
         assert!(!group.arms(), "no key ⇒ no stream");
         assert_eq!(
             plan.rendered()[1],
-            "[aimail-pull] aggregate agent:asid_abc gw=https://gw.test: \
+            "[aimail-pull] aggregate agent:z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1 gw=https://gw.test: \
              representative has no key — no stream"
         );
     }
@@ -383,7 +386,7 @@ mod tests {
 
     #[test]
     fn the_state_follows_what_was_armed_and_what_arrived() {
-        let mut state = EngineState::new("asid_abc");
+        let mut state = EngineState::new("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1");
         assert_eq!(state.mode, "off");
 
         let bindings = vec![doc("a@test.local", "https://gw.test", false, "k")];
@@ -415,7 +418,7 @@ mod tests {
         let index = member_index(&members);
         assert_eq!(
             index.get("a@test.local").map(String::as_str),
-            Some("asid_abc")
+            Some("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1")
         );
         assert_eq!(index.len(), 2);
     }

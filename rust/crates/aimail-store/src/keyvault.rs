@@ -516,10 +516,12 @@ impl RequestHandler for DenyAllRequestPolicy {
 
 /// Local R2 state of the address's EmailBindingVC(s).
 ///
-/// `Missing` is the no-VC path: AIMail keeps working while no EmailBindingVC has
-/// been delivered. Once one or more matching credentials exist, `sign` accepts
-/// only a `Valid` credential; invalid, expired, revoked or unverifiable
-/// credentials are refused.
+/// `Missing` means no EmailBindingVC has been delivered yet. It is allowed only
+/// for signing that precedes credential issuance (activation, enrollment and
+/// address-key proof publication). Mail-content signing requires a current
+/// `Valid` EmailBindingVC; once any matching credential exists, all signing
+/// requires `Valid`. Invalid, expired, revoked or unverifiable credentials are
+/// always refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmailBindingVcState {
     /// No matching EmailBindingVC is stored for this address DID.
@@ -824,12 +826,17 @@ impl AimailDid {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let credential_state = self.email_binding_vc_state()?;
-        if !matches!(
-            credential_state,
-            EmailBindingVcState::Missing | EmailBindingVcState::Valid
-        ) {
+        let mail_signing = purpose == "mail";
+        if credential_state != EmailBindingVcState::Valid
+            && (mail_signing || credential_state != EmailBindingVcState::Missing)
+        {
             return Err(HostError::refused(format!(
-                "email binding credential is {credential_state:?}"
+                "email binding credential is {credential_state:?}{}",
+                if mail_signing {
+                    "; mail signing requires a valid EmailBindingVC"
+                } else {
+                    ""
+                }
             )));
         }
         let digest = did_sdk::crypto::blake2b256(message);
@@ -1174,6 +1181,28 @@ mod email_binding_vc_tests {
             )
             .expect("matching delivery stores");
         assert!(!hash.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mail_signing_without_email_binding_vc_is_refused() {
+        let root = temp_root("mail-requires-vc");
+        let (signer, _keystore) = address_signer(&root);
+        assert_eq!(
+            signer.email_binding_vc_state().expect("state"),
+            EmailBindingVcState::Missing
+        );
+        let refused = signer
+            .sign(b"mail", "mail", "test", None)
+            .expect_err("mail signing must not proceed without a valid EmailBindingVC");
+        assert_eq!(refused.code, "refused");
+        assert!(refused.detail.contains("Missing"));
+        assert!(refused.detail.contains("mail signing"));
+        // Enrollment/key-publication proofs are signed before the VC exists and remain possible.
+        assert!(!signer
+            .sign(b"proof", "activation", "AIMail bind proof", None)
+            .expect("pre-credential proof")
+            .is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

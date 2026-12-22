@@ -68,7 +68,7 @@ console.log('  ✓ threadRoot() reduces the reference to its bare id')
 if (native.isValidSystemId('sys-1') !== true || native.isValidSystemId('a..b') !== false) {
   fail('isValidSystemId() does not answer the canonical H-05 rule')
 }
-if (native.isValidClientRef('asid_test_0001') !== true || native.isValidClientRef('../x') !== false) {
+if (native.isValidClientRef('z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh') !== true || native.isValidClientRef('../x') !== false) {
   fail('isValidClientRef() does not answer the canonical H-05 rule')
 }
 if (native.isValidEmail('agent@example.com') !== true || native.isValidEmail(' a@example.com') !== false) {
@@ -129,7 +129,7 @@ console.log('  ✓ signV1() matches the hmac_v1 vector')
 // The pull handle: decisions only, driven by the host (no pending handle ⇒ the process can exit).
 // The inbound service: five calls, no transport in JavaScript. `scripted` is the only test seam.
 const service = native.PullService.scripted(
-  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', agent_system_id: 'asid_smoke', mode: 'poll', interval_ms: 1 }),
+  JSON.stringify({ base_url: 'http://127.0.0.1:9', identity: 'a@test.local', agent_system_id: 'z6MkqEsTeawEG37U6BJz49QhSzL6nYKA8KPgsn99zRVzXjNn', mode: 'poll', interval_ms: 1 }),
   JSON.stringify({ polls: [{ kind: 'mail', deliveries: [
     { id: 7, email: 'a@test.local', headers: {}, body: { subject: 'hi', to: 'a@test.local' } },
   ] }] }),

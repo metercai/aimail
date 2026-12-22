@@ -46,7 +46,7 @@ beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-level-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = path.join(tmp, 'aimail')
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ' })
 })
 
 afterEach(async () => {
@@ -121,7 +121,7 @@ describe('startAgentLevel', () => {
         did_mail: 'did:key:test-mail',
         did_api: 'did:key:test-api',
         // V2: the only armable shape (per-address pull is retired) — asid + provenance stamp.
-        agent_system_id: 'as-e2e',
+        agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
         workspace_path: '/work/e2e',
         host_id: HOST_ID,
         workspace_binding: WORKSPACE_BINDING,
@@ -151,7 +151,7 @@ describe('startAgentLevel', () => {
     expect(rt.skill?.installed).toBe(true)
     expect(rt.tools.map((t) => t.name)).toEqual(agentTools().map((t) => t.name))
     expect(rt.handles).toHaveLength(1)
-    expect(rt.handles[0].email).toBe('agent:as-e2e')
+    expect(rt.handles[0].email).toBe('agent:z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ')
     for (const h of rt.handles) h.stop()
   })
 })

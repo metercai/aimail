@@ -20,6 +20,11 @@ import { sendMail, setAgentIdentity } from '../../src/tools/tools.js'
 import { kernel } from '../../src/com/native.js'
 import { agentMailDir, saveLocalMeta } from '../../src/com/meta.js'
 import { cleanAddr } from '../../src/com/config.js'
+import {
+  attestedAnchor,
+  generateTestKey,
+  makeEmailBindingVc,
+} from '../helpers/email-binding-vc.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
@@ -34,6 +39,11 @@ let gateway = ''
 let calls: Array<{ path: string; body: Record<string, unknown> }> = []
 /** The next answer for `/api/v1/send`; the upload always answers 201. */
 let sendAnswers: Array<[number, Record<string, unknown>]> = []
+const issuer = generateTestKey()
+const trustRoot = generateTestKey()
+const prevTrustRoot = process.env.AIMAIL_ATTESTATION_TRUST_ROOT
+let currentAnchor:
+  { anchorId: string; subjectDid: string; email: string; issuerDid: string } | undefined
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -103,12 +113,30 @@ beforeAll(async () => {
         (req.url ?? '').includes('/public/activation-code/preflight')
           ? [200, { valid: true, system_id: SYSTEM_ID }]
           : (req.url ?? '').includes('/activate-address-code')
-          ? [200, {
-              success: true, system_id: SYSTEM_ID, email_address: EMAIL,
-              host_id: body['host_id'], workspace_binding: body['workspace_binding'],
-              mapping_version: 1, binding_state: 'active',
-              did_anchor_id: 'a'.repeat(64), did_api_anchor_id: 'b'.repeat(64), issuer_did: 'did:web:test.local',
-            }]
+          ? (() => {
+              const anchorId = 'a'.repeat(64)
+              const subjectDid = String(body['did'] ?? '')
+              const email = String(body['email_address'] ?? EMAIL)
+              currentAnchor = { anchorId, subjectDid, email, issuerDid: issuer.did }
+              return [200, {
+                success: true, system_id: SYSTEM_ID, email_address: email,
+                host_id: body['host_id'], workspace_binding: body['workspace_binding'],
+                mapping_version: 1, binding_state: 'active',
+                did_anchor_id: anchorId, did_api_anchor_id: 'b'.repeat(64), issuer_did: issuer.did,
+                email_binding_vc: makeEmailBindingVc({ subjectDid, email, anchorId, issuer }),
+              }] as [number, Record<string, unknown>]
+            })()
+          : (req.url ?? '').startsWith('/api/v1/did/anchor/') && currentAnchor
+            ? (() => {
+                const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+                const anchorId = decodeURIComponent(url.pathname.split('/').pop() ?? '')
+                const nonce = url.searchParams.get('nonce') ?? ''
+                if (anchorId !== currentAnchor!.anchorId) return [404, { error: 'anchor not found' }]
+                return [200, attestedAnchor(
+                  currentAnchor!.anchorId, currentAnchor!.subjectDid, currentAnchor!.email,
+                  currentAnchor!.issuerDid, nonce, trustRoot,
+                )] as [number, Record<string, unknown>]
+              })()
           : (req.url ?? '').includes('/api/v1/send')
             ? (sendAnswers.shift() ?? [200, { email_id: 'api-returned-id' }])
             : [201, { attachment_id: 'att-1' }]
@@ -122,6 +150,7 @@ beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-'))
   hostProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-host-'))
   process.env.AIMAIL_HOME = home
+  process.env.AIMAIL_ATTESTATION_TRUST_ROOT = trustRoot.did
 })
 
 beforeEach(async () => {
@@ -136,6 +165,7 @@ beforeEach(async () => {
   hostDid = host.host_did
   calls = []
   sendAnswers = []
+  currentAnchor = undefined
   await bindIdentity()
   setAgentIdentity('dsh/9.9.9')
 })
@@ -145,6 +175,8 @@ afterAll(async () => {
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(hostProfile, { recursive: true, force: true })
   delete process.env.AIMAIL_HOME
+  if (prevTrustRoot === undefined) delete process.env.AIMAIL_ATTESTATION_TRUST_ROOT
+  else process.env.AIMAIL_ATTESTATION_TRUST_ROOT = prevTrustRoot
 })
 
 describe('sendMail through the kernel', () => {

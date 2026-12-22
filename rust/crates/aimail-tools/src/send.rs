@@ -1941,6 +1941,8 @@ mod tests {
         let did = keystore.key_did(&key).expect("did");
         let signer = AimailDid::for_address(&binding, &did, &key, Some("mail-signing".to_string()))
             .expect("signer");
+        aimail_testkit::install_valid_email_binding_vc(&signer, "agent@test.local", "test-anchor")
+            .expect("install valid EmailBindingVC fixture");
         let signing = SigningIdentity {
             did,
             vc: "chain:test".to_string(),
@@ -2866,7 +2868,7 @@ mod tests {
             gateway_url: "http://gw.test".into(),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: String::new(),
+            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -2934,7 +2936,7 @@ mod tests {
             gateway_url: "http://gw.test".into(),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: String::new(),
+            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -3174,7 +3176,8 @@ mod tests {
             "email": "agent@test.local",
             "gateway_url": "https://gw.test",
             "domain": "test.local",
-            "system_id": "sys"
+            "system_id": "sys",
+            "agent_system_id": "z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh"
         }))
         .unwrap();
         binding.did_mail = Some(did.clone());

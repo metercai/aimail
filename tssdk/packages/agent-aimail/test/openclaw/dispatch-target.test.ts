@@ -135,7 +135,7 @@ describe('resolveDispatchAgentId — address-level bindings do not pass address 
   it('③b V2 binding (agent_system_id, plain GatewaySystemId) is also address-scope', () => {
     const V2_SCOPE: AgentConfig = {
       system_id: 'system-d0a7',
-      agent_system_id: 'asid_abcdef0123456789abcdef0123456789',
+      agent_system_id: 'z6MkptWaTxNspdYhqCkMgaZWr3oxgJe8WDFdC15CdNt8BjNF',
       email: ADDR,
       agent_id: 'agenta',
       did_mail: 'did:key:test-mail',

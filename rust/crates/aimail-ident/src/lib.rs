@@ -72,29 +72,20 @@ pub fn is_valid_system_id(value: &str) -> bool {
     chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
 }
 
-/// Whether `value` is a client reference (`agent_system_id` / `X-Aimail-Client-Id`).
+/// Whether `value` is a current HostDID used by the `agent_system_id` / `X-Aimail-Client-Id`
+/// protocol fields.
 ///
-/// Optional `did:key:` prefix, alphanumeric first character, then `[A-Za-z0-9._-]`, total length at
-/// most 263. This is deliberately *not* the canonical generated-client form
-/// (`normalize_client_id`, which requires a bare `z6Mk…` multibase): host selectors such as
-/// `asid_test_0001` are legitimate references. Traversal, separators and whitespace are refused.
+/// Both the bare multibase form (`z6Mk…`) and the explicit `did:key:z6Mk…` form are accepted.
+/// The value must decode as an Ed25519 `did:key`; legacy AgentSystemId selectors, arbitrary client
+/// references and path-like strings are refused. The protocol itself sends the bare form.
 #[must_use]
 pub fn is_valid_client_ref(value: &str) -> bool {
-    if value.is_empty() || value.len() > 263 || has_traversal(value) {
-        return false;
-    }
-    let body = value.strip_prefix("did:key:").unwrap_or(value);
-    // The bare body is one alphanumeric plus at most 255 more characters (the TS regex bound). The
-    // total-length check above is what bounds a prefixed value (at most 255 after `did:key:`).
-    if body.len() > 256 {
-        return false;
-    }
-    let mut chars = body.bytes();
-    match chars.next() {
-        Some(first) if first.is_ascii_alphanumeric() => {}
-        _ => return false,
-    }
-    chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
+    let did = if value.starts_with("did:key:") {
+        value.to_string()
+    } else {
+        format!("did:key:{value}")
+    };
+    did_sdk::crypto::decode_did_key_pubkey(&did).is_ok()
 }
 
 /// One character of an RFC 5321 dot-atom local part (the TS `EMAIL_LOCAL_RE` character set).
@@ -404,21 +395,24 @@ mod tests {
     }
 
     #[test]
-    fn client_ref_rule_is_the_ts_rule_and_stays_permissive_for_host_ids() {
+    fn client_ref_rule_accepts_only_current_host_dids() {
+        const HOST_DID_A: &str = "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+        const HOST_DID_B: &str = "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S";
         for good in [
-            "asid_test_0001",
-            "z6MkTestClient",
-            "did:key:z6MkTestClient",
-            "a",
-            "a-b_c.d",
+            HOST_DID_A,
+            HOST_DID_B,
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         ] {
             assert!(is_valid_client_ref(good), "{good:?}");
         }
-        // Bare body: 1 + up to 255; with the prefix the 263 total bound is tighter (255 after prefix).
-        assert!(is_valid_client_ref(&"a".repeat(256)));
-        assert!(is_valid_client_ref(&format!("did:key:{}", "a".repeat(255))));
         for bad in [
             "",
+            "a",
+            "asid_test_0001",
+            "z6MkTestClient",
+            "did:key:z6MkTestClient",
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK0",
+            "did:web:example.com",
             ".",
             "..",
             ".hidden",
@@ -432,15 +426,10 @@ mod tests {
             "did:key:",
             "did:key:.hidden",
             "ü",
+            "host_0000000000000000000000000000000000000000000000000000000000000000",
         ] {
             assert!(!is_valid_client_ref(bad), "{bad:?}");
         }
-        assert!(!is_valid_client_ref(&"a".repeat(257)));
-        assert!(!is_valid_client_ref(&"a".repeat(263)));
-        assert!(!is_valid_client_ref(&format!(
-            "did:key:{}",
-            "a".repeat(256)
-        )));
     }
 
     #[test]

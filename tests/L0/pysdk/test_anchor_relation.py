@@ -62,13 +62,13 @@ def test_header_is_empty_when_nothing_to_claim():
 def test_aggregate_client_sends_the_workspace_binding_header():
     digest = binding("a@x.com", HOST_ID, WS_A)
     client = pc.build_agent_system_client(
-        "https://gw.test", "asid_x", identity="a@x.com",
+        "https://gw.test", "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1", identity="a@x.com",
         members=[{"email": "a@x.com", "workspace_binding": digest}])
     assert client.extra_headers[A.WORKSPACE_BINDING_HEADER] == f"a@x.com;{digest}"
 
 
 def test_aggregate_client_omits_the_header_when_nothing_to_claim():
-    client = pc.build_agent_system_client("https://gw.test", "asid_x", identity="a@x.com")
+    client = pc.build_agent_system_client("https://gw.test", "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1", identity="a@x.com")
     assert A.WORKSPACE_BINDING_HEADER not in client.extra_headers
 
 

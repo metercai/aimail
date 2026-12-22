@@ -71,20 +71,26 @@ describe('strict identifier formats', () => {
     expect(p.startsWith(path.join(home, 'systems', 'sys-1') + path.sep)).toBe(true)
   })
 
-  it('rejects path separators in client / agent system ids', () => {
-    for (const bad of ['', '.', '..', '../x', 'a/b', '/abs']) {
+  it('accepts only current HostDIDs as client ids', () => {
+    const hostDid = 'z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA'
+    expect(isValidClientId(hostDid)).toBe(true)
+    expect(isValidClientId(`did:key:${hostDid}`)).toBe(true)
+    for (const bad of [
+      '',
+      '.',
+      '..',
+      '../x',
+      'a/b',
+      '/abs',
+      'a',
+      'asid_test_0001',
+      'z6MkTestClient',
+      'did:key:',
+      'did:web:example.com',
+      'host_0000000000000000000000000000000000000000000000000000000000000000',
+    ]) {
       expect(isValidClientId(bad), bad).toBe(false)
     }
-    expect(isValidClientId('z6MkTestClient')).toBe(true)
-    expect(isValidClientId('did:key:z6MkTestClient')).toBe(true)
-    expect(isValidClientId('asid_test_0001')).toBe(true)
-    // The kernel rule (H-05): bare body 1+255, total <= 263 (so 255 after the prefix).
-    expect(isValidClientId('a'.repeat(256))).toBe(true)
-    expect(isValidClientId('a'.repeat(257))).toBe(false)
-    expect(isValidClientId(`did:key:${'a'.repeat(255)}`)).toBe(true)
-    expect(isValidClientId(`did:key:${'a'.repeat(256)}`)).toBe(false)
-    expect(isValidClientId('did:key:')).toBe(false)
-    expect(isValidClientId(' asid')).toBe(false)
   })
 })
 
@@ -106,7 +112,7 @@ describe('path containment', () => {
       gateway_url: 'http://gw.invalid',
       domain: 'test.local',
       system_id: 'sys-1',
-      agent_system_id: 'asid_ok',
+      agent_system_id: 'z6MkgFn8PNY7yZyh6GBJ4DbbLDWPYoJB2iVFu7phPStD9E9p',
       did_mail: 'did:key:m',
       did_api: 'did:key:a',
     }

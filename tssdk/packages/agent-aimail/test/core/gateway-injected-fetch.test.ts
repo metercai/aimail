@@ -34,7 +34,7 @@ describe('GatewayClient with an injected transport', () => {
     const client = new GatewayClient('https://gw.example/', 30_000, 'agent@example.com', {
       fetchImpl,
       pendingPath: '/api/v1/aimail-client/pending',
-      extraHeaders: { 'X-Aimail-Client-Id': 'as-1' },
+      extraHeaders: { 'X-Aimail-Client-Id': 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf' },
     })
 
     const res = await client.request('POST', '/api/v1/aimail-client/pending/ack', { ids: [1] })
@@ -45,7 +45,7 @@ describe('GatewayClient with an injected transport', () => {
     expect(init.method).toBe('POST')
     expect(new TextDecoder().decode(init.body)).toBe('{"ids":[1]}')
     expect(init.headers['Content-Type']).toBe('application/json')
-    expect(init.headers['X-Aimail-Client-Id']).toBe('as-1')
+    expect(init.headers['X-Aimail-Client-Id']).toBe('z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf')
     expect(init.headers['X-Aimail-Did']).toBe('did:key:test')
     expect(init.headers['X-Aimail-Signature']).toBe('sig')
     setKernelForTests(undefined)
@@ -85,14 +85,14 @@ describe('client signature input (H-07)', () => {
   it('passes extraHeaders client id and anchor to the kernel signedHeadersJson', async () => {
     const fetchImpl = vi.fn(async () => reply(200, JSON.stringify({ status: 'ok' })))
     const real = kernel()
-    const spy = vi.fn(() => JSON.stringify({ 'X-Aimail-Client-Signature': 'sig', 'X-Aimail-Client-Id': 'as-1' }))
+    const spy = vi.fn(() => JSON.stringify({ 'X-Aimail-Client-Signature': 'sig', 'X-Aimail-Client-Id': 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf' }))
     setKernelForTests({ ...real, signedHeadersJson: spy })
     try {
       const client = new GatewayClient('https://gw.example', 30_000, 'agent@example.com', {
         fetchImpl,
         pendingPath: '/api/v1/aimail-client/pending',
         extraHeaders: {
-          'X-Aimail-Client-Id': 'as-1',
+          'X-Aimail-Client-Id': 'z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf',
           'X-Aimail-Anchor': 'agent@example.com;abc123',
         },
       })
@@ -107,7 +107,7 @@ describe('client signature input (H-07)', () => {
       expect(path).toBe('/api/v1/aimail-client/pending')
       expect(body).toBeNull()
       const extra = JSON.parse(extraJson) as Record<string, string>
-      expect(extra['X-Aimail-Client-Id']).toBe('as-1')
+      expect(extra['X-Aimail-Client-Id']).toBe('z6MkuczqCLKkvntudgNM1JErU2HPjgsuaZvBGeucD2swqPAf')
       expect(extra['X-Aimail-Anchor']).toBe('agent@example.com;abc123')
     } finally {
       setKernelForTests(undefined)

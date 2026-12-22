@@ -16,6 +16,7 @@ members = [
     "crates/aimail-engine",
     "crates/aimail-preprocess",
     "crates/aimail-tools",
+    "crates/aimail-testkit",
     "bindings/aimail-py",
     "bindings/aimail-node",
     "xtask",
@@ -43,6 +44,7 @@ aimail-auth = { path = "crates/aimail-auth" }
 aimail-engine = { path = "crates/aimail-engine" }
 aimail-preprocess = { path = "crates/aimail-preprocess" }
 aimail-tools = { path = "crates/aimail-tools" }
+aimail-testkit = { path = "crates/aimail-testkit" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # R3-a: the HTTP stack. `rustls` (not native-tls) because the four build platforms must not each

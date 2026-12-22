@@ -21,9 +21,6 @@ from aimail.hosts.hermes_plugin.adapter import build_adapter_class
 from aimail.hosts.hermes_plugin.runtime import HermesRuntime, render_inbound
 from aimail.com import thread as thread_mod
 
-ASID = "asid_0123456789abcdef0123456789abcdef"
-
-
 # ── fakes that mirror the measured host surface ─────────────────────────────────
 
 class FakeMessageEvent:
@@ -148,7 +145,7 @@ def home(tmp_path, monkeypatch):
 
 def _seed_binding(system_id="system-1", email="a@test.local", **over):
     cfg = {"email": email, "gateway_url": "http://gw", "system_id": system_id,
-           "api_key": "sk-x", "agent_system_id": ASID}
+           "api_key": "sk-x", "agent_system_id": identity_mod.agent_system_id()}
     cfg.update(over)
     base.save_agent_config(email.split("@")[0], cfg, system_id)
     return cfg
@@ -258,7 +255,7 @@ class FakeBridge:
 
 def test_runtime_deliver_accepts_and_mentions_the_thread(home):
     bridge = FakeBridge()
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
+    rt = HermesRuntime(bridge, agent_home=str(home))
     payload = {"subject": "Hello", "from": "x@ext", "body": "body text",
                "message_id": "<m1@ext>"}
     result = rt.deliver({"email": "a@test.local", "gateway_url": "http://gw"},
@@ -289,7 +286,7 @@ def test_runtime_keeps_a_reply_to_our_reply_in_the_same_session(home):
     from aimail.com import outbound
 
     bridge = FakeBridge()
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
+    rt = HermesRuntime(bridge, agent_home=str(home))
     binding_dir = str(Path(home) / "aimail" / "systems" / "system-1" / "a_test.local")
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "config_path": str(Path(binding_dir) / BINDING_FILE)}
@@ -315,7 +312,7 @@ def test_runtime_keeps_a_reply_to_our_reply_in_the_same_session(home):
 def test_runtime_opens_a_new_session_for_a_new_thread(home):
     """P4 anti-regression: an unrelated mail must NOT join the earlier session."""
     bridge = FakeBridge()
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
+    rt = HermesRuntime(bridge, agent_home=str(home))
     rt.deliver({}, {"id": 1, "email": "a@test.local", "headers": {},
                     "body": {"subject": "one", "body": "1", "message_id": "<m1@ext>"}})
     rt.deliver({}, {"id": 2, "email": "a@test.local", "headers": {},
@@ -325,7 +322,7 @@ def test_runtime_opens_a_new_session_for_a_new_thread(home):
 def test_runtime_raises_when_host_refuses_so_nothing_is_acked(home):
     """A refusal must not return normally: the client acks every normal return."""
     bridge = FakeBridge(accepted=False)
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
+    rt = HermesRuntime(bridge, agent_home=str(home))
     with pytest.raises(RuntimeError):
         rt.deliver({}, {"id": 2, "email": "a@test.local", "headers": {},
                         "body": {"subject": "s", "body": "b", "message_id": "<m2@x>"}})
@@ -333,7 +330,7 @@ def test_runtime_raises_when_host_refuses_so_nothing_is_acked(home):
 
 def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
     bridge = FakeBridge()
-    rt = HermesRuntime(bridge, agent_home=str(home), agent_system_id=ASID)
+    rt = HermesRuntime(bridge, agent_home=str(home))
     armed = []
 
     def _fake_reconcile(**kwargs):
@@ -343,7 +340,7 @@ def test_runtime_reconcile_arms_and_stops(home, monkeypatch):
 
     monkeypatch.setattr("aimail.hosts.hermes_plugin.runtime._system_pull.start_reconcile", _fake_reconcile)
     handles = rt.reconcile()
-    assert armed[0] == ASID and len(handles) == 1
+    assert armed[0] == identity_mod.agent_system_id(None, str(home)) and len(handles) == 1
     rt.stop()
     assert "stopped" in armed
 
@@ -370,7 +367,7 @@ def test_runtime_start_keeps_discovering_out_of_process_bindings(home, monkeypat
         _fake_reconcile,
     )
     rt = HermesRuntime(
-        bridge, agent_home=str(home), agent_system_id=ASID, reconcile_interval=0.05
+        bridge, agent_home=str(home), reconcile_interval=0.05
     )
     rt.start()
     try:

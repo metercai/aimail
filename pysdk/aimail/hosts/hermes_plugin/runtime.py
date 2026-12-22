@@ -59,14 +59,13 @@ class HermesRuntime:
     def __init__(self, bridge: Any, *, ctx: Any = None, agent_home: str = "",
                  log: Optional[Callable[[str], None]] = None,
                  client_for: Optional[Callable[[dict], Any]] = None,
-                 agent_system_id: str = "",
                  reconcile_interval: float = 5.0) -> None:
         self._bridge = bridge
         self._ctx = ctx
         self._log = log or (lambda line: logger.info("%s", line))
         self._client_for = client_for
         self.agent_home = _identity.resolve_agent_home(ctx, agent_home)
-        self.agent_system_id = agent_system_id or _identity.agent_system_id(ctx, self.agent_home)
+        self.agent_system_id = _identity.agent_system_id(ctx, self.agent_home)
         self.workspace_path = _identity.workspace_path(ctx, self.agent_home)
         self.handles: List[_system_pull.SystemPullHandle] = []
         self._lock = threading.RLock()

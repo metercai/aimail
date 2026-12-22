@@ -130,7 +130,7 @@ def test_identity_is_instance_scoped_and_multi_address(home):
 def _seed(tmp_path, monkeypatch, **over):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
-           "api_key": "sk-x", "agent_system_id": "asid_self"}
+           "api_key": "sk-x", "agent_system_id": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw"}
     cfg.update(over)
     base.save_agent_config("a", cfg, cfg["system_id"])
     return cfg

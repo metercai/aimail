@@ -119,7 +119,7 @@ beforeEach(async () => {
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
   // The aggregator only arms bindings whose agent_system_id is THIS process' id.
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-e2e' })
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ' })
 })
 
 afterEach(async () => {
@@ -230,7 +230,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
   // V2 fixture: the ONLY armable shape now that per-address pull is retired.
   const v2b = (over: Partial<AgentConfig> = {}): AgentConfig =>
     binding({
-      agent_system_id: 'as-e2e',
+      agent_system_id: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
       workspace_path: '/work/e2e',
       ...over,
     })
@@ -266,7 +266,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
     })
     expect(handles).toHaveLength(1)
     const h = handles[0]!
-    expect(h.email).toBe('agent:as-e2e') // the GROUP, not the address
+    expect(h.email).toBe('agent:z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ') // the GROUP, not the address
     expect(h.started).toBe(true)
     await waitFor(() => got.length === 1, 3000, 'the pulled delivery')
     expect(got).toEqual([{ id: 11, email: 'agent@e2e.local' }])
@@ -350,7 +350,7 @@ describe('startAgentPullEntries — one aggregate stream per (AgentSystemId, Gat
         serviceFor: () => scripted([]),
       })
       expect(handles).toHaveLength(1)
-      expect(handles[0]!.email).toBe('agent:as-e2e')
+      expect(handles[0]!.email).toBe('agent:z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ')
       handles.forEach((h) => h.stop())
     }
     // No address matches ⇒ nothing is armed (the mail stays pending).

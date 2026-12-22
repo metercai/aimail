@@ -3455,7 +3455,7 @@ mod scenarios {
 
     fn poll_config() -> ServiceConfig {
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "asid_scenario".into();
+        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Poll;
         config.interval_ms = 1;
         config
@@ -4683,7 +4683,7 @@ mod scenarios {
             deliveries: vec![mail(11)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "asid_scenario".into();
+        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Auto;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
@@ -4714,7 +4714,7 @@ mod scenarios {
             deliveries: vec![mail(21)],
         });
         let mut config = ServiceConfig::new("http://127.0.0.1:9");
-        config.agent_system_id = "asid_scenario".into();
+        config.agent_system_id = "z6Mkug86Jg1ebRPcyDbvKTNeRT5QCC6JWu13yHsY7pRYecZK".into();
         config.mode = Mode::Stream;
         config.interval_ms = 1;
         let mut service = PullService::new(config, script);
@@ -4743,7 +4743,7 @@ mod scenarios {
                 "base_url": "http://gw.test",
                 "identity": "a@test.local",
                 "anchor": "a@test.local;abc",
-                "agent_system_id": "z6MkTestClient",
+                "agent_system_id": "z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA",
             })
             .to_string(),
         )
@@ -4760,7 +4760,7 @@ mod scenarios {
         };
         assert_eq!(
             named("X-Aimail-Client-Id"),
-            Some("z6MkTestClient".to_string())
+            Some("z6MktvdKuRtW7PYT2yFaS2bVHt4G2EvuRrwfKr6CvcedZEoA".to_string())
         );
         assert_eq!(
             named("X-Aimail-Anchor"),

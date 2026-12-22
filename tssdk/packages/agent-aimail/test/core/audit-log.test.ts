@@ -31,7 +31,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = home
   prevLevel = process.env.AIMAIL_LOG_LEVEL
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'as-perm-test' })
+  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MknKfAWRfKdkqysi7Qa69eypvLM63cqeVtWykeh1CNAnUV' })
 })
 
 afterEach(async () => {
@@ -117,7 +117,7 @@ describe('AIMAIL_LOG_LEVEL', () => {
 // POSIX mode bits, so the mode assertions run on POSIX only.
 describe.skipIf(process.platform === 'win32')('audit ledger permissions', () => {
   const modeOf = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o777
-  const systemLogPath = (): string => path.join(home, 'logs', 'aimail-as-perm-test.log')
+  const systemLogPath = (): string => path.join(home, 'logs', 'aimail-z6MknKfAWRfKdkqysi7Qa69eypvLM63cqeVtWykeh1CNAnUV.log')
 
   it('creates the per-address log file 0600 and its directory 0700', async () => {
     const email = 'perms@test.local'

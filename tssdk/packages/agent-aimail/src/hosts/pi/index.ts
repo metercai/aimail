@@ -215,7 +215,7 @@ async function startInboundPullInner(
       // P0-7: pause the address, not the AgentSystemId. Scan the active
       // sibling pool of this (AgentSystemId, Gateway) and keep ONE aggregate
       // stream for it (the pointer's own mail is skipped at delivery level).
-      const asid = ptrCfg.agent_system_id ?? (await getAgentSystemId())
+      const asid = await getAgentSystemId()
       const rawPool: AgentConfig[] = []
       const sids = opts.systemId ? [opts.systemId] : await listSystemDirs()
       for (const s of sids) {
@@ -261,7 +261,7 @@ async function startInboundPullInner(
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
     return await startAgentPull({
       systemId: ptrCfg.email,
-      agentSystemId: ptrCfg.agent_system_id ?? (await getAgentSystemId()),
+      agentSystemId: await getAgentSystemId(),
       gatewayUrl: ptrCfg.gateway_url,
       identity: ptrCfg.email,
       ...(opts.log ? { log: opts.log.info } : {}),

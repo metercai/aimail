@@ -124,6 +124,8 @@ pub enum StoreError {
     Io(std::io::Error, PathBuf),
     /// A file exists but does not parse (corruption is never "absent").
     Corrupt(PathBuf, serde_json::Error),
+    /// A binding exists but its identity is not a current HostDID.
+    InvalidIdentity(PathBuf, String),
     /// The search index failed. The index is a cache, so this never means mail was lost.
     Sqlite(PathBuf, String),
 }
@@ -133,6 +135,7 @@ impl std::fmt::Display for StoreError {
         match self {
             Self::Io(error, path) => write!(f, "{}: {error}", path.display()),
             Self::Corrupt(path, error) => write!(f, "{}: {error}", path.display()),
+            Self::InvalidIdentity(path, detail) => write!(f, "{}: {detail}", path.display()),
             Self::Sqlite(path, detail) => write!(f, "{}: {detail}", path.display()),
         }
     }
@@ -345,9 +348,13 @@ impl Store {
     pub fn read_binding(&self) -> Result<Option<aimail_types::Binding>> {
         let path = self.binding_path();
         match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|error| StoreError::Corrupt(path, error)),
+            Ok(bytes) => {
+                let binding: aimail_types::Binding = serde_json::from_slice(&bytes)
+                    .map_err(|error| StoreError::Corrupt(path.clone(), error))?;
+                validate_binding_host_identity(&binding)
+                    .map_err(|detail| StoreError::InvalidIdentity(path.clone(), detail))?;
+                Ok(Some(binding))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(StoreError::Io(error, path)),
         }
@@ -359,6 +366,8 @@ impl Store {
     /// later kernel that added a field does not lose it when this side rewrites the file.
     pub fn write_binding(&self, binding: &aimail_types::Binding) -> Result<PathBuf> {
         let path = self.binding_path();
+        validate_binding_host_identity(binding)
+            .map_err(|detail| StoreError::InvalidIdentity(path.clone(), detail))?;
         create_private_dirs(&self.address_dir())?;
         let bytes = serde_json::to_vec_pretty(binding)
             .map_err(|error| StoreError::Corrupt(path.clone(), error))?;
@@ -373,6 +382,19 @@ impl Store {
     pub fn binding_path(&self) -> PathBuf {
         self.address_dir()
             .join(aimail_contract::naming::BINDING_FILE)
+    }
+}
+
+fn validate_binding_host_identity(
+    binding: &aimail_types::Binding,
+) -> std::result::Result<(), String> {
+    if aimail_ident::is_valid_client_ref(&binding.agent_system_id) {
+        Ok(())
+    } else {
+        Err(format!(
+            "agent_system_id is not the current HostDID: {:?}",
+            binding.agent_system_id
+        ))
     }
 }
 
@@ -631,40 +653,33 @@ mod tests {
     }
 
     #[test]
-    fn m16_binding_round_trips_the_real_l2_evidence_files() {
-        // The binding files under tests/evidence/l2/ were written by the SHIPPED Python during
-        // real host runs. Parsing and re-serialising them here is the cheapest proof that the
-        // kernel's shape still matches what is on disk in the field — including the fields the
-        // kernel does not know about yet.
-        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let mut seen = 0;
-        let mut entries: Vec<std::path::PathBuf> =
-            std::fs::read_dir(repo.join("tests/evidence/l2"))
-                .expect("evidence dir")
-                .flatten()
-                .map(|e| e.path().join("binding.json"))
-                .filter(|p| p.is_file())
-                .collect();
-        entries.sort();
-        for path in entries {
-            let raw = std::fs::read(&path).expect("read evidence binding");
-            let binding: aimail_types::Binding =
-                serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            assert!(!binding.email.is_empty(), "{}", path.display());
-            let again = serde_json::to_vec(&binding).expect("serialize");
-            let reparsed: aimail_types::Binding = serde_json::from_slice(&again).expect("reparse");
-            assert_eq!(
-                reparsed,
-                binding,
-                "{}: round trip must be lossless",
-                path.display()
-            );
-            seen += 1;
-        }
+    fn binding_requires_a_current_host_did() {
+        let missing = serde_json::json!({
+            "email": "a@test.local",
+            "gateway_url": "https://gw.test",
+            "domain": "test.local",
+            "system_id": "system-1"
+        });
         assert!(
-            seen > 0,
-            "no L2 evidence binding files found; the corpus moved"
+            serde_json::from_value::<aimail_types::Binding>(missing).is_err(),
+            "a legacy binding without agent_system_id must not deserialize"
         );
+
+        let legacy = serde_json::json!({
+            "email": "a@test.local",
+            "gateway_url": "https://gw.test",
+            "domain": "test.local",
+            "system_id": "system-1",
+            "agent_system_id": "asid_legacy"
+        });
+        let binding: aimail_types::Binding =
+            serde_json::from_value(legacy).expect("shape is valid");
+        let (store, root) = temp_store("legacy-identity");
+        assert!(matches!(
+            store.write_binding(&binding),
+            Err(StoreError::InvalidIdentity(..))
+        ));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -675,7 +690,7 @@ mod tests {
             "gateway_url": "http://127.0.0.1:18080",
             "domain": "test.local",
             "system_id": "system-1",
-            "agent_system_id": "asid_x",
+            "agent_system_id": "z6MkwWcnuhjTqA6CFy2erM144qhfjKitdmQ3cz5xHB9Anzx1",
             "did_mail": "did:key:test",
             "agent_id": "agent",
             "future_field": {"nested": 1}

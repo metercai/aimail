@@ -32,7 +32,7 @@ from _anchor import HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 REPO_SKILL = Path(__file__).resolve().parents[3] / "resources" / "skills" / "email" / "SKILL.md"
 SID = "shared_addr_abc123"
-ASID = "asid_agent_level_0001"  # ONE grouped pull entry: one stream per (AgentSystemId, gateway)
+ASID = "z6MkjTxegAdCTwwf1rQymW9EvycxDEjvbT6741sT61C7gtuZ"  # ONE grouped pull entry: one stream per (AgentSystemId, gateway)
 ADDR = "agent.demo@example.test"
 
 PULL_ENVS = ("AIMAIL_PULL", "AIMAIL_PULL_INTERVAL_MS", "AIMAIL_PULL_LIMIT",

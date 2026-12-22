@@ -176,8 +176,7 @@ class DeerFlowRuntime:
         self.api_base = (api_base or str(self._cfg.get("api_base") or "")
                          or os.environ.get("AIMAIL_DEERFLOW_API") or DEFAULT_API_BASE).rstrip("/")
         self.agent_home = _identity.resolve_home(self._cfg, agent_home)
-        self.agent_system_id = str(self._cfg.get("agent_system_id") or "") or \
-            _identity.agent_system_id(self._cfg, self.agent_home)
+        self.agent_system_id = _identity.agent_system_id(self._cfg, self.agent_home)
         self.workspace_path = _identity.workspace_path(self._cfg, self.agent_home)
         self.handles: list = []
         self._reconcile_timer: Optional[threading.Timer] = None

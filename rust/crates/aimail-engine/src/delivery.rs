@@ -1096,7 +1096,7 @@ mod tests {
             gateway_url: "http://gw.test".into(),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: String::new(),
+            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -1229,20 +1229,45 @@ mod tests {
         std::fs::create_dir_all(&leaf).unwrap();
         let ks = FileKeystore::new(&leaf);
         let mail = ks.generate(KeyPurpose::MailSigning).unwrap();
+        let mail_did = ks.key_did(&mail).unwrap();
         let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
+        let vc = aimail_testkit::issue_email_binding_vc(&mail_did, email, "anchor-mail").unwrap();
+        let issuer_did = vc.issuer.clone();
+        let preimage =
+            aimail_protocol::anchor::email_binding_preimage(&mail_did, email, &issuer_did).unwrap();
+        let anchor_payload_hash = aimail_protocol::anchor::payload_hash(&preimage);
+        let attestation_seed = [0x77u8; 32];
+        let attestation_did = did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&attestation_seed),
+        );
+        let server_attestation_did = attestation_did.clone();
+        let anchor_json = serde_json::json!({
+            "anchor_id": "anchor-mail",
+            "anchor_type": {"kind": "EmailBinding"},
+            "issuer_did": issuer_did,
+            "subject": {"kind": "Email", "value": email},
+            "payload_hash": anchor_payload_hash,
+            "revoked": false,
+            "valid_until": 0,
+        })
+        .to_string();
+        let seed_signer =
+            AimailDid::for_address(&leaf, &mail_did, &mail, Some("mail-signing".into())).unwrap();
+        seed_signer.store_email_binding_vc(vc).unwrap();
         let mut extra = aimail_types::JsonMap::new();
         extra.insert(
             "did_anchor_id".to_string(),
             serde_json::json!("anchor-mail"),
         );
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
         let binding = Binding {
             email: email.to_string(),
             gateway_url: format!("http://{address}"),
             domain: "test.local".into(),
             system_id: "sys1".into(),
-            agent_system_id: String::new(),
+            agent_system_id: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
             agent_id: String::new(),
             expires_at: None,
             manager_address: None,
@@ -1252,7 +1277,7 @@ mod tests {
             binding_source: None,
             activated_at: None,
             system_name: None,
-            did_mail: Some(ks.key_did(&mail).unwrap()),
+            did_mail: Some(mail_did),
             did_api: Some(ks.key_did(&api).unwrap()),
             did_mail_primary: None,
             key_encryption_ref: None,
@@ -1274,14 +1299,22 @@ mod tests {
             "enc": {"v": 1, "alg": "x25519-xchacha20poly1305", "level": "restricted"}
         });
         let server = std::thread::spawn(move || {
-            let mut second = Vec::new();
-            for attempt in 0..2 {
-                let (mut stream, _) = listener.accept().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut receipt = None;
+            while receipt.is_none() && std::time::Instant::now() < deadline {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(accepted) => accepted,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
                 let mut request = Vec::new();
                 let mut buf = [0u8; 4096];
                 let mut expected = None;
-                loop {
-                    let read = stream.read(&mut buf).unwrap();
+                while let Ok(read) = stream.read(&mut buf) {
                     if read == 0 {
                         break;
                     }
@@ -1305,30 +1338,55 @@ mod tests {
                     }
                 }
                 let head = String::from_utf8_lossy(&request).to_string();
-                let body = if attempt == 0 {
-                    r#"{"keys":[{"anchor_id":"anchor-sender"}]}"#
+                let first_line = head.lines().next().unwrap_or_default();
+                let body = if first_line.starts_with("GET /api/v1/did/keys/") {
+                    r#"{"keys":[{"anchor_id":"anchor-sender"}]}"#.to_string()
+                } else if first_line.starts_with("GET /api/v1/did/anchor/") {
+                    let nonce = first_line
+                        .split_once("nonce=")
+                        .and_then(|(_, rest)| rest.split_whitespace().next())
+                        .unwrap_or_default();
+                    let attested_at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs();
+                    let signing_input =
+                        format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+                    let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
+                        &attestation_seed,
+                        signing_input.as_bytes(),
+                    ));
+                    serde_json::json!({
+                        "anchor_json": anchor_json,
+                        "proof": {
+                            "version": 1,
+                            "nonce": nonce,
+                            "attested_at": attested_at,
+                            "signer": server_attestation_did,
+                            "signature": signature,
+                        }
+                    })
+                    .to_string()
+                } else if first_line.starts_with("POST /api/v1/send ") {
+                    receipt = Some(request);
+                    "{}".to_string()
                 } else {
-                    r#"{}"#
+                    r#"{"error":"unexpected request"}"#.to_string()
                 };
-                if attempt == 1 {
-                    second = request;
-                }
                 let _ = write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     body
                 );
-                if attempt == 0 {
-                    assert!(head.starts_with("GET /api/v1/did/keys/"), "{head}");
-                }
             }
-            second
+            receipt
         });
-        let verifier = HttpDidVerifier::new(format!("http://{address}"), 1000, &home, "sys1");
+        let mut verifier = HttpDidVerifier::new(format!("http://{address}"), 1000, &home, "sys1");
+        verifier.attestation_trust_root = Some(attestation_did);
         let result = verifier.open_sealed(&mut envelope);
         assert_eq!(result.as_deref(), Some("sealed_unsupported"));
-        let request = server.join().unwrap();
+        let request = server.join().unwrap().expect("receipt request");
         let text = String::from_utf8_lossy(&request).to_string();
         assert!(text.starts_with("POST /api/v1/send "), "{text}");
         let (head, body) = text.split_once("\r\n\r\n").unwrap();

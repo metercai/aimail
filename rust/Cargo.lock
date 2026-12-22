@@ -74,10 +74,12 @@ dependencies = [
  "aimail-host",
  "aimail-protocol",
  "aimail-store",
+ "aimail-testkit",
  "aimail-transport",
  "aimail-types",
  "did-sdk",
  "getrandom 0.4.3",
+ "hex",
  "serde_json",
 ]
 
@@ -96,6 +98,7 @@ name = "aimail-ident"
 version = "0.0.0"
 dependencies = [
  "aimail-contract",
+ "did-sdk",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -192,6 +195,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimail-testkit"
+version = "0.0.0"
+dependencies = [
+ "aimail-host",
+ "aimail-store",
+ "aimail-types",
+ "async-trait",
+ "did-sdk",
+ "futures-executor",
+ "serde_json",
+]
+
+[[package]]
 name = "aimail-tools"
 version = "0.0.0"
 dependencies = [
@@ -199,6 +215,7 @@ dependencies = [
  "aimail-host",
  "aimail-protocol",
  "aimail-store",
+ "aimail-testkit",
  "aimail-types",
  "did-sdk",
  "serde",

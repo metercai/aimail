@@ -81,7 +81,7 @@ mod tests {
             stream_path: "/stream".into(),
             pending_path: "/pending".into(),
             ack_path: "/ack".into(),
-            header_value: "asid_abc".into(),
+            header_value: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".into(),
         }
     }
 
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn a_header_without_endpoints_is_partial_and_nothing_is_neither() {
         let header_only = AggregateWiring {
-            header_value: "asid_abc".into(),
+            header_value: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".into(),
             ..Default::default()
         };
         assert!(

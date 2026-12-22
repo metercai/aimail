@@ -95,8 +95,10 @@ impl CredentialStatusResolver for GatewayCredentialStatusResolver {
 
 /// Install the gateway resolver on one mail/API signer.
 ///
-/// The signer's status check then runs only when a matching EmailBindingVC is
-/// present; a no-VC address remains on the `Missing` path.
+/// The signer's status check then runs when a matching EmailBindingVC is
+/// present. The `Missing` state remains reachable for pre-credential enrollment
+/// proofs, but mail-content signing refuses it; only a resolved `Valid`
+/// credential authorizes mail signing.
 pub fn install_gateway_status_resolver(
     signer: &aimail_store::AimailDid,
     base_url: &str,

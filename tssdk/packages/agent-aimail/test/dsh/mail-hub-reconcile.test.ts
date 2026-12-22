@@ -47,7 +47,7 @@ import { MailHub } from '../../src/hosts/dsh/mail-hub.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { resetAgentSystemIdForTests, setHostIdentityForTests } from '../../src/com/agent-system-id.js'
 
-const ASID = 'as-dsh-reconcile'
+const ASID = 'z6MkfXAxXU1Fz9783i3FHv1fP1V9yLmn8fYoFwrbJLw51FAb'
 let home = ''
 let dsh = ''
 let prevAimail: string | undefined

@@ -263,6 +263,12 @@ impl BindingDoc {
         if !aimail_ident::is_valid_host_id(&host_id) {
             return Err(format!("host_id is not a valid HostID: {host_id:?}"));
         }
+        let agent_system_id = self.text("agent_system_id");
+        if !aimail_ident::is_valid_client_ref(&agent_system_id) {
+            return Err(format!(
+                "agent_system_id is not the current HostDID: {agent_system_id:?}"
+            ));
+        }
         let workspace_binding = self.text("workspace_binding");
         if !aimail_ident::is_valid_workspace_binding(&workspace_binding) {
             return Err(format!(
@@ -818,7 +824,10 @@ mod tests {
             ("gateway_url", json!("https://gw.test/")),
             ("domain", json!("test.local")),
             ("system_id", json!("system-1")),
-            ("agent_system_id", json!("asid_abc")),
+            (
+                "agent_system_id",
+                json!("z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1"),
+            ),
             ("host_id", json!(HOST_ID)),
             ("workspace_binding", json!(WORKSPACE_BINDING)),
             ("mapping_version", json!(1)),
@@ -1029,7 +1038,7 @@ mod tests {
         d.set("paused", json!(true));
         assert_eq!(d.armable("", false), Err(Refusal::Paused));
         assert_eq!(
-            doc().armable("asid_other", false),
+            doc().armable("z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS", false),
             Err(Refusal::OtherAgentSystemId)
         );
         assert_eq!(doc().armable("", true), Err(Refusal::RefusedByGateway));
@@ -1112,7 +1121,13 @@ mod tests {
             .write("system-1", "c@test.local", &paused)
             .expect("c");
 
-        let active = layout.active("asid_abc", "", "", false, |_| false);
+        let active = layout.active(
+            "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            "",
+            "",
+            false,
+            |_| false,
+        );
         let emails: Vec<String> = active.iter().map(|d| d.email()).collect();
         assert_eq!(
             emails,
@@ -1121,7 +1136,10 @@ mod tests {
         );
 
         let groups = BindingFile::group(&active);
-        let key = ("asid_abc".to_string(), "https://gw.test".to_string());
+        let key = (
+            "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1".to_string(),
+            "https://gw.test".to_string(),
+        );
         let members = groups.get(&key).expect("one group");
         assert_eq!(members.len(), 2);
         assert_eq!(
@@ -1129,7 +1147,13 @@ mod tests {
             Some("a@test.local".to_string())
         );
 
-        let with_paused = layout.active("asid_abc", "", "", true, |_| false);
+        let with_paused = layout.active(
+            "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            "",
+            "",
+            true,
+            |_| false,
+        );
         let members = BindingFile::group(&with_paused)
             .remove(&key)
             .expect("group with paused");
@@ -1194,7 +1218,11 @@ mod tests {
 
     #[test]
     fn verdict_carries_scope_provenance_and_both_admissions() {
-        let v = verdict(&doc(), "asid_abc", false);
+        let v = verdict(
+            &doc(),
+            "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            false,
+        );
         assert_eq!(v["v1"], json!(false));
         assert_eq!(v["v2"], json!(true));
         assert_eq!(v["agent_scope"], json!(true));
@@ -1269,7 +1297,11 @@ mod tests {
         assert_eq!(v["armable"]["code"], json!("not-agent-scope"));
 
         // other-agent-system
-        let v = verdict(&doc(), "asid_other", false);
+        let v = verdict(
+            &doc(),
+            "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS",
+            false,
+        );
         assert_eq!(v["groupable"]["ok"], json!(false));
         assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
         assert_eq!(v["armable"]["code"], json!("other-agent-system"));
@@ -1296,7 +1328,11 @@ mod tests {
     fn paused_is_groupable_but_not_armable() {
         let mut paused = doc();
         paused.set("paused", json!(true));
-        let v = verdict(&paused, "asid_abc", false);
+        let v = verdict(
+            &paused,
+            "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+            false,
+        );
         assert_eq!(v["groupable"]["ok"], json!(true));
         assert_eq!(v["armable"]["ok"], json!(false));
         assert_eq!(v["armable"]["code"], json!("paused"));
@@ -1316,7 +1352,11 @@ mod tests {
         // Ownership and the gateway verdict come before provenance, exactly as BindingDoc says.
         let mut foreign_refused = doc();
         foreign_refused.set("binding_source", json!("hand-written"));
-        let v = verdict(&foreign_refused, "asid_other", true);
+        let v = verdict(
+            &foreign_refused,
+            "z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS",
+            true,
+        );
         assert_eq!(v["groupable"]["code"], json!("other-agent-system"));
         assert_eq!(v["armable"]["code"], json!("other-agent-system"));
 

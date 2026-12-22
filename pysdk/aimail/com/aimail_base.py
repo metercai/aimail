@@ -327,11 +327,7 @@ def _is_safe_email(value: Optional[str]) -> bool:
 
 
 def _is_safe_client_ref(value: Optional[str]) -> bool:
-    """A client reference (``agent_system_id`` / ``X-Aimail-Client-Id``), the kernel's H-05 rule.
-
-    Deliberately wider than ``system_id``: the optional ``did:key:`` prefix and host selector ids are
-    valid references, while traversal, separators and whitespace are not.
-    """
+    """Whether *value* is the current HostDID; legacy AgentSystemId selectors are refused."""
     return bool(_ffi.is_valid_client_ref(str(value or "")))
 
 
@@ -744,7 +740,7 @@ def save_agent_config(agent_id: str, cfg: dict, system_id: str) -> Path:  # carr
     agent_system_id = str(cfg.get("agent_system_id") or "")
     if agent_system_id:
         if not _is_safe_client_ref(agent_system_id):
-            raise ValueError("invalid agent_system_id: refusing an unsafe path component")
+            raise ValueError("invalid agent_system_id: not a current HostDID")
     text = json.dumps(cfg, indent=2, ensure_ascii=False)
     path = Path(_ffi.write_binding_json(str(aimail_home()), sid, address, text))
     return _assert_contained(aimail_home(), path)

@@ -37,8 +37,8 @@ import {
 import { startSystemPull } from '../../src/com/system-pull.js'
 
 const V1_SID = `${AGENT_SCOPE_SYSTEM_PREFIX}e2e`
-const ASID = 'asid_test_0001'
-const ASID2 = 'asid_test_0002'
+const ASID = 'z6Mkib6FoZ6kVqneVetYQQ3tzmQM3Q7YuAsyp319hrRNeKSh'
+const ASID2 = 'z6MkpPcLvComhgWAhnf6rE3NUym7GQoXJECj3uvZp6H4aR5y'
 const GW = 'http://127.0.0.1:1'
 
 /** V2 binding (carries agent_system_id ⇒ pulls by aggregate). */
