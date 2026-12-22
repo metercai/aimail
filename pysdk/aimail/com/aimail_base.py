@@ -1249,7 +1249,7 @@ _BINDING_CONTEXT_PROVIDER = None
 
 
 def set_binding_context_provider(fn) -> None:
-    """Install ``fn() -> {"host_did": str, "workspace_path": str}`` (host plugin)."""
+    """Install ``fn() -> {"host_id", "host_did", "workspace_path", "address_model"}`` (host plugin)."""
     global _BINDING_CONTEXT_PROVIDER
     _BINDING_CONTEXT_PROVIDER = fn
 

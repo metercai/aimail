@@ -32,7 +32,7 @@ def resolve_home(config: Any = None, explicit: str = "") -> str:
 
 
 def host_did(config: Any = None, explicit_home: str = "") -> str:
-    """HostDID of THIS gateway instance."""
+    """Current HostDID of THIS gateway instance."""
     home = resolve_home(config, explicit_home)
     _asid.set_agent_home_resolver(lambda: home)
     return _asid.get_host_did(home)

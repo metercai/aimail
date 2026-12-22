@@ -151,7 +151,7 @@ def profile_home(name: str, ctx: Any = None) -> str:
 
 
 def host_did(ctx: Any = None, explicit_home: str = "") -> str:
-    """HostDID of THIS machine (contract §5) — one id per gateway, not per profile.
+    """Current HostDID of THIS gateway instance (contract §5) — one Host per gateway, not per profile.
 
     ``explicit_home`` is accepted for callers that still pass a profile home; it is ignored on purpose:
     deriving from a profile would give every profile its own agent system and its own stream, which the

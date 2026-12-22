@@ -369,7 +369,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   activateHost('pi')
   initIdentity()
   setProfileDirResolver(() => path.join(os.homedir(), '.pi'))
-  // CR-1: the HostDID is per agent instance, not the OS user. Pi's
+  // CR-1: the HostID is per agent instance, not the OS user; HostDID is its current key. Pi's
   // agent home is ~/.pi, so DSH/OpenClaw on the same machine do not share it.
   setAgentHomeResolver(() => path.join(os.homedir(), '.pi'))
 

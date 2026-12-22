@@ -33,7 +33,7 @@ export function agentHome(): string {
 // AIMAIL_AGENT_HOME before its cached/resolver state, and the tool graph can run the first
 // activation before the `apply` hooks install the resolver (measured 2026-12-06: the S1 activation
 // derived from the OS home while the later pull used the profile home, giving one host two
-// HostDIDs). Set the env seam at module load, which every import path and child process sees.
+// HostIDs). Set the env seam at module load, which every import path and child process sees.
 if (!process.env.AIMAIL_AGENT_HOME) process.env.AIMAIL_AGENT_HOME = agentHome()
 
 export async function canonicalPath(p: string): Promise<string> {

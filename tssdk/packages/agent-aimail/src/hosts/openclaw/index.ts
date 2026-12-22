@@ -73,7 +73,7 @@ const entry: OpenClawPluginDefinition = definePluginEntry({
     // loader; verify the environment matches before activating.
     activateHost('openclaw')
     setProfileDirResolver(() => path.join(os.homedir(), '.openclaw'))
-    // CR-1: HostDID is per agent instance, not the OS user.
+    // CR-1: HostID is per agent instance, not the OS user; HostDID is its current key.
     setAgentHomeResolver(() => path.join(os.homedir(), '.openclaw'))
 
     // Outbound X-AIMail-Agent header (real detected host version, no guess)

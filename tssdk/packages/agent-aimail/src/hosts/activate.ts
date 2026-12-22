@@ -1,6 +1,6 @@
 // Host activation assertion — the "identify first, then branch" contract (#5).
 //
-// Each per-host entry (dist/{host}/index.js) is loaded BY that host's own
+// Each per-host entry (dist/hosts/{host}/index.js) is loaded BY that host's own
 // loader. Once it runs, the host SDK is present by construction. activateHost()
 // verifies the detected environment matches the entry's declared host, and logs
 // a warning (never throws — the host owns its lifecycle) on mismatch, so a

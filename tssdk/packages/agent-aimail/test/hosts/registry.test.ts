@@ -15,7 +15,7 @@ describe('hosts registry (single source of truth)', () => {
       expect(spec.host).toBeTruthy()
       expect(spec.sdkSpecs.length).toBeGreaterThan(0)
       expect(spec.configDir).toMatch(/^\./)
-      expect(spec.entry).toMatch(/^dist\/[a-z]+\/index\.js$/)
+      expect(spec.entry).toMatch(/^dist\/hosts\/[a-z]+\/index\.js$/)
       expect(spec.peer).toBeTruthy()
     }
   })
