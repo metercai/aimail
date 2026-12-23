@@ -193,8 +193,11 @@ export function anchorJson(
   return JSON.stringify({
     anchor_id: anchorId,
     anchor_type: { kind: 'EmailBinding' },
+    submitter_id: 1,
     issuer_did: issuerDid,
-    subject: { type: 'Email', value: email.trim().toLowerCase() },
+    delegated_by_did: null,
+    created_at: 1,
+    subject: { kind: 'Email', value: email.trim().toLowerCase() },
     payload_hash: anchorPayloadHash(subjectDid, email, issuerDid),
     revoked: false,
     valid_until: 0,
