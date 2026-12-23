@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use aimail_host::HostContext;
+use aimail_host::CarrierContext;
 use serde_json::Value;
 
 /// One parsed address: `persona.profile.sys_name@domain` → the three local parts.
@@ -151,9 +151,9 @@ pub fn fill_template(text: &str, ctx: &BTreeMap<String, String>) -> String {
 /// The template context the pipeline renders (`aimail_base::build_ctx`).
 ///
 /// Nine keys, all strings. The three host-injected ones (SOUL / skills / toolset) come from
-/// [`HostContext`] and are `""` when the host injected nothing — that fallback is the pinned part.
+/// [`CarrierContext`] and are `""` when the host injected nothing — that fallback is the pinned part.
 #[must_use]
-pub fn build_ctx(payload: &Value, context: &HostContext) -> BTreeMap<String, String> {
+pub fn build_ctx(payload: &Value, context: &CarrierContext) -> BTreeMap<String, String> {
     let text = |key: &str| -> String {
         match payload.get(key) {
             Some(Value::String(text)) => text.clone(),
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn build_ctx_carries_nine_keys_and_the_uninjected_fallbacks() {
-        let context = HostContext::default();
+        let context = CarrierContext::default();
         let built = build_ctx(&json!({"my_aimail_addr": "me@x.test"}), &context);
         assert_eq!(built.len(), 9);
         assert_eq!(built["AGENTMAIL_ADDRESS"], "me@x.test");
@@ -286,11 +286,11 @@ mod tests {
     fn build_ctx_renders_what_the_host_injected() {
         let mut extra = aimail_types::JsonMap::new();
         extra.insert("soul".into(), json!("you are helpful"));
-        let context = HostContext {
+        let context = CarrierContext {
             skills: vec!["mail".into(), "board".into()],
             toolset: Some("toolset-x".into()),
             extra,
-            ..HostContext::default()
+            ..CarrierContext::default()
         };
         let built = build_ctx(&json!({}), &context);
         assert_eq!(built["SKILLS_LIST"], "mail, board", "the separator is ', '");

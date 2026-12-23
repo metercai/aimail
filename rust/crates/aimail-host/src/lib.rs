@@ -23,7 +23,7 @@ pub mod fake;
 pub mod signature_cache;
 
 pub use carrier::{
-    ClockPort, ContextPort, HostContext, HostVerdict, LedgerPort, ManualClock, SessionPort,
+    CarrierContext, ClockPort, ContextPort, HostVerdict, LedgerPort, ManualClock, SessionPort,
     SessionState, SystemClock,
 };
 pub use fake::FakeHost;

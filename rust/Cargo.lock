@@ -615,7 +615,7 @@ dependencies = [
 [[package]]
 name = "did-sdk"
 version = "0.6.0"
-source = "git+https://github.com/metercai/did-sdk?tag=v0.6.0#06bb6e14b4dd12bfda33e35749317bd3d12a292a"
+source = "git+https://github.com/metercai/did-sdk?branch=main#7cb4aed73edde2e5e22fae1f9c15caf8bd046f18"
 dependencies = [
  "argon2",
  "async-lock",
@@ -623,6 +623,7 @@ dependencies = [
  "blake2",
  "bs58",
  "chacha20poly1305",
+ "did-sdk-host-platform",
  "dirs",
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -640,6 +641,14 @@ dependencies = [
  "toml",
  "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "did-sdk-host-platform"
+version = "0.1.0"
+source = "git+https://github.com/metercai/did-sdk?branch=main#7cb4aed73edde2e5e22fae1f9c15caf8bd046f18"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

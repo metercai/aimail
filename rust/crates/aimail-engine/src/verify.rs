@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use aimail_protocol::anchor::{check, email_binding_preimage, payload_hash, AnchorState};
+use aimail_protocol::anchor::{state, AnchorState};
 use aimail_protocol::mail::anchor_id_from_vc;
 use aimail_protocol::mail::{
     body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
@@ -19,6 +19,7 @@ use aimail_protocol::mail::{
 };
 use aimail_transport::{parse_entry_results, EntryClaim, IntegrityClaim};
 use aimail_types::{AnchorRecord, Reason, Verdict};
+use did_sdk::anchor_claim::{verify_anchor_type_claim, AnchorClaimContext, AnchorClaimError};
 
 /// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
 /// unreachable proxy to `Unavailable`, and a 200 body to `Found`.
@@ -256,28 +257,110 @@ fn verify_local(
             return VerifyOutcome::reason_only(Reason::ChainUnavailable, facts);
         }
     };
-    let Some(issuer) = record
-        .extra
-        .get("issuer_did")
-        .and_then(|value| value.as_str())
-    else {
-        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    let claim = match claim_view(&record) {
+        Ok(claim) => claim,
+        Err(reason) => return VerifyOutcome::reason_only(reason, facts),
     };
-    let expected_hash = match email_binding_preimage(&signature.did, &from, issuer) {
-        Ok(bytes) => payload_hash(&bytes),
-        Err(_) => return VerifyOutcome::reason_only(Reason::NotVerifiable, facts),
-    };
-    match check(
-        &record,
-        aimail_protocol::anchor::AnchorType::EmailBinding,
-        &expected_hash,
-        input.now,
+    if let Err(error) = verify_anchor_type_claim(
+        &claim,
+        &AnchorClaimContext::EmailBinding {
+            did: &signature.did,
+            email: &from,
+        },
     ) {
-        Ok(state) => {
-            facts.anchor_state = Some(state);
+        let reason = match error {
+            AnchorClaimError::TypeMismatch { .. } => Reason::AnchorTypeMismatch,
+            AnchorClaimError::PayloadHashMismatch { .. } => Reason::AnchorHashMismatch,
+            _ => Reason::NotVerifiable,
+        };
+        return VerifyOutcome::reason_only(reason, facts);
+    }
+    match state(&record, input.now) {
+        AnchorState::Valid => {
+            facts.anchor_state = Some(AnchorState::Valid);
             VerifyOutcome::new(Verdict::Accept, None, facts)
         }
-        Err(reason) => VerifyOutcome::reason_only(reason, facts),
+        AnchorState::Revoked => VerifyOutcome::reason_only(Reason::AnchorRevoked, facts),
+        AnchorState::Expired => VerifyOutcome::reason_only(Reason::AnchorExpired, facts),
+    }
+}
+
+/// Build the claim-verification view for did-sdk from AIMail's wire DTO.
+///
+/// The anchor source has already authenticated the full canonical AnchorRecord through the G8
+/// verifier. EmailBinding claim verification uses only the anchor type, issuer and payload hash, so
+/// fields that the DTO does not retain are neutral here.
+fn claim_view(record: &AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
+    let payload_hash = record
+        .payload_hash
+        .clone()
+        .ok_or(Reason::AnchorHashMismatch)?;
+    let issuer_did = record
+        .extra
+        .get("issuer_did")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(Reason::NotVerifiable)?
+        .to_string();
+    let submitter_id = record
+        .extra
+        .get("submitter_id")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or_default();
+    let created_at = record
+        .extra
+        .get("created_at")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_default();
+    let delegated_by_did = record
+        .extra
+        .get("delegated_by_did")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let subject = record
+        .extra
+        .get("subject")
+        .and_then(|value| serde_json::from_value(value.clone()).ok());
+    let public_payload = record.extra.get("public_payload").cloned();
+    let service_id = record
+        .extra
+        .get("service_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    Ok(did_sdk::AnchorRecord {
+        anchor_id: record.anchor_id.clone(),
+        anchor_type: did_sdk_anchor_type(&record.anchor_type),
+        submitter_id,
+        issuer_did,
+        delegated_by_did,
+        payload_hash,
+        revoked: record.revoked,
+        created_at,
+        valid_until: record
+            .valid_until
+            .and_then(|value| u64::try_from(value).ok())
+            .unwrap_or_default(),
+        subject,
+        public_payload,
+        service_id,
+    })
+}
+
+fn did_sdk_anchor_type(value: &str) -> did_sdk::AnchorType {
+    use did_sdk::AnchorType;
+
+    match value {
+        "EmailBinding" => AnchorType::EmailBinding,
+        "DomainControl" => AnchorType::DomainControl,
+        "KeyEncryption" => AnchorType::KeyEncryption,
+        "HostIdentityAnchor" => AnchorType::HostIdentityAnchor,
+        "DidDocument" => AnchorType::DidDocument,
+        "Warrant" => AnchorType::Warrant,
+        "Delegation" => AnchorType::Delegation,
+        "OrgMembership" => AnchorType::OrgMembership,
+        "IssuedVc" => AnchorType::IssuedVc,
+        "GatewayAccess" => AnchorType::GatewayAccess,
+        other => AnchorType::Custom(other.to_string()),
     }
 }
 
@@ -301,6 +384,7 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
+    use aimail_protocol::anchor::{email_binding_preimage, payload_hash};
     use aimail_protocol::mail::{
         base64url_encode, content_v1_hash, render_header, signing_preimage, AttachmentDigest,
         ContentProjection, DidSignature, SigningObject,

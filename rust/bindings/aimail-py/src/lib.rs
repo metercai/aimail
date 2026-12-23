@@ -643,7 +643,7 @@ fn tool_spec_json() -> &'static str {
 ///
 /// What this returns is exactly what is ported so far: the address's persona/profile/system, the
 /// recipients line, the template context and the thread summary when one exists. The host-injected
-/// context values stay on the host: an empty `HostContext` is used here, so an adapter that has them
+/// context values stay on the host: an empty `CarrierContext` is used here, so an adapter that has them
 /// passes them into the template itself.
 #[pyfunction]
 fn preprocess_enrich(payload_json: &str, home: &str) -> PyResult<String> {
@@ -656,7 +656,7 @@ fn preprocess_enrich(payload_json: &str, home: &str) -> PyResult<String> {
         .unwrap_or("")
         .to_string();
     let address = aimail_preprocess::enrich::parse_address(&to, "");
-    let context = aimail_host::HostContext::default();
+    let context = aimail_host::CarrierContext::default();
     let ctx = aimail_preprocess::enrich::build_ctx(&payload, &context);
     let out = serde_json::json!({
         "persona": address.persona,

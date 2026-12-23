@@ -131,7 +131,7 @@ pub struct ServiceConfig {
     pub system_name: String,
     /// The host's own facts (model, skills, toolset, SOUL text). The only preprocessing input that is
     /// genuinely the host's; everything else is derived.
-    pub host_context: aimail_host::HostContext,
+    pub host_context: aimail_host::CarrierContext,
     /// `YYYYMM` override for the attachment directory (tests); `None` = local clock.
     pub month: Option<String>,
     /// Inbound DID verdict policy (M3 default: enforce).
@@ -164,7 +164,7 @@ impl ServiceConfig {
             home: None,
             system_id: String::new(),
             system_name: String::new(),
-            host_context: aimail_host::HostContext::empty(),
+            host_context: aimail_host::CarrierContext::empty(),
             month: None,
             verdict_policy: aimail_types::VerdictPolicy::Enforce,
             attestation_trust_root: None,
@@ -3018,7 +3018,7 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
         .filter(|month| !month.is_empty())
         .map(str::to_string);
     if let Some(host) = value.get("host").and_then(Value::as_object) {
-        let mut context = aimail_host::HostContext::empty();
+        let mut context = aimail_host::CarrierContext::empty();
         context.personas_supported = host
             .get("personas_supported")
             .and_then(Value::as_bool)

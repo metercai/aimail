@@ -645,7 +645,10 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     let anchor_json = serde_json::json!({
         "anchor_id": "anchor-mail",
         "anchor_type": {"kind": "EmailBinding"},
+        "submitter_id": 1,
         "issuer_did": issuer_did,
+        "delegated_by_did": null,
+        "created_at": 1,
         "subject": {"kind": "Email", "value": email},
         "payload_hash": anchor_payload_hash,
         "revoked": false,

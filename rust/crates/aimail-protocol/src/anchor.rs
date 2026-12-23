@@ -1,66 +1,33 @@
-//! The anchor layer's bytes (spec §4): the three type-specific preimages, the BLAKE2b-256 payload
-//! hash, and the lifecycle judgement.
+//! The anchor layer's bytes (spec §4): AIMail action preimages and the lifecycle judgement.
 //!
-//! The preimage is the whole point: an anchor record only proves "this payload hash existed under
-//! this issuer". Rebuilding the same bytes on the receiver is what turns that into "this DID is
-//! bound to this address" (EmailBinding). The mail-layer hashes use SHA-256; anchor commitments use
-//! BLAKE2b-256 — the two layers deliberately differ (§4.7).
+//! The three core claim preimages (EmailBinding, DomainControl, KeyEncryption), the DNS TXT
+//! challenge helpers, the BLAKE2b-256 payload hash, and G8 attestation proof verification are
+//! delegated to did-sdk. The former local copies were removed so email/domain/key anchor claims
+//! and attestations have one implementation shared by producers and verifiers. The mail-layer
+//! hashes use SHA-256; anchor commitments use BLAKE2b-256 — the two layers deliberately differ
+//! (§4.7). The anchor type is did-sdk's canonical `AnchorType` re-exported here; AIMail no longer
+//! defines a narrow duplicate.
 
 #![forbid(unsafe_code)]
 
 use std::fmt;
 
 use aimail_types::{AnchorRecord, AttestedAnchor, Reason};
+pub use did_sdk::anchor_claim::{
+    domain_control_preimage, domain_control_txt_name, domain_control_txt_value,
+    email_binding_preimage, key_encryption_preimage, payload_hash, AnchorClaimError,
+};
+pub use did_sdk::AnchorType;
 
-/// The three anchor types M2 defines. `anchor_type` is flat: it only decides the preimage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AnchorType {
-    /// `did` ↔ `email` binding, issued by `issuer_did`.
-    EmailBinding,
-    /// A domain controlled by `issuer_did`.
-    DomainControl,
-    /// The encryption public key for `did`/`email` (rotatable, separate from the signing key).
-    KeyEncryption,
-}
-
-impl AnchorType {
-    /// The wire spelling used in `AnchorRecord.anchor_type`.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::EmailBinding => "EmailBinding",
-            Self::DomainControl => "DomainControl",
-            Self::KeyEncryption => "KeyEncryption",
-        }
-    }
-
-    /// Parse the wire spelling (exact: the record's type is a contract value, not a hint).
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "EmailBinding" => Some(Self::EmailBinding),
-            "DomainControl" => Some(Self::DomainControl),
-            "KeyEncryption" => Some(Self::KeyEncryption),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Display for AnchorType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// Why an anchor preimage could not be built.
+/// Why an AIMail action preimage could not be built.
+///
+/// Core anchor claim preimages use `did_sdk::anchor_claim::AnchorClaimError` from its re-export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnchorError {
-    /// A preimage field carried a CR/LF (it would create a new line in a four-line preimage).
+    /// A preimage field carried a CR/LF (it would create an extra preimage line).
     FieldNotALine(&'static str),
     /// A field that must be present was empty.
     Empty(&'static str),
-    /// An email was not one bare addr-spec after normalization.
-    BadEmail,
 }
 
 impl AnchorError {
@@ -76,7 +43,6 @@ impl fmt::Display for AnchorError {
         match self {
             Self::FieldNotALine(field) => write!(f, "{field} must be a single line"),
             Self::Empty(field) => write!(f, "{field} must not be empty"),
-            Self::BadEmail => write!(f, "email must be one bare addr-spec"),
         }
     }
 }
@@ -115,7 +81,8 @@ impl fmt::Display for AttestationError {
 
 impl std::error::Error for AttestationError {}
 
-/// Verify a G8 chain-owner attestation and map its signed JSON to an AIMail anchor record.
+/// Verify a G8 chain-owner attestation through did-sdk and map its signed JSON to an AIMail anchor
+/// record.
 pub fn verify_attested_anchor(
     attested: &AttestedAnchor,
     expected_anchor_id: &str,
@@ -123,30 +90,41 @@ pub fn verify_attested_anchor(
     trust_root: &str,
 ) -> Result<AnchorRecord, AttestationError> {
     let proof = &attested.proof;
-    if proof.version != 1 {
-        return Err(AttestationError::UnsupportedVersion);
-    }
-    if proof.nonce != expected_nonce {
-        return Err(AttestationError::NonceMismatch);
-    }
-    if proof.signer != trust_root {
-        return Err(AttestationError::SignerMismatch);
-    }
-    let public = did_sdk::crypto::decode_did_key_pubkey(&proof.signer)
-        .map_err(|_| AttestationError::BadSignature)?;
-    let signature =
-        hex::decode(proof.signature.trim()).map_err(|_| AttestationError::BadSignature)?;
-    if signature.len() != 64 {
-        return Err(AttestationError::BadSignature);
-    }
-    let input = format!(
-        "AnchorAttestation-v1\n{}\n{}\n{}",
-        proof.nonce, proof.attested_at, attested.anchor_json
-    );
-    if !did_sdk::crypto::ed25519::verify(&public, input.as_bytes(), &signature) {
-        return Err(AttestationError::BadSignature);
-    }
+    let did_attested = did_sdk::AttestedAnchor {
+        anchor_json: attested.anchor_json.clone(),
+        proof: did_sdk::AnchorProof {
+            version: proof.version,
+            nonce: proof.nonce.clone(),
+            attested_at: proof.attested_at,
+            signer: proof.signer.clone(),
+            signature: proof.signature.clone(),
+        },
+    };
+    did_sdk::verify_attested_anchor(
+        &did_attested,
+        expected_anchor_id,
+        expected_nonce,
+        trust_root,
+    )
+    .map_err(map_did_attestation_error)?;
     map_chain_anchor(&attested.anchor_json, expected_anchor_id)
+}
+
+fn map_did_attestation_error(error: did_sdk::AnchorVerificationError) -> AttestationError {
+    use did_sdk::AnchorVerificationError as E;
+
+    match error {
+        E::UnsupportedVersion(_) => AttestationError::UnsupportedVersion,
+        E::NonceMismatch => AttestationError::NonceMismatch,
+        E::SignerMismatch { .. } | E::UntrustedSigner { .. } | E::NoTrustedSigner(_) => {
+            AttestationError::SignerMismatch
+        }
+        E::InvalidProof(_) | E::InvalidTrustAnchor(_) => AttestationError::BadSignature,
+        E::InvalidAnchorJson(_) => AttestationError::MalformedAnchor,
+        E::AnchorIdMismatch { .. } => AttestationError::AnchorMismatch,
+        // The explicit-signer verifier only returns the variants above.
+        _ => AttestationError::MalformedAnchor,
+    }
 }
 
 fn map_chain_anchor(
@@ -220,57 +198,6 @@ fn map_chain_anchor(
     })
 }
 
-/// `EmailBinding-v1\n{did}\n{email}\n{issuer_did}\n` (spec §4.2).
-pub fn email_binding_preimage(
-    did: &str,
-    email: &str,
-    issuer_did: &str,
-) -> Result<Vec<u8>, AnchorError> {
-    let email = canonical_email(email)?;
-    let lines = check_fields([("did", did), ("email", &email), ("issuer_did", issuer_did)])?;
-    Ok(preimage("EmailBinding-v1", &lines))
-}
-
-/// `DomainControl-v1\n{domain}\n{issuer_did}\n` (spec §4.3).
-pub fn domain_control_preimage(domain: &str, issuer_did: &str) -> Result<Vec<u8>, AnchorError> {
-    let domain = canonical_domain(domain)?;
-    let lines = check_fields([("domain", &domain), ("issuer_did", issuer_did)])?;
-    Ok(preimage("DomainControl-v1", &lines))
-}
-
-/// `KeyEncryption-v1\n{did}\n{email}\n{issuer_did}\n{enc_pub_b64}\n` (spec §4.4).
-pub fn key_encryption_preimage(
-    did: &str,
-    email: &str,
-    issuer_did: &str,
-    enc_pub_b64: &str,
-) -> Result<Vec<u8>, AnchorError> {
-    let email = canonical_email(email)?;
-    let lines = check_fields([
-        ("did", did),
-        ("email", &email),
-        ("issuer_did", issuer_did),
-        ("enc_pub_b64", enc_pub_b64),
-    ])?;
-    Ok(preimage("KeyEncryption-v1", &lines))
-}
-
-/// DNS TXT record name for DomainControl verification.
-#[must_use]
-pub fn domain_control_txt_name(domain: &str) -> String {
-    format!(
-        "_email-verification.{}",
-        domain.trim().trim_end_matches('.')
-    )
-}
-
-/// Expected DNS TXT record value for a DomainControl anchor id.
-#[must_use]
-pub fn domain_control_txt_value(anchor_id: &str) -> String {
-    let anchor_id = anchor_id.strip_prefix("chain:").unwrap_or(anchor_id);
-    format!("ev-anchor=chain:{anchor_id}")
-}
-
 /// `KeyEncryptionPublish-v1\n{address}\n{enc_pub_b64}\n{ts}\n{signing_did}\n`.
 ///
 /// This is the address owner's proof that a new encryption public key may be published, signed by
@@ -316,13 +243,6 @@ pub fn did_binding_preimage(
         "AIMailDidBinding-v1",
         &[fields[0], fields[1], fields[2], &ts],
     ))
-}
-
-/// `"blake2b:" + BLAKE2b-256(preimage)` (spec §4.7).
-#[must_use]
-pub fn payload_hash(preimage: &[u8]) -> String {
-    let digest = did_sdk::crypto::blake2b256(preimage);
-    format!("blake2b:{}", hex(&digest))
 }
 
 /// The lifecycle state of one anchor record at a wall-clock instant.
@@ -399,49 +319,13 @@ fn check_fields<'a, const N: usize>(
     Ok(out)
 }
 
-fn canonical_email(email: &str) -> Result<String, AnchorError> {
-    if email.contains('\n') || email.contains('\r') {
-        return Err(AnchorError::FieldNotALine("email"));
-    }
-    let value = email.trim().to_lowercase();
-    if value.is_empty()
-        || value.matches('@').count() != 1
-        || value.starts_with('@')
-        || value.ends_with('@')
-        || value.chars().any(char::is_whitespace)
-    {
-        return Err(AnchorError::BadEmail);
-    }
-    Ok(value)
-}
-
-fn canonical_domain(domain: &str) -> Result<String, AnchorError> {
-    let value = domain.trim().to_lowercase();
-    if value.is_empty()
-        || value.contains('/')
-        || value.contains(':')
-        || value.chars().any(char::is_whitespace)
-    {
-        return Err(AnchorError::Empty("domain"));
-    }
-    Ok(value)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use super::*;
     use aimail_types::JsonMap;
+    use did_sdk::anchor_claim::AnchorClaimError;
 
     const ISSUER: &str = "did:key:z6MkIssuer";
 
@@ -510,11 +394,17 @@ mod tests {
     fn preimages_reject_newlines_and_empty_fields() {
         assert_eq!(
             email_binding_preimage("did:key:x", "a\nb@c", ISSUER).unwrap_err(),
-            AnchorError::FieldNotALine("email")
+            AnchorClaimError::InvalidField {
+                field: "email",
+                reason: "must be a single line".into(),
+            }
         );
         assert_eq!(
             domain_control_preimage("", ISSUER).unwrap_err(),
-            AnchorError::Empty("domain")
+            AnchorClaimError::InvalidField {
+                field: "domain",
+                reason: "must be a non-empty domain".into(),
+            }
         );
     }
 

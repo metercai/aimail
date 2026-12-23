@@ -970,7 +970,7 @@ fn run_mail_sign_v1(json: &serde_json::Value) -> (usize, usize) {
 fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
     use aimail_protocol::anchor::{
         check, domain_control_preimage, email_binding_preimage, key_encryption_preimage,
-        payload_hash, AnchorError, AnchorType,
+        payload_hash, AnchorClaimError, AnchorType,
     };
     use aimail_types::AnchorRecord;
     let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
@@ -1028,7 +1028,7 @@ fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
                         text(case, "email"),
                         text(case, "issuer")
                     ),
-                    Err(AnchorError::FieldNotALine(_))
+                    Err(AnchorClaimError::InvalidField { field: "email", .. })
                 )
             }
             "check" => {
@@ -1043,8 +1043,11 @@ fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
                         .unwrap_or(false),
                     extra: std::collections::BTreeMap::new(),
                 };
-                let anchor_type =
-                    AnchorType::parse(text(case, "claim_type")).unwrap_or(AnchorType::EmailBinding);
+                let anchor_type = match text(case, "claim_type") {
+                    "DomainControl" => AnchorType::DomainControl,
+                    "KeyEncryption" => AnchorType::KeyEncryption,
+                    _ => AnchorType::EmailBinding,
+                };
                 let now = case.get("now").and_then(|v| v.as_i64()).unwrap_or(0);
                 match check(&record, anchor_type, text(case, "expected_hash"), now) {
                     Ok(_) => text(case, "expect") == "valid",
@@ -1325,7 +1328,7 @@ fn pull_event_of(step: &serde_json::Value) -> Option<aimail_transport::pull_mach
 /// than against itself. Only the pure part is here: contacts, attachments and role files are I/O
 /// and stay with the caller.
 fn run_preprocess_enrich(json: &serde_json::Value) -> (usize, usize) {
-    use aimail_host::HostContext;
+    use aimail_host::CarrierContext;
     use aimail_preprocess::enrich::{build_ctx, fill_template, parse_address, recipients_text};
     use aimail_preprocess::headers::{addrs, aimed, base_email, recipients};
     use std::collections::BTreeMap;
@@ -1399,7 +1402,7 @@ fn run_preprocess_enrich(json: &serde_json::Value) -> (usize, usize) {
                     .get("payload")
                     .cloned()
                     .unwrap_or(serde_json::json!({}));
-                let built = build_ctx(&payload, &HostContext::default());
+                let built = build_ctx(&payload, &CarrierContext::default());
                 let mut want: BTreeMap<String, String> = BTreeMap::new();
                 if let Some(map) = expected.as_object() {
                     for (key, value) in map {

@@ -249,8 +249,11 @@ pub trait SessionPort: Send + Sync {
 /// without personas, without a toolset, or before its first model turn must still deliver mail.
 /// The accessors return `""`/`&[]` instead of panicking, and `Default` is a valid context — that
 /// is the "missing fields degrade" rule, expressed as a type.
+///
+/// This type was formerly named `HostContext`. It is the host-carrier introspection context and
+/// is distinct from the process Host identity context in `did_sdk::host`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HostContext {
+pub struct CarrierContext {
     /// The model name the host would use.
     pub model: Option<String>,
     /// The persona ("role") currently applied.
@@ -265,7 +268,7 @@ pub struct HostContext {
     pub extra: JsonMap,
 }
 
-impl HostContext {
+impl CarrierContext {
     /// An empty context: valid, deliverable, and the "nothing was injected" baseline.
     #[must_use]
     pub fn empty() -> Self {
@@ -296,7 +299,7 @@ impl HostContext {
 /// cross-layer write the inventory §3 rules out).
 pub trait ContextPort: Send + Sync {
     /// The current context. Must not fail: a host that cannot introspect returns `empty()`.
-    fn context(&self) -> HostContext;
+    fn context(&self) -> CarrierContext;
 }
 
 #[cfg(test)]
@@ -378,15 +381,15 @@ mod tests {
         assert!(!unsupported.requires_ack());
         assert_eq!(skipped.token(), "skipped");
         assert_eq!(unsupported.detail(), "no session model");
-        let context = HostContext {
+        let context = CarrierContext {
             persona: Some("reviewer".into()),
-            ..HostContext::empty()
+            ..CarrierContext::empty()
         };
         assert_eq!(context.persona_or_empty(), "");
-        let context = HostContext {
+        let context = CarrierContext {
             personas_supported: true,
             persona: Some("reviewer".into()),
-            ..HostContext::empty()
+            ..CarrierContext::empty()
         };
         assert_eq!(context.persona_or_empty(), "reviewer");
     }

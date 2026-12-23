@@ -18,6 +18,7 @@
 pub mod alias;
 pub mod client;
 pub mod client_backup;
+pub mod host_runtime;
 pub mod keystore;
 mod keyvault;
 

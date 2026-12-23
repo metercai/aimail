@@ -296,8 +296,11 @@ mod tests {
                         let anchor = serde_json::json!({
                             "anchor_id": anchor_id_owned,
                             "anchor_type": {"kind": "EmailBinding"},
+                            "submitter_id": 1,
                             "issuer_did": issuer_did_owned,
-                            "subject": {"type": "Email", "value": email_owned},
+                            "delegated_by_did": null,
+                            "created_at": 1,
+                            "subject": {"kind": "Email", "value": email_owned},
                             "payload_hash": expected_payload_hash,
                             "revoked": server_revoked.load(Ordering::SeqCst),
                             "valid_until": valid_until,

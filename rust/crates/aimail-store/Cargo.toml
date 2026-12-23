@@ -10,6 +10,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# Forward did-sdk's test-injected Host fingerprint providers/seed store for HostRuntime tests.
+# Production builds must not enable this feature.
+test-host-provider = ["did-sdk/test-host-provider"]
+
 [dependencies]
 aimail-contract.workspace = true
 aimail-ident.workspace = true

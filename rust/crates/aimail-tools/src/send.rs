@@ -2974,6 +2974,8 @@ mod tests {
             "keys": [{
                 "anchor_id": "anchor-bob",
                 "anchor_type": {"kind": "KeyEncryption"},
+                "submitter_id": 1,
+                "delegated_by_did": null,
                 "issuer_did": "did:web:gw.test",
                 "payload_hash": hash,
                 "revoked": false,
@@ -3109,6 +3111,8 @@ mod tests {
             "keys": [{
                 "anchor_id": anchor_id,
                 "anchor_type": {"kind": "KeyEncryption"},
+                "submitter_id": 1,
+                "delegated_by_did": null,
                 "issuer_did": "did:web:gw.test",
                 "payload_hash": hash,
                 "revoked": false,

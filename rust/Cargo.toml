@@ -31,7 +31,9 @@ publish = false
 
 [workspace.dependencies]
 # M3/S3: user-side crates consume did-sdk's crypto facade; no direct keyvault-core.
-did-sdk = { git = "https://github.com/metercai/did-sdk", tag = "v0.6.0" }
+# Temporary development/CI pin for the unreleased host-centric API; release builds pin the
+# release tag instead.
+did-sdk = { git = "https://github.com/metercai/did-sdk", branch = "main" }
 aimail-contract = { path = "crates/aimail-contract" }
 aimail-types = { path = "crates/aimail-types" }
 aimail-host = { path = "crates/aimail-host" }

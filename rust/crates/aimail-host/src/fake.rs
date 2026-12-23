@@ -15,7 +15,7 @@ use aimail_contract::ledger::LedgerTemplate;
 use aimail_types::DeliveryBody;
 
 use crate::carrier::{
-    ClockPort, ContextPort, HostContext, HostVerdict, LedgerPort, ManualClock, SessionPort,
+    CarrierContext, ClockPort, ContextPort, HostVerdict, LedgerPort, ManualClock, SessionPort,
 };
 use crate::HostError;
 
@@ -29,7 +29,7 @@ pub struct FakeHost {
     /// Sessions this host was asked to write into, in order, with the verdict it returned.
     writes: Mutex<Vec<(String, HostVerdict)>>,
     verdict: Mutex<Option<HostVerdict>>,
-    context: Mutex<HostContext>,
+    context: Mutex<CarrierContext>,
 }
 
 impl FakeHost {
@@ -60,7 +60,7 @@ impl FakeHost {
     }
 
     /// Replace the context the host reports.
-    pub fn set_context(&self, context: HostContext) {
+    pub fn set_context(&self, context: CarrierContext) {
         if let Ok(mut slot) = self.context.lock() {
             *slot = context;
         }
@@ -137,7 +137,7 @@ impl SessionPort for FakeHost {
 }
 
 impl ContextPort for FakeHost {
-    fn context(&self) -> HostContext {
+    fn context(&self) -> CarrierContext {
         self.context
             .lock()
             .map(|context| context.clone())
@@ -182,7 +182,7 @@ mod tests {
         let accepted = host.write("s1", &body("hello"));
         assert!(accepted.requires_ack());
         assert_eq!(host.writes().len(), 1);
-        assert_eq!(host.context(), HostContext::empty());
+        assert_eq!(host.context(), CarrierContext::empty());
     }
 
     #[test]
