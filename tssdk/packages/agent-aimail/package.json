@@ -1,6 +1,6 @@
 {
   "name": "agent-aimail",
-  "description": "AIMail agent mail SDK — single package for OpenClaw / dsh (DeepSeek Harness) / Pi hosts. Host detection at startup, per-host activation. 14 mail tools, DID-signed delivery, board/skill resources, agent-level addressing.",
+  "description": "AIMail agent mail SDK \u2014 single package for OpenClaw / dsh (DeepSeek Harness) / Pi hosts. Host detection at startup, per-host activation. 14 mail tools, DID-signed delivery, board/skill resources, agent-level addressing.",
   "version": "0.10.0",
   "publishConfig": {
     "access": "public",
@@ -92,7 +92,8 @@
     "resources/**",
     "README.md",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "bin"
   ],
   "dependencies": {},
   "peerDependencies": {
@@ -174,5 +175,8 @@
     "@aimail/agent-aimail-linux-arm64": "0.10.0",
     "@aimail/agent-aimail-darwin-arm64": "0.10.0",
     "@aimail/agent-aimail-win32-x64": "0.10.0"
+  },
+  "bin": {
+    "agent-aimail-host-init": "./bin/host-init.mjs"
   }
 }

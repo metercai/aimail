@@ -75,8 +75,8 @@ host_journey() {
       _pkg="$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)"
       [ -n "$_pkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
       _pkgdist="$(dirname "$(dirname "$_pkg")")"
-      node /opt/v2lib/host_init.mjs "$_pkgdist" \
-        "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
+      node "$(dirname "$_pkgdist")/bin/host-init.mjs" \
+        --host-home "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       dsh --profile web --dump-config >/tmp/tree.txt 2>/dev/null || true
       grep -c "^- id: tool-mail" /tmp/tree.txt > /out/mail_rows 2>/dev/null || echo 0 > /out/mail_rows
@@ -412,8 +412,8 @@ host_negative() {
       _negpkg="$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)"
       [ -n "$_negpkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
       _negdist="$(dirname "$(dirname "$_negpkg")")"
-      node /opt/v2lib/host_init.mjs "$_negdist" \
-        "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
+      node "$(dirname "$_negdist")/bin/host-init.mjs" \
+        --host-home "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       export DSH_PERMISSION_MODE=danger-full-access DSH_HOME=/root/.dsh AIMAIL_HOME=/root/.aimail
       # Deterministic negative: the invalid code is rejected by the same `aimail_address` handler the

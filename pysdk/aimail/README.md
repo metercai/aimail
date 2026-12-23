@@ -38,10 +38,10 @@ and lifecycle ownership compares the current canonical workspace, so one profile
 pause, resume or unbind another's address.
 
 The Host identity is a did-sdk HostRuntime and must be initialized explicitly once during host
-adapter provisioning: `aimail-agent host-init --host-home <host-profile-home>` (or
-`initialize_host_identity` from SDK code). Normal startup opens the existing Host only; missing
-state fails closed. The old SelfIdentity storage and Client Rebind are removed, and HostDID
-rotation is deferred (R1).
+adapter provisioning: `aimail-agent host-init --host-home <host-profile-home>` (the TS adapter's
+host-native setup command is `agent-aimail-host-init --host-home <home>`; both support
+`--if-missing`). Normal startup opens the existing Host only; missing state fails closed. The old
+SelfIdentity storage and Client Rebind are removed, and HostDID rotation is deferred (R1).
 
 A host needs an activation first (`aimail_address` tool, action `bind`, plus an activation
 code). Until a binding exists the adapters register their tools and bind **no** port.

@@ -62,7 +62,7 @@ PY
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       . /opt/v2lib/turnlib.sh
@@ -157,7 +157,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
@@ -251,7 +251,7 @@ _pi_live_start() {  # _pi_live_start <out>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
@@ -337,7 +337,7 @@ host_journey() {
       -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" \
       --entrypoint bash "$PI_IMAGE" -lc '
         export HOME=/root
-        node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+        node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
           > /tmp/host_init.log 2>&1 || { echo "Host initialization failed"; cat /tmp/host_init.log; exit 3; }
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
           AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
@@ -541,7 +541,7 @@ host_negative() {
       export HOME=/root
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
-      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
         AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \

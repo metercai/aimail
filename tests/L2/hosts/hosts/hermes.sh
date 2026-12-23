@@ -111,7 +111,7 @@ host_journey() {
     if [ "'"${SDK_KIND:-ts}"'" = none ]; then
       echo "L3: Host provisioning is left to the published package flow" > /out/host_init.log
     else
-      "$VPY" /opt/v2lib/host_init.py /opt/l2home --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home /opt/l2home --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
     fi
     cp /opt/data/.hermes/config.yaml "$H/config.yaml"
@@ -829,7 +829,7 @@ host_negative() {
       "$PY" -m pip install -q --no-input --no-cache-dir --break-system-packages /opt/sdk/*.whl 2>/dev/null
       H=/opt/l2neg; rm -rf "$H"; mkdir -p "$H"
       export AIMAIL_HOME=/opt/data/.aimail AIMAIL_MACHINE_HOME="$H" AIMAIL_AGENT_HOME="$H"
-      "$VPY" /opt/v2lib/host_init.py "$H" --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home "$H" --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       # Deterministic negative: the same `aimail_address` handler the model would call; the gateway
       # returns the typed failure. No hermes CLI/model turn is needed to prove nothing was bound.

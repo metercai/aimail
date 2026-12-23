@@ -94,7 +94,7 @@ host_journey() {
     if [ "'"${SDK_KIND:-py}"'" = none ]; then
       echo "L3: Host provisioning is left to the published package flow" > /out/host_init.log
     else
-      "$VPY" /opt/v2lib/host_init.py /app --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home /app --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
     fi
 
@@ -605,7 +605,7 @@ host_negative() {
       cd /app/backend
       export PYTHONPATH=. DEER_FLOW_AUTH_DISABLED=1 AIMAIL_HOME=/app/.aimail
       export DEERFLOW_HOME=/app AIMAIL_AGENT_HOME=/app
-      "$VPY" /opt/v2lib/host_init.py /app --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home /app --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       # Deterministic negative: the same `aimail_address` handler the model would call.
       "$VPY" - <<PY > /tmp/neg.log 2>&1

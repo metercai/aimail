@@ -231,6 +231,11 @@ def _cmd_setup(args) -> int:
 
 def _cmd_host_init(args) -> int:
     """Explicit provisioning: initialize one Host in an existing host profile home."""
+    if getattr(args, "if_missing", False):
+        state = Path(str(args.host_home)) / ".aimail-host" / "host-state.json"
+        if state.exists():
+            print(json.dumps({"initialized": False, "reason": "existing"}, ensure_ascii=False))
+            return 0
     try:
         identity = _asid.initialize_host_identity(str(args.host_home))
     except Exception as error:  # noqa: BLE001 — a failed bootstrap is a CLI verdict
@@ -263,6 +268,8 @@ def main(argv=None) -> int:
         required=True,
         help="the host adapter profile home (the same directory normal startup opens)",
     )
+    s.add_argument("--if-missing", action="store_true",
+                   help="succeed without touching an already-initialized host home")
     s.set_defaults(fn=_cmd_host_init)
 
     args = ap.parse_args(argv)

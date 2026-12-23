@@ -56,18 +56,19 @@ Evidence lands in `tests/evidence/l2/<ts>-<host>-<case>/`.
 Normal host startup only opens `<host_home>/.aimail-host`; it never initializes it. The L2
 fixtures therefore provision each host explicitly before the adapter starts:
 
-| host | Host home | provisioned by |
+| host | Host home | provisioned by (host-adapter setup command) |
 |---|---|---|
-| dsh | `/root/.dsh/profiles/web` | `node /opt/v2lib/host_init.mjs <sdk-dist> <home>` |
+| dsh | `/root/.dsh/profiles/web` | `node <pkg>/bin/host-init.mjs --host-home <home> --if-missing` |
 | openclaw | `/app/.openclaw` | same |
-| pi | `/root/.pi` | same (persistent `/root` volume) |
-| hermes | `/opt/l2home` | `/opt/hermes/.venv/bin/python /opt/v2lib/host_init.py <home>` |
-| deerflow | `/app` | `/app/backend/.venv/bin/python /opt/v2lib/host_init.py <home>` |
+| pi | `/root/.pi` | `node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing` |
+| hermes | `/opt/l2home` | `$VPY -m aimail.tools.aimail_agent host-init --host-home /opt/l2home --if-missing` |
+| deerflow | `/app` | `$VPY -m aimail.tools.aimail_agent host-init --host-home /app --if-missing` |
 
-The helpers take `--if-missing` so a multi-container journey initializes only on its first
-contact with the persistent home; corrupt or partial Host state is still left for the host's
-open call to reject. `AIMAIL_HARDWARE_FINGERPRINT` is retired and is no longer passed to any
-host or to the lease fixture.
+The TS command is the package's `agent-aimail-host-init` bin; Python hosts use the AIMail CLI.
+Both are the explicit first-enable entry point that the host-native setup/install invokes; normal
+startup only opens. `--if-missing` keeps a multi-container journey idempotent; corrupt or partial
+Host state is still left for the host's open call to reject. `AIMAIL_HARDWARE_FINGERPRINT` is
+retired and is no longer passed to any host or to the lease fixture.
 
 The host containers mount `lib/host-hardware/hardware-fingerprint` at the production path
 `/run/aimail-host/hardware-fingerprint`. This is the L2 fixture's synthetic, stable
@@ -92,7 +93,9 @@ only the Service, starts the Gateway with a fresh `[host]` home, and calls
 with the Service HostBinding and initial HostIdentityAnchor. Registering the ServiceDID/IssuerDID
 SIBs after that Admin enrollment is still open because the running Gateway owns its Host home; a
 platform-admin SIB bootstrap needs the chain-owner's own Service HostBinding/HostIdentityAnchor or
-another trusted platform Host. Published-SDK Host provisioning (L3) is still open.
+another trusted platform Host. Published-SDK Host provisioning (L3) is still open: the L3 host
+product's native setup must invoke the same host-adapter setup command after the published
+package is installed.
 
 ## Status (round 1)
 

@@ -107,7 +107,7 @@ PY
         openclaw config set plugins.load.paths "[\"$_pkgdir\"]" --json >>/tmp/enable.log 2>&1 || true
       fi
       [ -n "$_pkgdir" ] || { echo "agent-aimail package not found"; exit 3; }
-      node /opt/v2lib/host_init.mjs "$_pkgdir/dist" /app/.openclaw --if-missing \
+      node "$_pkgdir/bin/host-init.mjs" --host-home /app/.openclaw --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       { echo "── plugins list (aimail rows)"; openclaw plugins list 2>&1 | grep -i aimail || echo "<no aimail row>";
         echo "── plugins.load.paths"; openclaw config get plugins.load.paths 2>&1 | head -3;
@@ -562,7 +562,7 @@ host_negative() {
       _negpkg="$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)"
       [ -n "$_negpkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
       _negdist="$(dirname "$(dirname "$_negpkg")")"
-      node /opt/v2lib/host_init.mjs "$_negdist" /app/.openclaw --if-missing \
+      node "$(dirname "$_negdist")/bin/host-init.mjs" --host-home /app/.openclaw --if-missing \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/app/.aimail AIMAIL_AGENT_HOME=/app/.openclaw \
         AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \
