@@ -32,7 +32,7 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
 
   local cw="$work/chain-owner"
   M3_WORK="$work"; export M3_WORK
-  mkdir -p "$cw/data" "$work/chain-keys"
+  mkdir -p "$cw/data" "$cw/host" "$work/chain-keys"
   rm -rf "$cw/data/chain.db" "$cw/data/chain.db-wal" "$cw/data/chain.db-shm"
   # The keygen config is only a carrier for FileKeystore generation; the placeholder key ids are
   # never used for signing.
@@ -115,6 +115,16 @@ kind = "EmailBinding"
 kind = "DomainControl"
 [[genesis.anchor_types]]
 kind = "KeyEncryption"
+[[genesis.anchor_types]]
+kind = "HostIdentityAnchor"
+
+[host]
+enabled = true
+home = "$cw/host"
+mode = "initialize"
+
+[host_bindings]
+enabled = true
 
 [policy]
 allow_all_issuers = true
@@ -143,10 +153,45 @@ TOML
 
   M3_CHAIN_ENDPOINT="http://127.0.0.1:$M3_CHAIN_PORT"
   mkdir -p "$work/gateway-host"
-  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" bootstrap-service \
-    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
+  cat >"$work/chain-gateway.toml" <<TOML
+[chain_sdk]
+mode = "centralized"
+role = "issuer"
+participant_id = 0
+attestation_trust_root = "$trust"
+
+[chain_sdk.key_vault]
+scheme = "file-keystore"
+path = "$work/chain-keys"
+password_env = "M3_CHAIN_KEYSTORE_PASSWORD"
+password_file = "$work/chain-keys.password"
+allow_auto_generate_password = false
+
+[chain_sdk.key_vault.keys]
+operator = "$op"
+participant_did = "$idk"
+
+[chain_sdk.participant]
+controller_did = "$issuer_did"
+
+[chain_sdk.did]
+vc_storage_path = "$work/gateway-vc"
+
+[chain_sdk.centralized]
+endpoint = "$M3_CHAIN_ENDPOINT"
+TOML
+  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service \
+    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$op" \
     >"$work/chain-bootstrap.out" 2>"$work/chain-bootstrap.err" \
     || { m3_fail "service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+  CHAIN_SDK_CONFIG_FILE="$work/chain-gateway.toml" "$keygen" enroll-gateway-host \
+    "$M3_SERVICE_ID" "$work/gateway-host" "$trust" \
+    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+    || { m3_fail "Gateway Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-dids \
+    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
+    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+    || { m3_fail "service DID registration failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   M3_ATTESTATION_TRUST_ROOT="$trust"
   M3_CHAIN_KEY_VAULT="$work/chain-keys"
   M3_CHAIN_OPERATOR_KEY="$op"
