@@ -62,13 +62,15 @@ TOML
   CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" init-keys "$M3_SERVICE_ID" \
     >"$work/chain-keygen.out" 2>"$work/chain-keygen.err" \
     || { m3_fail "chain-sdk keygen failed: $(tail -1 "$work/chain-keygen.err")"; return 2; }
-  local op pd svc op_ss58
+  local op svc idk issuer_did op_ss58
   op="$(sed -n 's/^operator = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
-  pd="$(sed -n 's/^participant_did = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
   svc="$(sed -n 's/^service_did = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  idk="$(sed -n 's/^issuer_did_key = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  issuer_did="$(sed -n 's/^issuer_did = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
   op_ss58="${op#chain-account/}"
-  [ -n "$op" ] && [ -n "$pd" ] && [ -n "$svc" ] && [ -n "$op_ss58" ] \
-    || { m3_fail "keygen did not print operator/participant/service ids"; return 2; }
+  [ -n "$op" ] && [ -n "$svc" ] && [ -n "$idk" ] && [ -n "$issuer_did" ] \
+    && [ -n "$op_ss58" ] \
+    || { m3_fail "keygen did not print operator/service/issuer ids"; return 2; }
   # The L2 fixture uses the issuer operator as the chain's root participant so
   # the same key can bootstrap the ServiceID registry without a second vault.
   M3_ROOT_CONTROLLER="$op_ss58"
@@ -101,7 +103,7 @@ mode = "if-empty"
 
 [[genesis.participants]]
 participant_id = 0
-controller_did = "did:web:gw.example.com"
+controller_did = "$issuer_did"
 operator = "$op_ss58"
 chain_role = "ChainOwner"
 business_types = ["ChainOwner", "EmailGateway"]
@@ -140,20 +142,22 @@ TOML
   [ -n "$trust" ] || { m3_fail "chain-owner /health has no attestation_signer"; return 2; }
 
   M3_CHAIN_ENDPOINT="http://127.0.0.1:$M3_CHAIN_PORT"
+  mkdir -p "$work/gateway-host"
   CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" bootstrap-service \
-    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "did:web:gw.example.com" "$op" \
+    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
     >"$work/chain-bootstrap.out" 2>"$work/chain-bootstrap.err" \
     || { m3_fail "service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   M3_ATTESTATION_TRUST_ROOT="$trust"
   M3_CHAIN_KEY_VAULT="$work/chain-keys"
   M3_CHAIN_OPERATOR_KEY="$op"
-  M3_CHAIN_PARTICIPANT_KEY="$pd"
+  M3_CHAIN_ISSUER_KEY="$idk"
+  M3_CHAIN_CONTROLLER_DID="$issuer_did"
   M3_CHAIN_PASSWORD_FILE="$work/chain-keys.password"
   M3_RELAY_DNS="dns_server = \"127.0.0.1:$M3_DNS_PORT\""
   M3_SERVICE_DID_KEY="$svc"
   export M3_CHAIN_PID M3_CHAIN_ENDPOINT M3_ATTESTATION_TRUST_ROOT M3_CHAIN_KEY_VAULT \
-    M3_CHAIN_OPERATOR_KEY M3_CHAIN_PARTICIPANT_KEY M3_CHAIN_PASSWORD_FILE M3_RELAY_DNS \
-    M3_SERVICE_ID M3_SERVICE_DID_KEY \
+    M3_CHAIN_OPERATOR_KEY M3_CHAIN_ISSUER_KEY M3_CHAIN_CONTROLLER_DID M3_CHAIN_PASSWORD_FILE \
+    M3_RELAY_DNS M3_SERVICE_ID M3_SERVICE_DID_KEY \
     M3_DNS_PORT M3_DID_MODE M3_RECIPIENT_BINDING
   # Host SDKs pin the chain-owner attestation signer (H-03); this run's trust root is the same
   # value the gateway verifies with, so every host process gets it explicitly (Docker needs -e).
@@ -172,18 +176,23 @@ fresh_install = true
 mode = "$M3_DID_MODE"
 recipient_binding = "$M3_RECIPIENT_BINDING"
 
+[host]
+enabled = true
+home = "$work/gateway-host"
+mode = "open"
+
 [chain_anchor]
 enabled = true
 endpoint = "$M3_CHAIN_ENDPOINT"
 participant_id = 0
-controller_did = "did:web:gw.example.com"
+controller_did = "$M3_CHAIN_CONTROLLER_DID"
 key_vault_scheme = "file-keystore"
 key_vault_path = "$M3_CHAIN_KEY_VAULT"
 password_env = "M3_CHAIN_KEYSTORE_PASSWORD"
 password_file = "$M3_CHAIN_PASSWORD_FILE"
 allow_auto_generate_password = false
 operator_key = "$M3_CHAIN_OPERATOR_KEY"
-participant_did_key = "$M3_CHAIN_PARTICIPANT_KEY"
+participant_did_key = "$M3_CHAIN_ISSUER_KEY"
 service_id = "$M3_SERVICE_ID"
 service_did_key = "$M3_SERVICE_DID_KEY"
 vc_storage_path = "$work/gateway-vc"
