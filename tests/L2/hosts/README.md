@@ -84,9 +84,15 @@ issuer-did key, so Address HostBinding and EmailBindingVC issue through Gateway 
 Chain-owner is started with `[host]` and `[host_bindings]` enabled; the chain-sdk platform-admin
 helper registers the Service, enrolls the Gateway Host (Service HostBinding plus initial
 HostIdentityAnchor), and then registers the SIBs under the enforced Service HostBinding and
-issuer-Host currentness policy. DSH s1/s2 passes in this mode. The Gateway's own platform-admin
-enrollment endpoint is not invoked by this offline bootstrap (the same chain-owner flow is
-exercised by Gateway tests). Published-SDK Host provisioning (L3) is still open.
+issuer-Host currentness policy. DSH s1/s2 passes in this mode. The offline host-adapter bootstrap
+still uses the chain-sdk platform-admin helper. A focused `gateway-admin-enroll.sh` runs the
+Gateway's own platform-admin enrollment path instead: `M3_GATEWAY_ENROLL_MODE=admin` registers
+only the Service, starts the Gateway with a fresh `[host]` home, and calls
+`POST /api/v1/admin/host-identity/anchor`. Against chain-owner `[host_bindings]` it returns 201
+with the Service HostBinding and initial HostIdentityAnchor. Registering the ServiceDID/IssuerDID
+SIBs after that Admin enrollment is still open because the running Gateway owns its Host home; a
+platform-admin SIB bootstrap needs the chain-owner's own Service HostBinding/HostIdentityAnchor or
+another trusted platform Host. Published-SDK Host provisioning (L3) is still open.
 
 ## Status (round 1)
 

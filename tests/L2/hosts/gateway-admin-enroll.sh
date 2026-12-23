@@ -62,7 +62,10 @@ if body.get("host_identity_anchor", {}).get("claim", {}).get("host_key_binding",
 ).get("claims", {}).get("host_id"):
     raise SystemExit("FAIL: HostIdentityAnchor does not bind the enrolled Host")
 print("PASS: Gateway platform-admin Host enrollment")
-print(f"service_host_binding={binding.get('binding_hash', 'n/a')}")
+print(
+    "service_host_binding_subject="
+    f"{claims.get('subject_kind')}:{claims.get('subject_id')} host={claims.get('host_id')}"
+)
 print(f"host_identity_anchor={body['registration']['anchor_id']}")
 PY
 rc=$?
