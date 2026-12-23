@@ -71,7 +71,7 @@ PY
       # The effect a turn is expected to have, read from the shared binding directory.
       _when() {
         case "$1" in
-          more) [ "$(_bcount)" -gt "${_C0:-0}" ] ;;
+          more) [ "$(_bcount)" -gt "${_C0:-0}" ] && [ -n "$(find /root/.pi -maxdepth 1 -type f 2>/dev/null)" ] ;;
           fewer) [ "$(_bcount)" -lt "${_C0:-0}" ] ;;
           paused) grep -lqE "\"paused\"[[:space:]]*:[[:space:]]*true" /root/.aimail/systems/*/*/*.json 2>/dev/null ;;
           *) return 1 ;;
