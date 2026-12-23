@@ -30,7 +30,7 @@ import { setAgentHomeResolver } from '../../com/index.js'
 import { resolveByRecipient } from '../../tools/mail/index.js'
 import { getHostDid } from '../../com/host-identity.js'
 import { logAimailEvent } from '../../com/log.js'
-import { agentIdentity, initIdentity, readPointer, writePointer } from './identity.js'
+import { agentIdentity, initIdentity, readPointer } from './identity.js'
 import { buildPiTools } from './tools.js'
 import { setAddressModel } from '../../com/host-capabilities.js'
 
@@ -474,16 +474,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   // Hot-add: re-run the shared arming entry. The supervisor keeps every live group (its service and
   // its loop), so this starts only the groups that appeared — no host-private handle lifecycle and no
   // stream closed under a running read.
-  const offBinding = onBindingCreated(async (cfg) => {
-    // The Pi profile pointer is its discovery entry for the binding. The
-    // shared address-code path writes it only when the host supplies a platformHome; this
-    // adapter's bind hook must persist it so a restarted Pi process can resolve and pull the
-    // address it just activated. Keep it aligned with the binding that triggered the hook.
-    try {
-      writePointer({ system_id: cfg.system_id, email: cfg.email })
-    } catch (error) {
-      log.warn(`[agent-aimail] failed to write Pi pointer: ${error instanceof Error ? error.message : String(error)}`)
-    }
+  const offBinding = onBindingCreated(async () => {
     await startInboundPull(pi, { log })
   })
   void offBinding
