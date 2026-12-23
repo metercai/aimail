@@ -32,7 +32,7 @@ _pi_run() {  # _pi_run <out> <prompt> [<want>]   want: more|fewer|paused|answere
   docker run --rm --network host -v "$hdir:/root" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" -e "WANT=$want" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
+    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
@@ -143,7 +143,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-    -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
+    -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
@@ -242,7 +242,7 @@ _pi_live_start() {  # _pi_live_start <out>
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-    -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
+    -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" \
     -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
@@ -314,7 +314,7 @@ host_journey() {
     docker run --rm --network host -v "$out/home:/root" \
       -e "LLM_API_KEY=${LLM_API_KEY:?}" \
       -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-      -v "$V2_ROOT/lib:/opt/v2lib:ro" \
+      -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" \
       --entrypoint bash "$PI_IMAGE" -lc '
         export HOME=/root
         node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
@@ -515,7 +515,7 @@ host_negative() {
   docker run --rm --network host -v "$out/home_neg:/root" \
     -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
+    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
