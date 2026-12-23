@@ -130,9 +130,28 @@ AIMail-ClientJoin-v2
 <timestamp>
 ```
 
-The response confirms `host_id`, `workspace_binding`, `mapping_version`, `binding_state` (`active`)
-and the existing address/EmailBindingVC fields. The client verifies the echoed HostID/digest and
-writes the new fields locally; it never writes the raw workspace path to the Gateway.
+The client calls the public activation preflight with the code, `host_id`, the current
+HostKeyBinding hash and its generation. When the Gateway returns an
+`address_host_binding_offer.claims` object, the client asks the open HostRuntime to produce its
+Host acceptance proof for those exact claims and adds both to the activation request:
+
+```json
+{
+  "host_binding_claims": {"issuer": "did:key:…", "subject_kind": "address", "…": "…"},
+  "host_binding_acceptance": {"purpose": "…", "payload_hash": "…", "…": "…"}
+}
+```
+
+The Gateway commits that AddressHostBinding atomically with the AddressWorkspaceBinding, using the
+same validity window. If the preflight returns `address_host_binding_error`, the bind is refused
+before activation. A preflight response with no offer field is handled as the older-Gateway
+compatibility path; Gateways configured with an Address HostBinding authority always offer the
+binding and reject DID activation without it.
+
+The response confirms `host_id`, `workspace_binding`, `mapping_version`, `binding_state` (`active`),
+the current `address_host_binding_hash`/`subject_host` and the existing address/EmailBindingVC
+fields. The client verifies the echoed HostID/digest and writes the new fields locally; it never
+writes the raw workspace path to the Gateway.
 
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active

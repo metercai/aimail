@@ -299,11 +299,17 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "enc_pub_proof": enc_proof,
         "enc_pub_ts": ts,
     });
+    let preflight_body = json!({
+        "code": request.code,
+        "host_id": host_id,
+        "initial_host_key_binding_hash": host_identity.host_key_binding_hash,
+        "initial_hkb_generation": host_identity.generation,
+    });
     let preflight = aimail_transport::blocking::request(
         HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),
         "POST",
         "/api/v1/public/activation-code/preflight",
-        Some(json!({"code": request.code}).to_string().as_bytes()),
+        Some(preflight_body.to_string().as_bytes()),
         &[("Content-Type".to_string(), "application/json".to_string())],
     );
     let system_id = preflight
@@ -328,6 +334,46 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "status": preflight.status,
             "retryable": preflight.status == 0,
         });
+    }
+    if let Some(error) = preflight
+        .fields
+        .get("address_host_binding_error")
+        .and_then(Value::as_str)
+    {
+        return json!({
+            "success": false,
+            "error": "Gateway AddressHostBinding is unavailable; the bind was not attempted",
+            "code": "host_binding_unavailable",
+            "detail": error,
+            "retryable": false,
+        });
+    }
+    if let Some(offer) = preflight.fields.get("address_host_binding_offer") {
+        let claims = offer.get("claims").cloned().unwrap_or(Value::Null);
+        if claims.is_null() {
+            return json!({
+                "success": false,
+                "error": "Gateway returned no AddressHostBinding claims; the bind was not attempted",
+                "code": "host_binding_unavailable",
+                "retryable": false,
+            });
+        }
+        let acceptance = match aimail_store::host_runtime::accept_principal_host_binding_for_host(
+            &host_id, &claims,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                return json!({
+                    "success": false,
+                    "error": "HostBinding acceptance failed; the bind was not attempted",
+                    "code": "host_binding_unavailable",
+                    "detail": error.detail,
+                    "retryable": false,
+                });
+            }
+        };
+        body["host_binding_claims"] = claims;
+        body["host_binding_acceptance"] = acceptance;
     }
     let nonce = match aimail_protocol::httpsig::fresh_nonce() {
         Some(value) => value,

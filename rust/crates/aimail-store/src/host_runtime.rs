@@ -196,6 +196,25 @@ pub fn sign_host_payload(
         .map_err(|error| HostError::failed(format!("Host signature: {error}")))
 }
 
+/// Produce the Host acceptance proof for one proposed PrincipalHostBinding.
+///
+/// The HostBinding claims must name this open HostID and a HostKeyBinding pin that is not ahead
+/// of the current process Host. This is the single signing entry for AddressHostBinding acceptance
+/// during activation and other HostBinding flows.
+pub fn accept_principal_host_binding_for_host(
+    host_id: &str,
+    claims: &serde_json::Value,
+) -> Result<serde_json::Value, HostError> {
+    let context = context_for_host_id(host_id)
+        .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;
+    let claims: did_sdk::host::HostBindingClaims = serde_json::from_value(claims.clone())
+        .map_err(|error| HostError::refused(format!("invalid HostBinding claims: {error}")))?;
+    let proof = did_sdk::host::accept_principal_host_binding(&context, &claims)
+        .map_err(|error| HostError::failed(format!("HostBinding acceptance: {error}")))?;
+    serde_json::to_value(proof)
+        .map_err(|error| HostError::failed(format!("serialize HostBinding acceptance: {error}")))
+}
+
 /// Find the open Host context whose current HostDID matches one client id and sign with it.
 pub fn sign_host_payload_for_client(client_id: &str, payload: &[u8]) -> Result<Vec<u8>, HostError> {
     let requested = normalized_host_did(client_id)
@@ -221,7 +240,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use did_sdk::host::{HostFingerprintProvider, MemoryHostSeedStore};
+    use did_sdk::host::{
+        HostBindingClaims, HostBindingState, HostFingerprintProvider, MemoryHostSeedStore,
+    };
 
     struct FixedProvider;
 
@@ -346,6 +367,46 @@ mod tests {
         assert!(initialized.host_id().starts_with("host_"));
 
         drop(initialized);
+        forget_runtime(&home.path);
+    }
+
+    #[test]
+    fn address_host_binding_acceptance_uses_open_host_context() {
+        let home = TempHome::new();
+        let seed_store = Arc::new(MemoryHostSeedStore::new());
+        let seed_for_init = seed_store.clone();
+        let context = initialize_main_with(&home.path, move |canonical| {
+            futures_executor::block_on(HostRuntime::initialize_main_with_providers(
+                canonical,
+                test_providers(),
+                seed_for_init,
+            ))
+        })
+        .unwrap();
+        let host_id = context.host_id().to_string();
+        let current = context.current_host_key_binding();
+        let claims = HostBindingClaims {
+            issuer: "did:key:z6MkTestAuthority".into(),
+            subject_kind: "address".into(),
+            subject_id: "alice@example.test".into(),
+            host_id: host_id.clone(),
+            role: None,
+            scope: None,
+            workspace: None,
+            valid_from: 1,
+            valid_until: None,
+            binding_state: HostBindingState::Active,
+            initial_host_key_binding_hash: current.binding_hash(),
+            initial_hkb_generation: current.generation,
+            issuer_host: context.host_ref(),
+        };
+        let value = serde_json::to_value(&claims).unwrap();
+        let proof = accept_principal_host_binding_for_host(&host_id, &value).unwrap();
+        assert_eq!(proof["host_id"], host_id);
+        assert_eq!(proof["host_did"], context.host_did());
+        assert!(proof["signature"].is_array());
+        assert!(accept_principal_host_binding_for_host("host_not_open", &value).is_err());
+        drop(context);
         forget_runtime(&home.path);
     }
 }
