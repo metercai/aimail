@@ -77,9 +77,13 @@ DMI/UUID. Production deployments must mount the host's actual hardware identifie
 read host DMI and Host initialization fail-closes with "no Host fingerprint provider produced a
 valid value".
 
-The M3 Gateway/chain-owner fixture still needs the HostAuthority, Service HostBinding and SIB
-bootstrap that the Host-gated s1 flow requires; until that fixture work lands, a Host-gated
-run stops at the Gateway authorization layer rather than at Host open.
+The M3 fixture now initializes the Gateway Host, generates the Gateway IssuerDID key, sets the
+Gateway/chain-owner participant controller DID to that did:key, and registers the ServiceDID and
+IssuerDID with Host-grounded SIB v1 credentials. The Gateway config includes `[host]` and the
+issuer-did key, so Address HostBinding and EmailBindingVC issue through Gateway HostAuthority.
+The fixture still leaves chain-owner `[host_bindings]` disabled: production Service
+HostBinding/HostIdentityAnchor enrollment is not exercised by L2. Published-SDK Host
+provisioning (L3) is also still open.
 
 ## Status (round 1)
 
