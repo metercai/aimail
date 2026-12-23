@@ -24,7 +24,7 @@ import * as path from 'node:path'
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { kernel, type KernelDelivery } from '../../com/native.js'
-import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPull, resolveAgentPullSettings, freshDeliveryTarget, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../../com/index.js'
+import { releaseAllSystems, routeAddressFromHeaders, loadAgentConfig, startAgentPull, resolveAgentPullSettings, listAgentConfigs, listSystemDirs, onBindingCreated, setProfileDirResolver, setSoulProvider, setSkillsProvider, setToolsetProvider, listSkillNames, type AgentConfig, type AgentPullHandle, type AgentPullOverrides, type InboundPayload, packageResourcesRoot } from '../../com/index.js'
 import { countActiveAgentSystemBindings } from '../../com/index.js'
 import { setAgentHomeResolver } from '../../com/index.js'
 import { resolveByRecipient } from '../../tools/mail/index.js'
@@ -259,24 +259,17 @@ async function startInboundPullInner(
     // Normal branch: the pointer address is active — the existing tier-2
     // aggregate stream (rep = pointer), now wired with the resolved settings
     // (P0-5/P1-C) and the delivery-level fresh lookup (P0-6).
+    // Use the same pooled entry the DSH adapter uses. The direct startSystemPull
+    // path with this pointer config left the kernel advance blocked before the
+    // stream handle returned, so S2 saw no SDK ledger. The pool owns the aggregate
+    // group and the admission/settings gate.
     return await startAgentPull({
-      systemId: ptrCfg.email,
-      hostDid: await getHostDid(),
-      gatewayUrl: ptrCfg.gateway_url,
-      identity: ptrCfg.email,
+      pool: [ptrCfg],
       ...(opts.log ? { log: opts.log.info } : {}),
-      ...(opts.clientFor ? { client: opts.clientFor(ptrCfg) } : {}),
-      intervalMs: settings.intervalMs,
-      limit: settings.limit,
-      mode: settings.mode,
-      onEmail: async (mail: KernelDelivery) => {
-        // Delivery-level fresh lookup (P0-6): a runtime pause/archive takes
-        // effect on the very next delivery — paused ⇒ skip('paused'),
-        // unknown ⇒ skip('unknown') (typed result, not a throw).
-        const { skip } = await freshDeliveryTarget(mail.email)
-        if (skip) return skip
-        await deliverPiPulled(pi, mail)
-      },
+      ...(opts.env ? { env: opts.env } : {}),
+      ...(opts.overrides ? { overrides: opts.overrides } : {}),
+      ...(opts.clientFor ? { clientFor: opts.clientFor } : {}),
+      onEmail: (_cfg, mail) => deliverPiPulled(pi, mail),
     })
   }
   return await startAgentPull({
