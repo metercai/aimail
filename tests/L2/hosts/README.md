@@ -21,6 +21,8 @@ tests/L2/hosts/
   lib/gw.py          SDK-free signed client: public /apply, whitelist, admin code
   lib/assert.sh      PASS / RED / GAP / N/A / RISK-ACCEPTED + exit code
   lib/evidence.sh    per-run evidence (run.json, host.log, binding.json sanitised)
+  lib/host_init.mjs  explicit Host provisioning for the TS host containers
+  lib/host_init.py   explicit Host provisioning for the Python host containers
   hosts/<host>.sh    adapter: boot / install / prompt / restart / log  (only place host names appear)
   cases/s1_activation.sh  s2_arming.sh  s3_delivery.sh
   cases/s4_multiaddr.sh   (C1 + C18: refusal must name the failed layer)
@@ -47,6 +49,28 @@ bash tests/L2/hosts/run-matrix.sh --host all --stages "s1 s2"
 ```
 
 Evidence lands in `tests/evidence/l2/<ts>-<host>-<case>/`.
+
+## Host identity
+
+Normal host startup only opens `<host_home>/.aimail-host`; it never initializes it. The L2
+fixtures therefore provision each host explicitly before the adapter starts:
+
+| host | Host home | provisioned by |
+|---|---|---|
+| dsh | `/root/.dsh/profiles/web` | `node /opt/v2lib/host_init.mjs <sdk-dist> <home>` |
+| openclaw | `/app/.openclaw` | same |
+| pi | `/root/.pi` | same (persistent `/root` volume) |
+| hermes | `/opt/l2home` | `/opt/hermes/.venv/bin/python /opt/v2lib/host_init.py <home>` |
+| deerflow | `/app` | `/app/backend/.venv/bin/python /opt/v2lib/host_init.py <home>` |
+
+The helpers take `--if-missing` so a multi-container journey initializes only on its first
+contact with the persistent home; corrupt or partial Host state is still left for the host's
+open call to reject. `AIMAIL_HARDWARE_FINGERPRINT` is retired and is no longer passed to any
+host or to the lease fixture.
+
+The M3 Gateway/chain-owner fixture still needs the HostAuthority, Service HostBinding and SIB
+bootstrap that the Host-gated s1 flow requires; until that fixture work lands, a Host-gated
+run stops at the Gateway authorization layer rather than at Host open.
 
 ## Status (round 1)
 

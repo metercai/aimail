@@ -105,9 +105,15 @@ fi
 echo "── activating $ADDR"
 BINDING="$OUT/binding.json"
 mkdir -p "$OUT/agent-home" "$OUT/workspace"
+if ! PYTHONPATH="${M3_PYTHONPATH}${PYTHONPATH:+:$PYTHONPATH}" \
+    AIMAIL_AGENT_HOME="$OUT/agent-home" \
+    python3 "$V2/lib/host_init.py" "$OUT/agent-home" --if-missing \
+    >"$OUT/host-init.log" 2>&1; then
+  echo "C15 lease C1.1 GAP — Host initialization failed (see $OUT/host-init.log)"
+  exit 0
+fi
 if ! AIMAIL_HOME="$OUT/home" AIMAIL_AGENT_HOME="$OUT/agent-home" \
     L2_LEASE_WORKSPACE="$OUT/workspace" \
-    AIMAIL_HARDWARE_FINGERPRINT="${AIMAIL_HARDWARE_FINGERPRINT:-${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}}" \
     python3 - "$GW_URL" "$CODE" "$ADDR" "$OUT/home" "$BINDING" >"$OUT/activate.log" 2>&1 <<'PY'
 import json, os, sys
 site = os.environ.get("M3_PYTHONPATH")

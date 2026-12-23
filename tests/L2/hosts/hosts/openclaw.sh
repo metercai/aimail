@@ -40,7 +40,6 @@ host_journey() {
   # which read as "no binding written and no environment error" — measured 2026-12-13).
   mkdir -p "$out"; chmod 777 "$out" 2>/dev/null || true
   docker run --rm --network host --name "l2oc-$$" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
@@ -107,6 +106,9 @@ PY
         _pkgdir="$(dirname "$_pkgdir")"
         openclaw config set plugins.load.paths "[\"$_pkgdir\"]" --json >>/tmp/enable.log 2>&1 || true
       fi
+      [ -n "$_pkgdir" ] || { echo "agent-aimail package not found"; exit 3; }
+      node /opt/v2lib/host_init.mjs "$_pkgdir/dist" /app/.openclaw --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       { echo "── plugins list (aimail rows)"; openclaw plugins list 2>&1 | grep -i aimail || echo "<no aimail row>";
         echo "── plugins.load.paths"; openclaw config get plugins.load.paths 2>&1 | head -3;
         echo "── package dir: ${_pkgdir:-<none>}"; } > /out/plugin-evidence.log 2>&1
@@ -550,7 +552,6 @@ host_negative() {
   local out="$1" addr="$2"
   mkdir -p "$out"
   docker run --rm --network host \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
@@ -558,7 +559,11 @@ host_negative() {
       export HOME=/app
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       openclaw plugins install "$TGZ" --force --accept-capabilities >/tmp/plugin.log 2>&1 || { echo "install failed"; tail -8 /tmp/plugin.log; exit 3; }
-      _negdist="$(dirname "$(dirname "$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)")")"
+      _negpkg="$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)"
+      [ -n "$_negpkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
+      _negdist="$(dirname "$(dirname "$_negpkg")")"
+      node /opt/v2lib/host_init.mjs "$_negdist" /app/.openclaw --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/app/.aimail AIMAIL_AGENT_HOME=/app/.openclaw \
         AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true

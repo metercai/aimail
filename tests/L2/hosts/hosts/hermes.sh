@@ -57,7 +57,7 @@ host_journey() {
   name="l2hermes-$$"
 
   docker run -d --rm --network host --user 0:0 --name "$name" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
+    -e "AIMAIL_MACHINE_HOME=/opt/l2home" -e "AIMAIL_AGENT_HOME=/opt/l2home" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" -e "SDK_KIND=${SDK_KIND:-ts}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
@@ -108,6 +108,12 @@ host_journey() {
     # and unpatched: "Connecting to aimail... / aimail connected / Gateway running with
     # 1 platform(s)". The patch was compensating for a fixture-only discovery path.
     H=/opt/l2home; rm -rf "$H"; mkdir -p "$H"
+    if [ "'"${SDK_KIND:-ts}"'" = none ]; then
+      echo "L3: Host provisioning is left to the published package flow" > /out/host_init.log
+    else
+      "$VPY" /opt/v2lib/host_init.py /opt/l2home --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
+    fi
     cp /opt/data/.hermes/config.yaml "$H/config.yaml"
     if [ "$SDK_KIND" = none ]; then
       printf "platforms:\\n  aimail:\\n    enabled: true\\n" >> "$H/config.yaml"
@@ -812,7 +818,6 @@ host_negative() {
   # belongs to THIS stage and is copied to the journey dir at the end.
   out="$jour/neg"; mkdir -p "$out"
   docker run --rm --network host --name "l2hermes-neg-$$" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$HERMES_IMAGE" -lc '
@@ -823,7 +828,9 @@ host_negative() {
       [ -x "$VPY" ] && [ -n "$UV" ] && "$UV" pip install --python "$VPY" /opt/sdk/*.whl >/dev/null 2>&1
       "$PY" -m pip install -q --no-input --no-cache-dir --break-system-packages /opt/sdk/*.whl 2>/dev/null
       H=/opt/l2neg; rm -rf "$H"; mkdir -p "$H"
-      export AIMAIL_HOME=/opt/data/.aimail
+      export AIMAIL_HOME=/opt/data/.aimail AIMAIL_MACHINE_HOME="$H" AIMAIL_AGENT_HOME="$H"
+      "$VPY" /opt/v2lib/host_init.py "$H" --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       # Deterministic negative: the same `aimail_address` handler the model would call; the gateway
       # returns the typed failure. No hermes CLI/model turn is needed to prove nothing was bound.
       "$PY" - <<PY > /tmp/neg.log 2>&1

@@ -30,7 +30,6 @@ _pi_run() {  # _pi_run <out> <prompt> [<want>]   want: more|fewer|paused|answere
   # persistent HOME: pi keeps the binding under /root/.aimail — a fresh container
   # per turn would lose it, so the journey shares one state directory.
   docker run --rm --network host -v "$hdir:/root" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" -e "WANT=$want" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
@@ -63,6 +62,8 @@ PY
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
+      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       . /opt/v2lib/turnlib.sh
       TURN_CEILING=420
@@ -139,7 +140,6 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   # rpc` sees EOF and exits at once (measured: container gone, 0 log lines). With -i the
   # fifo keeps the session alive.
   docker run --rm -i --network host --name "l2pi-live-$$" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -157,6 +157,8 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
+      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
     ' >"$out/host-live.log" 2>&1 <"$out/pi.fifo" &
@@ -237,7 +239,6 @@ _pi_live_start() {  # _pi_live_start <out>
   # watcher follow the live container and append its lines to audit.log.
   rm -f "$out/.ledger-watch" "$out/.ledger-stop"
   docker run --rm -i --network host --name "$name" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -250,6 +251,8 @@ _pi_live_start() {  # _pi_live_start <out>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
+      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
     ' >"$out/host-live.log" 2>&1 <"$out/pi.fifo" &
@@ -309,12 +312,13 @@ host_journey() {
     # model tool dispatch. The same `aimail_address` handler runs; the kernel's single-address model
     # returns the typed SINGLE_ADDRESS_HOST envelope, which s4_multiaddr.sh reads from *.log.
     docker run --rm --network host -v "$out/home:/root" \
-      -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
       -e "LLM_API_KEY=${LLM_API_KEY:?}" \
       -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
       -v "$V2_ROOT/lib:/opt/v2lib:ro" \
       --entrypoint bash "$PI_IMAGE" -lc '
         export HOME=/root
+        node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+          > /tmp/host_init.log 2>&1 || { echo "Host initialization failed"; cat /tmp/host_init.log; exit 3; }
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
           AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
           node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3"
@@ -509,7 +513,6 @@ host_negative() {
   local out="$1" addr="$2"
   mkdir -p "$out/home_neg"
   docker run --rm --network host -v "$out/home_neg:/root" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
@@ -518,6 +521,8 @@ host_negative() {
       export HOME=/root
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      node /opt/v2lib/host_init.mjs /root/pkg/package/dist /root/.pi --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
         AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
         node /opt/v2lib/s4_direct.mjs addr-0000-deadbeef "$AH" "$GWURL" >/tmp/neg.log 2>&1 || true

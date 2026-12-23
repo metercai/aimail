@@ -44,7 +44,7 @@ host_journey() {
   name="l2df-$$"
 
   docker run -d --rm --network host --name "$name" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
+    -e "DEERFLOW_HOME=/app" -e "AIMAIL_AGENT_HOME=/app" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
@@ -91,6 +91,12 @@ host_journey() {
       "$VPY" -m pip install --no-input --no-cache-dir "/opt/sdk/$WHL" >/tmp/pip.log 2>&1 || true
     fi
     "$VPY" -c "import aimail.hosts.deerflow_plugin as d; print(d.PLUGIN_ID)" > /out/plugin_import 2>&1
+    if [ "'"${SDK_KIND:-py}"'" = none ]; then
+      echo "L3: Host provisioning is left to the published package flow" > /out/host_init.log
+    else
+      "$VPY" /opt/v2lib/host_init.py /app --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
+    fi
 
     # extension record: `use:` is a dotted module path the host imports itself
     "$VPY" - <<PYCFG
@@ -589,7 +595,6 @@ host_negative() {
   local jour="$1" addr="$2" out
   out="$jour/neg"; mkdir -p "$out"
   docker run --rm --network host --name "l2df-neg-$$" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" -e "DF_PORT=$DF_API_PORT" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$DF_IMAGE" -lc '
@@ -599,6 +604,9 @@ host_negative() {
       [ -n "$UV" ] && "$UV" pip install --python "$VPY" /opt/sdk/*.whl >/dev/null 2>&1 || true
       cd /app/backend
       export PYTHONPATH=. DEER_FLOW_AUTH_DISABLED=1 AIMAIL_HOME=/app/.aimail
+      export DEERFLOW_HOME=/app AIMAIL_AGENT_HOME=/app
+      "$VPY" /opt/v2lib/host_init.py /app --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       # Deterministic negative: the same `aimail_address` handler the model would call.
       "$VPY" - <<PY > /tmp/neg.log 2>&1
 import json

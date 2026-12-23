@@ -59,7 +59,6 @@ host_journey() {
   DSH_CTR="l2dsh-$$"
   printf '%s\n' "$DSH_CTR" > "$out/container_name"
   docker run --rm --network host --name "$DSH_CTR" \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-stream}" \
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
@@ -73,6 +72,12 @@ host_journey() {
       export HOME=/root
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       dsh plugin --profile web add "$TGZ" >/tmp/plugin.log 2>&1 || { echo "plugin add failed"; tail -5 /tmp/plugin.log; exit 3; }
+      _pkg="$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)"
+      [ -n "$_pkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
+      _pkgdist="$(dirname "$(dirname "$_pkg")")"
+      node /opt/v2lib/host_init.mjs "$_pkgdist" \
+        "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       dsh --profile web --dump-config >/tmp/tree.txt 2>/dev/null || true
       grep -c "^- id: tool-mail" /tmp/tree.txt > /out/mail_rows 2>/dev/null || echo 0 > /out/mail_rows
       export DSH_PERMISSION_MODE=danger-full-access DSH_HOME=/root/.dsh AIMAIL_HOME=/root/.aimail
@@ -397,7 +402,6 @@ host_stop() { docker rm -f "l2dsh-$$" >/dev/null 2>&1 || true; }
 host_negative() {
   local out="$1" addr="$2"
   docker run --rm --network host \
-    -e "AIMAIL_HARDWARE_FINGERPRINT=${L2_HOST_FINGERPRINT:-aimail-l2-test-machine}" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$DSH_IMAGE" -lc '
@@ -405,12 +409,17 @@ host_negative() {
       export HOME=/root
       TGZ="$(ls /opt/sdk/*.tgz | head -1)"
       dsh plugin --profile web add "$TGZ" >/tmp/plugin.log 2>&1 || { echo "plugin add failed"; exit 3; }
+      _negpkg="$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)"
+      [ -n "$_negpkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
+      _negdist="$(dirname "$(dirname "$_negpkg")")"
+      node /opt/v2lib/host_init.mjs "$_negdist" \
+        "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" --if-missing \
+        > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       export DSH_PERMISSION_MODE=danger-full-access DSH_HOME=/root/.dsh AIMAIL_HOME=/root/.aimail
       # Deterministic negative: the invalid code is rejected by the same `aimail_address` handler the
       # model would call (the gateway returns the typed failure); no model turn and no dsh web are
       # needed to prove "nothing was bound". The assertion (bindings_count=0 + a business failure in
       # act.log) is unchanged.
-      _negdist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
       AIMAIL_HOME=/root/.aimail \
         AIMAIL_AGENT_HOME="${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}" \
         TSSDK_DIST="$_negdist" AIMAIL_HOST_ADDRESS_MODEL=multi \
