@@ -13,10 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aimail_host::Keystore as _;
 use aimail_store::{AimailDid, AimailKeyVault, FileKeystore};
 use aimail_types::KeyPurpose;
+use did_sdk::host::HostRuntime;
 use did_sdk::keyvault_core::{KeyAlgorithm, KeyId, KeyNamespace, KeyVault as _};
 use did_sdk::{
     build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, CredentialStatus,
-    CredentialStatusResolver, DidSdkConfig, DidSdkError, ServiceCredentialRequest,
+    CredentialStatusResolver, DidSdkConfig, DidSdkError, EmailBindingVcIssueRequest,
     Signature as DidSignature, VerifiableCredential,
 };
 use futures_executor::block_on;
@@ -97,17 +98,18 @@ pub fn issue_email_binding_vc(
         key: key_id,
         did: did.clone(),
     };
-    let issued = block_on(sdk.issue_service_vc(
+    let host_root = temp_root("host");
+    std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
+    let host_runtime = block_on(HostRuntime::initialize_main(&host_root))
+        .map_err(|error| format!("initialize test Host: {error}"))?;
+    let host_context = host_runtime.context();
+    let issued = block_on(sdk.issue_email_binding_vc(
+        &host_context,
         Arc::new(issuer),
-        ServiceCredentialRequest {
-            credential_type: "EmailBindingVC".into(),
-            credential_subject: serde_json::json!({
-                "id": client_did,
-                "did": client_did,
-                "email": email,
-                "issuer_did": did,
-            }),
-            disclosable: vec![],
+        EmailBindingVcIssueRequest {
+            holder_did: client_did.to_string(),
+            email: email.to_string(),
+            subject_host: host_context.host_id().to_string(),
             expiration_date: None,
             credential_status: Some(serde_json::json!({
                 "id": format!("chain:{anchor_id}"),
@@ -118,6 +120,9 @@ pub fn issue_email_binding_vc(
         None,
     ))
     .map_err(|error| error.to_string())?;
+    drop(host_context);
+    drop(host_runtime);
+    let _ = std::fs::remove_dir_all(&host_root);
     let _ = std::fs::remove_dir_all(&issuer_root);
     Ok(issued.credential)
 }

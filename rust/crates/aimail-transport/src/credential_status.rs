@@ -163,7 +163,7 @@ mod tests {
     use did_sdk::keyvault_core::MemoryKeystore;
     use did_sdk::{
         build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, DidSdkConfig, DidSdkError,
-        ServiceCredentialRequest, Signature as DidSignature, VerifiableCredential,
+        EmailBindingVcIssueRequest, Signature as DidSignature, VerifiableCredential,
     };
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
@@ -188,6 +188,7 @@ mod tests {
                 "anchorId": "anchor-1",
             })),
             proof: None,
+            host_proof: None,
             anchor_id: None,
         }
     }
@@ -349,20 +350,22 @@ mod tests {
         let issuer_sdk =
             build_did_sdk_with_vault(&issuer_config, Arc::new(MemoryKeystore::new())).unwrap();
         issuer_sdk.set_request_handler(Arc::new(AutoConfirmHandler));
-        let vc = futures_executor::block_on(issuer_sdk.issue_service_vc(
+        let host_root = root.join("host");
+        std::fs::create_dir_all(&host_root).unwrap();
+        let host_runtime =
+            futures_executor::block_on(did_sdk::host::HostRuntime::initialize_main(&host_root))
+                .unwrap();
+        let host_context = host_runtime.context();
+        let vc = futures_executor::block_on(issuer_sdk.issue_email_binding_vc(
+            &host_context,
             Arc::new(TestIssuer {
                 key: issuer_key,
                 did: issuer_did.clone(),
             }),
-            ServiceCredentialRequest {
-                credential_type: "EmailBindingVC".into(),
-                credential_subject: serde_json::json!({
-                    "id": did,
-                    "did": did,
-                    "email": email,
-                    "issuer_did": issuer_did,
-                }),
-                disclosable: Vec::new(),
+            EmailBindingVcIssueRequest {
+                holder_did: did,
+                email: email.to_string(),
+                subject_host: host_context.host_id().to_string(),
                 expiration_date: Some("2099-01-01T00:00:00Z".into()),
                 credential_status: Some(serde_json::json!({
                     "id": format!("chain:{anchor_id}"),
@@ -374,6 +377,8 @@ mod tests {
         ))
         .unwrap()
         .credential;
+        drop(host_context);
+        drop(host_runtime);
         let vc_json = serde_json::to_value(&vc).unwrap();
         signer
             .store_email_binding_vc_json(&vc_json, email, Some(&issuer_did), anchor_id)

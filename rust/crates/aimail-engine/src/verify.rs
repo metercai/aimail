@@ -343,6 +343,24 @@ fn claim_view(record: &AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
         subject,
         public_payload,
         service_id,
+        profile: record
+            .extra
+            .get("profile")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        issuer_host: record
+            .extra
+            .get("issuer_host")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        issuer_host_proof: record
+            .extra
+            .get("issuer_host_proof")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        subject_host: record
+            .extra
+            .get("subject_host")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
     })
 }
 

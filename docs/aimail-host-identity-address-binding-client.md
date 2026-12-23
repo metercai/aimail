@@ -153,6 +153,16 @@ the current `address_host_binding_hash`/`subject_host` and the existing address/
 fields. The client verifies the echoed HostID/digest and writes the new fields locally; it never
 writes the raw workspace path to the Gateway.
 
+### Host-grounded EmailBindingVC
+
+AIMail now consumes did-sdk's host-grounded `EmailBindingVC` profile
+(`credential.email-binding-vc/v1`). A credential is locally valid only when it carries
+`issuer_host`, `subject_host` and the separate top-level Host proof and both the issuer proof and
+the Host proof verify. EmailBindingVCs issued by the old keyless/generic path are no longer
+`Valid` and cannot authorize mail signing. The Gateway still performs the authority-side
+ParticipantHostBinding / AddressHostBinding checks before issuing; AIMail verifies the resulting
+issuer and Host proofs offline for mail signing.
+
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active
 local binding is the idempotent `already_bound` short-circuit. An archived binding is never restored

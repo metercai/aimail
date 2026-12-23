@@ -1008,8 +1008,9 @@ mod tests {
 mod email_binding_vc_tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
+    use did_sdk::host::HostRuntime;
     use did_sdk::{
-        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, ServiceCredentialRequest,
+        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, EmailBindingVcIssueRequest,
         Signature as DidSignature,
     };
 
@@ -1096,17 +1097,20 @@ mod email_binding_vc_tests {
             key: key_id,
             did,
         };
+        let host_root = temp_root("host");
+        std::fs::create_dir_all(&host_root).unwrap();
+        let host_runtime = HostRuntime::initialize_main(&host_root)
+            .await
+            .expect("initialize test Host");
+        let host_context = host_runtime.context();
         let issued = sdk
-            .issue_service_vc(
+            .issue_email_binding_vc(
+                &host_context,
                 std::sync::Arc::new(issuer),
-                ServiceCredentialRequest {
-                    credential_type: "EmailBindingVC".into(),
-                    credential_subject: serde_json::json!({
-                        "id": client_did,
-                        "did": client_did,
-                        "email": "alice@example.com",
-                    }),
-                    disclosable: vec![],
+                EmailBindingVcIssueRequest {
+                    holder_did: client_did.to_string(),
+                    email: "alice@example.com".to_string(),
+                    subject_host: host_context.host_id().to_string(),
                     expiration_date: expiration_date.map(str::to_string),
                     credential_status: Some(serde_json::json!({
                         "id": "chain:test",
@@ -1118,6 +1122,9 @@ mod email_binding_vc_tests {
             )
             .await
             .expect("issue EmailBindingVC");
+        drop(host_context);
+        drop(host_runtime);
+        let _ = std::fs::remove_dir_all(&host_root);
         let _ = std::fs::remove_dir_all(&issuer_root);
         issued.credential
     }
