@@ -302,7 +302,19 @@ host_journey() {
   mkdir -p "$out"
   echo "t=$(date +%s) phase=s1_bind_start" >> "$out/phases.txt"
   _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$code\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
-  local maxb; maxb="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
+  # S2 arming is judged after the host restarts with the newly-persisted V2 binding. Pi's S1
+  # bind runs in a one-turn process whose plugin loaded before the binding existed, so run one
+  # no-tool turn to boot a fresh process with the binding present; the pull arms on plugin load
+  # and writes the SDK `event=stream` ledger the S2 case reads.
+  case " ${STAGES:-} " in
+    *" s2 "*)
+      echo "t=$(date +%s) phase=s2_restart_start" >> "$out/phases.txt"
+      _pi_run "$out" "Reply with the single word: ready."
+      echo "t=$(date +%s) phase=s2_restart_done" >> "$out/phases.txt"
+      ;;
+  esac
+  local maxb
+  maxb="$(cat "$out/bindings_seen" 2>/dev/null || echo 0)"
   local paused="False"
 
   echo "t=$(date +%s) phase=s1_bind_done" >> "$out/phases.txt"
