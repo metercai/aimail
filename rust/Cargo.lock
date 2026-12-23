@@ -233,6 +233,7 @@ dependencies = [
  "aimail-preprocess",
  "aimail-protocol",
  "aimail-store",
+ "aimail-testkit",
  "aimail-types",
  "async-trait",
  "did-sdk",

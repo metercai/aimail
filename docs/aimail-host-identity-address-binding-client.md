@@ -167,6 +167,12 @@ AIMail's EmailBinding Anchor claim verification also uses did-sdk's host-grounde
 check. A hostless `EmailBinding` Anchor is not accepted as proof of the sender's email binding;
 the received attestation must carry the Gateway Host profile, issuer Host proof and subject Host.
 
+Recipient `KeyEncryption` key discovery likewise checks the host-grounded KeyEncryption Anchor
+before selecting a key. Hostless anchors are skipped, and the attested chain-owner anchor mapping
+preserves `service_id`, `profile`, `issuer_host`, `issuer_host_proof` and `subject_host` so the
+same host evidence remains verifiable after the G8 attestation check. The agent send path also
+requires the attested KeyEncryption anchor to pass that host-evidence check.
+
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active
 local binding is the idempotent `already_bound` short-circuit. An archived binding is never restored

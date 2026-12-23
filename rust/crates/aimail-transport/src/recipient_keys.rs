@@ -88,17 +88,23 @@ mod tests {
     use aimail_protocol::anchor::{key_encryption_preimage, payload_hash};
 
     fn anchor(address: &str, did: &str, enc: &str, payload_hash: &str) -> Value {
-        serde_json::json!({
+        let mut anchor = serde_json::json!({
             "anchor_id": "a1",
             "anchor_type": {"kind": "KeyEncryption"},
+            "submitter_id": 1,
+            "delegated_by_did": null,
             "issuer_did": "did:web:gw.test",
             "payload_hash": payload_hash,
             "revoked": false,
             "created_at": 10,
             "valid_until": 0,
             "subject": {"kind": "Email", "value": address},
-            "public_payload": {"did": did, "enc_pub_b64": enc}
-        })
+            "public_payload": {"did": did, "enc_pub_b64": enc},
+            "service_id": "service:test",
+        });
+        aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::KEY_ENCRYPTION_PROFILE)
+            .expect("attach KeyEncryption host evidence");
+        anchor
     }
 
     #[test]

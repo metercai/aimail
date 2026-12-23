@@ -183,6 +183,11 @@ fn map_chain_anchor(
         "submitter_id",
         "created_at",
         "delegated_by_did",
+        "service_id",
+        "profile",
+        "issuer_host",
+        "issuer_host_proof",
+        "subject_host",
     ] {
         if let Some(value) = object.get(key) {
             extra.insert(key.to_string(), value.clone());
@@ -431,7 +436,28 @@ mod tests {
             "created_at": 1,
             "valid_until": 0,
             "subject": {"kind": "Email", "value": "alice@example.com"},
-            "public_payload": {"enc_pub_b64": "AAAA"}
+            "public_payload": {"enc_pub_b64": "AAAA"},
+            "service_id": "service:test",
+            "profile": "anchor.email-binding/v1",
+            "issuer_host": {
+                "host_id": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "host_did": "did:key:z6MkIssuerHost",
+                "host_key_binding_hash": "blake2b:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "generation": 1
+            },
+            "issuer_host_proof": {
+                "profile": "host.execution-proof/v1",
+                "purpose": "anchor.email-binding.issue",
+                "payload_hash": "blake2b:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "host_id": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "host_did": "did:key:z6MkIssuerHost",
+                "host_key_binding_hash": "blake2b:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "generation": 1,
+                "issued_at": 1700000000,
+                "nonce": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                "signature": vec![0u8; 64]
+            },
+            "subject_host": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         })
         .to_string();
         let input = format!("AnchorAttestation-v1\nnonce-1\n1700000000\n{anchor_json}");
@@ -469,6 +495,22 @@ mod tests {
             record.extra.get("public_payload"),
             Some(&serde_json::json!({"enc_pub_b64": "AAAA"}))
         );
+        assert_eq!(
+            record.extra.get("service_id"),
+            Some(&serde_json::json!("service:test"))
+        );
+        assert_eq!(
+            record.extra.get("profile"),
+            Some(&serde_json::json!("anchor.email-binding/v1"))
+        );
+        assert_eq!(
+            record.extra.get("subject_host"),
+            Some(&serde_json::json!(
+                "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ))
+        );
+        assert!(record.extra.contains_key("issuer_host"));
+        assert!(record.extra.contains_key("issuer_host_proof"));
     }
 
     #[test]

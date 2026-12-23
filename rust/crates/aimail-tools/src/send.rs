@@ -884,6 +884,72 @@ fn sealed_recipient(
             "kem_no_key: attested payload hash mismatch for {address}"
         ));
     }
+    let anchor_record = did_sdk::AnchorRecord {
+        anchor_id: record.anchor_id.clone(),
+        anchor_type: did_sdk::AnchorType::KeyEncryption,
+        submitter_id: record
+            .extra
+            .get("submitter_id")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .unwrap_or_default(),
+        issuer_did: issuer.to_string(),
+        delegated_by_did: record
+            .extra
+            .get("delegated_by_did")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        payload_hash: expected_hash,
+        revoked: record.revoked,
+        created_at: record
+            .extra
+            .get("created_at")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
+        valid_until: record
+            .valid_until
+            .and_then(|value| u64::try_from(value).ok())
+            .unwrap_or_default(),
+        subject: record
+            .extra
+            .get("subject")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        public_payload: record.extra.get("public_payload").cloned(),
+        service_id: record
+            .extra
+            .get("service_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        profile: record
+            .extra
+            .get("profile")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        issuer_host: record
+            .extra
+            .get("issuer_host")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        issuer_host_proof: record
+            .extra
+            .get("issuer_host_proof")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        subject_host: record
+            .extra
+            .get("subject_host")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    };
+    did_sdk::verify_hosted_anchor_claim(
+        &anchor_record,
+        &did_sdk::anchor_claim::AnchorClaimContext::KeyEncryption {
+            did,
+            email: &address,
+            enc_pub_b64: enc_pub,
+        },
+    )
+    .map_err(|error| {
+        format!("kem_no_key: attested KeyEncryption host evidence is invalid: {error}")
+    })?;
     let public_key: [u8; 32] = bytes
         .try_into()
         .map_err(|_| format!("kem_no_key: invalid X25519 public key for {address}"))?;
@@ -2970,7 +3036,7 @@ mod tests {
         )
         .unwrap();
         let hash = aimail_protocol::anchor::payload_hash(&preimage);
-        let key_list = json!({
+        let mut key_list = json!({
             "keys": [{
                 "anchor_id": "anchor-bob",
                 "anchor_type": {"kind": "KeyEncryption"},
@@ -2982,9 +3048,15 @@ mod tests {
                 "valid_until": 0,
                 "created_at": 1,
                 "subject": {"kind": "Email", "value": "bob@test.local"},
-                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc}
+                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc},
+                "service_id": "service:test"
             }]
         });
+        aimail_testkit::attach_anchor_host_evidence(
+            &mut key_list["keys"][0],
+            did_sdk::KEY_ENCRYPTION_PROFILE,
+        )
+        .expect("attach KeyEncryption host evidence");
         let anchor_json = key_list["keys"][0].to_string();
         let proof_seed = [0x5au8; 32];
         let trust_root = did_sdk::crypto::encode_did_key(
@@ -3107,7 +3179,7 @@ mod tests {
         )
         .unwrap();
         let hash = aimail_protocol::anchor::payload_hash(&preimage);
-        let key_list = json!({
+        let mut key_list = json!({
             "keys": [{
                 "anchor_id": anchor_id,
                 "anchor_type": {"kind": "KeyEncryption"},
@@ -3119,9 +3191,15 @@ mod tests {
                 "valid_until": 0,
                 "created_at": 1,
                 "subject": {"kind": "Email", "value": "bob@test.local"},
-                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc}
+                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc},
+                "service_id": "service:test"
             }]
         });
+        aimail_testkit::attach_anchor_host_evidence(
+            &mut key_list["keys"][0],
+            did_sdk::KEY_ENCRYPTION_PROFILE,
+        )
+        .expect("attach KeyEncryption host evidence");
         let anchor_json = key_list["keys"][0].to_string();
         let proof_seed = [0x5au8; 32];
         let trust_root = did_sdk::crypto::encode_did_key(

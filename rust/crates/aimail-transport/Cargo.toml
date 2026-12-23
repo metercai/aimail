@@ -27,5 +27,6 @@ reqwest.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+aimail-testkit.workspace = true
 futures-executor = "0.3"
 hex = "0.4"
