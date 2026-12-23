@@ -81,9 +81,12 @@ The M3 fixture now initializes the Gateway Host, generates the Gateway IssuerDID
 Gateway/chain-owner participant controller DID to that did:key, and registers the ServiceDID and
 IssuerDID with Host-grounded SIB v1 credentials. The Gateway config includes `[host]` and the
 issuer-did key, so Address HostBinding and EmailBindingVC issue through Gateway HostAuthority.
-The fixture still leaves chain-owner `[host_bindings]` disabled: production Service
-HostBinding/HostIdentityAnchor enrollment is not exercised by L2. Published-SDK Host
-provisioning (L3) is also still open.
+Chain-owner is started with `[host]` and `[host_bindings]` enabled; the chain-sdk platform-admin
+helper registers the Service, enrolls the Gateway Host (Service HostBinding plus initial
+HostIdentityAnchor), and then registers the SIBs under the enforced Service HostBinding and
+issuer-Host currentness policy. DSH s1/s2 passes in this mode. The Gateway's own platform-admin
+enrollment endpoint is not invoked by this offline bootstrap (the same chain-owner flow is
+exercised by Gateway tests). Published-SDK Host provisioning (L3) is still open.
 
 ## Status (round 1)
 
