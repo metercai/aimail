@@ -16,9 +16,12 @@ use aimail_types::KeyPurpose;
 use did_sdk::host::HostRuntime;
 use did_sdk::keyvault_core::{KeyAlgorithm, KeyId, KeyNamespace, KeyVault as _};
 use did_sdk::{
-    build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, CredentialStatus,
-    CredentialStatusResolver, DidSdkConfig, DidSdkError, EmailBindingVcIssueRequest,
-    Signature as DidSignature, VerifiableCredential,
+    build_did_sdk_with_vault, AnchorHostEvidenceClaims, AnchorSubject, AnchorType,
+    AutoConfirmHandler, CredentialIssuer, CredentialStatus, CredentialStatusResolver, DidSdkConfig,
+    DidSdkError, EmailBindingVcIssueRequest, Signature as DidSignature, VerifiableCredential,
+    ANCHOR_DOMAIN_CONTROL_ISSUE_PURPOSE, ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
+    ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE, DOMAIN_CONTROL_PROFILE, EMAIL_BINDING_PROFILE,
+    KEY_ENCRYPTION_PROFILE,
 };
 use futures_executor::block_on;
 
@@ -125,6 +128,133 @@ pub fn issue_email_binding_vc(
     let _ = std::fs::remove_dir_all(&host_root);
     let _ = std::fs::remove_dir_all(&issuer_root);
     Ok(issued.credential)
+}
+
+/// Sign host evidence for one AIMail test Anchor and return the four host-evidence fields.
+///
+/// The helper creates a real HostRuntime, uses its HostID as the Address subject host for
+/// EmailBinding/KeyEncryption, and signs the provider AnchorHostEvidence input with the Host's
+/// current key. Callers merge the returned fields into the Anchor JSON or AnchorRecord extras.
+#[allow(clippy::too_many_arguments)]
+pub fn anchor_host_evidence(
+    profile: &str,
+    anchor_type: &AnchorType,
+    issuer_did: &str,
+    payload_hash: &str,
+    subject: Option<&AnchorSubject>,
+    service_id: Option<&str>,
+    delegated_by_did: Option<&str>,
+    public_payload: Option<&serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let (purpose, expected_type, address_subject) = match profile {
+        EMAIL_BINDING_PROFILE => (
+            ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
+            AnchorType::EmailBinding,
+            true,
+        ),
+        KEY_ENCRYPTION_PROFILE => (
+            ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE,
+            AnchorType::KeyEncryption,
+            true,
+        ),
+        DOMAIN_CONTROL_PROFILE => (
+            ANCHOR_DOMAIN_CONTROL_ISSUE_PURPOSE,
+            AnchorType::DomainControl,
+            false,
+        ),
+        other => return Err(format!("unsupported AIMail test anchor profile: {other}")),
+    };
+    if *anchor_type != expected_type {
+        return Err(format!(
+            "anchor type {anchor_type:?} does not match test profile {profile}"
+        ));
+    }
+    if subject.is_none() {
+        return Err("test anchor requires a typed subject".into());
+    }
+    let host_root = temp_root("anchor-host");
+    std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
+    let host_runtime = block_on(HostRuntime::initialize_main(&host_root))
+        .map_err(|error| format!("initialize anchor test Host: {error}"))?;
+    let host_context = host_runtime.context();
+    let subject_host = address_subject.then(|| host_context.host_id().to_string());
+    let claims = AnchorHostEvidenceClaims {
+        anchor_type: anchor_type.clone(),
+        issuer_did: issuer_did.to_string(),
+        payload_hash: payload_hash.to_string(),
+        subject: subject.cloned(),
+        subject_host: subject_host.clone(),
+        service_id: service_id.map(str::to_string),
+        delegated_by_did: delegated_by_did.map(str::to_string),
+        public_payload: public_payload.cloned(),
+        issuer_host: host_context.host_ref(),
+    };
+    let signing_input = claims
+        .signing_input(profile)
+        .map_err(|error| format!("build AnchorHostEvidence input: {error}"))?;
+    let proof = host_context
+        .sign_execution(purpose, &signing_input)
+        .map_err(|error| format!("sign AnchorHostEvidence: {error}"))?;
+    let fields = serde_json::json!({
+        "profile": profile,
+        "issuer_host": claims.issuer_host,
+        "issuer_host_proof": proof,
+        "subject_host": subject_host,
+    });
+    drop(host_context);
+    drop(host_runtime);
+    let _ = std::fs::remove_dir_all(&host_root);
+    Ok(fields)
+}
+
+/// Add valid host evidence to a chain-owner-shaped Anchor JSON object.
+pub fn attach_anchor_host_evidence(
+    anchor: &mut serde_json::Value,
+    profile: &str,
+) -> Result<(), String> {
+    let anchor_type: AnchorType = serde_json::from_value(
+        anchor
+            .get("anchor_type")
+            .cloned()
+            .ok_or("anchor JSON has no anchor_type")?,
+    )
+    .map_err(|error| format!("parse test anchor_type: {error}"))?;
+    let issuer_did = anchor
+        .get("issuer_did")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("anchor JSON has no issuer_did")?;
+    let payload_hash = anchor
+        .get("payload_hash")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("anchor JSON has no payload_hash")?;
+    let subject = anchor
+        .get("subject")
+        .cloned()
+        .map(serde_json::from_value::<AnchorSubject>)
+        .transpose()
+        .map_err(|error| format!("parse test anchor subject: {error}"))?;
+    let service_id = anchor.get("service_id").and_then(serde_json::Value::as_str);
+    let delegated_by_did = anchor
+        .get("delegated_by_did")
+        .and_then(serde_json::Value::as_str);
+    let public_payload = anchor.get("public_payload");
+    let fields = anchor_host_evidence(
+        profile,
+        &anchor_type,
+        issuer_did,
+        payload_hash,
+        subject.as_ref(),
+        service_id,
+        delegated_by_did,
+        public_payload,
+    )?;
+    let object = fields
+        .as_object()
+        .ok_or("Anchor host evidence is not an object")?;
+    for (key, value) in object {
+        anchor[key] = value.clone();
+    }
+    Ok(())
 }
 
 /// Give an address signer a valid EmailBindingVC and a host status resolver that

@@ -1241,7 +1241,7 @@ mod tests {
             &did_sdk::crypto::ed25519::public_key_from_seed(&attestation_seed),
         );
         let server_attestation_did = attestation_did.clone();
-        let anchor_json = serde_json::json!({
+        let mut anchor = serde_json::json!({
             "anchor_id": "anchor-mail",
             "anchor_type": {"kind": "EmailBinding"},
             "submitter_id": 1,
@@ -1249,11 +1249,14 @@ mod tests {
             "delegated_by_did": null,
             "created_at": 1,
             "subject": {"kind": "Email", "value": email},
+            "service_id": "service:test",
             "payload_hash": anchor_payload_hash,
             "revoked": false,
             "valid_until": 0,
-        })
-        .to_string();
+        });
+        aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::EMAIL_BINDING_PROFILE)
+            .expect("attach anchor host evidence");
+        let anchor_json = anchor.to_string();
         let seed_signer =
             AimailDid::for_address(&leaf, &mail_did, &mail, Some("mail-signing".into())).unwrap();
         seed_signer.store_email_binding_vc(vc).unwrap();

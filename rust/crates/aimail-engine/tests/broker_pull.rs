@@ -348,18 +348,22 @@ fn anchor_binding_hash() -> String {
 /// The attested anchor the gateway would answer for this test identity. The proof is signed with
 /// the pinned trust root over the per-request nonce, so `verify_attested_anchor` really runs.
 fn anchor_response(nonce: &str) -> Result<HostReply, String> {
-    let anchor_json = serde_json::json!({
+    let mut anchor = serde_json::json!({
         "anchor_id": ANCHOR_ID,
         "anchor_type": {"kind": "EmailBinding"},
         "submitter_id": 1,
         "issuer_did": ISSUER_DID,
         "delegated_by_did": null,
+        "subject": {"kind": "Email", "value": "boss@corp.test"},
+        "service_id": "service:test",
         "payload_hash": anchor_binding_hash(),
         "revoked": false,
         "created_at": 1,
         "valid_until": 0,
-    })
-    .to_string();
+    });
+    aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::EMAIL_BINDING_PROFILE)
+        .expect("attach anchor host evidence");
+    let anchor_json = anchor.to_string();
     let attested_at = 1_700_000_000u64;
     let input = format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
     let signature = did_sdk::crypto::ed25519::sign_with_seed(&TRUST_SEED, input.as_bytes());
@@ -642,7 +646,7 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     let attestation_did = did_sdk::crypto::encode_did_key(
         &did_sdk::crypto::ed25519::public_key_from_seed(&attestation_seed),
     );
-    let anchor_json = serde_json::json!({
+    let mut anchor = serde_json::json!({
         "anchor_id": "anchor-mail",
         "anchor_type": {"kind": "EmailBinding"},
         "submitter_id": 1,
@@ -650,11 +654,14 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         "delegated_by_did": null,
         "created_at": 1,
         "subject": {"kind": "Email", "value": email},
+        "service_id": "service:test",
         "payload_hash": anchor_payload_hash,
         "revoked": false,
         "valid_until": 0,
-    })
-    .to_string();
+    });
+    aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::EMAIL_BINDING_PROFILE)
+        .expect("attach anchor host evidence");
+    let anchor_json = anchor.to_string();
     let (status_base, status_server) = spawn_anchor_status_server(anchor_json, attestation_seed);
     let seed_signer = aimail_store::AimailDid::for_address(
         &leaf,

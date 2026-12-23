@@ -163,6 +163,10 @@ the Host proof verify. EmailBindingVCs issued by the old keyless/generic path ar
 ParticipantHostBinding / AddressHostBinding checks before issuing; AIMail verifies the resulting
 issuer and Host proofs offline for mail signing.
 
+AIMail's EmailBinding Anchor claim verification also uses did-sdk's host-grounded Anchor profile
+check. A hostless `EmailBinding` Anchor is not accepted as proof of the sender's email binding;
+the received attestation must carry the Gateway Host profile, issuer Host proof and subject Host.
+
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active
 local binding is the idempotent `already_bound` short-circuit. An archived binding is never restored

@@ -19,7 +19,8 @@ use aimail_protocol::mail::{
 };
 use aimail_transport::{parse_entry_results, EntryClaim, IntegrityClaim};
 use aimail_types::{AnchorRecord, Reason, Verdict};
-use did_sdk::anchor_claim::{verify_anchor_type_claim, AnchorClaimContext, AnchorClaimError};
+use did_sdk::anchor_claim::{AnchorClaimContext, AnchorClaimError};
+use did_sdk::{verify_hosted_anchor_claim, HostedAnchorClaimError};
 
 /// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
 /// unreachable proxy to `Unavailable`, and a 200 body to `Found`.
@@ -261,7 +262,7 @@ fn verify_local(
         Ok(claim) => claim,
         Err(reason) => return VerifyOutcome::reason_only(reason, facts),
     };
-    if let Err(error) = verify_anchor_type_claim(
+    if let Err(error) = verify_hosted_anchor_claim(
         &claim,
         &AnchorClaimContext::EmailBinding {
             did: &signature.did,
@@ -269,8 +270,12 @@ fn verify_local(
         },
     ) {
         let reason = match error {
-            AnchorClaimError::TypeMismatch { .. } => Reason::AnchorTypeMismatch,
-            AnchorClaimError::PayloadHashMismatch { .. } => Reason::AnchorHashMismatch,
+            HostedAnchorClaimError::Claim(AnchorClaimError::TypeMismatch { .. }) => {
+                Reason::AnchorTypeMismatch
+            }
+            HostedAnchorClaimError::Claim(AnchorClaimError::PayloadHashMismatch { .. }) => {
+                Reason::AnchorHashMismatch
+            }
             _ => Reason::NotVerifiable,
         };
         return VerifyOutcome::reason_only(reason, facts);
@@ -288,8 +293,9 @@ fn verify_local(
 /// Build the claim-verification view for did-sdk from AIMail's wire DTO.
 ///
 /// The anchor source has already authenticated the full canonical AnchorRecord through the G8
-/// verifier. EmailBinding claim verification uses only the anchor type, issuer and payload hash, so
-/// fields that the DTO does not retain are neutral here.
+/// verifier. EmailBinding verification now uses the host-grounded profile: the DTO's profile,
+/// issuer_host, issuer_host_proof and subject_host fields are mapped into the did-sdk view so the
+/// same hosted claim checks applied by the Gateway apply here.
 fn claim_view(record: &AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
     let payload_hash = record
         .payload_hash
@@ -466,12 +472,34 @@ mod tests {
         })
         .unwrap();
         let binding = email_binding_preimage(&did, FROM, ISSUER).unwrap();
+        let anchored_hash = payload_hash(&binding);
+        let subject = did_sdk::AnchorSubject::Email(FROM.to_string());
+        let service_id = "service:test";
+        let host_evidence = aimail_testkit::anchor_host_evidence(
+            did_sdk::EMAIL_BINDING_PROFILE,
+            &did_sdk::AnchorType::EmailBinding,
+            ISSUER,
+            &anchored_hash,
+            Some(&subject),
+            Some(service_id),
+            None,
+            None,
+        )
+        .unwrap();
         let mut extra = aimail_types::JsonMap::new();
         extra.insert("issuer_did".to_string(), serde_json::json!(ISSUER));
+        extra.insert(
+            "subject".to_string(),
+            serde_json::to_value(&subject).unwrap(),
+        );
+        extra.insert("service_id".to_string(), serde_json::json!(service_id));
+        for (key, value) in host_evidence.as_object().unwrap() {
+            extra.insert(key.clone(), value.clone());
+        }
         let anchor = AnchorRecord {
             anchor_id: "anchor-1".to_string(),
             anchor_type: "EmailBinding".to_string(),
-            payload_hash: Some(payload_hash(&binding)),
+            payload_hash: Some(anchored_hash),
             valid_until: Some(t.saturating_add(1000)),
             revoked: false,
             extra,
