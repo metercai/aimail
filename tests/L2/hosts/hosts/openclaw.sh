@@ -44,7 +44,7 @@ host_journey() {
     -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
     -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "M3=$M3FLAG" -e "OPENCLAW_SKIP_CRON=1" \
-    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
+    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
       set -u
@@ -553,7 +553,7 @@ host_negative() {
   mkdir -p "$out"
   docker run --rm --network host \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
-    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware:/run/aimail-host:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
+    -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$OC_IMAGE" -lc '
       set -u
       export HOME=/app

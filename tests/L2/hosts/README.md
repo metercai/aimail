@@ -23,7 +23,7 @@ tests/L2/hosts/
   lib/evidence.sh    per-run evidence (run.json, host.log, binding.json sanitised)
   lib/host_init.mjs  explicit Host provisioning for the TS host containers
   lib/host_init.py   explicit Host provisioning for the Python host containers
-  lib/host-hardware/ host hardware fingerprint input mounted at /run/aimail-host
+  lib/host-hardware/ fixture host hardware fingerprint for the container provider
   hosts/<host>.sh    adapter: boot / install / prompt / restart / log  (only place host names appear)
   cases/s1_activation.sh  s2_arming.sh  s3_delivery.sh
   cases/s4_multiaddr.sh   (C1 + C18: refusal must name the failed layer)
@@ -69,12 +69,13 @@ contact with the persistent home; corrupt or partial Host state is still left fo
 open call to reject. `AIMAIL_HARDWARE_FINGERPRINT` is retired and is no longer passed to any
 host or to the lease fixture.
 
-The host containers mount `lib/host-hardware/` at `/run/aimail-host`, which gives the did-sdk
-container provider its deployment-supplied host hardware fingerprint
-(`/run/aimail-host/hardware-fingerprint`). This is the container Host fingerprint input; it
-replaces the retired environment seam and does not expose the real DMI/UUID. Without it a
-non-root host image (OpenClaw) cannot read host DMI and Host initialization fail-closes with
-"no Host fingerprint provider produced a valid value".
+The host containers mount `lib/host-hardware/hardware-fingerprint` at the production
+placeholder `/run/aimail-host/hardware-fingerprint`. This is the L2 fixture's synthetic, stable
+host-hardware value; it replaces the retired environment seam and does not expose the real
+DMI/UUID. Production deployments must mount the host's actual hardware identifier at that path
+(see the production targets document). Without the file a non-root host image (OpenClaw) cannot
+read host DMI and Host initialization fail-closes with "no Host fingerprint provider produced a
+valid value".
 
 The M3 Gateway/chain-owner fixture still needs the HostAuthority, Service HostBinding and SIB
 bootstrap that the Host-gated s1 flow requires; until that fixture work lands, a Host-gated
