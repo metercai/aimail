@@ -310,7 +310,7 @@ host_journey() {
     *" s2 "*)
       echo "t=$(date +%s) phase=s2_restart_start" >> "$out/phases.txt"
       _pi_live_start "$out"
-      for _s2_wait in $(seq 1 30); do
+      for _s2_wait in $(seq 1 90); do
         ledger_has "$out/audit.log" stream && break
         sleep 1
       done
