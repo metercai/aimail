@@ -1,10 +1,10 @@
 # Agent 适配层清单（SDK Adapter Layer）
 
-状态：现行（2026-12-22）。本文替换 2026-10-23 的十点版；旧版描述的是已退役的 CLI、push/入站和
+状态：现行（2026-12-23）。本文替换 2026-10-23 的十点版；旧版描述的是已退役的 CLI、push/入站和
 旧 `src/core` 布局。当前契约以以下文档为准：
 
 - [Client Host Identity & AddressWorkspaceBinding](./aimail-host-identity-address-binding-client.md)
-  —— HostID/HostDID、激活/Client Rebind/owner release 与 binding 字段。
+  —— HostID/HostDID、Host 显式初始化、激活/owner release 与 binding 字段。
 - [Host Delivery Contract（SSE v3.0）](./aimail-host-sse-contract-v2.md)
   —— pull、投递、ack、Session 映射与 welcome 门槛。
 - [Host integration playbook](./agent-host-integration-playbook.md)
@@ -17,12 +17,14 @@
 
 1. **只 pull。** 邮件通过 Gateway pull 表面到达（SSE，长轮询回退）。适配器注册工具并启动/对账
    pull runtime；它不暴露 HTTP 路由，也不接收 push。
-2. **Host 身份就是 SelfIdentity。** Host 有稳定 HostID 和当前 HostDID。`host_id` 是稳定主体
+2. **Host 身份由 did-sdk HostRuntime 提供。** Host 有稳定 HostID 和当前 HostDID。`host_id` 是稳定主体
    字段；`host_did` 是当前客户端 key，写在 binding 和协议头中。Host home 决定 HostID，
-   cwd/workspace 永远不是 Host home。退役的旧身份字段不读取、不接受。
+   cwd/workspace 永远不是 Host home。host adapter 的长生命周期进程是 Host main；Host 在
+   provisioning 步骤显式初始化，普通启动/业务调用只 open，state 缺失 fail-closed。退役的旧身份
+   字段不读取、不接受。
 3. **pull 分组用当前 HostDID。** 每个 `(当前 HostDID, Gateway)` 只有一条聚合组，覆盖该客户端
-   key 绑定的全部地址。Client Rebind 会更新当前 HostDID 和该组；HostID 与
-   AddressWorkspaceBinding 摘要不变。
+   key 绑定的全部地址。HostDID 轮换在本阶段冻结（R1），旧 Client Rebind 已移除；当前 HostDID
+   是唯一客户端 key。HostID 与 AddressWorkspaceBinding 摘要不含 HostDID。
 4. **binding 是激活产物。** binding 由内核写入；适配器只提供宿主的 profile/gateway home、
    当前 workspace 和地址模型。主机本地 H-09 规则（一个 workspace 至多一个 active 地址）在消耗
    code 或绑定第二地址之前执行。手写或旧版 binding 不能 arm。
@@ -66,6 +68,8 @@ provider）注入，使同一 core 服务全部宿主。
   （`platforms.aimail.enabled: true`）并重启/启动 gateway，platform adapter（以及 pull）才会存在。
 - 加载不得改宿主配置、不得 patch 宿主源码。宿主配置缺失时必须带诊断降级，不得静默声明绑定或
   以错误身份启动 pull。
+- 显式 provisioning（安装、首次启用或 operator 命令）是唯一调用初始化的地方；正常启动和普通
+  FFI 只 open 已初始化的 Host。
 
 ### 2.2 Host home、HostID 与 HostDID
 
@@ -73,12 +77,13 @@ provider）注入，使同一 core 服务全部宿主。
   - OpenClaw：`~/.openclaw`；Pi：`~/.pi`；DSH：`$DSH_HOME/profiles/${DSH_PROFILE:-web}`。
   - Hermes 和 DeerFlow：一个 gateway 实例一个 Host；Host home 是 gateway 根/home，不是 OS 用户
     的 home。profile/thread 目录是映射空间，不是身份。
-- 由该 home 与机器指纹派生稳定 HostID；从 Host SelfIdentity 读取当前 HostDID。使用
-  `host-identity.ts` / `host_identity.py`，不得生成本地 selector。
+- HostRuntime state 位于该 home 的 `.aimail-host`；did-sdk 持有 HostID、当前 HostDID 与
+  HostKeyBinding 链。使用 `host-identity.ts` / `host_identity.py`，不得生成本地 selector 或
+  读取旧 `AIMAIL_HOME/hosts`。
 - 任何激活或 pull 路径运行前必须安装宿主身份 resolver。DSH 为了这一点在模块 load 时设置 home
   seam；其他适配器在入口设置。
-- SDK 写出的 binding 同时带 `host_id` 和 `host_did`。使用时取当前 HostDID；HostDID 轮换由
-  Client Rebind 流程处理，稳定 HostID 不轮换。
+- SDK 写出的 binding 同时带 `host_id` 和 `host_did`。使用时取当前 HostDID；HostDID 轮换在本
+  阶段冻结，稳定 HostID 不轮换。
 
 ### 2.3 Workspace 与 binding context
 

@@ -86,9 +86,10 @@
       可能由另一个短命 agent 进程执行；binding-created hook 只覆盖同进程
 - [ ] gateway platform 宿主（Hermes）在启用插件后必须重启 gateway 并确认宿主日志出现
       `aimail connected`；仅 `pip install`/插件热 reload 只注册工具，不会启动入站拉取
-- [ ] Host 身份使用 SDK 的稳定 HostID + 当前 HostDID：host home 决定 HostID，绑定落盘
-      `host_id` / `host_did` / `workspace_binding` / `mapping_version`；L3 会用
-      Gateway 行与 Host SelfIdentity 状态对照
+- [ ] Host 身份使用 SDK 的 did-sdk HostRuntime 稳定 HostID + 当前 HostDID：host home 决定 HostID；
+      provisioning 时显式初始化一次，普通启动只 open；绑定落盘 `host_id` / `host_did` /
+      `workspace_binding` / `mapping_version`；L3 会用 Gateway 行与当前 HostRuntime 的
+      HostDID/currentness 对照
 - [ ] hook 型宿主必须给宿主配置提供**可派发的默认会话**（例如 `hooks.defaultSessionKey`），
       否则 `/hooks/agent` 返回 **502**、邮件进了 inbound 链却永远不 ack（openclaw 实测）
 - [ ] 判定 ack 只能用 SDK 自己的 ledger：`event=ack` 且要能归属到**这一封**（subject/计数），

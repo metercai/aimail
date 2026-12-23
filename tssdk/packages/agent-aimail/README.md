@@ -35,8 +35,11 @@ The profile hosts (DSH, Pi, OpenClaw) derive the stable HostID from their profil
 (`~/.dsh/profiles/<profile>`, `~/.pi`, `~/.openclaw`). The Python Hermes and DeerFlow adapters use
 one Host per gateway instance (the gateway home, not the OS user's home). The current HostDID is
 the current client key under that HostID; `host_id` and `host_did` are both written to bindings.
-HostDID rotation uses Client Rebind and leaves HostID and the AddressWorkspaceBinding digest
-unchanged.
+Host state is owned by did-sdk HostRuntime under that home (`.aimail-host`). Provisioning must
+initialize it explicitly (`initializeHostIdentity`; Python hosts also have
+`aimail-agent host-init --host-home <home>`); normal startup and business calls only open it and
+fail closed when missing. The old Client Rebind and rollback are removed and HostDID rotation is
+deferred (R1); HostID and the AddressWorkspaceBinding digest do not include the HostDID.
 
 There is no local inbound listener, port or webhook; delivery is by gateway pull (SSE or
 long-poll). The welcome mail is gated on the first successful claim-bearing pull, so resident

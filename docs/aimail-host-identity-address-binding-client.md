@@ -1,32 +1,39 @@
 # AIMail Client Host Identity & AddressWorkspaceBinding (client protocol)
 
-Status: current client protocol (2026-12-22). This note is the client-side companion to the approved
+Status: current client protocol (2026-12-23). This note is the client-side companion to the approved
 host identity / address binding design. It describes what the AIMail SDK, its host adapters and
 native bindings implement and what the Gateway verifies.
 
 ## 1. Host identity
 
-Client Host identity is did-sdk `SelfIdentity`: a stable HostID plus a rotatable HostDID.
+Client Host identity is did-sdk `HostRuntime`: a stable HostID plus the current HostDID. The host
+adapter's long-lived process is the Host main and owns the Host home. Its state lives under:
 
 ```text
-$AIMAIL_HOME/hosts/<HostID>/self-identity.json   # did-sdk SelfIdentityManager state
-$AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host keys (ClientDid)
+<host_home>/.aimail-host/          # did-sdk HostRuntime state (HostSeed, HostKeyBinding chain, home lock)
 ```
 
-- `HostID = derive_host_self_id(canonical(host_home), did_sdk::machine_fingerprint())`.
-  The Host home is the host adapter's profile home (for example `~/.dsh/profiles/web`, `~/.pi`,
-  `~/.openclaw`), not the address workspace and not `AIMAIL_HOME`.
+- The Host home is the host adapter's profile/gateway-instance home (for example
+  `~/.dsh/profiles/web`, `~/.pi`, `~/.openclaw`), not the address workspace and not `AIMAIL_HOME`.
+  did-sdk derives the stable HostID from the canonical Host home and the selected hardware/system
+  provider; the raw provider value never enters AIMail protocol fields.
+- The Host must be initialized explicitly once during provisioning. Python:
+  `aimail-agent host-init --host-home <home>`. SDK code: `initialize_host_identity(host_home)` /
+  `initializeHostIdentity(hostHome)`. Normal startup, business requests and ordinary FFI calls only
+  open (`open_host_identity` / `openHostIdentity`); a missing, corrupt or hardware-mismatched Host
+  fails closed. There is no lazy creation or implicit recovery.
 - The protocol keeps carrying the **HostDID** (bare did:key) in
   `host_did` / `X-Aimail-Client-Id`. The stable HostID is carried separately in activation,
-  Rebind and release proofs and in AddressWorkspaceBinding.
-- The client key remains in the `ClientDid` namespace. HostDID rotation leaves the HostID, local
-  bindings' `host_id`, and every AddressWorkspaceBinding digest unchanged.
-- Same-HostID recovery of a lost HostDID uses did-sdk `rekey` only when the current identity is
-  revoked/missing. An Active identity is never silently replaced. Rekeying is local key recovery:
-  old HostDID memberships still need a safety-officer activation code before the address can pull
-  or send again.
-- The old `clients/<AimailClientId>` directories and `clients/current`/selector pointers are not
-  read or migrated.
+  release proofs and in AddressWorkspaceBinding.
+- HostDID rotation is deferred in this stage (R1). The current HostDID is the only client key; the
+  old Client Rebind and rollback paths are removed. A later sub-stage will rotate via HostRuntime
+  generation plus HostIdentityAnchor/currentness and authority HostBinding updates; old HostDIDs
+  are never reactivated.
+- The old `$AIMAIL_HOME/hosts/<HostID>/` SelfIdentity state, `clients/<AimailClientId>` directories
+  and selector pointers are not read, migrated or created. Legacy hardware-fingerprint environment
+  overrides are not read.
+- Host state loss is fail-closed: a missing Host can only be explicitly initialized again (minting a
+  new HostDID); old address bindings do not become valid automatically.
 
 ### 1.1 Principal/key field split
 
@@ -36,8 +43,7 @@ $AIMAIL_HOME/hosts/<HostID>/did/keys/            # current + historical Host key
   derived, or accepted as an alias.
 - `X-Aimail-Client-Id` still carries the current `host_did` (the self-certifying client key).
   It is not a stable HostID: the Gateway indexes pull membership and the pull slot by this key.
-  Client Rebind moves them to the new HostDID while `host_id` and the workspace-binding digest
-  stay unchanged.
+  HostDID rotation is deferred; `host_id` and the workspace-binding digest are independent of it.
 - Binding/config objects carry both fields. A current V2 binding requires a valid `host_did`;
   old files that still only carry `agent_system_id` do not become V2 bindings and need a fresh
   activation.
@@ -86,7 +92,8 @@ workspace_binding =
 ```
 
 `canonical_workspace_path` is the realpath of the local workspace. The Gateway receives only the
-digest. HostDID is deliberately absent, so a normal HostDID rotation does not change the digest.
+digest. HostDID is deliberately absent; the digest stays stable across the later HostDID-rotation
+flow when it is introduced.
 
 Pull requests present the digest in the retained opaque header `X-Aimail-Anchor` as
 `email;<64 hex>[,email;<64 hex>…]`. The old `sha256(lower(email) + NUL + workspace_path)` formula
@@ -141,27 +148,13 @@ authoritative. DSH archives the old local binding directly (no owner release, si
 target the new/old mapping incorrectly) and reports `local_cleanup_failed` if the archive cannot be
 validated. It does not call `aimail_address(unbind)` for migration.
 
-## 5. Client Rebind (POST /api/v1/aimail-client/rebind)
+## 5. HostDID rotation (deferred, R1)
 
-The Client Rebind protocol is `AIMail-ClientRebind-v2`. The request carries `host_id` and the two
-HostDID proofs:
-
-```text
-AIMail-ClientRebind-v2
-<sorted system_ids joined by ",">
-<membership_hash>
-<host_id>
-<bare old HostDID>
-<bare new HostDID>
-<nonce>
-<timestamp_ms>
-```
-
-The old key is now a historical key under the same HostID after local rotation. The local binding
-files move their `host_did` to the new HostDID; `host_id` and `workspace_binding` stay
-unchanged. A failed Gateway rebind activates the previous HostDID again locally. Multi-system
-rebind still requires platform approval. Old Rebind-v1 requests and old HostID-less proofs are not
-accepted.
+The old `AIMail-ClientRebind-v2` protocol and the `activate_host_identity` rollback were removed with
+the legacy SelfIdentity storage. This stage exposes neither HostDID rotation nor rollback; the
+current HostDID stays fixed. A later sub-stage will implement rotation through HostRuntime
+generation, HostIdentityAnchor/currentness and authority HostBinding updates. Old Rebind credentials
+and HostID-less proofs are not part of the current acceptance path.
 
 ## 6. Owner release / unbind
 
@@ -203,11 +196,17 @@ gateway-instance Host.
 
 ## 7. Host / agent identity inputs
 
-- Rust FFI: `ensure_host_identity(home, host_home)` returns `{host_id, host_did}`;
-  `derive_host_id(host_home)` derives the stable ID.
-- TypeScript: `getHostIdentity()`, `getHostId()`, `getHostDid()`, `currentHostHome()`.
-- Python: `get_host_identity()`, `get_host_id()`, `get_host_did()`, `current_host_home()`.
-- `rebind_client` / `leave_client_member` resolve the Host from the host home instead of a selector.
+- Rust FFI: `initialize_host_identity(host_home)` / `open_host_identity(host_home)` return the
+  identity object (`host_id`, the protocol `host_did`, and HostRuntime metadata such as the full
+  did:key form, Host home, generation and HKB hash). The old `ensure_host_identity`, `derive_host_id`
+  and `rebind_client` exports are removed.
+- TypeScript: `initializeHostIdentity()`, `openHostIdentity()`, `getHostIdentity()`, `getHostId()`,
+  `getHostDid()`, `currentHostHome()`. Python: `initialize_host_identity()`, `open_host_identity()`,
+  `get_host_identity()`, `get_host_id()`, `get_host_did()`, `current_host_home()`.
+- Python provisioning command: `aimail-agent host-init --host-home <host-profile-home>`. Host
+  adapters must call the explicit initialization API in their provisioning step; normal startup
+  only opens.
+- `leave_client_member` signs through the already-open HostRuntime. `rebind_client` is removed.
 - `bind_address`, `tool_aimail_address` and their FFI wrappers take the stable `host_id` from the
   host seam; Host requests still authenticate with the current HostDID.
 
@@ -241,7 +240,9 @@ The client surface has 14 tools. `role_calibrator` is not registered.
 ## 9. ABI 2.0
 
 Removing the old `anchor_id`, `anchor_header`, `derive_agent_system_id`, `ensure_client_identity`
-and `tool_role_calibrator` FFI exports is a breaking change. The ABI is **2.0** (not 1.x); no
+and `tool_role_calibrator` FFI exports (and, with the HostRuntime migration, the legacy
+`ensure_host_identity` / `derive_host_id` / `rebind_client` exports while adding explicit
+`initialize_host_identity` / `open_host_identity`) keeps this on the unreleased ABI **2.0** line; no
 deprecated shims remain. Python and TypeScript fail at native load with a diagnostic ABI-major
-error when the installed addon and package disagree. The 2.0 export set is pinned by the freeze
+error when the installed addon and package disagree. The current export set is pinned by the freeze
 check.

@@ -4,6 +4,10 @@
 当前实现细节以本仓源码、[AIMail protocol spec](aimail-protocol-spec.md) 和当前 Host 契约为准；
 M1–M4、验收与早期内核设计已作为历史记录归档到 [`docs/archive/`](archive/README.md)。接口细节以
 did-sdk、chain-sdk、chain-owner-sdk、centralized-chain-service 四份支撑契约为准。
+2026-12-23 起，AIMail 的 Host 身份实现已迁移到 did-sdk HostRuntime（显式 provisioning
+initialization，普通启动只 open）；本文中关于 SelfIdentity/旧 HostID 派生或轮换的历史表述以
+[Client Host Identity & AddressWorkspaceBinding](aimail-host-identity-address-binding-client.md)
+和 [Host SSE 契约](aimail-host-sse-contract-v2.md) 的当前版本为准。
 
 ---
 
@@ -80,7 +84,7 @@ AIMail 采用上级可信模型，不引入独立于 Address/Host/Service 的 Ag
 | 字段/名称 | 模型类别 | 当前语义 | 不能当作 |
 |---|---|---|---|
 | `email` / Address | **Address Principal 的稳定标识** | 收件/发件地址主体；地址 key 轮换不改变它 | 单独的密钥或 Role |
-| `host_id` / `SelfIdentity.self_id`（HostID） | **Host Principal 的稳定标识** | 由 canonical host home + machine fingerprint 派生；profile host 以 profile home、Hermes/DeerFlow 以 gateway 实例 home 为边界 | 当前签名 key，或链上参与者身份 |
+| `host_id` / HostRuntime HostID | **Host Principal 的稳定标识** | 由 canonical host home + 所选硬件/系统 provider 派生；profile host 以 profile home、Hermes/DeerFlow 以 gateway 实例 home 为边界 | 当前签名 key，或链上参与者身份 |
 | `HostDID` / `active_did` | **Host 的当前 Key 表达** | Host 当前签名 key；可轮换；私钥在 host KeyVault | 永久主体标识或 ServiceDID |
 | `host_did`（当前 AIMail 客户端协议字段） | **当前 HostDID 的协议字段名** | 与 `host_id` 一起使用；HostDID 轮换时更新，HostID/workspace 摘要不变 | 独立的稳定主体/实例身份，或 `asid_...` 派生身份 |
 | `GatewaySystemId` / `system_id` | **Gateway 地址系统/命名空间 scope** | 地址分组、域策略和本地目录分组键 | Principal、ServiceID 或 HostID |
@@ -89,7 +93,7 @@ AIMail 采用上级可信模型，不引入独立于 Address/Host/Service 的 Ag
 | Address key（mail-signing/api-access/key-encryption） | **Address 的 Key 表达** | 由 Host 保管并按用途使用；DID-Signature、请求签名、KeyEncryption | Address Principal 本身或 Host 的 HostID |
 | `participant_id` | **治理 Participant 的稳定标识** | Gateway/链主等服务参与方的治理主体；`controller_did`、`operator` SS58 是其 Key 表达 | 一个密钥（`operator`）或一个 Role（root/issuer） |
 
-**没有哪个字段单独“证明这是谁”。** Key 只能证明对精确字节的签名/持有；Principal 归属必须由 SelfIdentity state、Gateway 成员/绑定、EmailBinding Anchor、Service Registry/绑定或 HostLicense 等证据建立；Role 又须由相应注册表、绑定和 scope 规则授权。旧说法“只有密钥层能证明身份，前三层都不能”已被上述分工取代：稳定 Principal ID 负责归属和问责，Key 负责证明，Role 负责授权位置。
+**没有哪个字段单独“证明这是谁”。** Key 只能证明对精确字节的签名/持有；Principal 归属必须由 HostRuntime state、Gateway 成员/绑定、EmailBinding Anchor、Service Registry/绑定或 HostLicense 等证据建立；Role 又须由相应注册表、绑定和 scope 规则授权。旧说法“只有密钥层能证明身份，前三层都不能”已被上述分工取代：稳定 Principal ID 负责归属和问责，Key 负责证明，Role 负责授权位置。
 
 本文件不把 Agent 或人类操作者列为独立的协议 Principal；它们通过 Address、Host、Service 或治理 Participant 的主体关系行动。Gateway 管理面的 manager/安全员和 owner session 是控制面 Role，不是新的 Principal 类型。
 
@@ -371,7 +375,7 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 | 拒绝服务 / 限流 / 投递抑制 | 不解决（治理与运维问题） |
 | 流量分析、元数据推断 | 不解决（私密层只封正文） |
 | 端点被攻破（宿主进程被读） | 不解决（密钥在本机内存，属端点安全） |
-| `did:key` 这个 DID 字符串不可原地轮换 | 用稳定的 `SelfIdentity.self_id`（HostID/ServiceID）承载主体，轮换 active DID（HostDID/ServiceDID），再通过 Client Rebind/注册表更新当前绑定；旧 key 保留历史或撤销，不等于新主体 |
+| `did:key` 这个 DID 字符串不可原地轮换 | 用稳定的 HostID/ServiceID 承载主体；HostDID 轮换通过 HostRuntime generation + HostIdentityAnchor/currentness 与 authority HostBinding 更新（R1 后续子阶段），旧 key 保留历史或撤销，不等于新主体 |
 
 **完成判据（AIMail "身份不可替代"五条）**
 

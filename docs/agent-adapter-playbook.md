@@ -1,10 +1,10 @@
 # Agent Adapter Playbook (SDK Adapter Layer)
 
-Status: current (2026-12-22). This replaces the 2026-10-23 point-by-point version, which
+Status: current (2026-12-23). This replaces the 2026-10-23 point-by-point version, which
 described the retired CLI, push/inbound, and old `src/core` layout. The current contract lives in:
 
 - [Client Host Identity & AddressWorkspaceBinding](./aimail-host-identity-address-binding-client.md)
-  — HostID/HostDID, activation/rebind/release, and binding fields.
+  — HostID/HostDID, explicit Host provisioning, activation/release, and binding fields.
 - [Host Delivery Contract (SSE v3.0)](./aimail-host-sse-contract-v2.md) — pull, delivery, ack,
   session mapping and the welcome gate.
 - [Host integration playbook](./agent-host-integration-playbook.md) — how to choose M vs S for a
@@ -19,14 +19,16 @@ there is no local inbound listener, port, webhook, or host-source patch in eithe
 1. **Pull only.** Mail arrives through the Gateway pull surface (SSE, with long-poll fallback).
    An adapter registers tools and starts/reconciles the pull runtime; it does not expose an HTTP
    route or accept push.
-2. **Host identity is SelfIdentity.** A Host has a stable HostID and a current HostDID.
+2. **Host identity is did-sdk HostRuntime.** A Host has a stable HostID and a current HostDID.
    `host_id` is the stable principal field; `host_did` is the current client key carried in
    bindings and protocol headers. Host home decides the HostID; cwd/workspace never does. The
-   retired identity field is not read or accepted.
+   host adapter's long-lived process is the Host main. A Host is initialized explicitly during
+   provisioning; normal startup and business calls only open it, and missing state fails closed.
+   The retired identity field is not read or accepted.
 3. **Pull grouping uses the current HostDID.** One aggregate group per
-   `(current HostDID, Gateway)` covers all addresses bound to that client key. A Client Rebind
-   updates the current HostDID and the group; HostID and the AddressWorkspaceBinding digest stay
-   unchanged.
+   `(current HostDID, Gateway)` covers all addresses bound to that client key. HostDID rotation is
+   deferred (R1) and the old Client Rebind is removed; the current HostDID is the only client key.
+   HostID and the AddressWorkspaceBinding digest do not include the HostDID.
 4. **Bindings are activation artefacts.** The kernel writes the binding; the adapter supplies
    the host's profile/gateway home, current workspace, and address model. The host-local H-09
    rule (one active address per workspace) is enforced before a code is consumed or a second
@@ -77,6 +79,9 @@ Core code must not import a host adapter. Host facts are injected through the pr
   therefore pull) exists.
 - Loading must not write host config or patch host source. Missing host configuration degrades
   with a diagnostic; it must not silently claim a binding or start a pull with the wrong identity.
+- Explicit provisioning (installation, first enablement or an operator command) is the only place
+  that calls `initializeHostIdentity` / `initialize_host_identity`. Normal startup and ordinary
+  FFI calls only open an already initialized Host.
 
 ### 2.2 Host home, HostID and HostDID
 
@@ -84,12 +89,13 @@ Core code must not import a host adapter. Host facts are injected through the pr
   - OpenClaw: `~/.openclaw`; Pi: `~/.pi`; DSH: `$DSH_HOME/profiles/${DSH_PROFILE:-web}`.
   - Hermes and DeerFlow: one Host per gateway instance; the gateway root/home is the Host home,
     not the OS user's home. Per-profile/per-thread directories are mapping spaces, not identity.
-- Derive stable HostID from that home and the machine fingerprint; read current HostDID from the
-  Host SelfIdentity. Use `host-identity.ts` / `host_identity.py`; never mint a local selector.
+- The HostRuntime state lives under that home (`.aimail-host`); did-sdk owns HostID, current
+  HostDID and the HostKeyBinding chain. Use `host-identity.ts` / `host_identity.py`; never mint a
+  local selector or read the legacy `AIMAIL_HOME/hosts` state.
 - The host identity resolver must be installed before any activation or pull path can run.
   DSH sets the home seam at module load for that reason; other adapters set it at entry.
-- Bindings written by the SDK carry both `host_id` and `host_did`. Keep current HostDID at use
-  time. A rotated HostDID is handled by the Client Rebind flow; the stable HostID does not rotate.
+- Bindings written by the SDK carry both `host_id` and `host_did`. Keep the current HostDID at use
+  time. HostDID rotation is deferred; the stable HostID does not rotate.
 
 ### 2.3 Workspace and binding context
 

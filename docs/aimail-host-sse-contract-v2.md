@@ -3,6 +3,13 @@
 状态：现行契约 **v3.0**（2026-12-22）。文件名保留历史上的 "SSE v2"；实际传输是 SSE 与长轮询回退（§8）。本文规定 Host pull/投递与入站到 Session 的映射。
 v3.0 按 owner 2026-12-22 决定拆清字段：稳定主体用 `host_id`，当前客户端 key 用 `host_did`；旧 `agent_system_id` 字段退役，不读、不派生、不做别名兼容。
 
+> 2026-12-23 HostRuntime 迁移（R1）：Host 身份由 did-sdk HostRuntime 持有；Host home 下的
+> `.aimail-host` 保存 state/Seed/KeyBinding 链。Host 必须在 host adapter 的显式 provisioning
+> 步骤初始化，普通启动只 open；HostID 来自 canonical Host home 与硬件/系统 provider。旧
+> `$AIMAIL_HOME/hosts/<HostID>/` SelfIdentity 存储、Client Rebind/rollback 和旧硬件指纹环境
+> 入口已移除；HostDID 轮换后续子阶段再实现。下文如仍出现 SelfIdentity/Client Rebind，
+> 以[客户端协议 §1/§5](./aimail-host-identity-address-binding-client.md) 的当前定义为准。
+
 Host 身份、激活请求/响应字段、AddressWorkspaceBinding 与本地 binding 布局的规范定义在
 [Client Host Identity & AddressWorkspaceBinding](./aimail-host-identity-address-binding-client.md)；
 跨仓 Principal/Key/Role/Credential/Anchor 语义在
@@ -44,9 +51,9 @@ Gateway
 | `HostDID` | Host | 当前客户端认证 key；聚合投递身份 | `host_did`、`X-Aimail-Client-Id` |
 | `HostID` | Host | 稳定 Host 主体，进入 AddressWorkspaceBinding 和 Host 成员记录 | `host_id` |
 
-当前宿主适配器 MUST 从当前 Host `SelfIdentity` 取 HostDID；绑定/配置里的 `host_did` 必须等于当前
-HostDID，陈旧值只能被校验并拒绝，不得用来决定 pull group 或回填新绑定。旧的 `agent_system_id` 字段
-不读取。Current HostDID 的精确来源与轮换路径见客户端协议 §1/§5。
+当前宿主适配器 MUST 从已经打开的 HostRuntime 当前 `HostContext` 取 HostDID；绑定/配置里的
+`host_did` 必须等于当前 HostDID，陈旧值只能被校验并拒绝，不得用来决定 pull group 或回填新绑定。
+旧的 `agent_system_id` 字段不读取。Current HostDID 的精确来源与轮换路径见客户端协议 §1/§5。
 
 ---
 
@@ -133,24 +140,25 @@ HostDID，陈旧值只能被校验并拒绝，不得用来决定 pull group 或�
 
 ## 5. Host 身份
 
-Host 身份复用 did-sdk `SelfIdentity`：
+Host 身份复用 did-sdk `HostRuntime`：
 
 ```text
-self_id    = HostID    # 稳定；由 canonical host home 与 machine fingerprint 派生
-active_did = HostDID   # 当前 ClientDid 签名 key；可轮换
+<host_home>/.aimail-host/    # HostSeed、HostState、HostKeyBinding 链、home lock
+HostRuntime.current_host_key_binding -> HostID + current HostDID
 ```
 
 - Profile-host 适配器（DSH profile home、Pi/OpenClaw host home）以该 profile/home 为一个 Host；
   Hermes、DeerFlow 以一个常驻 gateway 实例的 home 为 Host；同一 gateway 内的 profile/thread 是 workspace。
 - **协议字段**：`host_did` 是当前 HostDID 的字段名（取代已废弃的 `agent_system_id`），其值 MUST 是当前 HostDID；`host_id` 是稳定 HostID。
-  两者一起出现在绑定、激活、Client Rebind 和 release 证明中。
+  两者一起出现在绑定、激活和 release 证明中。
 - **没有独立派生的 HostDID**：不得再把 home 与硬件指纹哈希成 `asid_…`，也不得把旧值当作缺省或
   兼容接受。`X-Agent-System-Id` 不是当前 pull 身份。
-- HostDID 轮换（Client Rebind v2）保持 HostID、binding 的 `host_id` 和 AddressWorkspaceBinding 摘要
-  不变，并更新本地 binding 的 `host_did`；地址 key 轮换/EmailBindingVC 更新不改变 Host。
-- Host 丢失当前 HostDID 时只允许 did-ddk 的受控 rekey（当前身份缺失/撤销时才可）；之后旧 HostDID 的
-  地址成员关系仍需要安全员激活码重新建立，不能静默复用旧成员关系。
-- 本地 `clients/<AimailClientId>` 与 selector 目录不读取、不迁移。
+- Host 必须先经显式 provisioning 初始化；普通启动、业务请求和 FFI 只 open。state/Seed 缺失、
+  损坏或 hardware provider 不匹配时 fail-closed，不自动创建或替换 HostDID。
+- HostDID 轮换在本阶段冻结（R1），Client Rebind/rollback 已移除；当前 HostDID 是唯一 client
+  key。后续子阶段通过 HostRuntime generation + HostIdentityAnchor/currentness + authority
+  HostBinding 更新实现，旧 HostDID 不得重新激活。
+- 旧 `$AIMAIL_HOME/hosts/<HostID>/`、本地 `clients/<AimailClientId>` 与 selector 目录不读取、不迁移。
 
 ---
 
@@ -198,13 +206,16 @@ Gateway MUST：
 
 ```text
 <aimail_home>/
-├── hosts/<HostID>/                    # did-sdk SelfIdentity 与 HostDID 密钥历史
 └── systems/
     ├── <GatewaySystemId>/
     │   ├── aimail_gateway.json        # 网关连接事实（无管理密钥）
-    │   └── <clean_addr>/agentmail.json # 地址 binding  <!-- contract-allowed: current binding file name, single source = pysdk/aimail_contract.py -->
+│   └── <clean_addr>/agentmail.json # 地址 binding  <!-- contract-allowed: current binding file name, single source = pysdk/aimail_contract.py -->
     └── mail/<clean_addr>/             # 邮件/会话本地存储（由内核管理）
 ```
+
+Host 运行态不在 `<aimail_home>` 下，而在 host adapter 的 Host home 内：
+`<host_home>/.aimail-host/`（did-sdk HostRuntime 的 HostSeed、HostState、KeyBinding 链和主进程
+锁）。该目录由 host adapter 的显式 provisioning 初始化，普通启动只 open。
 
 - 本地目录以 `GatewaySystemId` 分组，不是 HostID 或 HostDID；同组可多地址，同一 Gateway 可多组；
 - 不是所有目录分组都代表一个受管 system 配置；不要求保存 admin/domain/system 凭据。
@@ -528,7 +539,7 @@ M ⟺ L1 == stable ∧ L2 == yes ∧ 唤起 == stable ∧ 入站可达
 | S7 | 重启恢复 |
 | S8 | pause/resume |
 | S9 | unbind/move |
-| S10 | HostDID 轮换（Client Rebind）/ HostID 变化（新 Host） |
+| S10 | HostID 变化（新 Host；HostDID 轮换在 R1 冻结） |
 
 要求：
 
@@ -568,7 +579,7 @@ NUL || host_id || NUL || canonical_workspace_path))`。摘要包含稳定 `HostI
 - 拉取 MUST 带 `X-Aimail-Anchor: <email>;<workspace_binding>[,<email>;<digest>…]`；缺失、过期、
   摘要不符分别由 Gateway 以 403 `workspace_binding_required` / `workspace_binding_inactive` /
   `workspace_binding_mismatch` 拒绝，不投递任何邮件；实现 MUST NOT 把 403 当成暂时故障退避；
-- 同一 `HostID` 的 HostDID 轮换（Client Rebind v2）不改变 workspace binding 摘要，不需重新激活；
+- HostDID 轮换在 R1 冻结；workspace binding 摘要不包含 HostDID，后续轮换不应改变它；
 - “一个 workspace 只能绑定一个 Address”仍由 Host 本地 H-09 校验强制（激活和 bind 前拒绝），
   Gateway 强制的是“一个 Address 至多一个 active binding”；
 - 新激活写入 `host_id`、`workspace_binding`、`mapping_version`；本地 binding 不再有 `anchor_id`。
@@ -584,7 +595,7 @@ NUL || host_id || NUL || canonical_workspace_path))`。摘要包含稳定 `HostI
 - 换机器、换 home 或 machine fingerprint 变化 ⇒ 新的 HostID（新 Host），不是旧 Host 的“同一身份轮换”；
 - 旧 HostID 的 binding 不得复制给新 Host 使用；地址 MUST 以新 code 重新激活，并在新 Host 上重建
   当前 HostDID 和 AddressWorkspaceBinding；
-- 仅 HostDID 轮换（同一 HostID）走 Client Rebind v2，不改变绑定摘要，也不要求重新激活。
+- HostDID 轮换（同一 HostID）在本阶段不可用；后续子阶段按 R1 的新 currentness 流程实现。
 
 ### 13.6 已归档 binding / 离线恢复
 
@@ -760,7 +771,7 @@ SKILL 的触发词就是工具名 `aimail_address`，不得用 URL 加载（附 
 | 认证 | 客户端 pull 使用 `AIMail-ClientSig-v1` + `X-Aimail-Client-Id`（当前 HostDID）与 §8.1 的成员/claim 签名头；非 API-key/HMAC | gateway `auth.rs`；SDK `aimail-transport` |
 | welcome | `POST /api/v1/system/welcome` | gateway `welcome.rs` |
 | HostID 格式 | `host_` + 64 个小写 hex；稳定 Host 主体 | `aimail-ident::is_valid_host_id` |
-| HostDID 格式 | 裸 Ed25519 `did:key`（`z6Mk…`），来自该 HostID 的当前 SelfIdentity `active_did`；绑定字段 `host_did` | `aimail-ident::is_valid_client_ref` |
+| HostDID 格式 | 裸 Ed25519 multibase（`z6Mk…`），来自进程 HostRuntime 的当前 HostDID；绑定字段 `host_did` | `aimail-ident::is_valid_client_ref` |
 | binding 文件名 / pointer | `agentmail.json` / `.agentmail` | `aimail-store`（`aimail_contract.py` 是生成镜像） |  <!-- contract-allowed: binding file name, single source = pysdk/aimail_contract.py -->
 
 ### C.1 单槽租约（§8 引用；2026-12-01 owner 裁定，2026-12-22 字段对齐后仍为规范文本）
@@ -829,6 +840,9 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 | 4 | pull 认证与拓扑 | 聚合 pull 按 `(当前 HostDID, Gateway)`；认证使用 `AIMail-ClientSig-v1`/`X-Aimail-Client-Id` 与成员 claim，不是 API-key/HMAC；端点集中在 `/api/v1/aimail-client/pending*` |
 | 5 | welcome 与工具面 | welcome 由 Gateway 在首次 claim-bearing pull 后自动排队；`role_calibrator` 已移除，客户端工具面为 14 个 |
 | 6 | 历史文档 | v2.6 完整归档在 `docs/archive/aimail-host-sse-contract-v2-v2.6-2026-11-26.md`；以下 v2.1–v2.3 表仅作历史记录 |
+
+> 2026-12-23：上表第 1 行的“HostDID 轮换走 Client Rebind v2”在本阶段（R1）冻结。Host 身份改由
+> did-sdk HostRuntime 提供并经显式 provisioning 初始化；旧 Client Rebind/rollback 已移除，见顶部迁移说明。
 
 ### 历史：v2.1 → v2.3
 
@@ -900,7 +914,7 @@ MUST 满足同一规则：**一进程一 id，跨所有请求复用**（SSE 连�
 
 | 面 | 状态 | 证据 |
 |---|---|---|
-| HostID/HostDID 身份与 `host_id`/`host_did` 绑定字段 | 已实现（ts + py） | `src/com/host-identity.ts`；`pysdk/com/host_identity.py`；FFI `ensure_host_identity` |
+| HostID/HostDID 身份与 `host_id`/`host_did` 绑定字段 | 已实现（ts + py）；显式 init/open | `src/com/host-identity.ts`；`pysdk/com/host_identity.py`；FFI `initialize_host_identity` / `open_host_identity` |
 | 聚合投递（每 `(HostDID, Gateway)` 一条） | 已实现 | `src/com/poll-entry.ts`、`pysdk/com/system_pull.py` |
 | stream / poll / auto 状态机 | 已实现 | `src/com/pull-contract.ts`、`src/com/address-code.ts::startPolling` |
 | 地址激活仅 code | 已实现 | `src/com/address-code.ts`、`pysdk/aimail/tools/aimail_tools.py::activate_address_code` |
