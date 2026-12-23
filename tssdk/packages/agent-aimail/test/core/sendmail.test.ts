@@ -123,7 +123,7 @@ beforeAll(async () => {
                 host_id: body['host_id'], workspace_binding: body['workspace_binding'],
                 mapping_version: 1, binding_state: 'active',
                 did_anchor_id: anchorId, did_api_anchor_id: 'b'.repeat(64), issuer_did: issuer.did,
-                email_binding_vc: makeEmailBindingVc({ subjectDid, email, anchorId, issuer }),
+                email_binding_vc: makeEmailBindingVc({ subjectDid, email, anchorId, issuer, subjectHost: String(body['host_id'] ?? '') }),
               }] as [number, Record<string, unknown>]
             })()
           : (req.url ?? '').startsWith('/api/v1/did/anchor/') && currentAnchor

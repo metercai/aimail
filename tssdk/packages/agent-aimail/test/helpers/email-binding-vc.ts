@@ -7,7 +7,7 @@
  * `IssuedVc-v1` Ed25519 signature, and a did:key issuer. It is never imported by
  * production code.
  */
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto'
 
 const MASK = 0xffffffffffffffffn
 const IV = [
@@ -144,6 +144,8 @@ interface EmailBindingVcInput {
   email: string
   anchorId: string
   issuer: TestKey
+  /** HostID of the address's subject Host, binding the VC to the activated Host. */
+  subjectHost: string
 }
 
 /**
@@ -154,6 +156,14 @@ interface EmailBindingVcInput {
  */
 export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, unknown> {
   const issuanceDate = new Date(Date.now() - 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  // The fake gateway has no separate Host runtime, so its issuer key doubles as the issuer
+  // HostDID. The address's real HostID (subjectHost) comes from the kernel's initialized Host.
+  const issuerHost = {
+    host_id: `host_${'a'.repeat(64)}`,
+    host_did: input.issuer.did,
+    host_key_binding_hash: `blake2b:${'b'.repeat(64)}`,
+    generation: 1,
+  }
   const unsigned: Record<string, unknown> = {
     '@context': ['https://www.w3.org/ns/credentials/v2'],
     id: 'urn:uuid:test-email-binding',
@@ -164,6 +174,9 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
       id: input.subjectDid,
       did: input.subjectDid,
       email: input.email,
+      profile: 'credential.email-binding-vc/v1',
+      issuer_host: issuerHost,
+      subject_host: input.subjectHost,
       issuer_did: input.issuer.did,
     },
     credentialStatus: {
@@ -175,13 +188,35 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
   const hash = blake2b256(Buffer.from(JSON.stringify(unsigned), 'utf-8')).toString('hex')
   const signingInput = `IssuedVc-v1\n${input.issuer.did}\n${input.subjectDid}\nEmailBindingVC\n${hash}`
   const signature = sign(null, Buffer.from(signingInput, 'utf-8'), input.issuer.privateKey)
+  const issuedAt = Math.floor(Date.now() / 1000)
+  const nonce = randomBytes(32).toString('hex')
+  const hostProfile = 'host.execution-proof/v1'
+  const hostPurpose = 'credential.email-binding-vc.issue'
+  const payloadHash = `blake2b:${blake2b256(Buffer.from(signingInput, 'utf-8')).toString('hex')}`
+  const hostSigningInput =
+    `HostExecutionProof-v1\n${hostProfile}\n${hostPurpose}\n${payloadHash}\n` +
+    `${issuerHost.host_id}\n${issuerHost.host_did}\n${issuerHost.host_key_binding_hash}\n` +
+    `${issuerHost.generation}\n${issuedAt}\n${nonce}`
+  const hostSignature = sign(null, Buffer.from(hostSigningInput, 'utf-8'), input.issuer.privateKey)
   return {
     ...unsigned,
     proof: {
       type: 'Ed25519Signature2020',
-      created: Math.floor(Date.now() / 1000),
+      created: issuedAt,
       verificationMethod: `${input.issuer.did}#key-1`,
       jws: base58Encode(signature),
+    },
+    host_proof: {
+      profile: hostProfile,
+      purpose: hostPurpose,
+      payload_hash: payloadHash,
+      host_id: issuerHost.host_id,
+      host_did: issuerHost.host_did,
+      host_key_binding_hash: issuerHost.host_key_binding_hash,
+      generation: issuerHost.generation,
+      issued_at: issuedAt,
+      nonce,
+      signature: Array.from(hostSignature),
     },
   }
 }
