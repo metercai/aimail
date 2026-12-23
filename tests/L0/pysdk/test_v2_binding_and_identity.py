@@ -16,7 +16,7 @@ from aimail.com import binding as binding_mod
 from _anchor import ACTIVATION_STAMP, ANCHOR_PATH, HOST_ID, WORKSPACE_BINDING  # noqa: E402
 
 
-# ── Host identity (SelfIdentity stable HostID + current HostDID) ─────────────────
+# ── Host identity (did-sdk HostRuntime; explicit initialization) ─────────────────
 
 def _profile(tmp_path, name="profile"):
     path = tmp_path / name
@@ -24,77 +24,52 @@ def _profile(tmp_path, name="profile"):
     return str(path)
 
 
-def test_host_identity_is_stable_and_prefixed(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-host")
+def test_host_identity_requires_explicit_init_then_opens_the_same_host(tmp_path):
     profile = _profile(tmp_path)
     asid_mod.reset_for_tests()
-    host = asid_mod.get_host_identity(profile)
+    with pytest.raises(Exception):
+        asid_mod.get_host_identity(profile)
+    assert not (tmp_path / "profile" / ".aimail-host" / "host-state.json").exists()
+
+    host = asid_mod.initialize_host_identity(profile)
     assert host["host_id"].startswith("host_") and len(host["host_id"]) == 69
     assert host["host_did"].startswith("z6Mk")
-    assert asid_mod.derive_host_id(profile) == host["host_id"]
+    assert host["host_did_full"].startswith("did:key:z6Mk")
+    assert host["host_home"] == os.path.realpath(profile)
     asid_mod.reset_for_tests()
     assert asid_mod.get_host_identity(profile) == host
 
 
-def test_host_id_changes_with_home_and_fingerprint(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+def test_host_id_changes_with_host_home(tmp_path):
     one_profile = _profile(tmp_path, "home-a")
     other_profile = _profile(tmp_path, "home-b")
-
-    def ident(profile, fp):
-        monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", fp)
-        asid_mod.reset_for_tests()
-        return asid_mod.get_host_identity(profile)
-
-    one = ident(one_profile, "fp-1")
-    other_home = ident(other_profile, "fp-1")
-    other_fp = ident(one_profile, "fp-2")
-    assert len({one["host_id"], other_home["host_id"], other_fp["host_id"]}) == 3
-    # The HostDID is the current key; the HostID is the stable identity.
+    one = asid_mod.initialize_host_identity(one_profile)
+    other_home = asid_mod.initialize_host_identity(other_profile)
     assert one["host_id"] != other_home["host_id"]
+    assert one["host_did"] != other_home["host_did"]
 
 
 def test_missing_host_home_fails_closed(tmp_path):
     with pytest.raises(Exception):
-        asid_mod.derive_host_id(str(tmp_path / "missing-profile"))
+        asid_mod.initialize_host_identity(str(tmp_path / "missing-profile"))
 
 
-def test_lost_host_key_rekeys_under_the_same_host_id(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-rekey")
-    profile = _profile(tmp_path)
-    asid_mod.reset_for_tests()
-    first = asid_mod.get_host_identity(profile)
-    seeds = list(
-        (tmp_path / "aimail" / "hosts" / first["host_id"] / "did" / "keys").glob("*/seed")
-    )
-    assert seeds, "the Host SelfIdentity should have a local key seed"
-    for seed in seeds:
-        seed.unlink()
-
-    asid_mod.reset_for_tests()
-    recovered = asid_mod.get_host_identity(profile)
-    assert recovered["host_id"] == first["host_id"]
-    assert recovered["host_did"] != first["host_did"]
-    assert recovered["host_did"].startswith("z6Mk")
-
-
-def test_home_resolver_is_the_host_seam(tmp_path, monkeypatch):
+def test_home_resolver_is_the_host_seam(tmp_path):
     """Hosts select a separate Host identity from THEIR home/profile."""
-    monkeypatch.delenv("AIMAIL_AGENT_HOME", raising=False)
-    monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-fixed")
     one_profile = _profile(tmp_path, "one")
     other_profile = _profile(tmp_path, "other")
+    one = asid_mod.initialize_host_identity(one_profile)
+    other_host = asid_mod.initialize_host_identity(other_profile)
+    assert one["host_id"] != other_host["host_id"]
     asid_mod.set_agent_home_resolver(lambda: one_profile)
     try:
-        got = asid_mod.get_host_did()
-        assert got.startswith("z6Mk")
         asid_mod.reset_for_tests()
+        got = asid_mod.get_host_did()
+        assert got == one["host_did"]
         asid_mod.set_agent_home_resolver(lambda: other_profile)
+        asid_mod.reset_for_tests()
         other = asid_mod.get_host_did()
-        assert other.startswith("z6Mk")
+        assert other == other_host["host_did"]
         assert other != got
     finally:
         asid_mod.set_agent_home_resolver(None)
@@ -282,7 +257,11 @@ def test_single_address_host_refuses_second_bind_without_spending_the_code(tmp_p
 
     monkeypatch.setattr(tools, "_GatewayClient", _Client)
     monkeypatch.setattr(base_mod, "get_binding_context",
-                        lambda: {"host_did": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw", "address_model": "single"})
+                        lambda: {
+                            "host_did": "z6MktZAWNYzNwtSdsnVqzPVT9msZB9WtKjBqHNYNUqTtGeGw",
+                            "host_id": HOST_ID,
+                            "address_model": "single",
+                        })
     out = tools.aimail_address(action="bind", code="addr-x", email="second@test.local",
                                gateway_url="http://gw")
     assert out["success"] is False and out["reason"] == "second-address"

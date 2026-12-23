@@ -48,11 +48,19 @@ if (!Array.isArray(abi) || abi[0] !== 2 || abi[1] !== 0) {
 }
 console.log(`  ✓ abiVersion() = [${abi.join(', ')}]`)
 
-const REMOVED_NODE_EXPORTS = ['anchorId', 'anchorHeader', 'deriveHostDID', 'ensureClientIdentity', 'toolRoleCalibrator']
+const REMOVED_NODE_EXPORTS = [
+  'anchorId', 'anchorHeader', 'deriveHostDID', 'ensureClientIdentity', 'toolRoleCalibrator',
+  'deriveHostId', 'ensureHostIdentity', 'rebindClient',
+]
 for (const name of REMOVED_NODE_EXPORTS) {
   if (name in native) fail(`removed ABI export ${name} is still present`)
 }
-console.log('  ✓ removed ABI 1.x exports are absent')
+console.log('  ✓ removed legacy ABI exports are absent')
+
+for (const name of ['initializeHostIdentity', 'openHostIdentity']) {
+  if (typeof native[name] !== 'function') fail(`missing Host lifecycle export ${name}`)
+}
+console.log('  ✓ explicit Host lifecycle exports are present')
 
 const binding = native.workspaceBindingHeader([['Alice@Test.Local', EXPECTED_BINDING]])
 if (binding !== `alice@test.local;${EXPECTED_BINDING}`) {

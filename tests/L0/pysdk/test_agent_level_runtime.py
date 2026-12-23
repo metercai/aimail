@@ -201,6 +201,24 @@ def test_setup_command_installs_skill_and_reports_the_toolset(tmp_path, capsys):
     assert len(out["toolset"]) == 14
     assert (tmp_path / "skills" / contract.AGENT_SKILL_NAME / "SKILL.md").is_file()
 
+
+def test_host_init_command_is_an_explicit_provisioning_step(tmp_path, capsys):
+    host_home = tmp_path / "host-profile"
+    host_home.mkdir()
+    rc = A.main(["host-init", "--host-home", str(host_home)])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["initialized"] is True
+    identity = out["host_identity"]
+    assert identity["host_id"].startswith("host_") and len(identity["host_id"]) == 69
+    assert identity["host_did"].startswith("z6Mk")
+
+    # An already initialized/opened Host is never silently reinitialized.
+    again_rc = A.main(["host-init", "--host-home", str(host_home)])
+    again = json.loads(capsys.readouterr().out)
+    assert again_rc == 1 and again["initialized"] is False
+    A._asid.reset_for_tests()
+
+
 class _HotAddClient:
     def __init__(self):
         self.started = 0

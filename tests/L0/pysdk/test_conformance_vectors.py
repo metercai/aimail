@@ -176,16 +176,6 @@ def test_ident_vectors() -> None:
                 actual = digest.hexdigest()
         elif kind == "workspace_binding_header":
             actual = v2_workspace_binding.workspace_binding_header(case["bindings"])
-        elif kind == "host_id":
-            home = str(case["home"]).strip()
-            fingerprint = str(case["fingerprint"]).strip()
-            digest = hashlib.sha256()
-            digest.update(b"AIMailHostID-v1")
-            digest.update(b"\0")
-            digest.update(home.encode())
-            digest.update(b"\0")
-            digest.update(fingerprint.encode())
-            actual = "host_" + digest.hexdigest()
         elif kind == "thread_root":
             actual = v2_thread.thread_root(case.get("payload") or {}, case.get("headers") or {})
         elif kind == "chat_id":

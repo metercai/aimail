@@ -5,8 +5,10 @@
 //! canonical host home; repeated opens return the same runtime.
 //!
 //! Only [`initialize_main`] creates Host state and a HostSeed. [`open_main`] never creates either
-//! one: a missing or invalid Host fails closed. Host home selection, Host main/child process
-//! adoption and the rotation/backup migration are not wired into the legacy request paths yet.
+//! one: a missing or invalid Host fails closed. The explicit init/open entries are exposed through
+//! the Node and Python bindings; bind/leave/address-release signing resolves the already-open
+//! process Host runtime. Legacy `AIMAIL_HOME/hosts` state, Client Rebind and the old backup bundle
+//! are intentionally not read or recreated here.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +17,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use aimail_host::HostError;
 use did_sdk::host::{HostContext, HostRuntime};
 use did_sdk::DidSdkError;
+use serde::Serialize;
 
 static RUNTIMES: OnceLock<Mutex<HashMap<PathBuf, HostRuntime>>> = OnceLock::new();
 
@@ -88,6 +91,125 @@ pub fn open_main(host_home: &Path) -> Result<HostContext, HostError> {
     open_main_with(host_home, |canonical| {
         futures_executor::block_on(HostRuntime::open_main(canonical))
     })
+}
+
+/// One process-level Host identity view returned by the explicit init/open FFI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HostRuntimeIdentity {
+    /// Stable HostID.
+    pub host_id: String,
+    /// AIMail protocol alias for the current HostDID (bare `did:key` multibase).
+    pub host_did: String,
+    /// Current did-sdk HostDID (`did:key:` form).
+    pub host_did_full: String,
+    /// Canonical Host home.
+    pub host_home: String,
+    /// Current HostKeyBinding generation.
+    pub generation: u64,
+    /// Current HostKeyBinding hash.
+    pub host_key_binding_hash: String,
+    /// Whether this process owns the Host main runtime.
+    pub is_main: bool,
+}
+
+/// Describe the current identity of one live Host context.
+#[must_use]
+pub fn identity_of(context: &HostContext) -> HostRuntimeIdentity {
+    let host_did_full = context.host_did();
+    HostRuntimeIdentity {
+        host_id: context.host_id().to_string(),
+        host_did: host_did_full
+            .strip_prefix("did:key:")
+            .unwrap_or(&host_did_full)
+            .to_string(),
+        host_did_full,
+        host_home: context.host_home().to_string_lossy().into_owned(),
+        generation: context.current_generation(),
+        host_key_binding_hash: context.current_host_key_binding().binding_hash(),
+        is_main: context.is_main(),
+    }
+}
+
+/// Return the live process context for a HostID, if this process opened it.
+#[must_use]
+pub fn context_for_host_id(host_id: &str) -> Option<HostContext> {
+    lock_runtimes()
+        .values()
+        .find(|runtime| runtime.host_id() == host_id)
+        .map(HostRuntime::context)
+}
+
+/// Return the live process context for a canonical Host home, if this process opened it.
+#[must_use]
+pub fn context_for_host_home(host_home: &Path) -> Option<HostContext> {
+    let canonical = canonical_home(host_home).ok()?;
+    lock_runtimes().get(&canonical).map(HostRuntime::context)
+}
+
+/// Identity view for one open HostID.
+#[must_use]
+pub fn identity_for_host_id(host_id: &str) -> Option<HostRuntimeIdentity> {
+    context_for_host_id(host_id).map(|context| identity_of(&context))
+}
+
+/// Identity view for one open Host home.
+#[must_use]
+pub fn identity_for_host_home(host_home: &Path) -> Option<HostRuntimeIdentity> {
+    context_for_host_home(host_home).map(|context| identity_of(&context))
+}
+
+fn normalized_host_did(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if !aimail_ident::is_valid_client_ref(trimmed) {
+        return None;
+    }
+    Some(
+        trimmed
+            .strip_prefix("did:key:")
+            .unwrap_or(trimmed)
+            .to_string(),
+    )
+}
+
+/// Sign with the current HostDID of one open HostID.
+///
+/// The caller-supplied HostID and HostDID must both name the current process Host. This is the
+/// single signing entry for AIMail's legacy client proofs after the Host identity migration.
+pub fn sign_host_payload(
+    host_id: &str,
+    host_did: &str,
+    payload: &[u8],
+) -> Result<Vec<u8>, HostError> {
+    let context = context_for_host_id(host_id)
+        .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;
+    let expected = normalized_host_did(&context.host_did())
+        .ok_or_else(|| HostError::failed("open Host runtime returned an invalid HostDID"))?;
+    let requested = normalized_host_did(host_did)
+        .ok_or_else(|| HostError::refused("client id is not a HostDID"))?;
+    if requested != expected {
+        return Err(HostError::refused(
+            "HostDID is not the current Host identity",
+        ));
+    }
+    context
+        .sign_current(payload)
+        .map_err(|error| HostError::failed(format!("Host signature: {error}")))
+}
+
+/// Find the open Host context whose current HostDID matches one client id and sign with it.
+pub fn sign_host_payload_for_client(client_id: &str, payload: &[u8]) -> Result<Vec<u8>, HostError> {
+    let requested = normalized_host_did(client_id)
+        .ok_or_else(|| HostError::refused("client id is not a HostDID"))?;
+    let context = lock_runtimes()
+        .values()
+        .find(|runtime| {
+            normalized_host_did(&runtime.host_did()).as_deref() == Some(requested.as_str())
+        })
+        .map(HostRuntime::context)
+        .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;
+    context
+        .sign_current(payload)
+        .map_err(|error| HostError::failed(format!("Host signature: {error}")))
 }
 
 #[cfg(all(test, feature = "test-host-provider"))]

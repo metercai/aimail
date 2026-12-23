@@ -151,44 +151,27 @@ pub fn thread_root(payload_json: String, headers_json: String) -> napi::Result<S
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
-/// Derive the stable HostID from the host profile home and the did-sdk machine fingerprint.
+/// Explicitly initialize a new Host in an existing host home and return its identity JSON.
 #[napi]
-pub fn derive_host_id(host_home: String) -> napi::Result<String> {
-    aimail_store::client::host_id_for(std::path::Path::new(&host_home))
-        .map_err(|error| napi::Error::from_reason(error.detail))
+pub fn initialize_host_identity(host_home: String) -> napi::Result<String> {
+    let host_home = std::path::Path::new(&host_home);
+    let context = aimail_store::host_runtime::initialize_main(host_home)
+        .map_err(|error| napi::Error::from_reason(error.detail))?;
+    serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
-/// Ensure the Host SelfIdentity exists. Returns `{"host_id", "host_did"}` JSON.
+/// Open an existing Host in a host home and return its identity JSON.
+///
+/// This never creates Host state or a HostSeed. A missing, corrupt or hardware-mismatched Host
+/// fails closed. The long-running host adapter is the Host main; AIMail FFI calls only open.
 #[napi]
-pub fn ensure_host_identity(home: Option<String>, host_home: String) -> napi::Result<String> {
-    let home = default_aimail_home(home);
-    let identity =
-        aimail_store::client::ensure_host_identity(&home, std::path::Path::new(&host_home))
-            .map_err(|error| napi::Error::from_reason(error.detail))?;
-    Ok(serde_json::json!({
-        "host_id": identity.host_id,
-        "host_did": identity.host_did,
-    })
-    .to_string())
-}
-
-/// Host-driven single-system Client Rebind. Returns the kernel JSON result.
-#[napi]
-pub fn rebind_client(
-    gateway_url: String,
-    home: Option<String>,
-    host_home: String,
-    timeout_ms: Option<u32>,
-) -> String {
-    let home = default_aimail_home(home);
-    let request = aimail_client::client_rebind::ClientRebindRequest {
-        gateway_url: &gateway_url,
-        home: &home,
-        host_home: std::path::Path::new(&host_home),
-        timeout_ms: u64::from(timeout_ms.unwrap_or(30_000)),
-    };
-    serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
-        .unwrap_or_else(|_| r#"{"success":false,"error":"rebind_encode_failed"}"#.to_string())
+pub fn open_host_identity(host_home: String) -> napi::Result<String> {
+    let host_home = std::path::Path::new(&host_home);
+    let context = aimail_store::host_runtime::open_main(host_home)
+        .map_err(|error| napi::Error::from_reason(error.detail))?;
+    serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
+        .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
 /// Host-driven Client member leave. Returns the kernel JSON result.
@@ -1052,7 +1035,6 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
     ) -> serde_json::Value {
         let request = aimail_client::release::ReleaseRequest {
             gateway_url,
-            home: &self.home,
             host_id,
             client_id,
             system_id,

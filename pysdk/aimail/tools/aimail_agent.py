@@ -229,6 +229,17 @@ def _cmd_setup(args) -> int:
     return 0 if out["activate_tool_visible"] else 1
 
 
+def _cmd_host_init(args) -> int:
+    """Explicit provisioning: initialize one Host in an existing host profile home."""
+    try:
+        identity = _asid.initialize_host_identity(str(args.host_home))
+    except Exception as error:  # noqa: BLE001 — a failed bootstrap is a CLI verdict
+        print(json.dumps({"initialized": False, "error": str(error)}, ensure_ascii=False, indent=2))
+        return 1
+    print(json.dumps({"initialized": True, "host_identity": identity}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None) -> int:
     import argparse
     import os
@@ -243,6 +254,16 @@ def main(argv=None) -> int:
     s.add_argument("--skills-dir", default="",
                    help="also install the skill here (<dir>/<skill name>/SKILL.md)")
     s.set_defaults(fn=_cmd_setup)
+    s = sub.add_parser(
+        "host-init",
+        help="explicitly initialize the Host identity in an existing host profile home",
+    )
+    s.add_argument(
+        "--host-home",
+        required=True,
+        help="the host adapter profile home (the same directory normal startup opens)",
+    )
+    s.set_defaults(fn=_cmd_host_init)
 
     args = ap.parse_args(argv)
     if args.home:

@@ -14,7 +14,12 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { aimailAddressTool } from '../../src/tools/tools.js'
-import { getHostIdentity } from '../../src/com/host-identity.js'
+import {
+  getHostIdentity,
+  initializeHostIdentity,
+  resetHostIdentityForTests,
+  setAgentHomeResolver,
+} from '../../src/com/host-identity.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { setProfileDirResolver } from '../../src/com/index.js'
 
@@ -45,6 +50,11 @@ beforeEach(async () => {
   prevAimail = process.env.AIMAIL_HOME
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
+  const hostHome = path.join(home, '.pi')
+  await fs.mkdir(hostHome, { recursive: true })
+  setAgentHomeResolver(() => hostHome)
+  resetHostIdentityForTests()
+  await initializeHostIdentity(hostHome)
   setProfileDirResolver(() => path.join(home, '.pi'))
   bodies = []
   server = createServer((req, res) => {
@@ -91,6 +101,8 @@ afterEach(async () => {
   if (prevAimail === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevAimail
   setProfileDirResolver(undefined)
+  setAgentHomeResolver(undefined)
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
 })
 

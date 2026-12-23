@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO / "pysdk/aimail"))
 
 from aimail.hosts.hermes_plugin import identity  # noqa: E402
 from aimail.hosts.hermes_plugin.runtime import HermesRuntime  # noqa: E402
+from aimail.com import host_identity as _asid  # noqa: E402
 from aimail.com import thread as thread_mod  # noqa: E402
 
 
@@ -34,6 +35,8 @@ def machine(tmp_path, monkeypatch):
     """A machine home with a gateway config: multiplex on, one address routed to `l2b`."""
     monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path))
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
+    _asid.reset_for_tests()
+    _asid.initialize_host_identity(str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "gateway:\n"
         "  multiplex_profiles: true\n"

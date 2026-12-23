@@ -95,7 +95,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   process.env.AIMAIL_AGENT_HOME = hostProfile
   const host = JSON.parse(
-    kernel().ensureHostIdentity(process.env.AIMAIL_HOME, hostProfile),
+    kernel().initializeHostIdentity(hostProfile),
   ) as { host_id: string; host_did: string }
   HOST_ID = host.host_id
   ASID = host.host_did

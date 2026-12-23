@@ -152,12 +152,11 @@ def hermes_home(tmp_path, monkeypatch):
     workspace.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("AIMAIL_HOME", str(ai))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-persist-test")
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.delenv("AIMAIL_GW_URL", raising=False)
     _asid.set_agent_home_resolver(None)
     _asid.reset_for_tests()
-    host = _asid.get_host_identity(str(home))
+    host = _asid.initialize_host_identity(str(home))
     saved_provider = base._BINDING_CONTEXT_PROVIDER
     base.set_binding_context_provider(lambda: {
         "host_did": host["host_did"],

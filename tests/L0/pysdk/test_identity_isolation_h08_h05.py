@@ -295,7 +295,9 @@ def test_deerflow_thread_identity_is_per_thread_and_fails_closed(home, tmp_path,
     from aimail.hosts.deerflow_plugin import identity as df_identity
     from aimail.hosts.deerflow_plugin import runtime as df_runtime
     from aimail.hosts.deerflow_plugin import tools as df_tools
+    from aimail.com import host_identity as _asid
 
+    _asid.initialize_host_identity(str(tmp_path))
     df_identity.reset_threads_for_tests()
     cfg_a = {"email": "a@test.local", "system_id": "sys-a", "gateway_url": "http://gw"}
     cfg_b = {"email": "b@test.local", "system_id": "sys-b", "gateway_url": "http://gw"}

@@ -1,6 +1,6 @@
 {
-  "why": "HostID/workspace-binding and legacy thread identity vectors. HostID and AddressWorkspaceBinding-v1 use the same NUL-separated domain hashing shared by the did-sdk Host helper and the Gateway.",
-  "generated_by": "rust/crates/aimail-ident and did-sdk HostID helper",
+  "why": "Workspace-binding and legacy thread identity vectors. HostID itself is owned by did-sdk's HostRuntime and is not re-derived or re-pinned by AIMail.",
+  "generated_by": "rust/crates/aimail-ident",
   "cases": [
     {
       "kind": "workspace_binding",
@@ -58,24 +58,6 @@
         }
       ],
       "expected": "alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4,carol@test.local;6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
-    },
-    {
-      "kind": "host_id",
-      "home": "/tmp/agent-home",
-      "fingerprint": "fp-1",
-      "expected": "host_17585626956595aa635c9868d620fa57caf0d1c39ed666a090515081746023da"
-    },
-    {
-      "kind": "host_id",
-      "home": "/tmp/agent-home",
-      "fingerprint": "fp-2",
-      "expected": "host_a0693cc5d143d0d961a08645a224ed3de193d6fc6cd5d0404926c0dde4c76d3f"
-    },
-    {
-      "kind": "host_id",
-      "home": "/tmp/other",
-      "fingerprint": "fp-1",
-      "expected": "host_ee27ea227c19da4ce4c3dcca8d0c5d1e204c93d4ccb9fa985fbd705771e2feac"
     },
     {
       "kind": "thread_root",

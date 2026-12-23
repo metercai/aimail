@@ -65,11 +65,10 @@ def env_home(tmp_path, monkeypatch):
     host_home.mkdir()
     workspace.mkdir()
     monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-lifecycle")
     _asid.set_agent_home_resolver(None)
     _asid.reset_for_tests()
     aimail_home.mkdir()
-    host = _asid.get_host_identity(str(host_home))
+    host = _asid.initialize_host_identity(str(host_home))
     global ASID, HOST_ID, RELEASE_URL
     ASID = host["host_did"]
     HOST_ID = host["host_id"]
@@ -242,7 +241,7 @@ def test_lifecycle_refuses_another_profile_host_identity(env_home, tmp_path):
     foreign_home = tmp_path / "foreign-host"
     foreign_home.mkdir()
     _asid.reset_for_tests()
-    foreign = _asid.get_host_identity(str(foreign_home))
+    foreign = _asid.initialize_host_identity(str(foreign_home))
     base.set_binding_context_provider(lambda: {
         "host_did": foreign["host_did"],
         "host_id": foreign["host_id"],

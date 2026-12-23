@@ -36,7 +36,7 @@ describe('real kernel client signature (H-07)', () => {
   it('signs /api/v1/aimail-client/* with the client key and anchor claims', async () => {
     const profile = path.join(home, 'profile')
     await fs.mkdir(profile, { recursive: true })
-    const host = JSON.parse(kernel().ensureHostIdentity(home, profile)) as {
+    const host = JSON.parse(kernel().initializeHostIdentity(profile)) as {
       host_id: string
       host_did: string
     }

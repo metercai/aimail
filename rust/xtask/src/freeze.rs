@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 55] = [
+const FFI_EXPORTS: [&str; 54] = [
     "abi_version",
     "address_dir_name",
     "append_private_text",
@@ -303,24 +303,23 @@ const FFI_EXPORTS: [&str; 55] = [
     "chat_id",
     "compute_api_signature",
     "contacts_path",
-    "derive_host_id",
     "did_status",
-    "ensure_host_identity",
     "ensure_private_dir",
     "evidence_line",
     "fill_template",
     "find_binding_by_agent_id",
     "http_request",
     "http_request_bytes",
+    "initialize_host_identity",
     "is_valid_client_ref",
     "is_valid_email",
     "is_valid_system_id",
     "leave_client_member",
     "ledger_line",
+    "open_host_identity",
     "pointer_read",
     "pointer_write_json",
     "preprocess_enrich",
-    "rebind_client",
     "release_resource_dir",
     "revoke_key_encryption",
     "rotate_api_access",
@@ -573,7 +572,10 @@ fn versions(root: &Path) -> Finding {
     // 29: stable Host SelfIdentity/workspace-binding surfaces replace the old anchor/selector
     // exports and `role_calibrator` is removed; the Gateway now sends the welcome automatically.
     // 2.0: breaking removal of `anchor_id`, `anchor_header`, `derive_host_did`,
-    // `ensure_client_identity` and `tool_role_calibrator`; no compatibility shims remain.
+    // `ensure_client_identity`, the legacy Host identity exports (`derive_host_id`,
+    // `ensure_host_identity`, `rebind_client`) and `tool_role_calibrator`; the explicit
+    // `initialize_host_identity`/`open_host_identity` pair replaces the legacy Host FFI.
+    // No compatibility shims remain.
     finding.expect("abi minor", "0", &minor.to_string());
 
     // Product version: the release script owns the consistency rule; here we only prove the

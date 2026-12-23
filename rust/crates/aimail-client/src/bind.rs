@@ -41,7 +41,7 @@ pub struct BindRequest<'a> {
     pub agent_id: &'a str,
     /// HostDID, when the host has one.
     pub host_did: &'a str,
-    /// Stable Client HostID from the Host SelfIdentity.
+    /// Stable HostID from the process HostRuntime.
     pub host_id: &'a str,
     /// Workspace path (local value; only its canonical digest leaves the host).
     pub workspace_path: &'a str,
@@ -135,7 +135,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "retryable": false,
         });
     }
-    let host_identity = match client::host_identity_for(request.home, &host_id) {
+    let host_identity = match aimail_store::host_runtime::identity_for_host_id(&host_id) {
         Some(identity) => identity,
         None => {
             return json!({
@@ -342,7 +342,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
     };
     let code_hash = format!("{:x}", Sha256::digest(request.code.as_bytes()));
     let join_proof = match client::client_join_proof(
-        request.home,
         &host_id,
         &client_id,
         &system_id,
@@ -678,8 +677,8 @@ mod tests {
         std::fs::create_dir_all(&home).expect("home");
         std::fs::create_dir_all(&profile).expect("profile");
         std::fs::create_dir_all(&workspace).expect("workspace");
-        let host = client::ensure_host_identity_with_fingerprint(&home, &profile, "fp-bind")
-            .expect("host");
+        let context = aimail_store::host_runtime::initialize_main(&profile).expect("host");
+        let host = aimail_store::host_runtime::identity_of(&context);
         let workspace_path = workspace.to_str().expect("utf-8 workspace");
         let canonical = aimail_ident::canonical_workspace_path(workspace_path).expect("canonical");
         let workspace_binding = aimail_ident::workspace_binding(email, &host.host_id, &canonical);

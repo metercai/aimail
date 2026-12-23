@@ -151,18 +151,18 @@ beforeAll(async () => {
   hostProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-host-'))
   process.env.AIMAIL_HOME = home
   process.env.AIMAIL_ATTESTATION_TRUST_ROOT = trustRoot.did
+  const host = JSON.parse(kernel().initializeHostIdentity(hostProfile)) as {
+    host_id: string
+    host_did: string
+  }
+  hostId = host.host_id
+  hostDid = host.host_did
 })
 
 beforeEach(async () => {
   await fs.rm(home, { recursive: true, force: true })
   await fs.mkdir(home, { recursive: true })
   process.env.AIMAIL_HOME = home
-  const host = JSON.parse(kernel().ensureHostIdentity(home, hostProfile)) as {
-    host_id: string
-    host_did: string
-  }
-  hostId = host.host_id
-  hostDid = host.host_did
   calls = []
   sendAnswers = []
   currentAnchor = undefined

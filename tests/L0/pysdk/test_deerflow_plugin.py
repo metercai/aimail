@@ -17,6 +17,7 @@ import types
 import pytest
 
 from aimail.com import aimail_base as base
+from aimail.com import host_identity as _asid
 from aimail.hosts.deerflow_plugin import install
 from aimail.hosts.deerflow_plugin import identity as identity_mod
 from aimail.hosts.deerflow_plugin import tools as tools_mod
@@ -74,7 +75,8 @@ def fake_extension_api(monkeypatch):
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv("DEERFLOW_HOME", str(tmp_path))
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-deerflow")
+    _asid.reset_for_tests()
+    _asid.initialize_host_identity(str(tmp_path))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.delenv("AIMAIL_DEERFLOW_API", raising=False)
     return tmp_path

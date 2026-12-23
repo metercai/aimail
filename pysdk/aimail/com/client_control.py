@@ -9,21 +9,12 @@ from __future__ import annotations
 import json
 
 from aimail.com import _ffi as _ffi
-from aimail.com.host_identity import current_host_home, reset_for_tests
+from aimail.com.host_identity import current_host_home
 from aimail.com.aimail_base import aimail_home as _aimail_home
 
 
 def _home() -> str:
     return str(_aimail_home())
-
-
-def rebind_client(gateway_url: str, agent_home: str = "", timeout_ms: int = 30_000) -> dict:
-    """Host-driven single-system Client Rebind. Returns the kernel result object."""
-    host_home = current_host_home(agent_home)
-    result = json.loads(_ffi.rebind_client(gateway_url, _home(), host_home, timeout_ms))
-    if result.get("success"):
-        reset_for_tests()
-    return result
 
 
 def leave_client_member(gateway_url: str, address: str, system_id: str,

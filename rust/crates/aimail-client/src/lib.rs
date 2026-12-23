@@ -8,7 +8,6 @@
 
 pub mod bind;
 pub mod client_leave;
-pub mod client_rebind;
 pub mod key_encryption;
 pub mod mail_rotation;
 pub mod release;

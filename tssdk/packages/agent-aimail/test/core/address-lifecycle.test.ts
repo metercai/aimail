@@ -29,6 +29,7 @@ import {
 import { onBindingCreated } from '../../src/com/binding-hooks.js'
 import { POINTER_FILE, BINDING_FILE } from '../../src/com/contract.js'
 import {
+  initializeHostIdentity,
   resetHostIdentityForTests,
   setHostIdentityForTests,
 } from '../../src/com/host-identity.js'
@@ -41,6 +42,7 @@ let workspace: string
 let prevHome: string | undefined
 let prevAimail: string | undefined
 let prevGwUrl: string | undefined
+let prevAimailAgentHome: string | undefined
 
 /** Loopback stand-in for POST /api/v1/activate-address-code. */
 function startGateway(body: Record<string, unknown> = {}, status = 200) {
@@ -130,9 +132,15 @@ beforeEach(async () => {
   prevHome = process.env.HOME
   prevAimail = process.env.AIMAIL_HOME
   prevGwUrl = process.env.AIMAIL_GW_URL
+  prevAimailAgentHome = process.env.AIMAIL_AGENT_HOME
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   setProfileDirResolver(undefined)
+  const hostProfile = path.join(home, 'host-profile')
+  await fs.mkdir(hostProfile, { recursive: true })
+  process.env.AIMAIL_AGENT_HOME = hostProfile
+  resetHostIdentityForTests()
+  await initializeHostIdentity(hostProfile)
 })
 
 afterEach(async () => {
@@ -142,7 +150,10 @@ afterEach(async () => {
   else process.env.AIMAIL_HOME = prevAimail
   if (prevGwUrl === undefined) delete process.env.AIMAIL_GW_URL
   else process.env.AIMAIL_GW_URL = prevGwUrl
+  if (prevAimailAgentHome === undefined) delete process.env.AIMAIL_AGENT_HOME
+  else process.env.AIMAIL_AGENT_HOME = prevAimailAgentHome
   setProfileDirResolver(undefined)
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
 })
 

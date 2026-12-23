@@ -14,6 +14,7 @@ import types
 import pytest
 
 from aimail.com import aimail_base as base
+from aimail.com import host_identity as _asid
 from aimail.hosts.hermes_plugin import PLATFORM_NAME, is_connected, register
 from aimail.hosts.hermes_plugin import identity as identity_mod
 from aimail.hosts.hermes_plugin import tools as tools_mod
@@ -128,7 +129,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv(identity_mod.ENV_PROFILE_HOME[0], str(tmp_path / "profile"))
     (tmp_path / "profile").mkdir()
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-test")
+    monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path / "profile"))
+    _asid.reset_for_tests()
+    _asid.initialize_host_identity(str(tmp_path / "profile"))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     return tmp_path / "profile"
 
@@ -137,7 +140,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv(identity_mod.ENV_PROFILE_HOME[0], str(tmp_path / "profile"))
     (tmp_path / "profile").mkdir()
-    monkeypatch.setenv("AIMAIL_HARDWARE_FINGERPRINT", "fp-test")
+    monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path / "profile"))
+    _asid.reset_for_tests()
+    _asid.initialize_host_identity(str(tmp_path / "profile"))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.setattr("gateway.platforms.base", types.SimpleNamespace(), raising=False)
     return tmp_path / "profile"

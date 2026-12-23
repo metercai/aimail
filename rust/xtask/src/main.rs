@@ -622,13 +622,6 @@ fn run_ident(json: &serde_json::Value) -> (usize, usize) {
                     pairs.iter().map(|(e, a)| (e.as_str(), a.as_str())),
                 )
             }
-            "host_id" => aimail_store::client::host_id_from_parts(
-                case.get("home").and_then(|v| v.as_str()).unwrap_or(""),
-                case.get("fingerprint")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(""),
-            )
-            .unwrap_or_default(),
             "thread_root" => aimail_ident::thread_root(
                 case.get("payload").unwrap_or(&serde_json::Value::Null),
                 case.get("headers").unwrap_or(&serde_json::Value::Null),

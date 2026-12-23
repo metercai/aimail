@@ -35,26 +35,18 @@ fn failure(code: &str, error: &str, detail: Option<String>) -> Value {
 /// Remove one address from the client and clear its local grouping.
 #[must_use]
 pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
-    let host_id = match client::host_id_for(request.host_home) {
-        Ok(value) => value,
-        Err(error) => {
-            return failure(
-                "host_identity_unavailable",
-                "HostID could not be derived from the host home",
-                Some(error.detail),
-            )
-        }
-    };
-    let old = match client::host_identity_for(request.home, &host_id) {
-        Some(identity) => identity.host_did,
+    let host = match aimail_store::host_runtime::identity_for_host_home(request.host_home) {
+        Some(identity) => identity,
         None => {
             return failure(
-                "client_key_unavailable",
-                "no existing HostDID for this HostID",
+                "host_identity_unavailable",
+                "no open Host main runtime for this host home",
                 None,
             )
         }
     };
+    let host_id = host.host_id;
+    let old = host.host_did;
     let address = request.address.trim().to_lowercase();
     let system_id = request.system_id.trim().to_string();
     if !address.contains('@') || system_id.is_empty() {
@@ -197,7 +189,8 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&host_home).expect("profile");
-        let old_host = client::ensure_host_identity(&home, &host_home).expect("old");
+        let context = aimail_store::host_runtime::initialize_main(&host_home).expect("old");
+        let old_host = aimail_store::host_runtime::identity_of(&context);
         let old = old_host.host_did;
         let (gateway_url, server) = one_shot_gateway();
         let doc = aimail_store::binding::BindingDoc::parse(

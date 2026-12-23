@@ -1,24 +1,21 @@
 /**
- * Stable Client Host identity for one Host instance.
+ * AIMail's Host identity view.
  *
- * The Host home is the host adapter's profile home (e.g. ~/.dsh/profiles/web, ~/.pi,
- * ~/.openclaw). The kernel derives the stable HostID (`host_` + 64 hex) from the canonical
- * Host home and the did-sdk machine fingerprint, and stores the did-sdk SelfIdentity under
- * `AIMAIL_HOME/hosts/<HostID>/`. The current HostDID is the client key used in protocol
- * fields (`host_did`, `X-Aimail-Client-Id`); rotating it leaves the HostID unchanged.
+ * did-sdk's HostRuntime owns the Host state under the host adapter's profile home and exposes
+ * the stable HostID plus the current HostDID. This module selects that home and wraps the
+ * explicit init/open kernel calls. `host_did` is the protocol alias (bare did:key multibase).
+ * Normal startup only opens; initialization is an explicit provisioning call.
  */
-import { kernel } from '../com/native.js'
-import { AIMAIL_HOME } from '../com/config.js'
+import { kernel } from './native.js'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
 export interface HostIdentity {
   host_id: string
+  /** AIMail protocol alias of the current did-sdk HostDID (bare did:key multibase). */
   host_did: string
 }
 
-let cached: HostIdentity | undefined
-let cachedKey = ''
 let testOverride: HostIdentity | undefined
 let agentHomeResolver: (() => string | undefined) | undefined
 
@@ -32,8 +29,6 @@ function expandHome(dir: string): string {
 /** Host seam: which agent-profile home owns this Host identity. */
 export function setAgentHomeResolver(fn: (() => string | undefined) | undefined): void {
   agentHomeResolver = fn
-  cached = undefined
-  cachedKey = ''
 }
 
 /** Resolve the host profile home (the directory whose real path seeds the HostID). */
@@ -42,32 +37,48 @@ export async function currentHostHome(): Promise<string> {
   try {
     resolved = String(agentHomeResolver?.() ?? '').trim()
   } catch {
-    /* a broken resolver degrades to the OS home, never breaks the host */
+    /* a broken resolver degrades to the env/OS home, never breaks the host */
   }
-  const home = process.env.AIMAIL_AGENT_HOME?.trim() || resolved || os.homedir()
-  return expandHome(home)
+  return expandHome(process.env.AIMAIL_AGENT_HOME?.trim() || resolved || os.homedir())
 }
 
-/** Derive the stable HostID for a host home (diagnostics/tests; uses the kernel's collector). */
-export function deriveHostId(hostHome: string): string {
-  return kernel().deriveHostId(hostHome)
+async function selectedHome(hostHome?: string): Promise<string> {
+  if (hostHome === undefined) return currentHostHome()
+  const value = String(hostHome).trim()
+  if (value === '') throw new Error('host home must not be empty')
+  return expandHome(value)
 }
 
-/** Resolve and cache this process's HostID + current HostDID. */
+function parseIdentity(raw: string): HostIdentity {
+  const value = JSON.parse(raw) as Record<string, unknown>
+  const host_id = String(value.host_id ?? '')
+  const host_did = String(value.host_did ?? '')
+  if (!host_id.startsWith('host_') || !host_did.startsWith('z6Mk')) {
+    throw new Error('kernel returned an invalid Host identity')
+  }
+  return { host_id, host_did }
+}
+
+function identityAt(home: string, initialize: boolean): HostIdentity {
+  const raw = initialize
+    ? kernel().initializeHostIdentity(home)
+    : kernel().openHostIdentity(home)
+  return parseIdentity(raw)
+}
+
+/** Explicit provisioning: initialize a new Host in an existing host profile home. */
+export async function initializeHostIdentity(hostHome?: string): Promise<HostIdentity> {
+  return identityAt(await selectedHome(hostHome), true)
+}
+
+/** Open the existing Host in a host profile home; missing/invalid state fails closed. */
+export async function openHostIdentity(hostHome?: string): Promise<HostIdentity> {
+  return identityAt(await selectedHome(hostHome), false)
+}
+
+/** Resolve this process's HostID + current HostDID by opening the existing Host. */
 export async function getHostIdentity(): Promise<HostIdentity> {
-  if (testOverride) return testOverride
-  const hostHome = await currentHostHome()
-  const cacheKey = `${AIMAIL_HOME()}\u0000${hostHome}`
-  if (cached && cachedKey === cacheKey) return cached
-  const identity = JSON.parse(
-    kernel().ensureHostIdentity(AIMAIL_HOME(), hostHome),
-  ) as HostIdentity
-  if (!identity || typeof identity.host_id !== 'string' || typeof identity.host_did !== 'string') {
-    throw new Error('kernel returned no Host identity')
-  }
-  cached = identity
-  cachedKey = cacheKey
-  return identity
+  return testOverride ?? openHostIdentity()
 }
 
 /** Stable HostID. */
@@ -75,21 +86,17 @@ export async function getHostId(): Promise<string> {
   return (await getHostIdentity()).host_id
 }
 
-/** Current HostDID (the client id carried by protocol headers and binding fields). */
+/** Current HostDID alias (the client id carried by protocol headers and binding fields). */
 export async function getHostDid(): Promise<string> {
   return (await getHostIdentity()).host_did
 }
 
-/** Test seam: pin the process identity without touching disk (pair with resetHostIdentityForTests). */
+/** Test seam: pin the process identity without touching disk. */
 export function setHostIdentityForTests(identity: HostIdentity | undefined): void {
   testOverride = identity
-  cached = undefined
-  cachedKey = ''
 }
 
-/** Test seam: clear the process cache after changing env/resolver. */
+/** Test seam: clear the pinned identity after a test. */
 export function resetHostIdentityForTests(): void {
   testOverride = undefined
-  cached = undefined
-  cachedKey = ''
 }

@@ -2287,8 +2287,6 @@ fn client_signature_headers(
     }
     let client_id = aimail_store::client::normalize_client_id(config.host_did.trim())?;
     let client_id = client_id.as_str();
-    let home = config.home.as_ref()?;
-    let host_id = aimail_store::client::host_id_for_any_client(home, client_id)?;
     let rows = resolved_memberships(config);
     if rows.is_empty() {
         return None;
@@ -2311,10 +2309,10 @@ fn client_signature_headers(
         "AIMail-ClientSig-v1\n{}\n{path}\n{timestamp}\n{nonce}\n{body_hash}\n{client_id}\n{membership_hash}\n{anchor_hash}\n",
         method.to_ascii_uppercase()
     );
-    // Signing resolves the Host through the local binding's stable HostID; the historical
-    // lookup keeps the old HostDID leg authenticated during a Rebind after rotation.
+    // The long-lived Host main owns the current HostDID. AIMail only signs with the Host runtime
+    // opened by that process; it never resurrects a historical HostDID for an old Rebind.
     let signature =
-        aimail_store::client::host_sign_historical(home, &host_id, client_id, input.as_bytes())
+        aimail_store::host_runtime::sign_host_payload_for_client(client_id, input.as_bytes())
             .ok()?;
     Some(vec![
         (
@@ -4792,11 +4790,10 @@ mod scenarios {
                 .unwrap()
                 .as_nanos()
         ));
-        let profile = home.with_file_name("profile-a");
+        let profile = home.join("profile-a");
         std::fs::create_dir_all(&profile).unwrap();
-        let host =
-            aimail_store::client::ensure_host_identity_with_fingerprint(&home, &profile, "fp-pull")
-                .unwrap();
+        let context = aimail_store::host_runtime::initialize_main(&profile).unwrap();
+        let host = aimail_store::host_runtime::identity_of(&context);
         let client_id = host.host_did.clone();
         let email = "alice@test.local";
         let leaf = aimail_store::binding::BindingFile::at(&home).address_dir("sys1", email);

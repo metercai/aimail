@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Stable Client Host identity for one Host instance.
+"""AIMail's Host identity view backed by the process did-sdk HostRuntime.
 
-The Host home is the host adapter's profile home (for example Hermes' profile home or
-DeerFlow's instance home). The kernel derives the stable HostID (``host_`` + 64 hex) from the
-canonical Host home and the did-sdk machine fingerprint and stores the did-sdk SelfIdentity
-under ``AIMAIL_HOME/hosts/<HostID>/``. The current HostDID is the client key carried in
-protocol fields such as ``host_did`` and ``X-Aimail-Client-Id``.
+The host profile home selects the Host; its state lives under ``<hostHome>/.aimail-host``.
+``host_did`` is the AIMail protocol alias (bare did:key multibase) for the current HostDID.
+Normal startup only opens; ``initialize_host_identity`` is the explicit provisioning call.
 """
 from __future__ import annotations
 
@@ -20,33 +18,17 @@ try:  # package context
 except ImportError:  # checkout context (`pysdk/aimail` on sys.path)
     from aimail.com import _ffi as _ffi
 
-_cached: Optional[dict] = None
-_cached_key: Optional[str] = None
 _agent_home_resolver: Optional[Callable[[], Optional[str]]] = None
 
 
-def derive_host_id(host_home: str) -> str:
-    """Derive the stable HostID for one host profile home."""
-    return _ffi.derive_host_id(host_home)
-
-
 def set_agent_home_resolver(fn: Optional[Callable[[], Optional[str]]]) -> None:
-    """Host seam: which agent-profile home owns this Host identity.
-
-    Without it, several agents of the same OS user would share one Host identity and the
-    Gateway would aggregate their mailboxes together.
-    """
-    global _agent_home_resolver, _cached, _cached_key
+    """Host seam: which agent-profile home owns this Host identity."""
+    global _agent_home_resolver
     _agent_home_resolver = fn
-    _cached = None
-    _cached_key = None
 
 
 def reset_for_tests() -> None:
-    """Drop the process cache after changing env/resolver."""
-    global _cached, _cached_key
-    _cached = None
-    _cached_key = None
+    """Kept for callers that used to drop a wrapper cache; the kernel owns the runtime now."""
 
 
 def current_host_home(agent_home: str = "") -> str:
@@ -61,40 +43,40 @@ def current_host_home(agent_home: str = "") -> str:
         home = str(os.environ.get(ENV_AGENT_HOME) or "").strip()
     if not home:
         home = os.path.expanduser("~")
-    home = os.path.expanduser(home)
-    return os.path.abspath(home)
+    return os.path.abspath(os.path.expanduser(home))
 
 
-def _ensure_host_identity(agent_home: str = "") -> dict:
-    global _cached, _cached_key
-    host_home = current_host_home(agent_home)
-    aimail_home = os.environ.get("AIMAIL_HOME", "") or os.path.expanduser("~/.aimail")
-    cache_key = f"{aimail_home}\u0000{host_home}"
-    if _cached is not None and _cached_key == cache_key:
-        return _cached
-    raw = _ffi.ensure_host_identity(aimail_home, host_home)
+def _identity_at(host_home: str, initialize: bool) -> dict:
+    raw = _ffi.initialize_host_identity(host_home) if initialize \
+        else _ffi.open_host_identity(host_home)
     identity = json.loads(raw)
-    if not isinstance(identity, dict):
-        raise RuntimeError("kernel returned no Host identity")
-    host_id = str(identity.get("host_id") or "")
-    host_did = str(identity.get("host_did") or "")
-    if not host_id.startswith("host_") or not host_did.startswith("z6Mk"):
+    if (not isinstance(identity, dict)
+            or not str(identity.get("host_id") or "").startswith("host_")
+            or not str(identity.get("host_did") or "").startswith("z6Mk")):
         raise RuntimeError("kernel returned an invalid Host identity")
-    _cached = {"host_id": host_id, "host_did": host_did}
-    _cached_key = cache_key
-    return _cached
+    return identity
+
+
+def initialize_host_identity(agent_home: str = "") -> dict:
+    """Explicit provisioning: initialize a new Host for this host profile home."""
+    return _identity_at(current_host_home(agent_home), True)
+
+
+def open_host_identity(agent_home: str = "") -> dict:
+    """Open an existing Host; missing state is never created automatically."""
+    return _identity_at(current_host_home(agent_home), False)
 
 
 def get_host_identity(agent_home: str = "") -> dict:
-    """Process-cached ``{host_id, host_did}`` for this host profile."""
-    return dict(_ensure_host_identity(agent_home))
+    """Open this host profile's Host and return its identity."""
+    return open_host_identity(agent_home)
 
 
 def get_host_id(agent_home: str = "") -> str:
     """Stable HostID for this host profile."""
-    return str(_ensure_host_identity(agent_home)["host_id"])
+    return str(get_host_identity(agent_home)["host_id"])
 
 
 def get_host_did(agent_home: str = "") -> str:
-    """Current HostDID (the client id used by bindings and aggregate pull)."""
-    return str(_ensure_host_identity(agent_home)["host_did"])
+    """Current HostDID alias (the client id used by bindings and aggregate pull)."""
+    return str(get_host_identity(agent_home)["host_did"])

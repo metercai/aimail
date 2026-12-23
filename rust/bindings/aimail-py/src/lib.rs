@@ -143,46 +143,22 @@ fn thread_root(payload_json: &str, headers_json: &str) -> PyResult<String> {
     Ok(aimail_ident::thread_root(&payload, &headers))
 }
 
-/// Derive the stable HostID from the host profile home and the did-sdk machine fingerprint.
+/// Explicitly initialize a new Host in an existing host home and return its identity JSON.
 #[pyfunction]
-fn derive_host_id(host_home: &str) -> PyResult<String> {
-    aimail_store::client::host_id_for(std::path::Path::new(host_home))
-        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
+fn initialize_host_identity(host_home: &str) -> PyResult<String> {
+    let context = aimail_store::host_runtime::initialize_main(std::path::Path::new(host_home))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+    serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))
 }
 
-/// Ensure the Host SelfIdentity exists. Returns `{"host_id", "host_did"}` JSON.
+/// Open an existing Host in a host home and return its identity JSON.
 #[pyfunction]
-#[pyo3(signature = (home=None, host_home=""))]
-fn ensure_host_identity(home: Option<&str>, host_home: &str) -> PyResult<String> {
-    let home = default_aimail_home(home);
-    let identity =
-        aimail_store::client::ensure_host_identity(&home, std::path::Path::new(host_home))
-            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
-    Ok(serde_json::json!({
-        "host_id": identity.host_id,
-        "host_did": identity.host_did,
-    })
-    .to_string())
-}
-
-/// Host-driven single-system Client Rebind. Returns the kernel JSON result.
-#[pyfunction]
-#[pyo3(signature = (gateway_url, home=None, host_home="", timeout_ms=30_000))]
-fn rebind_client(
-    gateway_url: &str,
-    home: Option<&str>,
-    host_home: &str,
-    timeout_ms: u64,
-) -> String {
-    let home = default_aimail_home(home);
-    let request = aimail_client::client_rebind::ClientRebindRequest {
-        gateway_url,
-        home: &home,
-        host_home: std::path::Path::new(host_home),
-        timeout_ms,
-    };
-    serde_json::to_string(&aimail_client::client_rebind::rebind_client(&request))
-        .unwrap_or_else(|_| r#"{"success":false,"error":"rebind_encode_failed"}"#.to_string())
+fn open_host_identity(host_home: &str) -> PyResult<String> {
+    let context = aimail_store::host_runtime::open_main(std::path::Path::new(host_home))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+    serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))
 }
 
 /// Host-driven Client member leave. Returns the kernel JSON result.
@@ -752,9 +728,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_valid_email, m)?)?;
     m.add_function(wrap_pyfunction!(address_dir_name, m)?)?;
     m.add_function(wrap_pyfunction!(sanitize_message_id, m)?)?;
-    m.add_function(wrap_pyfunction!(derive_host_id, m)?)?;
-    m.add_function(wrap_pyfunction!(ensure_host_identity, m)?)?;
-    m.add_function(wrap_pyfunction!(rebind_client, m)?)?;
+    m.add_function(wrap_pyfunction!(initialize_host_identity, m)?)?;
+    m.add_function(wrap_pyfunction!(open_host_identity, m)?)?;
     m.add_function(wrap_pyfunction!(leave_client_member, m)?)?;
     m.add_function(wrap_pyfunction!(bind_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;
@@ -1050,7 +1025,6 @@ impl aimail_tools::lifecycle::Activation for ActivateCode {
     ) -> serde_json::Value {
         let request = aimail_client::release::ReleaseRequest {
             gateway_url,
-            home: &self.home,
             host_id,
             client_id,
             system_id,

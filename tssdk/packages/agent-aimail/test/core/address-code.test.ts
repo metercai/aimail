@@ -25,6 +25,10 @@ import type { GatewayResponse } from '../../src/com/types.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
 import { WORKSPACE_BINDING } from '../helpers/anchor.js'
 import { readSystemGatewayConfig } from '../../src/com/provision.js'
+import {
+  resetHostIdentityForTests,
+  setHostIdentityForTests,
+} from '../../src/com/host-identity.js'
 
 class MockClient implements RequestClient {
   baseUrl = 'http://127.0.0.1:38080'
@@ -56,16 +60,20 @@ class MockClient implements RequestClient {
 
 let home: string
 let prevHome: string | undefined
+const TEST_HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+const TEST_HOST_DID = 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf'
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-core-addr-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
+  setHostIdentityForTests({ host_id: TEST_HOST_ID, host_did: TEST_HOST_DID })
 })
 
 afterEach(async () => {
   if (prevHome === undefined) delete process.env.AIMAIL_HOME
   else process.env.AIMAIL_HOME = prevHome
+  resetHostIdentityForTests()
   await fs.rm(home, { recursive: true, force: true })
 })
 

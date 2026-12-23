@@ -73,6 +73,14 @@ def main() -> int:
         fail(f"abi_version() = {abi}, expected (2, 0)")
     print(f"  ✓ abi_version() = {tuple(abi)}")
 
+    for name in ("derive_host_id", "ensure_host_identity", "rebind_client"):
+        if hasattr(module, name):
+            fail(f"removed legacy Host export {name} is still present")
+    for name in ("initialize_host_identity", "open_host_identity"):
+        if not hasattr(module, name):
+            fail(f"missing explicit Host lifecycle export {name}")
+    print("  ✓ Host identity uses explicit initialize/open")
+
     # The vector-pinned value: AddressWorkspaceBinding-v1 replaces the old address+workspace hash.
     binding = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
     header = module.workspace_binding_header([("Alice@Test.Local", binding)])

@@ -5,8 +5,6 @@
 //! Only a successful release lets the caller archive the local binding; a network or 4xx
 //! failure leaves the local binding untouched.
 
-use std::path::Path;
-
 use aimail_store::client;
 use serde_json::{json, Value};
 
@@ -16,7 +14,6 @@ use aimail_transport::http::HttpConfig;
 #[derive(Debug, Clone)]
 pub struct ReleaseRequest<'a> {
     pub gateway_url: &'a str,
-    pub home: &'a Path,
     pub host_id: &'a str,
     pub client_id: &'a str,
     pub system_id: &'a str,
@@ -63,7 +60,6 @@ pub fn release_address(request: &ReleaseRequest<'_>) -> Value {
     };
     let timestamp = wall_clock_s();
     let proof = match client::address_release_proof(
-        request.home,
         host_id,
         client_id,
         system_id,
@@ -160,7 +156,13 @@ mod tests {
         (format!("http://{address}"), handle)
     }
 
-    fn setup(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, client::HostIdentity) {
+    fn setup(
+        tag: &str,
+    ) -> (
+        std::path::PathBuf,
+        std::path::PathBuf,
+        aimail_store::host_runtime::HostRuntimeIdentity,
+    ) {
         let root = std::env::temp_dir().join(format!(
             "aimail-release-{tag}-{}-{}",
             std::process::id(),
@@ -173,8 +175,8 @@ mod tests {
         let host_home = root.join("profile");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::create_dir_all(&host_home).expect("profile");
-        let host = client::ensure_host_identity_with_fingerprint(&home, &host_home, "fp-release")
-            .expect("host");
+        let context = aimail_store::host_runtime::initialize_main(&host_home).expect("host");
+        let host = aimail_store::host_runtime::identity_of(&context);
         (home, host_home, host)
     }
 
@@ -196,7 +198,6 @@ mod tests {
         );
         let out = release_address(&ReleaseRequest {
             gateway_url: &gateway_url,
-            home: &home,
             host_id: &host.host_id,
             client_id: &host.host_did,
             system_id: "sys1",
@@ -227,7 +228,6 @@ mod tests {
         );
         let out = release_address(&ReleaseRequest {
             gateway_url: &gateway_url,
-            home: &home,
             host_id: &host.host_id,
             client_id: &host.host_did,
             system_id: "sys1",
@@ -242,7 +242,6 @@ mod tests {
         assert_eq!(out["retryable"], json!(false));
         let network = release_address(&ReleaseRequest {
             gateway_url: "http://127.0.0.1:9",
-            home: &home,
             host_id: &host.host_id,
             client_id: &host.host_did,
             system_id: "sys1",

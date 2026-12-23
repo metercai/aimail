@@ -181,13 +181,6 @@ function computeIdentCase(c: Case, index: number): unknown {
     }
     case 'workspace_binding_header':
       return workspaceBindingHeader(c.bindings as never)
-    case 'host_id': {
-      const home = String(c.home ?? '').trim()
-      const fingerprint = String(c.fingerprint ?? '').trim()
-      return 'host_' + createHash('sha256')
-        .update(`AIMailHostID-v1\0${home}\0${fingerprint}`)
-        .digest('hex')
-    }
     case 'thread_root':
       // The pair the SDK applies: the kernel answers the root, the SDK normalises it for its own use.
       return normalizeMessageId(

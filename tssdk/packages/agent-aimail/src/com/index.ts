@@ -234,10 +234,11 @@ export {
   getHostDid,
   getHostId,
   getHostIdentity,
+  initializeHostIdentity,
+  openHostIdentity,
   currentHostHome,
-  deriveHostId,
   setAgentHomeResolver,
   setHostIdentityForTests,
   resetHostIdentityForTests,
 } from './host-identity.js'
-export { rebindClient, leaveClientMember } from './client-control.js'
+export { leaveClientMember } from './client-control.js'

@@ -133,11 +133,10 @@ export interface KernelNative {
   addressDirName(address: string): string
   /** `Message-ID` → file-name-safe key (strip brackets, replace unsafe chars, dot-only → `unnamed`). */
   sanitizeMessageId(messageId: string): string
-  /** Stable HostID for a host profile home (did-sdk machine fingerprint). */
-  deriveHostId(hostHome: string): string
-  /** Ensure the Host SelfIdentity exists. Returns `{"host_id","host_did"}` JSON. */
-  ensureHostIdentity(home?: string, hostHome?: string): string
-  rebindClient(gatewayUrl: string, home?: string, hostHome?: string, timeoutMs?: number): string
+  /** Explicitly initialize a new Host in an existing host home; returns the identity JSON. */
+  initializeHostIdentity(hostHome: string): string
+  /** Open an existing Host in a host home; never creates state. Returns the identity JSON. */
+  openHostIdentity(hostHome: string): string
   leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, hostHome?: string, timeoutMs?: number): string
   /** The binding file path for one address, as the layout decides it. */
   bindingPath(home: string, systemId: string, address: string): string
