@@ -69,8 +69,8 @@ contact with the persistent home; corrupt or partial Host state is still left fo
 open call to reject. `AIMAIL_HARDWARE_FINGERPRINT` is retired and is no longer passed to any
 host or to the lease fixture.
 
-The host containers mount `lib/host-hardware/hardware-fingerprint` at the production
-placeholder `/run/aimail-host/hardware-fingerprint`. This is the L2 fixture's synthetic, stable
+The host containers mount `lib/host-hardware/hardware-fingerprint` at the production path
+`/run/aimail-host/hardware-fingerprint`. This is the L2 fixture's synthetic, stable
 host-hardware value; it replaces the retired environment seam and does not expose the real
 DMI/UUID. Production deployments must mount the host's actual hardware identifier at that path
 (see the production targets document). Without the file a non-root host image (OpenClaw) cannot
