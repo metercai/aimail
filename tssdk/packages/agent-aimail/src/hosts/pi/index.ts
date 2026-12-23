@@ -475,7 +475,7 @@ export default function piAimail (pi: ExtensionAPI, options: PiAimailOptions = {
   // its loop), so this starts only the groups that appeared — no host-private handle lifecycle and no
   // stream closed under a running read.
   const offBinding = onBindingCreated(async (cfg) => {
-    // The Pi profile pointer (~/.pi/.agentmail) is its discovery entry for the binding. The
+    // The Pi profile pointer is its discovery entry for the binding. The
     // shared address-code path writes it only when the host supplies a platformHome; this
     // adapter's bind hook must persist it so a restarted Pi process can resolve and pull the
     // address it just activated. Keep it aligned with the binding that triggered the hook.
