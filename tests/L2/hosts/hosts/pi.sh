@@ -309,7 +309,15 @@ host_journey() {
   case " ${STAGES:-} " in
     *" s2 "*)
       echo "t=$(date +%s) phase=s2_restart_start" >> "$out/phases.txt"
-      _pi_run "$out" "Reply with the single word: ready."
+      _pi_live_start "$out"
+      for _s2_wait in $(seq 1 30); do
+        ledger_has "$out/audit.log" stream && break
+        sleep 1
+      done
+      _pi_live_stop "$out"
+      # _pi_live_stop leaves the per-out-dir ledger watcher markers; clear them so a later S3/S9
+      # boot can rebind the watcher to its own container.
+      rm -f "$out/.ledger-watch" "$out/.ledger-stop"
       echo "t=$(date +%s) phase=s2_restart_done" >> "$out/phases.txt"
       ;;
   esac
