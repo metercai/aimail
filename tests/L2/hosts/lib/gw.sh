@@ -175,9 +175,11 @@ TOML
   GW_WORK="$work"; GW_SMTP="$smtp"
   export GW_URL GW_ADMIN GW_SID GW_WORK GW_SMTP
   # offer the test domain through the public admin surface used by the fixture
-  python3 "$V2_LIB/gw_admin.py" --gateway "$GW_URL" --key "$GW_ADMIN" --identity "$GW_SID" \
-    --system "$GW_SID" --domain test.local >"$work/gw-admin.log" 2>&1 || true
-  if [ "${L2_M3:-0}" = "1" ]; then
+  if [ "${M3_GATEWAY_ENROLL_MODE:-offline}" != "admin" ]; then
+    python3 "$V2_LIB/gw_admin.py" --gateway "$GW_URL" --key "$GW_ADMIN" --identity "$GW_SID" \
+      --system "$GW_SID" --domain test.local >"$work/gw-admin.log" 2>&1 || true
+  fi
+  if [ "${L2_M3:-0}" = "1" ] && [ "${M3_GATEWAY_ENROLL_MODE:-offline}" != "admin" ]; then
     m3_dns_start "$work" "$GW_URL" || return 2
   fi
   return 0

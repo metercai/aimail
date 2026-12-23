@@ -22,6 +22,8 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
   M3_DID_MODE="${M3_DID_MODE:-verified}"
   M3_RECIPIENT_BINDING="${M3_RECIPIENT_BINDING:-off}"
   M3_ROOT_CONTROLLER="${M3_ROOT_CONTROLLER:-5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY}"
+  M3_GATEWAY_ENROLL_MODE="${M3_GATEWAY_ENROLL_MODE:-offline}"
+  export M3_GATEWAY_ENROLL_MODE
 
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
@@ -184,14 +186,19 @@ TOML
     "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$op" \
     >"$work/chain-bootstrap.out" 2>"$work/chain-bootstrap.err" \
     || { m3_fail "service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-  CHAIN_SDK_CONFIG_FILE="$work/chain-gateway.toml" "$keygen" enroll-gateway-host \
-    "$M3_SERVICE_ID" "$work/gateway-host" "$trust" \
-    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
-    || { m3_fail "Gateway Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-dids \
-    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
-    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
-    || { m3_fail "service DID registration failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+  if [ "$M3_GATEWAY_ENROLL_MODE" = "admin" ]; then
+    # The Gateway's own platform-admin enrollment endpoint enrolls the Host after startup.
+    :
+  else
+    CHAIN_SDK_CONFIG_FILE="$work/chain-gateway.toml" "$keygen" enroll-gateway-host \
+      "$M3_SERVICE_ID" "$work/gateway-host" "$trust" \
+      >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+      || { m3_fail "Gateway Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+    CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-dids \
+      "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
+      >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+      || { m3_fail "service DID registration failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+  fi
   M3_ATTESTATION_TRUST_ROOT="$trust"
   M3_CHAIN_KEY_VAULT="$work/chain-keys"
   M3_CHAIN_OPERATOR_KEY="$op"
@@ -224,7 +231,7 @@ recipient_binding = "$M3_RECIPIENT_BINDING"
 [host]
 enabled = true
 home = "$work/gateway-host"
-mode = "open"
+mode = "$( [ "$M3_GATEWAY_ENROLL_MODE" = "admin" ] && printf initialize || printf open )"
 
 [chain_anchor]
 enabled = true
