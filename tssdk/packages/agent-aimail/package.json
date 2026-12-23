@@ -81,7 +81,7 @@
     }
   },
   "scripts": {
-    "build": "node scripts/gen-tool-spec.mjs && tsc -b tsconfig.json && node scripts/build-native.mjs",
+    "build": "node scripts/clean.mjs && node scripts/gen-tool-spec.mjs && tsc -b tsconfig.json && node scripts/build-native.mjs",
     "prepack": "npm run build && node scripts/stage-resources.mjs --dest ./resources"
   },
   "files": [
