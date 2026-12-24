@@ -28,6 +28,7 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
   M3_SERVICE_ID="${M3_SERVICE_ID:-service:l2}"
+  M3_CHAIN_OWNER_SERVICE_ID="${M3_CHAIN_OWNER_SERVICE_ID:-service:l2-chain-owner}"
   [ -x "$chain" ] || { m3_fail "missing chain-owner binary $chain (build current chain-owner)"; return 2; }
   [ -x "$keygen" ] || { m3_fail "missing chain-sdk keygen $keygen (cargo build --release --example mini_cli)"; return 2; }
   command -v dnsmasq >/dev/null 2>&1 || { m3_fail "dnsmasq not installed on L2 host"; return 2; }
@@ -127,6 +128,7 @@ mode = "initialize"
 
 [host_bindings]
 enabled = true
+own_service_id = "$M3_CHAIN_OWNER_SERVICE_ID"
 
 [policy]
 allow_all_issuers = true
