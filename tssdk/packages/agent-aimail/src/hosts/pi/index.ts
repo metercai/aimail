@@ -303,6 +303,21 @@ export async function startInboundPull(
 ): Promise<AgentPullHandle[]> {
   const handles = await startInboundPullInner(pi, opts)
   if (handles.length > 0) {
+    // Write the armed stream event BEFORE the Host/binding scan. The first native
+    // pull round can hold the event loop on an empty gateway stream; the arm must
+    // already be in the SDK ledger by then. The reconcile line carries the real
+    // binding count afterward.
+    for (const h of handles) {
+      const addr = String(h.email ?? '').toLowerCase()
+      if (addr) {
+        await logAimailEvent(addr, 'stream', {
+          streams: handles.length,
+          bindings: handles.length,
+          transport: 'sse',
+          reason: String(h.reason ?? ''),
+        })
+      }
+    }
     const asid = await getHostDid()
     const bindings = await countActiveAgentSystemBindings(asid)
     opts.log?.info(
@@ -311,17 +326,6 @@ export async function startInboundPull(
         bindings,
       })),
     )
-    for (const h of handles) {
-      const addr = String(h.email ?? '').toLowerCase()
-      if (addr) {
-        await logAimailEvent(addr, 'stream', {
-          streams: handles.length,
-          bindings,
-          transport: 'sse',
-          reason: String(h.reason ?? ''),
-        })
-      }
-    }
   }
   return handles
 }
