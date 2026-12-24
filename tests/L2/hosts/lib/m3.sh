@@ -191,7 +191,7 @@ TOML
     "$M3_CHAIN_ENDPOINT" "$M3_CHAIN_OWNER_SERVICE_ID" "$op" chain_owner \
     >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
     || { m3_fail "chain-owner service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" enroll-gateway-host \
+  CHAIN_SDK_CONFIG_FILE="$work/chain-gateway.toml" "$keygen" enroll-gateway-host \
     "$M3_CHAIN_OWNER_SERVICE_ID" "$cw/host" "$trust" \
     >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
     || { m3_fail "chain-owner own Service Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
