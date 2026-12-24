@@ -487,7 +487,7 @@ export async function startPolling(  // carrier-allowed: host loop entry over Pu
   const service = opts.service ?? new (kernel().PullService)(serviceConfigForClient(client, opts))
   // Let the arm return (and the host write its armed ledger line) before the first
   // synchronous native pull round, which can hold on the gateway stream.
-  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  await new Promise<void>((resolve) => setTimeout(resolve, 50))
   let rounds = 0
   for (;;) {
     if (opts.signal?.aborted) {
