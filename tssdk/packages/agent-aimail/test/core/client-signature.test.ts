@@ -51,7 +51,7 @@ describe('real kernel client signature (H-07)', () => {
       host_id: host.host_id,
       workspace_binding: WORKSPACE_BINDING,
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       agent_id: 'client',
       workspace_path: '/work/client',
     }, 'sys-1')

@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use aimail_host::HostError;
 use did_sdk::host::{HostContext, HostRuntime};
-use did_sdk::DidSdkError;
+use did_sdk::{DidSdkConfig, DidSdkError, DidStore, StoreScope};
 use serde::Serialize;
 
 static RUNTIMES: OnceLock<Mutex<HashMap<PathBuf, HostRuntime>>> = OnceLock::new();
@@ -37,9 +37,21 @@ fn canonical_home(host_home: &Path) -> Result<PathBuf, HostError> {
         .map_err(|error| HostError::failed(format!("Host home is unavailable: {error}")))
 }
 
+/// Open the Host-scope did-sdk store (keys, credentials, documents) for a canonical host home.
+fn open_host_store(canonical: &Path) -> Result<DidStore, HostError> {
+    let mut config = DidSdkConfig::default();
+    config.store_root = canonical.join("store");
+    config.store_scope = StoreScope::for_host_home(canonical)
+        .map_err(|error| HostError::failed(format!("Host store scope: {error}")))?;
+    config.password_file = canonical.join("store.password");
+    config
+        .open_store()
+        .map_err(|error| HostError::failed(format!("Host store: {error}")))
+}
+
 fn initialize_main_with<F>(host_home: &Path, initialize: F) -> Result<HostContext, HostError>
 where
-    F: FnOnce(&Path) -> Result<HostRuntime, DidSdkError>,
+    F: FnOnce(&Path, &DidStore) -> Result<HostRuntime, DidSdkError>,
 {
     let canonical = canonical_home(host_home)?;
     let mut runtimes = lock_runtimes();
@@ -48,7 +60,8 @@ where
             "a Host main runtime is already open for this host home",
         ));
     }
-    let runtime = initialize(&canonical).map_err(|error| {
+    let store = open_host_store(&canonical)?;
+    let runtime = initialize(&canonical, &store).map_err(|error| {
         HostError::failed(format!("Host runtime initialization failed: {error}"))
     })?;
     let context = runtime.context();
@@ -58,14 +71,15 @@ where
 
 fn open_main_with<F>(host_home: &Path, open: F) -> Result<HostContext, HostError>
 where
-    F: FnOnce(&Path) -> Result<HostRuntime, DidSdkError>,
+    F: FnOnce(&Path, &DidStore) -> Result<HostRuntime, DidSdkError>,
 {
     let canonical = canonical_home(host_home)?;
     let mut runtimes = lock_runtimes();
     if let Some(runtime) = runtimes.get(&canonical) {
         return Ok(runtime.context());
     }
-    let runtime = open(&canonical)
+    let store = open_host_store(&canonical)?;
+    let runtime = open(&canonical, &store)
         .map_err(|error| HostError::failed(format!("Host runtime open failed: {error}")))?;
     let context = runtime.context();
     runtimes.insert(canonical, runtime);
@@ -78,8 +92,8 @@ where
 /// [`HostContext`] and keeps the Host main runtime alive for the lifetime of the process. The call
 /// fails when this process already has a runtime for the home or when Host state/seed already exists.
 pub fn initialize_main(host_home: &Path) -> Result<HostContext, HostError> {
-    initialize_main_with(host_home, |canonical| {
-        futures_executor::block_on(HostRuntime::initialize_main(canonical))
+    initialize_main_with(host_home, |canonical, store| {
+        futures_executor::block_on(HostRuntime::initialize_main_with_store(canonical, store))
     })
 }
 
@@ -88,8 +102,8 @@ pub fn initialize_main(host_home: &Path) -> Result<HostContext, HostError> {
 /// This never creates Host state or a HostSeed. A repeated open returns the existing process
 /// runtime for the canonical home; a missing or invalid Host fails closed.
 pub fn open_main(host_home: &Path) -> Result<HostContext, HostError> {
-    open_main_with(host_home, |canonical| {
-        futures_executor::block_on(HostRuntime::open_main(canonical))
+    open_main_with(host_home, |canonical, store| {
+        futures_executor::block_on(HostRuntime::open_main_with_store(canonical, store))
     })
 }
 

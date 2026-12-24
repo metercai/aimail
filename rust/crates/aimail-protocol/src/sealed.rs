@@ -216,26 +216,6 @@ impl std::fmt::Display for SealedError {
 
 impl std::error::Error for SealedError {}
 
-/// Derive the 32-byte X25519 private scalar from an address seed.
-///
-/// Spec §4.2: `x25519_sk = HKDF-SHA256(ikm=seed, salt=0^32, info="aimail-enc-v1")`.
-#[must_use]
-#[allow(clippy::expect_used)] // HKDF output length is a compile-time constant.
-pub fn x25519_secret_from_seed(seed: &[u8; 32]) -> [u8; 32] {
-    let salt = [0u8; 32];
-    let hkdf = hkdf::Hkdf::<Sha256>::new(Some(&salt), seed);
-    let mut secret = [0u8; 32];
-    hkdf.expand(b"aimail-enc-v1", &mut secret)
-        .expect("32-byte HKDF output is valid");
-    secret
-}
-
-/// Derive the 32-byte X25519 public key for a stored 32-byte seed.
-#[must_use]
-pub fn x25519_public_from_seed(seed: &[u8; 32]) -> [u8; 32] {
-    x25519_public_from_secret(&x25519_secret_from_seed(seed))
-}
-
 /// X25519 public key for a raw 32-byte secret scalar.
 #[must_use]
 pub fn x25519_public_from_secret(secret: &[u8; 32]) -> [u8; 32] {
@@ -281,7 +261,7 @@ fn lower(value: &str) -> String {
 pub struct SealedSlot {
     /// Recipient address.
     pub to: String,
-    /// KeyEncryption anchor id.
+    /// EmailBinding anchor v2 id (the claimed keyAgreement holder).
     pub kid: String,
     /// Base64url(no padding) ephemeral X25519 public key.
     pub epk: String,
@@ -515,9 +495,13 @@ pub fn wrap_slot(
 }
 
 /// Unwrap one slot after checking it is addressed to `expected_to` and `expected_kid`.
+///
+/// The caller supplies the X25519 shared secret and recipient public key obtained through the
+/// KeyVault's `x25519_agree`/`public_key` operations. This function never sees a private key.
 pub fn unwrap_slot(
     slot: &SealedSlot,
-    recipient_secret: &[u8; 32],
+    shared_secret: &[u8; 32],
+    recipient_public: &[u8; 32],
     expected_to: &str,
     expected_kid: &str,
 ) -> Result<[u8; BUNDLE_LEN], SealedError> {
@@ -534,12 +518,10 @@ pub fn unwrap_slot(
         .try_into()
         .map_err(|_| SealedError::InvalidKey)?;
     let wk = decode_exact(&slot.wk, 80)?;
-    let shared = x25519_shared(recipient_secret, &epk)?;
-    let recipient_public = x25519_public_from_secret(recipient_secret);
     let mut salt = Vec::with_capacity(64);
     salt.extend_from_slice(&epk);
-    salt.extend_from_slice(&recipient_public);
-    let wrap_key = hkdf32(&shared, &salt, b"aimail-slot-v1");
+    salt.extend_from_slice(recipient_public);
+    let wrap_key = hkdf32(shared_secret, &salt, b"aimail-slot-v1");
     let aad = format!(
         "aimail-slot-v1\n{}\n{}\n{}\n{}",
         slot.to, slot.kid, slot.epk, slot.n
@@ -665,14 +647,14 @@ pub fn decrypt_attachment(
         .map_err(|_| SealedError::Crypto)
 }
 
-/// One recipient's published KeyEncryption key.
+/// One recipient's published EmailBinding anchor v2 keyAgreementPublicKey.
 #[derive(Debug, Clone)]
 pub struct SealRecipient {
     /// Lower-case address.
     pub address: String,
     /// 32-byte X25519 public key.
     pub public_key: [u8; 32],
-    /// KeyEncryption anchor id.
+    /// EmailBinding anchor v2 id (the claimed keyAgreement holder).
     pub kid: String,
 }
 
@@ -1217,9 +1199,11 @@ pub struct OpenSealedRequest<'a> {
     pub bundles: &'a [Vec<u8>],
     /// Recipient address.
     pub recipient: &'a str,
-    /// Recipient's X25519 secret scalar.
-    pub recipient_secret: &'a [u8; 32],
-    /// Recipient's KeyEncryption anchor id.
+    /// Recipient X25519 shared secret from KeyVault `x25519_agree` for the slot ephemeral key.
+    pub recipient_shared_secret: &'a [u8; 32],
+    /// Recipient X25519 public key from KeyVault `public_key` (salt input for the slot KDF).
+    pub recipient_public_key: &'a [u8; 32],
+    /// Recipient's EmailBinding anchor v2 id.
     pub recipient_kid: &'a str,
     /// Outer DID-Signature header (with or without the `DID-Signature:` prefix).
     pub outer_signature: &'a str,
@@ -1317,7 +1301,8 @@ pub fn open_sealed_message(
         .ok_or_else(|| SealedError::InvalidEnvelope("no matching slot".into()))?;
     let bundle = unwrap_slot(
         slot,
-        request.recipient_secret,
+        request.recipient_shared_secret,
+        request.recipient_public_key,
         &recipient,
         request.recipient_kid,
     )?;
@@ -1432,23 +1417,21 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
-    #[test]
-    fn x25519_secret_uses_hkdf_and_is_deterministic() {
-        let seed = [7u8; 32];
-        let secret = x25519_secret_from_seed(&seed);
-        assert_eq!(secret, x25519_secret_from_seed(&seed));
-        assert_ne!(secret, seed, "the stored seed is not the X25519 scalar");
-        assert_eq!(
-            x25519_secret_from_seed(&seed),
-            x25519_secret_from_seed(&seed)
-        );
+    fn address_agreement(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+        let secret =
+            *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(seed).unwrap();
+        let public = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
+        (secret, public)
+    }
+
+    fn shared_with_slot(secret: &[u8; 32], slot: &SealedSlot) -> [u8; 32] {
+        let epk: [u8; 32] = base64url_decode(&slot.epk).unwrap().try_into().unwrap();
+        did_sdk::keyvault_core::crypto::x25519::agree(secret, &epk).unwrap()
     }
 
     #[test]
     fn slot_wrap_unwrap_round_trip_and_reject_wrong_recipient() {
-        let recipient_seed = [3u8; 32];
-        let recipient_secret = x25519_secret_from_seed(&recipient_seed);
-        let recipient_public = x25519_public_from_secret(&recipient_secret);
+        let (recipient_secret, recipient_public) = address_agreement(&[3u8; 32]);
         let bundle = [9u8; BUNDLE_LEN];
         let slot = wrap_slot_with(
             &recipient_public,
@@ -1460,12 +1443,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(slot.to, "alice@example.com");
+        let shared = shared_with_slot(&recipient_secret, &slot);
         assert_eq!(
-            unwrap_slot(&slot, &recipient_secret, "alice@example.com", "anchor-1").unwrap(),
+            unwrap_slot(
+                &slot,
+                &shared,
+                &recipient_public,
+                "alice@example.com",
+                "anchor-1"
+            )
+            .unwrap(),
             bundle
         );
-        assert!(unwrap_slot(&slot, &recipient_secret, "bob@example.com", "anchor-1").is_err());
-        assert!(unwrap_slot(&slot, &recipient_secret, "alice@example.com", "anchor-2").is_err());
+        assert!(unwrap_slot(
+            &slot,
+            &shared,
+            &recipient_public,
+            "bob@example.com",
+            "anchor-1"
+        )
+        .is_err());
+        assert!(unwrap_slot(
+            &slot,
+            &shared,
+            &recipient_public,
+            "alice@example.com",
+            "anchor-2"
+        )
+        .is_err());
     }
 
     #[test]
@@ -1594,10 +1599,12 @@ mod level_tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
-    fn recipient(seed_byte: u8, address: &str) -> (SealRecipient, [u8; 32]) {
-        let seed = [seed_byte; 32];
-        let secret = x25519_secret_from_seed(&seed);
-        let public_key = x25519_public_from_secret(&secret);
+    fn recipient(seed_byte: u8, address: &str) -> (SealRecipient, [u8; 32], [u8; 32]) {
+        let secret = *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(
+            &[seed_byte; 32],
+        )
+        .unwrap();
+        let public_key = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
         (
             SealRecipient {
                 address: address.to_string(),
@@ -1605,15 +1612,17 @@ mod level_tests {
                 kid: format!("anchor-{seed_byte:02x}"),
             },
             secret,
+            public_key,
         )
     }
 
     #[test]
     fn all_sealed_levels_decrypt_for_each_recipient() {
-        let (alice, alice_secret) = recipient(1, "alice@example.com");
-        let (bob, bob_secret) = recipient(2, "bob@example.com");
+        let (alice, alice_secret, alice_public) = recipient(1, "alice@example.com");
+        let (bob, bob_secret, bob_public) = recipient(2, "bob@example.com");
         let recipients = [alice, bob];
         let secrets = [alice_secret, bob_secret];
+        let publics = [alice_public, bob_public];
         let inner = br#"{"v":1,"body":"hello","inner_sig":""}"#;
         let attachments = [SealAttachmentInput {
             name: "q3.pdf".to_string(),
@@ -1632,14 +1641,19 @@ mod level_tests {
             } else {
                 assert_eq!(built.envelope.bodies.len(), 2);
             }
-            for (recipient, secret) in recipients.iter().zip(secrets.iter()) {
+            for ((recipient, secret), public) in
+                recipients.iter().zip(secrets.iter()).zip(publics.iter())
+            {
                 let slot = built
                     .envelope
                     .slots
                     .iter()
                     .find(|slot| slot.to == recipient.address)
                     .unwrap();
-                let bundle = unwrap_slot(slot, secret, &recipient.address, &recipient.kid).unwrap();
+                let epk: [u8; 32] = base64url_decode(&slot.epk).unwrap().try_into().unwrap();
+                let shared = did_sdk::keyvault_core::crypto::x25519::agree(secret, &epk).unwrap();
+                let bundle =
+                    unwrap_slot(slot, &shared, public, &recipient.address, &recipient.kid).unwrap();
                 let body_key: [u8; 32] = bundle[..32].try_into().unwrap();
                 let att_seed: [u8; 32] = bundle[32..].try_into().unwrap();
                 let body = built
@@ -1695,24 +1709,28 @@ mod signed_tests {
     use did_sdk::crypto::ed25519::{public_key_from_seed, sign_with_seed, verify};
     use did_sdk::crypto::encode_did_key;
 
-    fn recipient(seed_byte: u8, address: &str) -> (SealRecipient, [u8; 32]) {
-        let seed = [seed_byte; 32];
-        let secret = x25519_secret_from_seed(&seed);
+    fn recipient(seed_byte: u8, address: &str) -> (SealRecipient, [u8; 32], [u8; 32]) {
+        let secret = *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(
+            &[seed_byte; 32],
+        )
+        .unwrap();
+        let public_key = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
         (
             SealRecipient {
                 address: address.to_string(),
-                public_key: x25519_public_from_secret(&secret),
+                public_key,
                 kid: format!("anchor-{seed_byte:02x}"),
             },
             secret,
+            public_key,
         )
     }
 
     #[test]
     fn seal_message_signs_inner_and_outer_and_decrypts_for_a_recipient() {
-        let (alice, alice_secret) = recipient(1, "alice@example.com");
-        let (bob, _) = recipient(2, "bob@example.com");
-        let (carol, _) = recipient(3, "carol@example.com");
+        let (alice, alice_secret, alice_public) = recipient(1, "alice@example.com");
+        let (bob, _, _) = recipient(2, "bob@example.com");
+        let (carol, _, _) = recipient(3, "carol@example.com");
         let seed = [9u8; 32];
         let did = encode_did_key(&public_key_from_seed(&seed));
         let sign = |preimage: &[u8]| Ok(sign_with_seed(&seed, preimage));
@@ -1767,7 +1785,11 @@ mod signed_tests {
                 .iter()
                 .find(|slot| slot.to == "alice@example.com")
                 .unwrap();
-            let bundle = unwrap_slot(slot, &alice_secret, "alice@example.com", &slot.kid).unwrap();
+            let epk: [u8; 32] = base64url_decode(&slot.epk).unwrap().try_into().unwrap();
+            let shared =
+                did_sdk::keyvault_core::crypto::x25519::agree(&alice_secret, &epk).unwrap();
+            let bundle =
+                unwrap_slot(slot, &shared, &alice_public, "alice@example.com", &slot.kid).unwrap();
             let body_key: [u8; 32] = bundle[..32].try_into().unwrap();
             let target = if level == SecurityLevel::Restricted {
                 "*"
@@ -1807,7 +1829,8 @@ mod signed_tests {
                 envelope_bytes: &message.envelope_bytes,
                 bundles: &message.bundles,
                 recipient: "alice@example.com",
-                recipient_secret: &alice_secret,
+                recipient_shared_secret: &shared,
+                recipient_public_key: &alice_public,
                 recipient_kid: &slot_kid,
                 outer_signature: &message.outer_signature_header,
                 from: "carol@example.com",
@@ -1824,7 +1847,8 @@ mod signed_tests {
                 envelope_bytes: &tampered,
                 bundles: &message.bundles,
                 recipient: "alice@example.com",
-                recipient_secret: &alice_secret,
+                recipient_shared_secret: &shared,
+                recipient_public_key: &alice_public,
                 recipient_kid: &slot_kid,
                 outer_signature: &message.outer_signature_header,
                 from: "carol@example.com",

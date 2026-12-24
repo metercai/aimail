@@ -42,14 +42,14 @@ AIMail 采用 [Trusted-Service-Environment.md](https://github.com/metercai/chain
 | 对象 | 类别 | AIMail 落地 | 产生者 / 存放位置 |
 |---|---|---|---|
 | **声明内容**（旧称“事实”） | claim / statement | 例如“地址 A 由 DID D 的 key 控制”、域控制声明、某 VC 已存在 | Gateway/领域定义；作为 Anchor 的 preimage/hash 输入，本身不是交付 Credential |
-| **Anchor Credential（锚）** | 公开、最小披露的 Credential | 事实锚：`EmailBinding` / `KeyEncryption` / `DomainControl`；凭证锚：`IssuedVc` | 受授权的服务 issuer 通过 chain-sdk 创建；chain-owner 保存记录和生命周期 |
+| **Anchor Credential（锚）** | 公开、最小披露的 Credential | 事实锚：`EmailBinding`（anchor v2，含 `keyAgreementPublicKey`）/ `DomainControl`；凭证锚：`IssuedVc` | 受授权的服务 issuer 通过 chain-sdk 创建；chain-owner 保存记录和生命周期 |
 | **VC** | 持有者保存的 Credential 视图 | W3C `EmailBindingVC`，以及带 `IssuedVc` 锚的服务/SD VC | Gateway/host issuer 签发；持有者 SDK 本地存储 |
 | **Proof** | 密码学证据，不是 Credential | `DID-Signature`、VC issuer proof、G8 Anchor/Participant/Service attestation、请求/治理签名 | DID-Signature/请求签名由相应 Principal/Key 产生；G8 由 chain-owner 服务 attestation key 产生；验证方本地校验 |
 
 ### 1.1.1 Anchor、VC 与 Proof 的 AIMail 落地边界
 
 - **声明内容**是领域声明，例如“地址 A 归 DID D”；它不是交付物，也不是 Anchor 或 VC 本身。
-- **事实类 Anchor Credential**（`EmailBinding` / `DomainControl` / `KeyEncryption`）是声明 preimage 的公开最小承诺，带 issuer/subject/service_id 和生命周期；它不携带 VC 本体。它在 chain-owner 中保存，由 G8 Proof 认证；G8 不是 Credential。
+- **事实类 Anchor Credential**（`EmailBinding` / `DomainControl`）是声明 preimage 的公开最小承诺，带 issuer/subject/service_id 和生命周期；它不携带 VC 本体。它在 chain-owner 中保存，由 G8 Proof 认证；G8 不是 Credential。
 - **VC** 是发行方签发、可交付、可出示的 Credential 形态。`EmailBindingVC` 是“地址 ↔ 地址 key”的 VC 视图，含 `credentialStatus.anchorId` 指向 EmailBinding 事实锚；它由 Gateway（issuer authority）使用 did-sdk 的 host-profile 机制签发并交付 SDK，本体保存在 SDK 的 did-sdk 本地凭证存储。chain-owner 不保存 VC 本体，也不签发 VC。
 - **凭证类 Anchor Credential**（`IssuedVc`）承诺某张 VC 的哈希，用于凭证状态、选择性披露或锚定；它是 Anchor，不是 VC。带 `IssuedVc` 锚的 VC 在顶层 `anchor_id` 引用它；EmailBindingVC 没有顶层 `anchor_id`。
 - **邮件 `vc` 字段是 Anchor 引用**：`vc=chain:<anchor_id>` 指向 `EmailBinding` 事实锚，不是 `EmailBindingVC` 本体。收件方通过该引用查询事实锚；EmailBindingVC 不进入邮件头，而是通过绑定/续期流程交付并留在 SDK 本地。
@@ -90,7 +90,7 @@ AIMail 采用上级可信模型，不引入独立于 Address/Host/Service 的 Ag
 | `GatewaySystemId` / `system_id` | **Gateway 地址系统/命名空间 scope** | 地址分组、域策略和本地目录分组键 | Principal、ServiceID 或 HostID |
 | `service_id` / ServiceID | **Service Principal 的稳定标识** | Gateway 逻辑服务及其链上 service registry 身份 | HostID 或某个当前 key |
 | `service_did`、`issuer_did`、`controller_did` | **Service / Participant 的 Key 表达** | 运行时根、issuer/断言、controller 控制 key；由注册表/绑定约束 | 稳定的 Service 主体标识或可互换的同一角色 |
-| Address key（mail-signing/api-access/key-encryption） | **Address 的 Key 表达** | 由 Host 保管并按用途使用；DID-Signature、请求签名、KeyEncryption | Address Principal 本身或 Host 的 HostID |
+| Address key（一个 Ed25519 `did:key` + KeyVault 派生的 X25519 child） | **Address 的 Key 表达** | 同一把地址 key 用于 DID-Signature 与请求签名；X25519 child 只用于 sealed-v1 密钥协商 | Address Principal 本身或 Host 的 HostID |
 | `participant_id` | **治理 Participant 的稳定标识** | Gateway/链主等服务参与方的治理主体；`controller_did`、`operator` SS58 是其 Key 表达 | 一个密钥（`operator`）或一个 Role（root/issuer） |
 
 **没有哪个字段单独“证明这是谁”。** Key 只能证明对精确字节的签名/持有；Principal 归属必须由 HostRuntime state、Gateway 成员/绑定、EmailBinding Anchor、Service Registry/绑定或 HostLicense 等证据建立；Role 又须由相应注册表、绑定和 scope 规则授权。旧说法“只有密钥层能证明身份，前三层都不能”已被上述分工取代：稳定 Principal ID 负责归属和问责，Key 负责证明，Role 负责授权位置。
@@ -302,8 +302,9 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 
 ```text
 ① 密钥发布（可信前提）
-   收件人的加密公钥经 `KeyEncryption` 锚发布（独立于不可轮换的事实锚）；
-   SDK 通过 gateway 代理查询（M3）或链节点（M4），不接受"网关说这是他的公钥"
+   收件人的 `keyAgreementPublicKey` 随 EmailBinding anchor v2 发布（同一事实锚）；
+   SDK 按 email 解析 active EmailBinding anchor v2，验证 AnchorProof 与 claim；
+   不接受"网关说这是他的公钥"
 ② 封装（以默认密级 `C1` 为例；`C2`/`C3` 的差异见下表）
    内容密钥 K 随机；每个收件人（含发件人自己）一个 KEM 槽：
    ephemeral X25519 → HKDF → wrap(K)；正文 + 附件用 XChaCha20-Poly1305 加密
@@ -351,7 +352,7 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 ```text
 ① 绑定（低频，人工审批一次）
    DID 挑战签名 + 地址码/审批 → 网关写 `did_bindings(did, address, purpose, primary, approved_by)`
-   purpose = mail-signing | api-access（两把钥匙，互不代签）
+   purpose = mail-signing（一个地址一个 Ed25519 DID；邮件与 HTTP 请求共用这把 key）
 ② 每请求签名
    规范形 = method \n path_and_query \n ts \n nonce \n sha256(body) \n did
    头：did / ts / nonce / sig（HMAC 三头此时不出现）
@@ -458,7 +459,7 @@ L2  aimail-contract            常量 + tool-spec + 证据模板（再导出 pro
 
 | 术语 | 含义 |
 |---|---|
-| Anchor Credential（锚） | 公开、最小披露的 Credential；事实类 `EmailBinding`/`KeyEncryption`/`DomainControl` 与凭证类 `IssuedVc` 都是 Anchor，不是 VC 或 Proof |
+| Anchor Credential（锚） | 公开、最小披露的 Credential；事实类 `EmailBinding`/`DomainControl` 与凭证类 `IssuedVc` 都是 Anchor，不是 VC 或 Proof |
 | 事实锚 | 事实类 Anchor Credential 的领域称呼（本体系只做 `EmailBinding` 与 `DomainControl` 等） |
 | 凭证锚 | 凭证类 Anchor Credential（`IssuedVc`，本期只在需要选择性披露时用）；它锚定某张 VC，不是 VC 本体 |
 | `EmailBindingVC` | gateway 签发的邮箱绑定 W3C VC（Credential）；`credentialStatus.anchorId` 指向 EmailBinding 事实锚；本体保存在 SDK 的 did-sdk 本地 credential store |

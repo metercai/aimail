@@ -13,7 +13,7 @@ import { kernel, type KernelPullService } from '../../src/com/native.js'
 export const SCRIPT_CONFIG = {
   base_url: 'http://127.0.0.1:1',
   did_mail: 'did:key:test-mail',
-  did_api: 'did:key:test-api',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
   identity: 'a@x',
   mode: 'poll',
   interval_ms: 1,

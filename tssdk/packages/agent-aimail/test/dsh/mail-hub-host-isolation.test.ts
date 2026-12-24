@@ -69,7 +69,7 @@ async function seedBinding(systemId: string, email: string, asid: string): Promi
     system_id: systemId,
     gateway_url: GW,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     host_did: asid,
     agent_id: 'agent',
     domain: 'test.local',

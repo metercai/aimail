@@ -1,7 +1,5 @@
 //! M3.7 read-only DID diagnostics. This is not an agent tool; it is a local FFI/CLI surface.
 
-use aimail_host::Keystore as _;
-use aimail_protocol::mail::base64url_encode;
 use aimail_protocol::url::encode_path_segment;
 use aimail_store::binding::BindingFile;
 use aimail_store::keystore::FileKeystore;
@@ -90,34 +88,7 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let api_anchor_id = binding
-        .extra
-        .get("did_api_anchor_id")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let api_anchor = anchor(&gateway, &api_anchor_id);
-    let key_anchor_id = binding.key_encryption_ref.clone().unwrap_or_default();
-    let key_anchor = anchor(&gateway, &key_anchor_id);
     let keystore = FileKeystore::new(&leaf);
-    let key_ref = binding
-        .extra
-        .get("key_encryption_keys")
-        .and_then(Value::as_object)
-        .and_then(|keys| keys.get(&key_anchor_id))
-        .and_then(Value::as_str)
-        .map(aimail_types::KeyRef::new)
-        .or_else(|| {
-            keystore
-                .store()
-                .primary(KeyPurpose::KeyEncryption)
-                .ok()
-                .flatten()
-        });
-    let enc_pub_b64 = key_ref
-        .as_ref()
-        .and_then(|key| keystore.public(key).ok())
-        .map(|public| base64url_encode(&public.bytes));
     let mail_primary = keystore
         .store()
         .primary(KeyPurpose::MailSigning)
@@ -125,20 +96,19 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
         .flatten()
         .and_then(|key| keystore.key_did(&key).ok())
         .is_some_and(|did| Some(&did) == binding.did_mail.as_ref());
-    let api_primary = keystore
-        .store()
-        .primary(KeyPurpose::ApiAccess)
-        .ok()
-        .flatten()
-        .and_then(|key| keystore.key_did(&key).ok())
-        .is_some_and(|did| Some(&did) == binding.did_api.as_ref());
-    let historical_kids: Vec<String> = binding
-        .extra
-        .get("key_encryption_keys")
-        .and_then(Value::as_object)
-        .map(|keys| keys.keys().cloned().collect())
-        .unwrap_or_default();
-    let key_state = key_anchor
+    let anchor_key_agreement = mail_anchor
+        .as_ref()
+        .and_then(|record| record.get("public_payload"))
+        .and_then(|payload| payload.get("keyAgreementPublicKey"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let key_agreement_public_key = if anchor_key_agreement.is_empty() {
+        binding.key_agreement_public_key.clone().unwrap_or_default()
+    } else {
+        anchor_key_agreement
+    };
+    let key_agreement_state = mail_anchor
         .as_ref()
         .map(|record| {
             if record
@@ -205,28 +175,6 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
             "valid_until": record.get("valid_until").and_then(Value::as_u64),
         }));
     }
-    if let Some(record) = &key_anchor {
-        anchors.push(json!({
-            "type": "KeyEncryption",
-            "anchor_id": key_anchor_id,
-            "did": record.get("public_payload").and_then(|p| p.get("did")).and_then(Value::as_str),
-            "primary": true,
-            "active": key_state == "active",
-            "revoked": record.get("revoked").and_then(Value::as_bool).unwrap_or(false),
-            "valid_until": record.get("valid_until").and_then(Value::as_u64),
-        }));
-    }
-    if !api_anchor_id.is_empty() {
-        anchors.push(json!({
-            "type": "EmailBinding",
-            "anchor_id": api_anchor_id,
-            "did": binding.did_api,
-            "primary": api_primary,
-            "active": true,
-            "revoked": api_anchor.as_ref().and_then(|record| record.get("revoked")).and_then(Value::as_bool).unwrap_or(false),
-            "valid_until": api_anchor.as_ref().and_then(|record| record.get("valid_until")).and_then(Value::as_u64),
-        }));
-    }
     if !domain_control_anchor_id.is_empty() {
         anchors.push(json!({
             "type": "DomainControl",
@@ -260,12 +208,11 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
             "anchor": mail_anchor,
         },
         "api_access": {
-            "did": binding.did_api,
-            "primary": api_primary,
-            "bound": binding.did_api.is_some(),
-            "anchor_id": binding.extra.get("did_api_anchor_id").cloned(),
-            "rotation_history": binding.extra.get("did_api_history").cloned().unwrap_or_else(|| json!([])),
+            "did": binding.did_mail,
+            "primary": mail_primary,
+            "bound": binding.did_mail.is_some(),
             "auth_scheme": "did",
+            "uses_address_key": true,
             "last_success": {
                 "did_pull": api_access_status.get("did_pull"),
                 "ack": api_access_status.get("ack"),
@@ -276,14 +223,13 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
                 "sealed": health.get("sealed").and_then(Value::as_bool).unwrap_or(true),
             },
         },
-        "key_encryption": {
-            "kid": key_anchor_id,
-            "anchor_id": key_anchor_id,
-            "state": key_state,
-            "enc_pub_b64": enc_pub_b64,
-            "valid_until": key_anchor.as_ref().and_then(|record| record.get("valid_until")).cloned(),
-            "revoked": key_anchor.as_ref().and_then(|record| record.get("revoked")).cloned(),
-            "historical_kids": historical_kids,
+        "key_agreement": {
+            "kid": mail_anchor_id,
+            "anchor_id": mail_anchor_id,
+            "state": key_agreement_state,
+            "key_agreement_public_key": key_agreement_public_key,
+            "valid_until": mail_anchor.as_ref().and_then(|record| record.get("valid_until")).cloned(),
+            "revoked": mail_anchor.as_ref().and_then(|record| record.get("revoked")).cloned(),
         },
         "slots": slots,
         "policy": {"effective": "Enforce", "source": "default"},
@@ -334,6 +280,8 @@ pub fn did_status(home: &std::path::Path, email: &str) -> Value {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
+    use aimail_host::Keystore as _;
+    use aimail_protocol::mail::base64url_encode;
 
     #[test]
     fn anchor_lookup_paths_encode_normal_and_hostile_ids() {
@@ -390,18 +338,13 @@ mod tests {
         std::fs::create_dir_all(&leaf).unwrap();
         let ks = FileKeystore::new(&leaf);
         let mail = ks.generate(KeyPurpose::MailSigning).unwrap();
-        let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
-        let enc = ks.generate(KeyPurpose::KeyEncryption).unwrap();
         let mail_did = ks.key_did(&mail).unwrap();
-        let api_did = ks.key_did(&api).unwrap();
+        let key_agreement_public_key = base64url_encode(
+            &aimail_store::address_key_agreement_public_key(&leaf, &mail).unwrap(),
+        );
         let mut extra = aimail_types::JsonMap::new();
         extra.insert("did_anchor_id".to_string(), json!("anchor-mail"));
         extra.insert("did_mail_history".to_string(), json!([]));
-        extra.insert("did_api_anchor_id".to_string(), json!("anchor-api"));
-        extra.insert(
-            "did_api_history".to_string(),
-            json!([{"did": "did:key:old", "anchor_id": "anchor-api-old"}]),
-        );
         extra.insert(
             "domain_control_anchor_id".to_string(),
             json!("anchor-domain"),
@@ -409,10 +352,6 @@ mod tests {
         extra.insert(
             "domain_control_txt_value".to_string(),
             json!("ev-anchor=chain:anchor-domain"),
-        );
-        extra.insert(
-            "key_encryption_keys".to_string(),
-            json!({"anchor-enc": enc.0}),
         );
         let binding = aimail_types::Binding {
             email: email.to_string(),
@@ -430,9 +369,7 @@ mod tests {
             activated_at: Some("2026-12-15T12:00:00Z".to_string()),
             system_name: None,
             did_mail: Some(mail_did.clone()),
-            did_api: Some(api_did.clone()),
-            did_mail_primary: None,
-            key_encryption_ref: Some("anchor-enc".to_string()),
+            key_agreement_public_key: Some(key_agreement_public_key.clone()),
             did_binding_id: None,
             host_id: None,
             workspace_binding: None,
@@ -470,15 +407,15 @@ mod tests {
         let status = did_status(&home, email);
         assert_eq!(status["address"], email);
         assert_eq!(status["mail_signing"]["did"], mail_did);
-        assert_eq!(status["api_access"]["did"], api_did);
-        assert_eq!(status["api_access"]["anchor_id"], "anchor-api");
-        assert_eq!(
-            status["api_access"]["rotation_history"][0]["anchor_id"],
-            "anchor-api-old"
-        );
+        assert_eq!(status["api_access"]["did"], mail_did);
+        assert_eq!(status["api_access"]["uses_address_key"], true);
         assert_eq!(status["mail_signing"]["primary"], true);
         assert_eq!(status["api_access"]["primary"], true);
-        assert_eq!(status["key_encryption"]["kid"], "anchor-enc");
+        assert_eq!(status["key_agreement"]["kid"], "anchor-mail");
+        assert_eq!(
+            status["key_agreement"]["key_agreement_public_key"],
+            key_agreement_public_key
+        );
         assert_eq!(status["capabilities"]["sealed_v1"], true);
         assert_eq!(status["slots"]["last_seen_level"], "restricted");
         assert_eq!(status["slots"]["failures_by_reason"]["kem_no_slot"], 2);
@@ -495,7 +432,6 @@ mod tests {
             .iter()
             .filter_map(|anchor| anchor["type"].as_str())
             .collect();
-        assert!(types.contains(&"EmailBinding"));
         assert!(types.contains(&"DomainControl"));
         assert_eq!(status["policy"]["effective"], "Enforce");
         assert_eq!(status["auth_retirement"]["scheme"], "did");
@@ -503,7 +439,7 @@ mod tests {
             status["auth_retirement"]["switched_at"],
             "2026-12-15T12:00:00Z"
         );
-        assert!(status["key_encryption"]["enc_pub_b64"].is_string());
+        assert!(status["key_agreement"]["key_agreement_public_key"].is_string());
         let text = status.to_string();
         assert!(!text.contains("test-secret"));
         assert!(!text.contains("\"seed\""));

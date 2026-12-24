@@ -33,7 +33,7 @@ async function writeAgentConfig(extra: Record<string, unknown> = {}): Promise<vo
     domain: 'token.tm',
     system_id: SYSTEM_ID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     ...extra,
   }
   const dir = path.join(home, 'systems', SYSTEM_ID, cleanAddr(AGENT_EMAIL))
@@ -66,7 +66,7 @@ function cfgOf(prompt_rules?: unknown): AgentConfig {
     domain: 'token.tm',
     system_id: SYSTEM_ID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     ...(prompt_rules !== undefined ? { prompt_rules } : {}),
   } as AgentConfig
 }

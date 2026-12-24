@@ -199,7 +199,7 @@ async function startInboundPullInner(
   const ptrCfg = ptr.system_id && ptr.email
     ? await loadAgentConfig(ptr.system_id, ptr.email).catch(() => undefined)
     : undefined
-  if (ptrCfg?.did_mail && ptrCfg?.did_api) {
+  if (ptrCfg?.did_mail && ptrCfg?.key_agreement_public_key) {
     const env = opts.env ?? process.env
     const settings = resolveAgentPullSettings(ptrCfg, env, opts.overrides ?? {})
     if (!settings.enabled) {
@@ -224,7 +224,7 @@ async function startInboundPullInner(
             c.system_id === ptrCfg.system_id &&
             (c.email ?? '').toLowerCase() === (ptrCfg.email ?? '').toLowerCase()
           if (isSelf) continue
-          if (c.paused === true || !c.did_mail || !c.did_api) continue
+          if (c.paused === true || !c.did_mail || !c.key_agreement_public_key) continue
           if (c.host_did !== asid) continue
           if (c.gateway_url !== ptrCfg.gateway_url) continue
           rawPool.push(c)

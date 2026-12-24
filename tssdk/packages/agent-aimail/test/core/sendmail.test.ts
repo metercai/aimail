@@ -43,7 +43,13 @@ const issuer = generateTestKey()
 const trustRoot = generateTestKey()
 const prevTrustRoot = process.env.AIMAIL_ATTESTATION_TRUST_ROOT
 let currentAnchor:
-  { anchorId: string; subjectDid: string; email: string; issuerDid: string } | undefined
+  {
+    anchorId: string
+    subjectDid: string
+    email: string
+    issuerDid: string
+    keyAgreementPublicKey: string
+  } | undefined
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -61,7 +67,7 @@ async function writeConfig(extra: Record<string, unknown> = {}): Promise<void> {
     domain: 'token.tm',
     system_id: SYSTEM_ID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     session_id: 'session-1',
     ...extra,
   }
@@ -117,12 +123,15 @@ beforeAll(async () => {
               const anchorId = 'a'.repeat(64)
               const subjectDid = String(body['did'] ?? '')
               const email = String(body['email_address'] ?? EMAIL)
-              currentAnchor = { anchorId, subjectDid, email, issuerDid: issuer.did }
+              currentAnchor = {
+                anchorId, subjectDid, email, issuerDid: issuer.did,
+                keyAgreementPublicKey: String(body['key_agreement_public_key'] ?? ''),
+              }
               return [200, {
                 success: true, system_id: SYSTEM_ID, email_address: email,
                 host_id: body['host_id'], workspace_binding: body['workspace_binding'],
                 mapping_version: 1, binding_state: 'active',
-                did_anchor_id: anchorId, did_api_anchor_id: 'b'.repeat(64), issuer_did: issuer.did,
+                did_anchor_id: anchorId, issuer_did: issuer.did,
                 email_binding_vc: makeEmailBindingVc({ subjectDid, email, anchorId, issuer, subjectHost: String(body['host_id'] ?? '') }),
               }] as [number, Record<string, unknown>]
             })()
@@ -134,7 +143,7 @@ beforeAll(async () => {
                 if (anchorId !== currentAnchor!.anchorId) return [404, { error: 'anchor not found' }]
                 return [200, attestedAnchor(
                   currentAnchor!.anchorId, currentAnchor!.subjectDid, currentAnchor!.email,
-                  currentAnchor!.issuerDid, nonce, trustRoot,
+                  currentAnchor!.issuerDid, currentAnchor!.keyAgreementPublicKey, nonce, trustRoot,
                 )] as [number, Record<string, unknown>]
               })()
           : (req.url ?? '').includes('/api/v1/send')
@@ -200,7 +209,7 @@ describe('sendMail through the kernel', () => {
     expect(res.email_id).toBe('api-returned-id')
   })
 
-  it('forwards security_level and fails closed before /send without a recipient KeyEncryption key', async () => {
+  it('forwards security_level and fails closed before /send without a recipient EmailBinding v2 key', async () => {
     const res = await sendMail(ctx, { to: 'a@x', subject: 'sealed', body: 'secret', security_level: 'restricted' })
     expect(res.success).toBe(false)
     expect(String(res.code)).toBe('kem_no_key')
@@ -219,7 +228,7 @@ describe('sendMail through the kernel', () => {
     const attachment = path.join(home, 'report.txt')
     await fs.writeFile(attachment, 'quarterly numbers')
     const res = await sendMail(ctx, { to: 'a@x', subject: 'q3', body: 'see attach', attachments: [attachment] })
-    expect(res.success).toBe(true)
+    expect(res.success, JSON.stringify(res)).toBe(true)
 
     const leaf = agentMailDir(EMAIL)
     const entries = await fs.readdir(leaf)

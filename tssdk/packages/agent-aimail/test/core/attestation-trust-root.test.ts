@@ -54,7 +54,7 @@ describe('serviceConfigForClient attestation_trust_root (H-03)', () => {
   it('prefers the AgentConfig binding over the system config and environment', async () => {
     await saveAgentConfig({
       email: EMAIL, gateway_url: 'https://gw.example', domain: 'test.local', system_id: SID,
-      did_mail: 'did:key:m', did_api: 'did:key:a', attestation_trust_root: BINDING_ROOT,
+      did_mail: 'did:key:m', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', attestation_trust_root: BINDING_ROOT,
     }, SID)
     const gwDir = path.join(home, 'systems', SID)
     await fs.mkdir(gwDir, { recursive: true })
@@ -66,7 +66,7 @@ describe('serviceConfigForClient attestation_trust_root (H-03)', () => {
   it('falls back to the system gateway config before the environment', async () => {
     await saveAgentConfig({
       email: EMAIL, gateway_url: 'https://gw.example', domain: 'test.local', system_id: SID,
-      did_mail: 'did:key:m', did_api: 'did:key:a',
+      did_mail: 'did:key:m', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     }, SID)
     const gwDir = path.join(home, 'systems', SID)
     await fs.mkdir(gwDir, { recursive: true })
@@ -78,7 +78,7 @@ describe('serviceConfigForClient attestation_trust_root (H-03)', () => {
   it('uses AIMAIL_ATTESTATION_TRUST_ROOT when no config carries a pin', async () => {
     await saveAgentConfig({
       email: EMAIL, gateway_url: 'https://gw.example', domain: 'test.local', system_id: SID,
-      did_mail: 'did:key:m', did_api: 'did:key:a',
+      did_mail: 'did:key:m', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     }, SID)
     const cfg = JSON.parse(serviceConfigForClient(client())) as Record<string, unknown>
     expect(cfg['attestation_trust_root']).toBe(ENV_ROOT)
@@ -106,7 +106,7 @@ describe('native send attestation env sync (H-03)', () => {
   it('syncs the binding pin to process.env before the native send call', async () => {
     await saveAgentConfig({
       email: EMAIL, gateway_url: 'https://gw.example', domain: 'test.local', system_id: SID,
-      did_mail: 'did:key:m', did_api: 'did:key:a', agent_id: 'pin',
+      did_mail: 'did:key:m', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', agent_id: 'pin',
       attestation_trust_root: BINDING_ROOT,
     }, SID)
     await stubSend()
@@ -118,7 +118,7 @@ describe('native send attestation env sync (H-03)', () => {
   it('leaves the env unset when no pin is configured anywhere', async () => {
     await saveAgentConfig({
       email: EMAIL, gateway_url: 'https://gw.example', domain: 'test.local', system_id: SID,
-      did_mail: 'did:key:m', did_api: 'did:key:a', agent_id: 'pin',
+      did_mail: 'did:key:m', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', agent_id: 'pin',
     }, SID)
     delete process.env[ATTESTATION_TRUST_ROOT_ENV]
     await stubSend()

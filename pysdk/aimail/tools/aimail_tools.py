@@ -296,7 +296,7 @@ class _GatewayClient:
 
         1. ``~/.aimail/systems/{system_id}/{cleaned_addr}/agentmail.json``
            — fields isomorphic to the register chain (agent_id, email,
-           gateway_url, domain, system_id, did_mail, did_api, expires_at). No
+           gateway_url, domain, system_id, did_mail, key_agreement_public_key, expires_at). No
            local inbound endpoint fields: the binding carries no push endpoint
            any more (the gateway does not push, and the kernel's pull service
            hands mail to the host's own callback).

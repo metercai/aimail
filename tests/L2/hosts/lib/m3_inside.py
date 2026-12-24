@@ -339,8 +339,6 @@ def probe_mail(home, email, mid, subject, body_canary, ack_baseline, host_roots,
         "snapshot_did_enc": enc,
         "snapshot_sealed": sealed_meta,
         "snapshot_from": (doc or {}).get("from"),
-        "binding_key_encryption_ref": binding_doc.get("key_encryption_ref"),
-        "binding_key_encryption_keys": binding_doc.get("key_encryption_keys"),
         "primary_keys": primary_keys,
         "snapshot_gateway_results": did.get("results"),
         "snapshot_attachments": snapshot_attachments if isinstance(snapshot_attachments, list) else [],
@@ -544,9 +542,9 @@ def stage_s11(args):
         keep = {
             key: binding.get(key)
             for key in (
-                "email", "system_id", "host_did", "workspace_path", "did_mail", "did_api",
-                "did_mail_primary", "did_anchor_id", "did_api_anchor_id", "did_issuer",
-                "key_encryption_ref", "expires_at", "binding_source",
+                "email", "system_id", "host_did", "workspace_path", "did_mail",
+                "key_agreement_public_key", "did_anchor_id", "did_issuer",
+                "expires_at", "binding_source",
             )
         }
         keep["has_api_key"] = bool(binding.get("api_key"))

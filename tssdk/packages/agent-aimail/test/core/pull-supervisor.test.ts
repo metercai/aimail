@@ -35,7 +35,7 @@ function config(n: number): string {
   return JSON.stringify({
     base_url: `http://gw-${n}.test`,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     identity: `a${n}@test.local`,
     mode: 'poll',
     interval_ms: 1000,

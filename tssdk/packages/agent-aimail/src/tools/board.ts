@@ -93,7 +93,7 @@ async function boardClient(
   boardId: string,
 ): Promise<{ client: GatewayClient; email: string }> {
   const cfg = await loadAgentConfig(ctx.systemId, ctx.email ?? '')
-  if (!cfg || !cfg.did_mail || !cfg.did_api) throw new Error('aimail DID binding not available for this agent')
+  if (!cfg || !cfg.did_mail || !cfg.key_agreement_public_key) throw new Error('aimail DID binding not available for this agent')
   const token = boardToken(ctx.systemId, cfg.email, boardId)
   const client = new GatewayClient(
     boardGatewayUrl(boardId, cfg),

@@ -37,7 +37,7 @@ export const REQUIRED_BINDING_FIELDS = (
     'host_id',
     'workspace_binding',
     'did_mail',
-    'did_api',
+    'key_agreement_public_key',
     'agent_id',
     'mapping_version',
   ] as const

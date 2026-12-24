@@ -44,7 +44,7 @@ function seedActive(email: string, extra: Record<string, unknown> = {}) {
       system_id: SID,
       gateway_url: 'http://gw.invalid',
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       host_did: HOST_DID,
       host_id: HOST_ID,
       workspace_binding: WORKSPACE_BINDING,

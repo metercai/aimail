@@ -202,7 +202,7 @@ mod tests {
                 "host_id": old_host.host_id,
                 "workspace_path": "/work/a",
                 "did_mail": "did:key:mail",
-                "did_api": "did:key:api",
+                "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
             })
             .to_string()
             .as_bytes(),
@@ -229,7 +229,10 @@ mod tests {
         assert_eq!(updated.text("host_did"), "");
         assert_eq!(updated.text("host_id"), old_host.host_id);
         assert_eq!(updated.text("did_mail"), "did:key:mail");
-        assert_eq!(updated.text("did_api"), "did:key:api");
+        assert_eq!(
+            updated.text("key_agreement_public_key"),
+            "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+        );
         let _ = std::fs::remove_dir_all(&home);
         let _ = std::fs::remove_dir_all(&host_home);
     }

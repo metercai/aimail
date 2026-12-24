@@ -1,118 +1,108 @@
-//! Pure recipient KeyEncryption selection from a gateway key-list response (M3.3).
+//! Pure recipient key selection from an EmailBinding anchor v2.
+//!
+//! One address has one Ed25519 address key (one `did:key` DID) and an X25519 child derived inside
+//! the KeyVault. Senders resolve the address's active EmailBinding anchor v2, which publishes the
+//! DID, normalized email and `keyAgreementPublicKey`; there is no separate KeyEncryption anchor or
+//! encryption-key list.
 
-use crate::anchor::{key_encryption_preimage, payload_hash};
-use did_sdk::anchor_claim::AnchorClaimContext;
-use did_sdk::{verify_hosted_anchor_claim, AnchorRecord};
-use serde_json::Value;
+use crate::anchor::email_binding_preimage;
+use crate::url::{encode_path_segment, encode_query_value};
+use did_sdk::anchor_claim::{decode_key_agreement_public_key, AnchorClaimContext};
+use did_sdk::{verify_hosted_anchor_claim, AnchorRecord, AnchorSubject, AnchorType};
 
-/// Select the newest valid KeyEncryption key, returning `(anchor_id, x25519_public)`.
-#[must_use]
-pub fn choose_key_with_kid(address: &str, body: &Value) -> Option<(String, Vec<u8>)> {
-    let address = address.trim().to_ascii_lowercase();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or_default();
-    let mut best: Option<(u64, String, Vec<u8>)> = None;
-    for anchor in body.get("keys")?.as_array()? {
-        if anchor
-            .get("anchor_type")
-            .and_then(|value| value.get("kind"))
-            .and_then(Value::as_str)
-            != Some("KeyEncryption")
-        {
-            continue;
-        }
-        if anchor
-            .get("revoked")
-            .and_then(Value::as_bool)
-            .unwrap_or(true)
-        {
-            continue;
-        }
-        let valid_until = anchor
-            .get("valid_until")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        if valid_until != 0 && now > valid_until {
-            continue;
-        }
-        let subject = anchor.get("subject");
-        if subject
-            .and_then(|value| value.get("kind"))
-            .and_then(Value::as_str)
-            != Some("Email")
-            || subject
-                .and_then(|value| value.get("value"))
-                .and_then(Value::as_str)
-                .map(str::to_ascii_lowercase)
-                .as_deref()
-                != Some(address.as_str())
-        {
-            continue;
-        }
-        let Some(payload) = anchor.get("public_payload") else {
-            continue;
-        };
-        let Some(did) = payload.get("did").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(enc_pub_b64) = payload.get("enc_pub_b64").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(issuer) = anchor.get("issuer_did").and_then(Value::as_str) else {
-            continue;
-        };
-        let Ok(preimage) = key_encryption_preimage(did, &address, issuer, enc_pub_b64) else {
-            continue;
-        };
-        if anchor.get("payload_hash").and_then(Value::as_str)
-            != Some(payload_hash(&preimage).as_str())
-        {
-            continue;
-        }
-        let Ok(record) = serde_json::from_value::<AnchorRecord>(anchor.clone()) else {
-            continue;
-        };
-        if verify_hosted_anchor_claim(
-            &record,
-            &AnchorClaimContext::KeyEncryption {
-                did,
-                email: &address,
-                enc_pub_b64,
-            },
-        )
-        .is_err()
-        {
-            continue;
-        }
-        let Some(bytes) = crate::mail::base64url_decode(enc_pub_b64) else {
-            continue;
-        };
-        if bytes.len() != 32 {
-            continue;
-        }
-        let Some(anchor_id) = anchor.get("anchor_id").and_then(Value::as_str) else {
-            continue;
-        };
-        let created_at = anchor
-            .get("created_at")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        if best
-            .as_ref()
-            .is_none_or(|(best_at, _, _)| created_at >= *best_at)
-        {
-            best = Some((created_at, anchor_id.to_string(), bytes));
-        }
-    }
-    best.map(|(_, anchor_id, bytes)| (anchor_id, bytes))
+/// The verified recipient facts from one EmailBinding anchor v2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipientBinding {
+    /// The EmailBinding anchor id (also the sealed slot `kid`).
+    pub anchor_id: String,
+    /// The address's single Ed25519 `did:key` DID.
+    pub did: String,
+    /// Canonical lower-case address from the anchor subject.
+    pub email: String,
+    /// Semantic issuer DID.
+    pub issuer_did: String,
+    /// Canonical unpadded base64url of the 32-byte X25519 child public key.
+    pub key_agreement_public_key: String,
+    /// Decoded X25519 child public key.
+    pub key_agreement_public_key_bytes: [u8; 32],
 }
 
-/// Select the newest valid KeyEncryption key, discarding the anchor id.
+/// The attested by-email EmailBinding anchor v2 read path.
+///
+/// The address is one encoded path segment; the nonce is one encoded query value.
 #[must_use]
-pub fn choose_key(address: &str, body: &Value) -> Option<Vec<u8>> {
-    choose_key_with_kid(address, body).map(|(_, bytes)| bytes)
+pub fn email_binding_lookup_path(address: &str, nonce: &str) -> String {
+    format!(
+        "/api/v1/did/anchor/email/{}?nonce={}",
+        encode_path_segment(&address.trim().to_ascii_lowercase()),
+        encode_query_value(nonce)
+    )
+}
+
+/// Validate one chain-owner EmailBinding anchor v2 for `address`.
+///
+/// Returns the DID and X25519 child public key only after the payload hash, public payload,
+/// normalized email subject and host-grounded EmailBinding v2 claim all verify. Revoked/expired
+/// lifecycle is the caller's decision; a mismatch is no recipient key, never a placeholder key.
+#[must_use]
+pub fn verified_email_binding(address: &str, record: &AnchorRecord) -> Option<RecipientBinding> {
+    let address = address.trim().to_ascii_lowercase();
+    if record.anchor_type != AnchorType::EmailBinding {
+        return None;
+    }
+    let payload = record.public_payload.as_ref()?.as_object()?;
+    let did = payload.get("did")?.as_str()?;
+    let key_agreement_public_key = payload.get("keyAgreementPublicKey")?.as_str()?;
+    let email = match record.subject.as_ref()? {
+        AnchorSubject::Email(email) => email.trim().to_ascii_lowercase(),
+        _ => return None,
+    };
+    if email != address {
+        return None;
+    }
+    let preimage =
+        email_binding_preimage(did, &address, &record.issuer_did, key_agreement_public_key).ok()?;
+    if record.payload_hash != crate::anchor::payload_hash(&preimage) {
+        return None;
+    }
+    verify_hosted_anchor_claim(
+        record,
+        &AnchorClaimContext::EmailBinding {
+            did,
+            email: &address,
+            key_agreement_public_key,
+        },
+    )
+    .ok()?;
+    let key_agreement_public_key_bytes =
+        decode_key_agreement_public_key(key_agreement_public_key).ok()?;
+    Some(RecipientBinding {
+        anchor_id: record.anchor_id.clone(),
+        did: did.to_string(),
+        email,
+        issuer_did: record.issuer_did.clone(),
+        key_agreement_public_key: key_agreement_public_key.to_string(),
+        key_agreement_public_key_bytes,
+    })
+}
+
+/// Validate one active chain-owner EmailBinding anchor v2 at `now` (unix seconds).
+///
+/// Revocation and expiry are rejected here; the caller still needs the AnchorProof/trust-root
+/// check before calling this pure claim view.
+#[must_use]
+pub fn active_email_binding(
+    address: &str,
+    record: &AnchorRecord,
+    now: i64,
+) -> Option<RecipientBinding> {
+    if record.revoked {
+        return None;
+    }
+    if record.valid_until != 0 && now > record.valid_until as i64 {
+        return None;
+    }
+    verified_email_binding(address, record)
 }
 
 #[cfg(test)]
@@ -127,8 +117,8 @@ mod tests {
         HOST_EXECUTION_PROOF_PROFILE, HOST_KEY_BINDING_PROFILE, HOST_ROOT_SCHEME,
     };
     use did_sdk::{
-        AnchorHostEvidenceClaims, AnchorSubject, AnchorType, ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE,
-        KEY_ENCRYPTION_PROFILE,
+        AnchorHostEvidenceClaims, AnchorRecord as SdkAnchorRecord, AnchorSubject, AnchorType,
+        ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE, EMAIL_BINDING_PROFILE,
     };
     use serde_json::json;
 
@@ -176,18 +166,18 @@ mod tests {
         proof
     }
 
-    fn anchor(address: &str, kid: &str, created_at: u64) -> Value {
+    fn anchor(address: &str, kid: &str, created_at: u64) -> SdkAnchorRecord {
         let did = "did:key:z6MkTest";
         let issuer = "did:web:gw.test";
-        let enc = base64url_encode(&[7u8; 32]);
-        let preimage = key_encryption_preimage(did, address, issuer, &enc).unwrap();
-        let payload_hash = payload_hash(&preimage);
+        let key_agreement = base64url_encode(&[7u8; 32]);
+        let preimage = email_binding_preimage(did, address, issuer, &key_agreement).unwrap();
+        let payload_hash = crate::anchor::payload_hash(&preimage);
         let subject = AnchorSubject::Email(address.to_string());
-        let public_payload = json!({"did": did, "enc_pub_b64": enc});
+        let public_payload = json!({"did": did, "keyAgreementPublicKey": key_agreement});
         let (binding, seed) = host_key_binding();
         let host_ref = HostRef::from_binding(&binding);
         let claims = AnchorHostEvidenceClaims {
-            anchor_type: AnchorType::KeyEncryption,
+            anchor_type: AnchorType::EmailBinding,
             issuer_did: issuer.to_string(),
             payload_hash: payload_hash.clone(),
             subject: Some(subject.clone()),
@@ -198,17 +188,17 @@ mod tests {
             issuer_host: host_ref.clone(),
         };
         let signing_input = claims
-            .signing_input(KEY_ENCRYPTION_PROFILE)
+            .signing_input(EMAIL_BINDING_PROFILE)
             .expect("AnchorHostEvidence input");
         let host_proof = host_execution_proof(
             &binding,
             &seed,
-            ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE,
+            ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
             &signing_input,
         );
-        json!({
+        let value = json!({
             "anchor_id": kid,
-            "anchor_type": {"kind": "KeyEncryption"},
+            "anchor_type": {"kind": "EmailBinding"},
             "submitter_id": 1,
             "delegated_by_did": null,
             "issuer_did": issuer,
@@ -219,48 +209,58 @@ mod tests {
             "subject": {"kind": "Email", "value": address},
             "public_payload": public_payload,
             "service_id": "service:test",
-            "profile": KEY_ENCRYPTION_PROFILE,
+            "profile": EMAIL_BINDING_PROFILE,
             "issuer_host": host_ref,
             "issuer_host_proof": host_proof,
             "subject_host": binding.host_id,
-        })
+        });
+        serde_json::from_value(value).expect("chain anchor view")
     }
 
     #[test]
-    fn selects_the_newest_valid_key_for_the_address() {
+    fn returns_did_and_key_agreement_for_the_matching_address() {
         let alice = "alice@example.com";
-        let older = anchor(alice, "anchor-old", 10);
-        let newer = anchor(alice, "anchor-new", 20);
-        let body = json!({"keys": [older, newer]});
-        let (kid, bytes) = choose_key_with_kid(alice, &body).unwrap();
-        assert_eq!(kid, "anchor-new");
-        assert_eq!(bytes, vec![7u8; 32]);
+        let record = anchor(alice, "anchor-email", 10);
+        let binding = verified_email_binding(alice, &record).expect("verified recipient binding");
+        assert_eq!(binding.anchor_id, "anchor-email");
+        assert_eq!(binding.did, "did:key:z6MkTest");
+        assert_eq!(binding.email, alice);
+        assert_eq!(binding.key_agreement_public_key_bytes, [7u8; 32]);
     }
 
     #[test]
-    fn skips_revoked_expired_wrong_address_and_bad_hash() {
+    fn rejects_wrong_address_tampered_hash_and_bad_key() {
         let alice = "alice@example.com";
-        let mut revoked = anchor(alice, "anchor-revoked", 1);
-        revoked["revoked"] = json!(true);
-        let mut expired = anchor(alice, "anchor-expired", 2);
-        expired["valid_until"] = json!(1);
-        let other = anchor("bob@example.com", "anchor-other", 3);
-        let mut bad_hash = anchor(alice, "anchor-bad", 4);
-        bad_hash["payload_hash"] = json!("blake2b:00");
-        let body = json!({"keys": [revoked, expired, other, bad_hash]});
-        assert!(choose_key_with_kid(alice, &body).is_none());
-        assert!(choose_key(alice, &body).is_none());
+        let record = anchor(alice, "anchor-email", 10);
+        assert!(verified_email_binding("bob@example.com", &record).is_none());
+        let mut bad_hash = record.clone();
+        bad_hash.payload_hash = "blake2b:00".into();
+        assert!(verified_email_binding(alice, &bad_hash).is_none());
+        let mut bad_key = record.clone();
+        bad_key.public_payload = Some(json!({
+            "did": "did:key:z6MkTest",
+            "keyAgreementPublicKey": "AAAA"
+        }));
+        assert!(verified_email_binding(alice, &bad_key).is_none());
     }
 
     #[test]
-    fn skips_hostless_key_encryption_anchors() {
+    fn rejects_hostless_email_binding_anchors() {
         let alice = "alice@example.com";
-        let mut hostless = anchor(alice, "anchor-hostless", 1);
-        hostless
-            .as_object_mut()
-            .unwrap()
-            .remove("issuer_host_proof");
-        let body = json!({"keys": [hostless]});
-        assert!(choose_key(alice, &body).is_none());
+        let mut record = anchor(alice, "anchor-email", 10);
+        record.issuer_host_proof = None;
+        assert!(verified_email_binding(alice, &record).is_none());
+    }
+
+    #[test]
+    fn lookup_path_encodes_address_and_nonce() {
+        assert_eq!(
+            email_binding_lookup_path("Alice@Example.com", "nonce-_AbC123"),
+            "/api/v1/did/anchor/email/alice%40example.com?nonce=nonce-_AbC123"
+        );
+        assert_eq!(
+            email_binding_lookup_path("a@example.com/../x?y#z\r\n", "n/once?x=1#y"),
+            "/api/v1/did/anchor/email/a%40example.com%2F..%2Fx%3Fy%23z?nonce=n%2Fonce%3Fx%3D1%23y"
+        );
     }
 }

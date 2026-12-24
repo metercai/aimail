@@ -18,10 +18,9 @@ use did_sdk::keyvault_core::{KeyAlgorithm, KeyId, KeyNamespace, KeyVault as _};
 use did_sdk::{
     build_did_sdk_with_vault, AnchorHostEvidenceClaims, AnchorSubject, AnchorType,
     AutoConfirmHandler, CredentialIssuer, CredentialStatus, CredentialStatusResolver, DidSdkConfig,
-    DidSdkError, EmailBindingVcIssueRequest, Signature as DidSignature, VerifiableCredential,
-    ANCHOR_DOMAIN_CONTROL_ISSUE_PURPOSE, ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
-    ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE, DOMAIN_CONTROL_PROFILE, EMAIL_BINDING_PROFILE,
-    KEY_ENCRYPTION_PROFILE,
+    DidSdkError, EmailBindingVcIssueRequest, Signature as DidSignature, StoreScope,
+    VerifiableCredential, ANCHOR_DOMAIN_CONTROL_ISSUE_PURPOSE, ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
+    DOMAIN_CONTROL_PROFILE, EMAIL_BINDING_PROFILE,
 };
 use futures_executor::block_on;
 
@@ -74,6 +73,30 @@ fn temp_root(tag: &str) -> std::path::PathBuf {
     ))
 }
 
+fn address_sdk_config(root: &std::path::Path) -> DidSdkConfig {
+    DidSdkConfig {
+        store_root: root.join("did"),
+        store_scope: StoreScope::default_client(),
+        password_file: root.join("did").join("store.password"),
+        allow_auto_generate_password: true,
+        ..Default::default()
+    }
+}
+
+pub async fn initialize_test_host(host_root: &std::path::Path) -> Result<HostRuntime, String> {
+    let mut config = DidSdkConfig::default();
+    config.store_root = host_root.join("store");
+    config.store_scope = StoreScope::for_host_home(host_root)
+        .map_err(|error| format!("Host store scope: {error}"))?;
+    config.password_file = host_root.join("store.password");
+    let store = config
+        .open_store()
+        .map_err(|error| format!("Host store: {error}"))?;
+    HostRuntime::initialize_main_with_store(host_root, &store)
+        .await
+        .map_err(|error| format!("initialize test Host: {error}"))
+}
+
 /// Issue a cryptographically valid `EmailBindingVC` for one address key.
 pub fn issue_email_binding_vc(
     client_did: &str,
@@ -89,10 +112,7 @@ pub fn issue_email_binding_vc(
         .map_err(|error| error.detail)?;
     let did = keystore.key_did(&key).map_err(|error| error.detail)?;
     let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
-    let config = DidSdkConfig {
-        vc_storage_path: issuer_root.join("did").join("vc"),
-        ..Default::default()
-    };
+    let config = address_sdk_config(&issuer_root);
     let sdk = build_did_sdk_with_vault(&config, Arc::new(AimailKeyVault::new(keystore.clone())))
         .map_err(|error| error.to_string())?;
     sdk.set_request_handler(Arc::new(AutoConfirmHandler));
@@ -103,8 +123,7 @@ pub fn issue_email_binding_vc(
     };
     let host_root = temp_root("host");
     std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
-    let host_runtime = block_on(HostRuntime::initialize_main(&host_root))
-        .map_err(|error| format!("initialize test Host: {error}"))?;
+    let host_runtime = block_on(initialize_test_host(&host_root))?;
     let host_context = host_runtime.context();
     let issued = block_on(sdk.issue_email_binding_vc(
         &host_context,
@@ -133,8 +152,7 @@ pub fn issue_email_binding_vc(
 /// Sign host evidence for one AIMail test Anchor and return the four host-evidence fields.
 ///
 /// The helper creates a real HostRuntime, uses its HostID as the Address subject host for
-/// EmailBinding/KeyEncryption, and signs the provider AnchorHostEvidence input with the Host's
-/// current key. Callers merge the returned fields into the Anchor JSON or AnchorRecord extras.
+/// EmailBinding, and signs the provider AnchorHostEvidence input with the Host's current key. Callers merge the returned fields into the Anchor JSON or AnchorRecord extras.
 #[allow(clippy::too_many_arguments)]
 pub fn anchor_host_evidence(
     profile: &str,
@@ -150,11 +168,6 @@ pub fn anchor_host_evidence(
         EMAIL_BINDING_PROFILE => (
             ANCHOR_EMAIL_BINDING_ISSUE_PURPOSE,
             AnchorType::EmailBinding,
-            true,
-        ),
-        KEY_ENCRYPTION_PROFILE => (
-            ANCHOR_KEY_ENCRYPTION_ISSUE_PURPOSE,
-            AnchorType::KeyEncryption,
             true,
         ),
         DOMAIN_CONTROL_PROFILE => (
@@ -174,8 +187,7 @@ pub fn anchor_host_evidence(
     }
     let host_root = temp_root("anchor-host");
     std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
-    let host_runtime = block_on(HostRuntime::initialize_main(&host_root))
-        .map_err(|error| format!("initialize anchor test Host: {error}"))?;
+    let host_runtime = block_on(initialize_test_host(&host_root))?;
     let host_context = host_runtime.context();
     let subject_host = address_subject.then(|| host_context.host_id().to_string());
     let claims = AnchorHostEvidenceClaims {

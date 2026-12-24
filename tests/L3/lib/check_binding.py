@@ -18,11 +18,10 @@ REQUIRED = (
     "host_id",
     "workspace_binding",
     "did_mail",
-    "did_api",
+    "key_agreement_public_key",
     "agent_id",
     "mapping_version",
     "did_anchor_id",
-    "did_api_anchor_id",
 )
 
 
@@ -68,14 +67,21 @@ def main() -> int:
         or mapping_version <= 0
     ):
         problems.append("mapping_version is not a positive integer")
-    for key in ("did_mail", "did_api"):
-        value = str(b.get(key) or "").strip()
-        if value and not value.startswith("did:key:"):
-            problems.append(f"{key} is not a did:key")
     did_mail = str(b.get("did_mail") or "").strip()
-    did_api = str(b.get("did_api") or "").strip()
-    if did_mail and did_api and did_mail == did_api:
-        problems.append("mail-signing and api-access DID must be distinct")
+    if did_mail and not did_mail.startswith("did:key:"):
+        problems.append("did_mail is not a did:key")
+    key_agreement_public_key = str(b.get("key_agreement_public_key") or "").strip()
+    if key_agreement_public_key:
+        import base64
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", key_agreement_public_key) is None:
+            problems.append("key_agreement_public_key is not canonical unpadded base64url")
+        else:
+            try:
+                decoded = base64.urlsafe_b64decode(key_agreement_public_key + "=")
+            except Exception:  # noqa: BLE001
+                decoded = b""
+            if len(decoded) != 32 or not any(decoded):
+                problems.append("key_agreement_public_key is not a 32-byte X25519 key")
 
     if args.gateway_db:
         try:
@@ -144,10 +150,10 @@ def main() -> int:
     if not args.quiet:
         print(
             "binding complete: "
-            f"{b['email']} did_mail={did_mail} did_api={did_api} "
+            f"{b['email']} did_mail={did_mail} key_agreement_public_key={key_agreement_public_key} "
             f"provenance={b['host_id']}/{b['workspace_binding'][:12]}…"
             f"/v{b['mapping_version']} "
-            f"anchors={b['did_anchor_id']},{b['did_api_anchor_id']}"
+            f"anchor={b['did_anchor_id']}"
         )
     return 0
 

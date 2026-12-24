@@ -61,7 +61,7 @@ const cfg = {
   email: 'hotadd@h.local',
   gateway_url: 'http://127.0.0.1:1',
   did_mail: 'did:key:test-mail',
-  did_api: 'did:key:test-api',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
   domain: 'h.local',
   // V2: only an HostDID group is armable now (per-address pull retired).
   host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',

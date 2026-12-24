@@ -142,32 +142,37 @@ AIMail 分层与产品/内核目标看 [`aimail-core-master-plan.md`](aimail-cor
 
 ## 2. 身份与密钥
 
-### 2.1 `did:key` 与三个用途
+### 2.1 一个地址一个 key
 
-| 用途 | 谁持有 | 可签什么 | 不可签什么 |
-|---|---|---|---|
-| `mail-signing` | 宿主进程（设备侧） | `DID-Signature`（邮件） | HTTP 请求 |
-| `api-access` | 宿主进程 | HTTP 请求（§7） | 邮件 |
-| `key-encryption` | 宿主进程 | 无（只用于解封，§6.5） | 任何签名 |
+| 密钥 | 谁持有 | 用途 |
+|---|---|---|
+| 地址 Ed25519 key（一个 `did:key` DID） | 宿主进程（设备侧） | `DID-Signature` 邮件签名与 HTTP 请求签名（§7）共用这一把钥匙 |
+| 地址 X25519 child | did-ddk KeyVault（从同一 Ed25519 seed 派生） | `sealed-v1` 加密协商；不可签名 |
 
-规则：**用途不可互换**；网关校验用途与请求类型匹配，SDK 侧拒绝用错钥匙（`auth_scheme_mismatch`）。
+X25519 child 只在 KeyVault 内派生：`x25519_sk = HKDF-SHA-256(address_ed25519_seed,
+info="did-ddk/address-key-agreement/v1")`，通过 `derive_x25519` / `public_key` / `x25519_agree`
+使用，seed 不出 vault。`did_api`、独立 `api-access` key、`key-encryption` key 与独立的
+`KeyEncryption` anchor 均已删除。邮件签名和 API 认证共用同一个地址 DID。
 
-### 2.2 绑定：`did_bindings` 是 1:N
+### 2.2 绑定：`did_bindings` 是 1:N（轮换用）
 
 ```text
 did_bindings(did PK, address, purpose, primary, active, approved_by, approved_at)
                    索引: (address, purpose, primary)
 ```
 
-- 一地址可绑多个 DID（轮换用）；**同一时刻只有一个 `primary=1 AND purpose='mail-signing'`**；
-- `purpose` 至少两类（`mail-signing` / `api-access`），各自独立审批与撤销；
-- `active=0` 立即失去该用途的授权（不影响另一用途）。
+- 一个地址同一时刻只有一个 active address key（一个 did:key DID）；**只有一个
+  `primary=1 AND purpose='mail-signing'` 的地址 DID**；
+- 邮件签名与 HTTP 认证共用该 DID；不再有 `api-access` purpose；
+- 轮换 = 用新地址 key 创建新的 EmailBinding anchor v2（含新的 `keyAgreementPublicKey`）并切
+  primary，旧 row 保留用于验历史；`active=0` 立即失去该用途授权。
 
 ### 2.3 轮换与撤销
 
 ```text
-轮换：加新 DID（purpose 不变）→ 切 primary → 旧行保留（验历史）→ 到期 active=0
-撤销：置 active=0（API）/ 撤销锚定（邮件）；两者独立
+轮换：加新地址 DID（purpose=mail-signing）→ 新 EmailBinding anchor v2 / keyAgreementPublicKey
+      → 切 primary → 旧行保留（验历史）→ 旧锚 revoke；旧 X25519 child 保留以解旧邮件
+撤销：置 active=0 / 撤销 EmailBinding 锚定
 ```
 
 `did:key` 不可轮换 ⇒ 靠 1:N + `primary` 补偿；**不得**要求换邮箱地址。
@@ -295,16 +300,21 @@ AnchorRecord { anchor_id, anchor_type, submitter_id, issuer_did,
                delegated_by_did, payload_hash, revoked, created_at, valid_until }
 ```
 
-`anchor_type` 是**扁平枚举**（无继承）：只决定 `payload_hash` 承诺的对象。本文只定义三种：
-`EmailBinding`、`DomainControl`、`KeyEncryption`。
+`anchor_type` 是**扁平枚举**（无继承）：只决定 `payload_hash` 承诺的对象。AIMail 数据锚只使用
+`EmailBinding`、`DomainControl`（Host 证据由 did-sdk 的 HostIdentityAnchor 等表达）。
 
-### 4.2 `EmailBinding` preimage
+### 4.2 `EmailBinding` anchor v2 preimage
 
 ```text
-payload_hash = "blake2b:" + BLAKE2b-256( "EmailBinding-v1\n{did}\n{email}\n{issuer_did}\n" )
+payload_hash = "blake2b:" + BLAKE2b-256(
+  "EmailBinding-v2\n{did}\n{email}\n{issuer_did}\n{keyAgreementPublicKey}\n" )
 ```
 
-四行、每行尾随 `\n`；任一字段含 `\n`/`\r` 必须拒绝；`email` 去空白后小写。
+五行、每行尾随 `\n`；任一字段含 `\n`/`\r` 必须拒绝；`email` 去空白后小写。
+`keyAgreementPublicKey` 是 32 字节 X25519 公钥的 canonical unpadded base64url。
+`public_payload` 固定为 `{"did": "...", "keyAgreementPublicKey": "..."}`；anchor profile 为
+`anchor.email-binding/v2`。Claim context 是
+`AnchorClaimContext::EmailBinding { did, email, key_agreement_public_key }`。
 
 **复用结构，不复用构造**：与其它 `anchor_type` 共用 `AnchorRecord`，但 preimage 是类型特定的明文。
 
@@ -324,15 +334,15 @@ payload_hash = "blake2b:" + BLAKE2b-256( "DomainControl-v1\n{domain}\n{issuer_di
 
 缺 TXT ⇒ **明确失败**（`domain_control_required`）；域名易主 ⇒ TXT 变更 ⇒ 后续校验失败。
 
-### 4.4 `KeyEncryption`（加密公钥，可轮换）
+### 4.4 地址 X25519 child：并入 EmailBinding anchor v2
 
-```text
-payload_hash = "blake2b:" + BLAKE2b-256( "KeyEncryption-v1\n{did}\n{email}\n{issuer_did}\n{enc_pub_b64}\n" )
-```
+EmailBinding anchor v2 的 `public_payload` 携带 `{did, keyAgreementPublicKey}`，preimage 承诺同一字段。
+不存在独立的 `KeyEncryption` anchor、key list 或 `api-access` key。发送方按 email 解析 active
+EmailBinding anchor v2（`GET /api/v1/did/anchor/email/{email}?nonce=...`），一次得到 DID、email、
+keyAgreementPublicKey 并验证 AnchorProof 与 claim；`kid` = 该 EmailBinding anchor id。
 
-- **与签名密钥分开锚定**：`did:key` 不可轮换，而加密密钥必须可轮换（设备丢失、成员变更、算法升级）；
-  写进不可替换的事实锚，等于把两个生命周期绑死；
-- 轮换 = 新增一条 + 旧的置 `revoked`；SDK 侧据最新有效记录取公钥（§6.5）。
+验证方不重算 Ed25519→X25519 派生关系；归属由 EmailBinding anchor v2 的 issuer / AnchorProof / Host
+evidence 签名覆盖。
 
 ### 4.5 `issuer` 语义
 
@@ -473,9 +483,10 @@ Envelope {
 ```
 
 - 内容密钥 K（32 B 随机）；XChaCha20-Poly1305；正文与附件各自独立 nonce（由 K 派生）；
-- X25519 由 Ed25519 种子派生，**必须域分离**：`x25519_seed = HKDF-SHA256(ed25519_seed, info="aimail-enc-v1")`
-  （不用 RFC 7748 直接点转换，避免同一标量跨协议复用）；
-- 槽位用收件人 `KeyEncryption` 公钥（§4.4）封装；发件人自己也留一槽（发件箱可读）。
+- X25519 child 由 KeyVault 从地址 Ed25519 seed 域分离派生：`HKDF-SHA-256(ed25519_seed,
+  info="did-ddk/address-key-agreement/v1")`；seed 不出 vault；解封用 KeyVault `x25519_agree`；
+- 槽位用收件人 EmailBinding anchor v2 的 `keyAgreementPublicKey` 封装，`kid` = 该 EmailBinding
+  anchor id；发件人自己也留一槽（发件箱可读）。
 
 ### 6.4 附件
 
@@ -489,9 +500,11 @@ Envelope {
 ### 6.5 密钥发布与轮换
 
 ```text
-发布：KeyEncryption 锚（§4.4）——独立于不可轮换的事实锚
-查询：SDK 经网关代理（M3）或链节点（M4）；**不接受"网关说这是他的公钥"**
-轮换：新增一条＋旧的置 revoked；SDK 取最新有效记录
+发布：随 EmailBinding anchor v2 的 public_payload 发布（§4.2/§4.4）；没有独立 KeyEncryption 锚
+查询：发送方按 email 解析 active EmailBinding anchor v2，一次得到 DID、email、keyAgreementPublicKey
+      并验证；**不接受"网关说这是他的公钥"**
+轮换：地址 DID 轮换时创建新 EmailBinding anchor v2（新 keyAgreementPublicKey）并 revoke 旧锚；
+      旧 X25519 child 保留以解旧邮件
 ```
 
 ### 6.6 版本位与地基（M1 铺，M3 实现）
@@ -503,7 +516,7 @@ Envelope {
 | 3 | 载荷 `did` 对象预留 `enc` 子对象 | §3.6 |
 | 4 | 错误码 `sealed_unsupported` / `kem_no_slot` / `kem_no_key` | §8 |
 | 5 | 配置位（密封开关、默认密级） | M3 §3.6（语义）+ 设计文档 §4（类型） |
-| 6 | `KeyEncryption` preimage | §4.4 |
+| 6 | `EmailBinding` v2 preimage（含 keyAgreementPublicKey） | §4.2/§4.4 |
 | 7 | 老实现遇 `sealed-v1`：**必须明确拒绝**并报 `sealed_unsupported`，不得当正文展示 | §6.7 |
 
 ### 6.7 拒绝与降级
@@ -535,11 +548,11 @@ Envelope {
 ### 7.1 注册：挑战一次
 
 ```text
-1. SDK 生成 api-access did:key（本地）
+1. SDK 使用该地址的 Ed25519 did:key（与邮件签名同一个 DID）
 2. POST /api/v1/did/enroll {did, address}        → 200 {challenge, expires_at}
 3. SDK 签 "GatewayAccess-v1\n{did}\n{address}\n{challenge}"
 4. POST /api/v1/did/enroll {…, s}                → 校验地址码/审批 + 验签
-5. 写 did_bindings(did, address, purpose=api-access) → 200 {binding_id}
+5. 写 did_bindings(did, address, purpose=mail-signing) → 200 {binding_id}
 ```
 
 `GatewayAccess-v1` 是 did-sdk 已有、此前未被生产使用的签名对象；两端绑定都已导出，不新造格式。
@@ -574,7 +587,7 @@ Authorization: AIMail-DID v=1; did="did:key:z6Mk…"; addr="alice@example.com"; 
 
 ```text
 ① 解 did → 公钥（正向缓存 5 分钟，负缓存 60 秒）
-② did_bindings 查 (did, address, purpose=api-access)：未绑定 ⇒ 401 did_unbound
+② did_bindings 查 (did, address)：未绑定 ⇒ 401 did_unbound
 ③ 时间窗 ⇒ 401 timestamp_out_of_window
 ④ nonce 未使用（TTL = 窗 2 倍）⇒ 409 replay_detected
 ⑤ 规范形重建 + 验签 ⇒ 401 signature_invalid
@@ -674,8 +687,8 @@ M1/M2 的共享秘密、旧 key 和旧客户端不进入 M3。
 | **N27** | 写操作可带 `X-Aimail-Nonce`；重复 nonce 必须被拒（读操作可不带） |
 | **N28** | 密封邮件：无自己的 KEM 槽 ⇒ 不得读到明文，也不得把密文当正文投递给模型 |
 | **N29** | 私钥与 seed **不出设备、不出内核边界**；任何"把私钥或 seed 传出去签名"的接口都不合规 |
-| **N30** | 密钥用途不匹配 ⇒ **拒签**（`mail-signing` / `api-access` / `key-encryption` 互不代签；网关同样校验 `purpose`） |
-| **N31** | 加密公钥只经 `KeyEncryption` 锚发布，**与事实锚（`EmailBinding`）分离**：轮换加密密钥不牵动身份事实，反之亦然 |
+| **N30** | 密钥用途不匹配 ⇒ **拒签**（地址 Ed25519 key 用于邮件签名与 HTTP 请求签名；X25519 child 只用于协商，不能签名；网关同样校验请求/签名用途） |
+| **N31** | X25519 child 公钥只随 EmailBinding anchor v2 的 `public_payload.keyAgreementPublicKey` 发布，与地址 DID 在同一 claim；不再有独立 KeyEncryption 锚或 key list |
 | **N32** | 能力位缺失或为 false ⇒ 显式报 `*_unsupported`，**不得静默走替代路径**；四前端对同一能力位必须给出一致结论 |
 | **N33** | 拒收（`Refused`）与落地式丢弃（`Dropped`）必须先落审计副本再 ack（A4）；用"不 ack"表达拒收属于缺陷 |
 | **N23** | 锚定查询有负缓存、限流与硬超时；超时按 `chain_unavailable` 放行 |
@@ -692,7 +705,7 @@ M1/M2 的共享秘密、旧 key 和旧客户端不进入 M3。
 | `did_signature.json` | 七行字节（`bytes_hex`）、头编解码、353 字节样例、未知参数容忍 | 三语言 + 网关 |
 | `results.json` | `DID-Auth-Results` 编解码与四字段取值 | 网关 + SDK |
 | `reason_verdict.json` | §5.2 每个 reason → 五档判定 | 三语言 |
-| `anchor_preimage.json` | `EmailBinding`/`DomainControl`/`KeyEncryption` 的 preimage 与 `payload_hash` | 网关 + SDK |
+| `anchor_preimage.json` | `EmailBinding` v2 / `DomainControl` 的 preimage 与 `payload_hash` | 网关 + SDK |
 | `sealed.json` | 封套结构、槽位、`sealed_unsupported` / `kem_no_slot` / `kem_no_key` | 三语言 |
 | `http_auth.json` | 规范形、头、错签/越窗/重放用例 | 网关 + SDK |
 

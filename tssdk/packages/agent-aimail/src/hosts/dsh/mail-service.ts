@@ -120,7 +120,7 @@ export function apply(ctx: Context, config: { systemId?: string } = {}): void {
           )
         }
         claimedBy = email
-        if (cfg.did_mail && cfg.did_api && !cfg.paused) found = cfg
+        if (cfg.did_mail && cfg.key_agreement_public_key && !cfg.paused) found = cfg
       }
     }
     return found

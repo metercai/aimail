@@ -9,13 +9,10 @@ use std::path::Path;
 
 use aimail_store::binding::{BindingFile, WorkspaceUse};
 use aimail_store::client;
-use aimail_store::keystore::{
-    adopt_pending, pending_encryption_identity, pending_identity, pending_identity_for,
-    pending_root, pending_sign, pending_sign_for, FileKeystore,
-};
+use aimail_store::keystore::{adopt_pending, pending_identity, pending_root, pending_sign};
 use aimail_store::AimailDid;
 use aimail_store::Store;
-use aimail_types::{Binding, KeyPurpose, KeyRef};
+use aimail_types::{Binding, KeyRef};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -193,92 +190,17 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
-    let (did_api, _api_key) =
-        match pending_identity_for(request.home, &email, KeyPurpose::ApiAccess, ts) {
-            Ok(value) => value,
-            Err(error) => {
-                return json!({
-                    "success": false,
-                    "error": "API-access DID generation failed; the bind was not attempted",
-                    "code": "did_unavailable",
-                    "detail": error.detail,
-                });
-            }
-        };
-    let api_proof = match pending_sign_for(
-        request.home,
-        &email,
-        request.code,
-        ts,
-        KeyPurpose::ApiAccess,
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            return json!({
-                "success": false,
-                "error": "API-access DID bind proof failed; the bind was not attempted",
-                "code": "did_unavailable",
-                "detail": error.detail,
-            });
-        }
-    };
-    let (_enc_key, enc_public) = match pending_encryption_identity(request.home, &email, ts) {
-        Ok(value) => value,
-        Err(error) => {
-            return json!({
-                "success": false,
-                "error": "KeyEncryption key generation failed; the bind was not attempted",
-                "code": "key_encryption_unavailable",
-                "detail": error.detail,
-            });
-        }
-    };
-    let enc_pub_b64 = aimail_protocol::mail::base64url_encode(&enc_public);
-    let enc_preimage = match aimail_protocol::anchor::key_encryption_publish_preimage(
-        &email,
-        &enc_pub_b64,
-        ts,
-        &did,
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            return json!({
-                "success": false,
-                "error": "KeyEncryption publish proof failed; the bind was not attempted",
-                "code": "key_encryption_unavailable",
-                "detail": error.to_string(),
-            });
-        }
-    };
     let pending_root = pending_root(request.home, &email);
-    let mail_signer = match AimailDid::for_address(
+    let key_agreement_public_key = match aimail_store::address_key_agreement_public_key(
         &pending_root,
-        &did,
         &KeyRef::new(mail_key.clone()),
-        Some("pending-mail-signing".to_string()),
     ) {
-        Ok(value) => value,
+        Ok(public) => aimail_protocol::mail::base64url_encode(&public),
         Err(error) => {
             return json!({
                 "success": false,
-                "error": "KeyEncryption publish signer unavailable; the bind was not attempted",
-                "code": "key_encryption_unavailable",
-                "detail": error.detail,
-            });
-        }
-    };
-    let enc_proof = match mail_signer.sign(
-        &enc_preimage,
-        "key-encryption-publish",
-        "AIMail KeyEncryption publish",
-        None,
-    ) {
-        Ok(value) => aimail_protocol::mail::base64url_encode(&value),
-        Err(error) => {
-            return json!({
-                "success": false,
-                "error": "KeyEncryption publish proof failed; the bind was not attempted",
-                "code": "key_encryption_unavailable",
+                "error": "address X25519 child derivation failed; the bind was not attempted",
+                "code": "did_unavailable",
                 "detail": error.detail,
             });
         }
@@ -292,12 +214,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "did": did,
         "proof_ts": ts,
         "proof_signature": proof,
-        "did_api": did_api,
-        "api_proof_ts": ts,
-        "api_proof_signature": api_proof,
-        "enc_pub_b64": enc_pub_b64,
-        "enc_pub_proof": enc_proof,
-        "enc_pub_ts": ts,
+        "key_agreement_public_key": key_agreement_public_key,
     });
     let preflight_body = json!({
         "code": request.code,
@@ -392,7 +309,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         &client_id,
         &system_id,
         &email,
-        &did_api,
+        &did,
         &code_hash,
         &workspace_binding,
         &nonce,
@@ -505,8 +422,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "retryable": false,
         });
     }
-    let did_api_anchor_id = text(&reply.fields, "did_api_anchor_id");
-    let key_encryption_anchor_id = text(&reply.fields, "key_encryption_anchor_id");
     let issuer_did = text(&reply.fields, "issuer_did");
     let email_binding_vc = reply
         .fields
@@ -528,27 +443,9 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             });
         }
     };
-    let api_did = FileKeystore::new(&leaf)
-        .primary_did(KeyPurpose::ApiAccess)
-        .ok()
-        .flatten();
-    let key_encryption_key_ref = FileKeystore::new(&leaf)
-        .store()
-        .primary(KeyPurpose::KeyEncryption)
-        .ok()
-        .flatten()
-        .map(|key| key.0);
-    let key_encryption_ref = if key_encryption_anchor_id.is_empty() {
-        key_encryption_key_ref.clone()
-    } else {
-        Some(key_encryption_anchor_id.clone())
-    };
     let mut extra = aimail_types::JsonMap::new();
     if !did_anchor_id.is_empty() {
         extra.insert("did_anchor_id".to_string(), json!(did_anchor_id));
-    }
-    if !did_api_anchor_id.is_empty() {
-        extra.insert("did_api_anchor_id".to_string(), json!(did_api_anchor_id));
     }
     if !issuer_did.is_empty() {
         extra.insert("did_issuer".to_string(), json!(issuer_did));
@@ -564,14 +461,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             "domain_control_txt_value".to_string(),
             json!(domain_control_txt_value),
         );
-    }
-    if !key_encryption_anchor_id.is_empty() {
-        if let Some(key_ref) = key_encryption_key_ref {
-            extra.insert(
-                "key_encryption_keys".to_string(),
-                json!({ key_encryption_anchor_id.clone(): key_ref }),
-            );
-        }
     }
     // H-03: never adopt the trust root from the activation response. The chain-owner signer is the
     // trust anchor; the SDK carries the compiled chain-owner root and the operator can override it
@@ -599,9 +488,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         activated_at: Some(request.now.to_string()),
         system_name: None,
         did_mail: Some(adopted.clone()),
-        did_api: api_did,
-        did_mail_primary: Some(true),
-        key_encryption_ref,
+        key_agreement_public_key: Some(key_agreement_public_key.clone()),
         did_binding_id: None,
         host_id: Some(host_id.clone()),
         workspace_binding: Some(workspace_binding.clone()),
@@ -653,7 +540,7 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "binding_state": binding_state,
         "did_mail": binding.did_mail,
         "did_anchor_id": did_anchor_id,
-        "did_api_anchor_id": did_api_anchor_id,
+        "key_agreement_public_key": key_agreement_public_key,
         "did_state": if did_anchor_id.is_empty() { "absent" } else { "bound" },
         "issuer_did": issuer_did,
         "email_binding_vc_hash": email_binding_vc_hash,
@@ -757,7 +644,6 @@ mod tests {
             "mapping_version": 1,
             "binding_state": "active",
             "did_anchor_id": anchor,
-            "did_api_anchor_id": "anchor-api",
             "issuer_did": "did:key:z6MkTestIssuer",
             "email_binding_vc": vc,
         })
@@ -800,12 +686,9 @@ mod tests {
         assert_eq!(out["binding_state"], json!("active"));
         let hash = out["email_binding_vc_hash"].as_str().expect("VC hash");
         let binding_path = std::path::PathBuf::from(out["binding_path"].as_str().expect("binding"));
-        let vc_file = binding_path
-            .parent()
-            .expect("address leaf")
-            .join("did")
-            .join("vc")
-            .join(format!("{hash}.json"));
+        let vc_file =
+            aimail_store::address_vc_store_dir(binding_path.parent().expect("address leaf"))
+                .join(format!("{hash}.json"));
         assert!(
             vc_file.is_file(),
             "stored VC missing at {}",

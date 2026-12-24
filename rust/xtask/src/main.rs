@@ -962,8 +962,8 @@ fn run_mail_sign_v1(json: &serde_json::Value) -> (usize, usize) {
 
 fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
     use aimail_protocol::anchor::{
-        check, domain_control_preimage, email_binding_preimage, key_encryption_preimage,
-        payload_hash, AnchorClaimError, AnchorType,
+        check, domain_control_preimage, email_binding_preimage, payload_hash, AnchorClaimError,
+        AnchorType,
     };
     use aimail_types::AnchorRecord;
     let Some(cases) = json.get("cases").and_then(|c| c.as_array()) else {
@@ -982,6 +982,7 @@ fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
                     text(case, "did"),
                     text(case, "email"),
                     text(case, "issuer"),
+                    text(case, "key_agreement_public_key"),
                 );
                 match built {
                     Ok(bytes) => {
@@ -1000,26 +1001,13 @@ fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
                     Err(_) => false,
                 }
             }
-            "key_encryption" => {
-                match key_encryption_preimage(
-                    text(case, "did"),
-                    text(case, "email"),
-                    text(case, "issuer"),
-                    text(case, "enc_pub_b64"),
-                ) {
-                    Ok(bytes) => {
-                        hex_bytes(&bytes) == text(&expected, "preimage_hex")
-                            && payload_hash(&bytes) == text(&expected, "payload_hash")
-                    }
-                    Err(_) => false,
-                }
-            }
             "preimage_error" => {
                 matches!(
                     email_binding_preimage(
                         text(case, "did"),
                         text(case, "email"),
-                        text(case, "issuer")
+                        text(case, "issuer"),
+                        text(case, "key_agreement_public_key")
                     ),
                     Err(AnchorClaimError::InvalidField { field: "email", .. })
                 )
@@ -1038,7 +1026,6 @@ fn run_anchor_binding_v1(json: &serde_json::Value) -> (usize, usize) {
                 };
                 let anchor_type = match text(case, "claim_type") {
                     "DomainControl" => AnchorType::DomainControl,
-                    "KeyEncryption" => AnchorType::KeyEncryption,
                     _ => AnchorType::EmailBinding,
                 };
                 let now = case.get("now").and_then(|v| v.as_i64()).unwrap_or(0);

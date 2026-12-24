@@ -101,7 +101,9 @@ pub fn reconcile(active: &[BindingDoc], groupable: &[BindingDoc]) -> Reconcile {
     for ((asid, gateway), members) in groups.iter() {
         let representative = BindingFile::representative(members).map(BindingDoc::email);
         let has_key = BindingFile::representative(members)
-            .map(|doc| !doc.text("did_mail").is_empty() && !doc.text("did_api").is_empty())
+            .map(|doc| {
+                !doc.text("did_mail").is_empty() && !doc.text("key_agreement_public_key").is_empty()
+            })
             .unwrap_or(false);
         let active_members = members.iter().filter(|doc| !doc.paused()).count() as u64;
         plans.push(GroupPlan {
@@ -282,11 +284,11 @@ mod tests {
             json!(if key.is_empty() { "" } else { "did:key:test" }),
         );
         fields.insert(
-            "did_api".into(),
+            "key_agreement_public_key".into(),
             json!(if key.is_empty() {
                 ""
             } else {
-                "did:key:test-api"
+                "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
             }),
         );
         fields.insert("agent_id".into(), json!("l2dsh"));

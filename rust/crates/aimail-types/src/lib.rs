@@ -255,18 +255,12 @@ pub struct Binding {
     #[serde(default)]
     pub system_name: Option<String>,
 
-    /// M1 F6: `mail-signing` DID, when the address has one.
+    /// The address's single Ed25519 signing DID (mail signing and HTTP authentication share it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub did_mail: Option<String>,
-    /// M1 F6: `api-access` DID.
+    /// Canonical unpadded base64url X25519 child public key published by the EmailBinding anchor v2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub did_api: Option<String>,
-    /// M1 F6: which of the two is primary for display purposes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub did_mail_primary: Option<bool>,
-    /// M1 F6: reference to the published encryption key (not the key itself).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key_encryption_ref: Option<String>,
+    pub key_agreement_public_key: Option<String>,
     /// M1 F6: the gateway's binding record id, for revocation and audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub did_binding_id: Option<String>,
@@ -544,35 +538,32 @@ impl SecurityLevel {
         }
     }
 
-    /// Whether this level requires `KeyEncryption` resolution and a sealed envelope.
+    /// Whether this level requires recipient `keyAgreementPublicKey` resolution and a sealed envelope.
     #[must_use]
     pub fn is_sealed(self) -> bool {
         !matches!(self, Self::Plain)
     }
 }
 
-/// What a key is for (spec §2.1). Four values, mutually non-substitutable (N30).
+/// What a key is for (spec §2.1), mutually non-substitutable (N30).
+///
+/// One address has one Ed25519 signing key ([`Self::MailSigning`]) used for both mail signatures
+/// and HTTP authentication. Its X25519 child ([`Self::AddressKeyAgreement`]) is derived inside
+/// the KeyVault and never signs. There is no separate API-access or encryption-key identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeyPurpose {
-    /// Signs mail content.
+    /// Signs mail content and HTTP requests for the address.
     MailSigning,
-    /// Signs HTTP requests.
-    ApiAccess,
-    /// Decrypts sealed mail.
-    KeyEncryption,
+    /// X25519 child derived from the address signing key for sealed-mail agreement.
+    AddressKeyAgreement,
     /// AIMail Client 身份、成员管理与客户端拉取。
     Client,
 }
 
 impl KeyPurpose {
     /// Every purpose, for exhaustive checks in the binding gates.
-    pub const ALL: [Self; 4] = [
-        Self::MailSigning,
-        Self::ApiAccess,
-        Self::KeyEncryption,
-        Self::Client,
-    ];
+    pub const ALL: [Self; 3] = [Self::MailSigning, Self::AddressKeyAgreement, Self::Client];
 }
 
 /// A reference to a key held by the host's keystore. Never the key itself (N29).
@@ -604,7 +595,7 @@ pub struct PublicKey {
 pub struct AnchorRecord {
     /// Anchor id (`sha256(...)` form used in `vc="chain:<id>"`).
     pub anchor_id: String,
-    /// `EmailBinding` or `DomainControl` (or `KeyEncryption` for the encryption key anchor).
+    /// `EmailBinding`, `DomainControl` or `HostIdentityAnchor`.
     pub anchor_type: String,
     /// The anchored payload hash, as published.
     #[serde(default)]

@@ -22,6 +22,9 @@ pub mod keystore;
 mod keyvault;
 
 pub use keystore::FileKeystore;
+pub use keyvault::address_key_agreement_agree;
+pub use keyvault::address_key_agreement_public_key;
+pub use keyvault::address_vc_store_dir;
 pub use keyvault::AimailDid;
 pub use keyvault::AimailKeyVault;
 pub use keyvault::EmailBindingVcState;
@@ -580,7 +583,7 @@ mod tests {
             Some(200)
         );
         // Purposes do not share a primary (N30).
-        assert_eq!(store.primary(KeyPurpose::ApiAccess).expect("primary"), None);
+        assert_eq!(store.primary(KeyPurpose::Client).expect("primary"), None);
     }
 
     #[cfg(unix)]

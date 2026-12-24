@@ -49,11 +49,9 @@ export interface ActivatedAddress {
   expires_at?: string | undefined
   /** Persisted DID binding fields written by the kernel. */
   did_mail?: string | undefined
-  did_api?: string | undefined
+  key_agreement_public_key?: string | undefined
   did_anchor_id?: string | undefined
-  did_api_anchor_id?: string | undefined
   did_issuer?: string | undefined
-  key_encryption_ref?: string | undefined
   binding_path?: string | undefined
 }
 
@@ -225,11 +223,10 @@ export async function activateAddressCode(opts: {
     kind: 'new',
     expires_at: str(bound.expires_at) || str(persisted.expires_at) || undefined,
     did_mail: str(persisted.did_mail) || str(bound.did_mail) || undefined,
-    did_api: str(persisted.did_api) || undefined,
+    key_agreement_public_key:
+      str(persisted.key_agreement_public_key) || str(bound.key_agreement_public_key) || undefined,
     did_anchor_id: str(persisted.did_anchor_id) || str(bound.did_anchor_id) || undefined,
-    did_api_anchor_id: str(persisted.did_api_anchor_id) || str(bound.did_api_anchor_id) || undefined,
     did_issuer: str(persisted.did_issuer) || str(bound.issuer_did) || undefined,
-    key_encryption_ref: str(persisted.key_encryption_ref) || undefined,
     binding_path: bindingPath || undefined,
   }
 }

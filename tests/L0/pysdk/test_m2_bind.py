@@ -100,7 +100,7 @@ def test_bind_carries_did_proof_and_writes_the_address_leaf(monkeypatch, tmp_pat
     binding = json.loads(bindings[0].read_text(encoding="utf-8"))
     assert binding["did_mail"] == body["did"]
     assert binding["did_anchor_id"] == "a" * 64
-    assert binding["did_mail_primary"] is True
+    assert binding["key_agreement_public_key"]
     assert (bindings[0].parent / "did" / "keys" / "primary.json").is_file()
     assert not list((home / "pending").glob("*")), "the scratch directory must be removed"
 

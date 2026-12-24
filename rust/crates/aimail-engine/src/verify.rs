@@ -262,11 +262,20 @@ fn verify_local(
         Ok(claim) => claim,
         Err(reason) => return VerifyOutcome::reason_only(reason, facts),
     };
+    let Some(key_agreement_public_key) = record
+        .extra
+        .get("public_payload")
+        .and_then(|payload| payload.get("keyAgreementPublicKey"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
+    };
     if let Err(error) = verify_hosted_anchor_claim(
         &claim,
         &AnchorClaimContext::EmailBinding {
             did: &signature.did,
             email: &from,
+            key_agreement_public_key,
         },
     ) {
         let reason = match error {
@@ -376,7 +385,6 @@ fn did_sdk_anchor_type(value: &str) -> did_sdk::AnchorType {
     match value {
         "EmailBinding" => AnchorType::EmailBinding,
         "DomainControl" => AnchorType::DomainControl,
-        "KeyEncryption" => AnchorType::KeyEncryption,
         "HostIdentityAnchor" => AnchorType::HostIdentityAnchor,
         "DidDocument" => AnchorType::DidDocument,
         "Warrant" => AnchorType::Warrant,
@@ -471,10 +479,20 @@ mod tests {
             extra: BTreeMap::new(),
         })
         .unwrap();
-        let binding = email_binding_preimage(&did, FROM, ISSUER).unwrap();
+        let key_secret =
+            did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&SEED).unwrap();
+        let key_agreement_public_key = base64url_encode(
+            &did_sdk::keyvault_core::crypto::x25519::public_key(&key_secret),
+        );
+        let binding =
+            email_binding_preimage(&did, FROM, ISSUER, &key_agreement_public_key).unwrap();
         let anchored_hash = payload_hash(&binding);
         let subject = did_sdk::AnchorSubject::Email(FROM.to_string());
         let service_id = "service:test";
+        let public_payload = serde_json::json!({
+            "did": did,
+            "keyAgreementPublicKey": key_agreement_public_key,
+        });
         let host_evidence = aimail_testkit::anchor_host_evidence(
             did_sdk::EMAIL_BINDING_PROFILE,
             &did_sdk::AnchorType::EmailBinding,
@@ -483,7 +501,7 @@ mod tests {
             Some(&subject),
             Some(service_id),
             None,
-            None,
+            Some(&public_payload),
         )
         .unwrap();
         let mut extra = aimail_types::JsonMap::new();
@@ -493,6 +511,11 @@ mod tests {
             serde_json::to_value(&subject).unwrap(),
         );
         extra.insert("service_id".to_string(), serde_json::json!(service_id));
+        extra.insert(
+            "profile".to_string(),
+            serde_json::json!(did_sdk::EMAIL_BINDING_PROFILE),
+        );
+        extra.insert("public_payload".to_string(), public_payload);
         for (key, value) in host_evidence.as_object().unwrap() {
             extra.insert(key.clone(), value.clone());
         }

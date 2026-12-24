@@ -287,7 +287,7 @@ fn ports() -> Finding {
 
 /// The Python-side kernel surface, pinned by name (S6). Adding an export is a deliberate edit here
 /// **and** an `abi minor`; removing one is a break for every installed wheel.
-const FFI_EXPORTS: [&str; 54] = [
+const FFI_EXPORTS: [&str; 51] = [
     "abi_version",
     "address_dir_name",
     "append_private_text",
@@ -321,9 +321,6 @@ const FFI_EXPORTS: [&str; 54] = [
     "pointer_write_json",
     "preprocess_enrich",
     "release_resource_dir",
-    "revoke_key_encryption",
-    "rotate_api_access",
-    "rotate_key_encryption",
     "rotate_mail_signing",
     "sanitize_message_id",
     "scan_agent_scope_bindings",
@@ -455,8 +452,8 @@ fn enums() -> Finding {
 
     for (value, wire) in [
         (KeyPurpose::MailSigning, "mail-signing"),
-        (KeyPurpose::ApiAccess, "api-access"),
-        (KeyPurpose::KeyEncryption, "key-encryption"),
+        (KeyPurpose::AddressKeyAgreement, "address-key-agreement"),
+        (KeyPurpose::Client, "client"),
     ] {
         finding.expect(
             "KeyPurpose wire value",

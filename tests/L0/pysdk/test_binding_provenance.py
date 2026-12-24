@@ -34,7 +34,7 @@ def _activated(**over):
         "system_id": "sys-1",
         "host_did": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
         "did_mail": "did:key:test",
-        "did_api": "did:key:test-api",
+        "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
         "agent_id": "agent",
         "binding_source": "activate-address-code",
         "activated_at": "2026-11-25T10:00:00Z",
@@ -111,7 +111,7 @@ def test_binding_verdict_ffi_is_the_shared_admission_decision():
 
 @pytest.mark.parametrize("field", (
     "email", "gateway_url", "domain", "system_id",
-    "host_did", "did_mail", "did_api", "agent_id",
+    "host_did", "did_mail", "key_agreement_public_key", "agent_id",
     "host_id", "workspace_binding", "mapping_version",
 ))
 def test_every_contract_7_1_field_is_required(field):

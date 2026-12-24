@@ -93,7 +93,7 @@ export async function resolveAgentSystemMembers(
     for (const sid of await listSystemDirs()) {
       for (const c of await listAgentConfigs(sid)) {
         if (!isV2AgentScopeBinding(c) || c.host_did !== asid) continue
-        if (c.paused === true || !c.did_mail || !c.did_api) continue
+        if (c.paused === true || !c.did_mail || !c.key_agreement_public_key) continue
         if (wantGateway && String(c.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
         const email = String(c.email ?? '').trim().toLowerCase()
         if (!email || seen.has(email)) continue

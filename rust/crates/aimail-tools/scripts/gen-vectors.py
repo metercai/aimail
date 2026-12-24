@@ -280,7 +280,7 @@ BASE_BINDING = {
     "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
     "mapping_version": 1,
     "did_mail": "did:key:test-mail",
-    "did_api": "did:key:test-api",
+    "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
     "agent_id": "agent",
     "binding_source": "activate-address-code",
     "activated_at": "2026-11-25T10:00:00Z",

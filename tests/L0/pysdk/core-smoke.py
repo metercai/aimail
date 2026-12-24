@@ -111,7 +111,7 @@ def main() -> int:
         "address_dir_name": lambda: module.address_dir_name("agent@example.com"),
         "sanitize_message_id": lambda: module.sanitize_message_id("<m@test.local>"),
         "binding_verdict_json": lambda: module.binding_verdict_json(
-            '{"system_id":"shared_addr_x","did_mail":"did:key:test","did_api":"did:key:test-api"}',
+            '{"system_id":"shared_addr_x","did_mail":"did:key:test","key_agreement_public_key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"}',
             "", False),
         "sign_v1": lambda: module.sign_v1("k-1", "GET", "/api/v1/whoami", "", 1765144656000),
         "evidence_line": lambda: module.evidence_line("session-gone", "t1", "/w", "s0", "s1"),

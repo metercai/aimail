@@ -107,7 +107,6 @@ const ok = {
   email_address: ADDR,
   expires_at: '2026-12-31T00:00:00Z',
   did_anchor_id: 'a'.repeat(64),
-  did_api_anchor_id: 'b'.repeat(64),
   issuer_did: 'did:web:test.local',
 }
 
@@ -188,7 +187,7 @@ describe('aimailAddress — bind', () => {
       const bp = bindingPath()
       const cfg = JSON.parse(await fs.readFile(bp, 'utf8')) as Record<string, unknown>
       expect(cfg.did_mail).toBeTruthy()
-      expect(cfg.did_api).toBeTruthy()
+      expect(cfg.key_agreement_public_key).toBeTruthy()
       expect((await fs.stat(bp)).mode & 0o777).toBe(0o600)
 
       const ptr = path.join(pf, POINTER_FILE)
@@ -495,7 +494,7 @@ describe('aimailAddress — unbind', () => {
       const arc = bindingPath() + BINDING_ARCHIVED_SUFFIX
       const cfg = JSON.parse(await fs.readFile(arc, 'utf8')) as Record<string, unknown>
       expect(cfg.did_mail).toBeTruthy()
-      expect(cfg.did_api).toBeTruthy()
+      expect(cfg.key_agreement_public_key).toBeTruthy()
       expect((await fs.stat(arc)).mode & 0o777).toBe(0o600)
       await expect(fs.access(path.join(pf, POINTER_FILE))).rejects.toThrow()
 
@@ -561,7 +560,7 @@ describe('aimailAddress — unbind', () => {
       const bp = bindingPath()
       const foreign = {
         email: 'impostor@e2e.local', gateway_url: 'http://x', domain: 'e2e.local',
-        system_id: SID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', agent_id: 'impostor',
+        system_id: SID, did_mail: 'did:key:test-mail', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', agent_id: 'impostor',
       }
       await fs.writeFile(bp, JSON.stringify(foreign, null, 2) + '\n', { mode: 0o600 })
       const r = await aimailAddressTool({ action: 'unbind', email: ADDR, workspacePath: workspace })

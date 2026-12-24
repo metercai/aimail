@@ -1,16 +1,23 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 use aimail_protocol::sealed::{
-    build_envelope_with_entropy, seal_message_with_entropy, x25519_public_from_secret,
-    x25519_secret_from_seed, SealAttachmentInput, SealEntropy, SealRecipient, SealRequest,
+    build_envelope_with_entropy, seal_message_with_entropy, SealAttachmentInput, SealEntropy,
+    SealRecipient, SealRequest,
 };
 use aimail_types::SecurityLevel;
 use serde_json::json;
 
+fn address_x25519(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+    let secret =
+        *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(seed).unwrap();
+    let public = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
+    (secret, public)
+}
+
 fn recipient(seed: [u8; 32], address: &str) -> SealRecipient {
-    let secret = x25519_secret_from_seed(&seed);
+    let (_secret, public) = address_x25519(&seed);
     SealRecipient {
         address: address.to_string(),
-        public_key: x25519_public_from_secret(&secret),
+        public_key: public,
         kid: format!("anchor-{}", seed[0]),
     }
 }
@@ -93,12 +100,12 @@ fn main() {
     )
     .unwrap();
 
-    let x_secret = x25519_secret_from_seed(&[0u8; 32]);
+    let (x_secret, x_public) = address_x25519(&[0u8; 32]);
     println!("{}", serde_json::to_string_pretty(&json!({
         "x25519": {
             "seed_hex": "00".repeat(32),
             "secret_hex": hex(&x_secret),
-            "public_hex": hex(&x25519_public_from_secret(&x_secret))
+            "public_hex": hex(&x_public)
         },
         "envelope_restricted": {
             "inner_wrapper": "vector-inner",

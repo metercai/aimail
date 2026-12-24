@@ -1,8 +1,7 @@
 //! The anchor layer's bytes (spec §4): AIMail action preimages and the lifecycle judgement.
 //!
-//! The three core claim preimages (EmailBinding, DomainControl, KeyEncryption), the DNS TXT
-//! challenge helpers, the BLAKE2b-256 payload hash, and G8 attestation proof verification are
-//! delegated to did-sdk. The former local copies were removed so email/domain/key anchor claims
+//! The core claim preimages (EmailBinding anchor v2, DomainControl), the DNS TXT challenge
+//! helpers, the BLAKE2b-256 payload hash, and AnchorProof verification are delegated to did-sdk. The former local copies were removed so email/domain/key anchor claims
 //! and attestations have one implementation shared by producers and verifiers. The mail-layer
 //! hashes use SHA-256; anchor commitments use BLAKE2b-256 — the two layers deliberately differ
 //! (§4.7). The anchor type is did-sdk's canonical `AnchorType` re-exported here; AIMail no longer
@@ -15,7 +14,7 @@ use std::fmt;
 use aimail_types::{AnchorRecord, AttestedAnchor, Reason};
 pub use did_sdk::anchor_claim::{
     domain_control_preimage, domain_control_txt_name, domain_control_txt_value,
-    email_binding_preimage, key_encryption_preimage, payload_hash, AnchorClaimError,
+    email_binding_preimage, payload_hash, AnchorClaimError,
 };
 pub use did_sdk::AnchorType;
 
@@ -203,30 +202,6 @@ fn map_chain_anchor(
     })
 }
 
-/// `KeyEncryptionPublish-v1\n{address}\n{enc_pub_b64}\n{ts}\n{signing_did}\n`.
-///
-/// This is the address owner's proof that a new encryption public key may be published, signed by
-/// the address's primary `mail-signing` DID. The gateway verifies it before forwarding the anchor
-/// write to chain-owner.
-pub fn key_encryption_publish_preimage(
-    address: &str,
-    enc_pub_b64: &str,
-    ts: i64,
-    signing_did: &str,
-) -> Result<Vec<u8>, AnchorError> {
-    let address = address.trim().to_ascii_lowercase();
-    let fields = check_fields([
-        ("address", address.as_str()),
-        ("enc_pub_b64", enc_pub_b64.trim()),
-        ("signing_did", signing_did.trim()),
-    ])?;
-    let ts = ts.to_string();
-    Ok(preimage(
-        "KeyEncryptionPublish-v1",
-        &[fields[0], fields[1], &ts, fields[2]],
-    ))
-}
-
 /// `AIMailDidBinding-v1\n{address}\n{purpose}\n{did}\n{ts}\n`.
 ///
 /// The new DID proves possession when an address owner enrolls it as a `mail-signing` or
@@ -346,27 +321,16 @@ mod tests {
     }
 
     #[test]
-    fn email_binding_preimage_is_four_lines_and_normalizes_the_address() {
-        let bytes = email_binding_preimage("did:key:x", " Alice@Test.Local ", ISSUER).unwrap();
+    fn email_binding_preimage_is_v2_and_normalizes_the_address() {
+        let key_agreement = crate::mail::base64url_encode(&[7u8; 32]);
+        let bytes =
+            email_binding_preimage("did:key:x", " Alice@Test.Local ", ISSUER, &key_agreement)
+                .unwrap();
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
-            "EmailBinding-v1\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n"
-        );
-    }
-
-    #[test]
-    fn key_encryption_publish_preimage_is_canonical() {
-        let input = key_encryption_publish_preimage(
-            "Alice@Example.com",
-            "AAAA",
-            1_700_000_000,
-            "did:key:z6MkOwner",
-        )
-        .unwrap();
-        let text = String::from_utf8(input).unwrap();
-        assert_eq!(
-            text,
-            "KeyEncryptionPublish-v1\nalice@example.com\nAAAA\n1700000000\ndid:key:z6MkOwner\n"
+            format!(
+                "EmailBinding-v2\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n{key_agreement}\n"
+            )
         );
     }
 
@@ -398,7 +362,13 @@ mod tests {
     #[test]
     fn preimages_reject_newlines_and_empty_fields() {
         assert_eq!(
-            email_binding_preimage("did:key:x", "a\nb@c", ISSUER).unwrap_err(),
+            email_binding_preimage(
+                "did:key:x",
+                "a\nb@c",
+                ISSUER,
+                &crate::mail::base64url_encode(&[7u8; 32]),
+            )
+            .unwrap_err(),
             AnchorClaimError::InvalidField {
                 field: "email",
                 reason: "must be a single line".into(),
@@ -436,9 +406,9 @@ mod tests {
             "created_at": 1,
             "valid_until": 0,
             "subject": {"kind": "Email", "value": "alice@example.com"},
-            "public_payload": {"enc_pub_b64": "AAAA"},
+            "public_payload": {"did": "did:key:z6MkIssuerHost", "keyAgreementPublicKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"},
             "service_id": "service:test",
-            "profile": "anchor.email-binding/v1",
+            "profile": "anchor.email-binding/v2",
             "issuer_host": {
                 "host_id": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "host_did": "did:key:z6MkIssuerHost",
@@ -493,7 +463,10 @@ mod tests {
         );
         assert_eq!(
             record.extra.get("public_payload"),
-            Some(&serde_json::json!({"enc_pub_b64": "AAAA"}))
+            Some(&serde_json::json!({
+                "did": "did:key:z6MkIssuerHost",
+                "keyAgreementPublicKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+            }))
         );
         assert_eq!(
             record.extra.get("service_id"),
@@ -501,7 +474,7 @@ mod tests {
         );
         assert_eq!(
             record.extra.get("profile"),
-            Some(&serde_json::json!("anchor.email-binding/v1"))
+            Some(&serde_json::json!("anchor.email-binding/v2"))
         );
         assert_eq!(
             record.extra.get("subject_host"),

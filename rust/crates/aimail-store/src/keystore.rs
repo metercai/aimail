@@ -18,6 +18,7 @@ use did_sdk::crypto::ed25519::sign_with_seed;
 use did_sdk::crypto::encode_did_key;
 use sha2::{Digest, Sha256};
 
+use crate::keyvault::address_key_agreement_public_key;
 use crate::{KeyMeta, Store, StoreError};
 
 /// A `Keystore` that keeps one address's seeds under its own leaf.
@@ -64,6 +65,31 @@ impl FileKeystore {
         }
     }
 
+    /// All stored keys of one purpose, sorted by key ref.
+    pub fn keys_with_purpose(&self, purpose: KeyPurpose) -> Result<Vec<KeyRef>, HostError> {
+        let dir = self.store.root().join("did").join("keys");
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(host_error(StoreError::Io(error, dir))),
+        };
+        let mut keys = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| host_error(StoreError::Io(error, dir.clone())))?;
+            if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let key = KeyRef::new(entry.file_name().to_string_lossy().to_string());
+            if let Some(meta) = self.store.read_meta(&key).map_err(host_error)? {
+                if meta.purpose == purpose {
+                    keys.push(key);
+                }
+            }
+        }
+        keys.sort_by(|left, right| left.0.cmp(&right.0));
+        Ok(keys)
+    }
+
     /// A short, non-secret fingerprint for diagnostics (first 16 hex of SHA-256 of the public key).
     pub fn fingerprint(&self, key: &KeyRef) -> Result<String, HostError> {
         let public = self.public_bytes(key)?;
@@ -95,24 +121,13 @@ impl FileKeystore {
     /// `did_binding_id` is **not** set here: it comes from the gateway's issuance response (M2.5),
     /// and inventing one would be a lie the receiver could not verify.
     pub fn bind_mail_did(&self, binding: &mut Binding, now: i64) -> Result<PathBuf, HostError> {
-        let (_, did) = self.ensure_mail_identity(now)?;
+        let (key, did) = self.ensure_mail_identity(now)?;
         binding.did_mail = Some(did);
-        binding.did_mail_primary = Some(true);
+        binding.key_agreement_public_key =
+            address_key_agreement_public_key(self.store.root(), &key)
+                .ok()
+                .map(|public| aimail_protocol::mail::base64url_encode(&public));
         self.store.write_binding(binding).map_err(host_error)
-    }
-
-    /// Derive the 32-byte X25519 secret for a KeyEncryption key (M3.4 receiver).
-    pub fn x25519_secret(&self, key: &KeyRef) -> Result<[u8; 32], HostError> {
-        let meta = self
-            .store
-            .read_meta(key)
-            .map_err(host_error)?
-            .ok_or_else(|| HostError::refused(format!("unknown key: {}", key.0)))?;
-        if meta.purpose != KeyPurpose::KeyEncryption || meta.algorithm != "x25519" {
-            return Err(HostError::refused("key is not a KeyEncryption key"));
-        }
-        let seed = self.read_seed(key)?;
-        Ok(aimail_protocol::sealed::x25519_secret_from_seed(&seed))
     }
 
     /// Sign with a key of an explicit purpose (N30: the caller states the use, the store checks it).
@@ -154,7 +169,7 @@ impl FileKeystore {
     fn public_bytes(&self, key: &KeyRef) -> Result<[u8; 32], HostError> {
         let seed = self.read_seed(key)?;
         if self.key_algorithm(key)? == "x25519" {
-            Ok(aimail_protocol::sealed::x25519_public_from_seed(&seed))
+            Ok(did_sdk::keyvault_core::crypto::x25519::public_key(&seed))
         } else {
             Ok(did_sdk::crypto::ed25519::public_key_from_seed(&seed))
         }
@@ -192,18 +207,16 @@ impl FileKeystore {
         now: i64,
         make_primary: bool,
     ) -> Result<KeyRef, HostError> {
+        if purpose == KeyPurpose::AddressKeyAgreement {
+            return Err(HostError::refused(
+                "the address X25519 child is derived inside the KeyVault from the address key",
+            ));
+        }
         let seed = random_seed()?;
-        let (public, algorithm) = if purpose == KeyPurpose::KeyEncryption {
-            (
-                aimail_protocol::sealed::x25519_public_from_seed(&seed),
-                "x25519",
-            )
-        } else {
-            (
-                did_sdk::crypto::ed25519::public_key_from_seed(&seed),
-                "ed25519",
-            )
-        };
+        let (public, algorithm) = (
+            did_sdk::crypto::ed25519::public_key_from_seed(&seed),
+            "ed25519",
+        );
         let key = KeyRef::new(format!(
             "{}-{}",
             purpose_tag(purpose),
@@ -265,8 +278,7 @@ fn unix_now() -> i64 {
 fn purpose_tag(purpose: KeyPurpose) -> &'static str {
     match purpose {
         KeyPurpose::MailSigning => "mail-signing",
-        KeyPurpose::ApiAccess => "api-access",
-        KeyPurpose::KeyEncryption => "key-encryption",
+        KeyPurpose::AddressKeyAgreement => "address-key-agreement",
         KeyPurpose::Client => "client",
     }
 }
@@ -309,29 +321,9 @@ pub fn pending_identity_for(
     let keystore = FileKeystore::new(&root);
     let key = match purpose {
         KeyPurpose::MailSigning => keystore.ensure_mail_identity(now)?.0,
-        KeyPurpose::ApiAccess => {
-            if let Some(key) = keystore
-                .store()
-                .primary(KeyPurpose::ApiAccess)
-                .map_err(host_error)?
-            {
-                if keystore
-                    .store()
-                    .read_seed(&key)
-                    .map_err(host_error)?
-                    .is_some()
-                {
-                    key
-                } else {
-                    keystore.generate_at(KeyPurpose::ApiAccess, now)?
-                }
-            } else {
-                keystore.generate_at(KeyPurpose::ApiAccess, now)?
-            }
-        }
-        KeyPurpose::KeyEncryption => {
+        KeyPurpose::AddressKeyAgreement => {
             return Err(HostError::refused(
-                "use pending_encryption_identity for encryption keys",
+                "the address X25519 child is derived inside the KeyVault",
             ));
         }
         KeyPurpose::Client => {
@@ -342,35 +334,6 @@ pub fn pending_identity_for(
     };
     let did = keystore.key_did(&key)?;
     Ok((did, key.0))
-}
-
-/// Create (or reuse) the pending KeyEncryption key; returns `(key_ref, x25519_public)`.
-pub fn pending_encryption_identity(
-    home: &Path,
-    email: &str,
-    now: i64,
-) -> Result<(String, [u8; 32]), HostError> {
-    let root = pending_root(home, email);
-    create_private_dir(&root)?;
-    let keystore = FileKeystore::new(&root);
-    let key = match keystore
-        .store()
-        .primary(KeyPurpose::KeyEncryption)
-        .map_err(host_error)?
-    {
-        Some(key)
-            if keystore
-                .store()
-                .read_seed(&key)
-                .map_err(host_error)?
-                .is_some() =>
-        {
-            key
-        }
-        _ => keystore.generate_at(KeyPurpose::KeyEncryption, now)?,
-    };
-    let public = keystore.public_bytes(&key)?;
-    Ok((key.0, public))
 }
 
 /// Create (or reuse) the pending mail identity and return its `did:key`.
@@ -466,7 +429,22 @@ pub fn bind_commit(
     let store = Store::at(&leaf);
     if let Some(mut binding) = store.read_binding().map_err(host_error)? {
         binding.did_mail = Some(did.clone());
-        binding.did_mail_primary = Some(true);
+        if let Some(key) = store
+            .primary(KeyPurpose::MailSigning)
+            .map_err(host_error)?
+            .filter(|key| {
+                store
+                    .read_seed(key)
+                    .map_err(host_error)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+        {
+            binding.key_agreement_public_key = address_key_agreement_public_key(&leaf, &key)
+                .ok()
+                .map(|public| aimail_protocol::mail::base64url_encode(&public));
+        }
         if !anchor_id.trim().is_empty() {
             binding.extra.insert(
                 "did_anchor_id".to_string(),
@@ -680,13 +658,13 @@ mod tests {
     fn a_key_of_another_purpose_is_refused_by_the_mail_sign_path() {
         let root = temp_root("purpose");
         let ks = FileKeystore::new(&root);
-        let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
+        let client = ks.generate(KeyPurpose::Client).unwrap();
         let error = ks
-            .sign(&api, b"x")
-            .expect_err("N30: api-access is not mail signing");
+            .sign(&client, b"x")
+            .expect_err("N30: a client-purpose key is not the mail signing key");
         assert_eq!(error.code, "refused");
-        assert!(ks.sign_for(KeyPurpose::ApiAccess, &api, b"x").is_ok());
-        assert!(ks.public(&api).is_ok());
+        assert!(ks.sign_for(KeyPurpose::Client, &client, b"x").is_ok());
+        assert!(ks.public(&client).is_ok());
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -708,7 +686,6 @@ mod tests {
         ks.bind_mail_did(&mut binding, 1).expect("stamp");
         let stored = ks.store().read_binding().unwrap().expect("binding file");
         assert!(stored.did_mail.is_some());
-        assert_eq!(stored.did_mail_primary, Some(true));
         assert_eq!(stored.did_binding_id, None, "issuance owns this field");
         std::fs::remove_dir_all(root).ok();
     }
@@ -760,17 +737,10 @@ mod tests {
     }
 
     #[test]
-    fn key_encryption_keys_are_x25519_and_not_reusable_as_signing_keys() {
-        let root = temp_root("key-encryption");
+    fn address_key_agreement_is_derived_by_the_vault_not_generated_independently() {
+        let root = temp_root("address-key-agreement");
         let ks = FileKeystore::new(&root);
-        let key = ks.generate(KeyPurpose::KeyEncryption).unwrap();
-        let public = ks.public(&key).unwrap();
-        assert_eq!(public.algorithm, "x25519");
-        assert_eq!(public.bytes.len(), 32);
-        assert!(ks.sign_for(KeyPurpose::KeyEncryption, &key, b"x").is_err());
-        assert!(ks.key_did(&key).is_err());
-        let primary = ks.store().primary(KeyPurpose::KeyEncryption).unwrap();
-        assert_eq!(primary, Some(key));
+        assert!(ks.generate(KeyPurpose::AddressKeyAgreement).is_err());
         std::fs::remove_dir_all(root).ok();
     }
 }

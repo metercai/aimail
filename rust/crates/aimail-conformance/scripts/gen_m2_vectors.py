@@ -292,14 +292,12 @@ def main() -> None:
         },
     )
 
+    key_agreement = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
     eb = email_bytes = (
-        "EmailBinding-v1\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n".encode()
-    )
-    dc = "DomainControl-v1\nexample.test\ndid:key:z6MkIssuer\n".encode()
-    ke = (
-        "KeyEncryption-v1\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n"
-        "base64url-pub\n"
+        "EmailBinding-v2\ndid:key:x\nalice@test.local\ndid:key:z6MkIssuer\n"
+        f"{key_agreement}\n"
     ).encode()
+    dc = "DomainControl-v1\nexample.test\ndid:key:z6MkIssuer\n".encode()
     anchor_cases = [
         {
             "kind": "email_binding",
@@ -307,6 +305,7 @@ def main() -> None:
             "did": "did:key:x",
             "email": "Alice@Test.Local",
             "issuer": "did:key:z6MkIssuer",
+            "key_agreement_public_key": key_agreement,
             "expect": {"preimage_hex": eb.hex(), "payload_hash": blake(eb)},
         },
         {
@@ -317,20 +316,12 @@ def main() -> None:
             "expect": {"preimage_hex": dc.hex(), "payload_hash": blake(dc)},
         },
         {
-            "kind": "key_encryption",
-            "name": "key_encryption",
-            "did": "did:key:x",
-            "email": "alice@test.local",
-            "issuer": "did:key:z6MkIssuer",
-            "enc_pub_b64": "base64url-pub",
-            "expect": {"preimage_hex": ke.hex(), "payload_hash": blake(ke)},
-        },
-        {
             "kind": "preimage_error",
             "name": "newline_email",
             "did": "did:key:x",
             "email": "a\nb@c",
             "issuer": "did:key:z6MkIssuer",
+            "key_agreement_public_key": key_agreement,
             "expect_error": "field_not_a_line",
         },
         {
@@ -397,7 +388,7 @@ def main() -> None:
     write(
         "anchor_binding_v1.json",
         {
-            "why": "The EmailBinding/DomainControl/KeyEncryption preimages and the BLAKE2b-256 payload hash are what make an anchor checkable (N13-N16); lifecycle order decides revoked/expired.",
+            "why": "The EmailBinding v2 (with keyAgreementPublicKey) and DomainControl preimages and the BLAKE2b-256 payload hash are what make an anchor checkable (N13-N16); lifecycle order decides revoked/expired.",
             "generated_by": GENERATED_BY,
             "cases": anchor_cases,
         },

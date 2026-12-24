@@ -188,11 +188,11 @@ mod tests {
             json!(if key.is_empty() { "" } else { "did:key:test" }),
         );
         fields.insert(
-            "did_api".into(),
+            "key_agreement_public_key".into(),
             json!(if key.is_empty() {
                 ""
             } else {
-                "did:key:test-api"
+                "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
             }),
         );
         fields.insert("agent_id".into(), json!("l2dsh"));

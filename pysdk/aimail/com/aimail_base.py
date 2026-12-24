@@ -399,7 +399,7 @@ _LEGACY_GATEWAY_CONFIG_FIELDS = frozenset({
 })
 
 
-#: Environment override the native send path reads to verify recipient KeyEncryption attestations.
+#: Environment override the native send path reads to verify recipient EmailBinding anchor v2 proofs.
 ATTESTATION_TRUST_ROOT_ENV = "AIMAIL_ATTESTATION_TRUST_ROOT"
 
 

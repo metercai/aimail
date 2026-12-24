@@ -80,8 +80,9 @@ mapping_version        # latest mapping_version returned by the Gateway
 
 `anchor_id` is no longer part of the activation request or local binding. The kernel's binding
 provenance/admission rules require all of `host_id`, `workspace_binding`, `mapping_version`, the
-activation stamp and both DID keys. A legacy/keyless binding is refused (`not-provenanced`) even if
-it otherwise looks armable; there is no compatibility mode.
+activation stamp, the single address Ed25519 DID (`did_mail`) and its `key_agreement_public_key`.
+A legacy/keyless binding is refused (`not-provenanced`) even if it otherwise looks armable; there
+is no compatibility mode.
 
 ## 3. AddressWorkspaceBinding-v1
 
@@ -123,7 +124,7 @@ AIMail-ClientJoin-v2
 <bare HostDID>
 <host_id>
 <lower(email)>
-<did_api>
+<address_did>
 <sha256(code)>
 <workspace_binding>
 <nonce>
@@ -167,11 +168,11 @@ AIMail's EmailBinding Anchor claim verification also uses did-sdk's host-grounde
 check. A hostless `EmailBinding` Anchor is not accepted as proof of the sender's email binding;
 the received attestation must carry the Gateway Host profile, issuer Host proof and subject Host.
 
-Recipient `KeyEncryption` key discovery likewise checks the host-grounded KeyEncryption Anchor
-before selecting a key. Hostless anchors are skipped, and the attested chain-owner anchor mapping
-preserves `service_id`, `profile`, `issuer_host`, `issuer_host_proof` and `subject_host` so the
-same host evidence remains verifiable after the G8 attestation check. The agent send path also
-requires the attested KeyEncryption anchor to pass that host-evidence check.
+Recipient key discovery uses the same EmailBinding anchor v2: one by-email attested read yields the
+address DID, normalized email and `keyAgreementPublicKey`. The host-grounded claim check (profile
+`anchor.email-binding/v2`), payload hash/public_payload and issuer Host evidence all apply before
+the sealed send wraps content to that key. There is no separate KeyEncryption anchor or key list;
+`credentialStatus.anchorId` of the EmailBindingVC points to this same anchor.
 
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active

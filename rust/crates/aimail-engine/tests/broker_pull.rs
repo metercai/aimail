@@ -337,11 +337,23 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The EmailBinding hash that makes this sender/from/issuer tuple valid.
+fn sender_key_agreement_public_b64() -> String {
+    let secret =
+        *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&SENDER_SEED)
+            .unwrap();
+    base64url_encode(&did_sdk::keyvault_core::crypto::x25519::public_key(&secret))
+}
+
+/// The EmailBinding v2 hash that makes this sender/from/issuer tuple valid.
 fn anchor_binding_hash() -> String {
     let did = sender_did();
-    let preimage =
-        email_binding_preimage(&did, "boss@corp.test", ISSUER_DID).expect("binding preimage");
+    let preimage = email_binding_preimage(
+        &did,
+        "boss@corp.test",
+        ISSUER_DID,
+        &sender_key_agreement_public_b64(),
+    )
+    .expect("binding preimage");
     payload_hash(&preimage)
 }
 
@@ -356,6 +368,11 @@ fn anchor_response(nonce: &str) -> Result<HostReply, String> {
         "delegated_by_did": null,
         "subject": {"kind": "Email", "value": "boss@corp.test"},
         "service_id": "service:test",
+        "profile": did_sdk::EMAIL_BINDING_PROFILE,
+        "public_payload": {
+            "did": sender_did(),
+            "keyAgreementPublicKey": sender_key_agreement_public_b64(),
+        },
         "payload_hash": anchor_binding_hash(),
         "revoked": false,
         "created_at": 1,
@@ -635,12 +652,13 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         .generate(KeyPurpose::MailSigning)
         .expect("mail key");
     let mail_did = keystore.key_did(&mail_key).expect("mail did");
-    let api_key = keystore.generate(KeyPurpose::ApiAccess).expect("api key");
+    let key_agreement = aimail_store::address_key_agreement_public_key(&leaf, &mail_key).unwrap();
+    let key_agreement_public_key = base64url_encode(&key_agreement);
     let vc = aimail_testkit::issue_email_binding_vc(&mail_did, email, "anchor-mail")
         .expect("issue EmailBindingVC");
     let issuer_did = vc.issuer.clone();
-    let preimage =
-        email_binding_preimage(&mail_did, email, &issuer_did).expect("email binding preimage");
+    let preimage = email_binding_preimage(&mail_did, email, &issuer_did, &key_agreement_public_key)
+        .expect("email binding preimage");
     let anchor_payload_hash = payload_hash(&preimage);
     let attestation_seed = [0x77u8; 32];
     let attestation_did = did_sdk::crypto::encode_did_key(
@@ -655,6 +673,11 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         "created_at": 1,
         "subject": {"kind": "Email", "value": email},
         "service_id": "service:test",
+        "profile": did_sdk::EMAIL_BINDING_PROFILE,
+        "public_payload": {
+            "did": mail_did,
+            "keyAgreementPublicKey": key_agreement_public_key,
+        },
         "payload_hash": anchor_payload_hash,
         "revoked": false,
         "valid_until": 0,
@@ -694,9 +717,7 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         activated_at: None,
         system_name: None,
         did_mail: Some(mail_did),
-        did_api: Some(keystore.key_did(&api_key).expect("api did")),
-        did_mail_primary: None,
-        key_encryption_ref: None,
+        key_agreement_public_key: Some(key_agreement_public_key),
         did_binding_id: None,
         host_id: None,
         workspace_binding: None,
@@ -739,9 +760,9 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     let host_base = status_base.clone();
     let host = FakeHost::new(move |request| {
         if request.url.starts_with(&format!(
-            "{host_base}/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+            "{host_base}/api/v1/did/anchor/email/bob%40test.local?nonce="
         )) {
-            reply(200, r#"{"keys":[{"anchor_id":"anchor-sender"}]}"#)
+            reply(200, r#"{}"#)
         } else if request.url == format!("{host_base}/api/v1/send") {
             reply(200, "{}")
         } else {
@@ -763,10 +784,10 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
         .iter()
         .find(|request| {
             request.url.starts_with(&format!(
-                "{status_base}/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+                "{status_base}/api/v1/did/anchor/email/bob%40test.local?nonce="
             ))
         })
-        .expect("sender key lookup through the host");
+        .expect("sender EmailBinding lookup through the host");
     assert_eq!(keys.method, "GET");
     let receipt = requests
         .iter()

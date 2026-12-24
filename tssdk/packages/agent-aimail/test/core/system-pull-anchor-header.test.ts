@@ -48,7 +48,7 @@ function seedBinding(sid: string, email: string, extra: Record<string, unknown> 
       system_id: sid,
       gateway_url: GW,
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       host_did: ASID,
       host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       workspace_binding: `/work/${email.split('@')[0]}`.endsWith('/a') ? BINDING_A : BINDING_B,

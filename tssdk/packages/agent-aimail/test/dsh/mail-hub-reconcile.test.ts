@@ -70,7 +70,7 @@ async function seedBinding(email: string, paused = false): Promise<void> {
       system_id: 'system-1',
       gateway_url: 'https://gw.example',
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       host_did: ASID,
       agent_id: 'agent',
       domain: 'test.local',

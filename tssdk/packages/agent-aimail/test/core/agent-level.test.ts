@@ -119,7 +119,7 @@ describe('startAgentLevel', () => {
         agent_id: 'agent',
         gateway_url: 'http://127.0.0.1:1',
         did_mail: 'did:key:test-mail',
-        did_api: 'did:key:test-api',
+        key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
         // V2: the only armable shape (per-address pull is retired) — asid + provenance stamp.
         host_did: 'z6MkrfbjRa6dnouruUQ1mKgFnFtTNpntjPHcy22diwpfRqwJ',
         workspace_path: '/work/e2e',

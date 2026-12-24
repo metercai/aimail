@@ -98,7 +98,7 @@ function fakeBinder(act: Record<string, unknown>) {
       workspace_binding: WORKSPACE_BINDING,
       mapping_version: 1,
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       agent_id: agentId || email.split('@')[0],
       binding_source: 'activate-address-code',
       activated_at: now,
@@ -142,7 +142,7 @@ describe('activateAddressCodePersist', () => {
     expect(r.pointer_written).toBe(true)
     // M3: the activation result carries the persisted DID binding, never an agent key.
     expect(r.did_mail).toBe('did:key:test-mail')
-    expect(r.did_api).toBe('did:key:test-api')
+    expect(r.key_agreement_public_key).toBe('BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc')
 
     const cfgPath = path.join(
       home, 'systems', 'shared_addr_e2e', 'e2e-agent2_e2e.local', 'agentmail.json',
@@ -150,7 +150,7 @@ describe('activateAddressCodePersist', () => {
     expect(r.config_path).toBe(cfgPath)
     const cfg = JSON.parse(await fs.readFile(cfgPath, 'utf8')) as Record<string, unknown>
     // register-isomorphic field set (saveBinding) + address-flow extras
-    for (const k of ['email', 'gateway_url', 'domain', 'system_id', 'did_mail', 'did_api']) {
+    for (const k of ['email', 'gateway_url', 'domain', 'system_id', 'did_mail', 'key_agreement_public_key']) {
       expect(cfg[k], `missing ${k}`).toBeTruthy()
     }
     expect(cfg.agent_id).toBe('e2e-agent2')
@@ -237,7 +237,7 @@ describe('activateAddressCodePersist', () => {
     ) as Record<string, unknown>
     expect(cfg.gateway_url).toBe(c.baseUrl)
     // The documented 7-field set (S1-09): every one present, no silent drop.
-    const need = ['agent_id', 'did_mail', 'did_api', 'domain', 'email', 'expires_at', 'gateway_url', 'system_id']
+    const need = ['agent_id', 'did_mail', 'key_agreement_public_key', 'domain', 'email', 'expires_at', 'gateway_url', 'system_id']
     for (const k of need) expect(cfg[k], `missing ${k}`).toBeTruthy()
     const gw = JSON.parse(
       await fs.readFile(path.join(home, 'systems', 'shared_addr_e2e', 'aimail_gateway.json'), 'utf8'),

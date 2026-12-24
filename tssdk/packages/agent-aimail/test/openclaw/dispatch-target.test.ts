@@ -39,7 +39,7 @@ const ADDRESS_SCOPE: AgentConfig = {
   email: ADDR,
   agent_id: 'agenta',
   did_mail: 'did:key:test-mail',
-  did_api: 'did:key:test-api',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
   gateway_url: 'http://127.0.0.1:1',
 } as AgentConfig
 
@@ -49,7 +49,7 @@ const SYSTEM_SCOPE: AgentConfig = {
   email: 'support@e2.local',
   agent_id: 'support',
   did_mail: 'did:key:test-mail',
-  did_api: 'did:key:test-api',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
   gateway_url: 'http://127.0.0.1:1',
 } as AgentConfig
 
@@ -139,7 +139,7 @@ describe('resolveDispatchAgentId — address-level bindings do not pass address 
       email: ADDR,
       agent_id: 'agenta',
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       gateway_url: 'http://127.0.0.1:1',
     } as AgentConfig
     expect(resolveDispatchAgentId(V2_SCOPE, ADDR)).toBe('main')

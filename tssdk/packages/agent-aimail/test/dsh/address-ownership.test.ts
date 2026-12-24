@@ -64,7 +64,7 @@ async function seedBinding(over: Record<string, unknown> = {}): Promise<void> {
     binding_source: 'activate-address-code',
     activated_at: '2026-12-20T00:00:00.000Z',
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: 'own',
     workspace_id: 'w',
     workspace_path: wsA,

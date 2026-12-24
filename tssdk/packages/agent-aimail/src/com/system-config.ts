@@ -16,7 +16,7 @@ export interface SystemGatewayConfig {
   domain?: string
   system_name?: string
   manager_address?: string
-  /** Pinned chain-owner attestation signer (`did:key:...`) for KeyEncryption verification. */
+  /** Pinned chain-owner AnchorProof signer (`did:key:...`) for EmailBinding anchor v2 verification. */
   attestation_trust_root?: string
   /** Residual v1 keys on disk are ignored; this interface keeps them readable, never written. */
   [k: string]: unknown

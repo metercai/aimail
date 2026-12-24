@@ -111,7 +111,7 @@ export async function countActiveAgentSystemBindings(
   for (const sid of await listSystemDirs()) {
     for (const c of await listAgentConfigs(sid)) {
       if (!isV2AgentScopeBinding(c) || c.host_did !== asid) continue
-      if (c.paused === true || !c.did_mail || !c.did_api) continue
+      if (c.paused === true || !c.did_mail || !c.key_agreement_public_key) continue
       if (wantGateway && (c.gateway_url ?? '').replace(/\/+$/, '') !== wantGateway) continue
       const email = String(c.email ?? '').trim().toLowerCase()
       if (email) seen.add(email)
@@ -156,7 +156,7 @@ export async function startAgentSystemGroups(
   // host_did; defensive filter keeps a stray V1 out of the groups.
   const groups = new Map<string, AgentConfig[]>()
   for (const c of [...dedup.values()].sort((a, b) => (a.email ?? '').localeCompare(b.email ?? ''))) {
-    if (!isV2AgentScopeBinding(c) || !c.did_mail || !c.did_api) continue
+    if (!isV2AgentScopeBinding(c) || !c.did_mail || !c.key_agreement_public_key) continue
     const key = `${c.host_did}\u0000${c.gateway_url}`
     const g = groups.get(key)
     if (g) g.push(c)

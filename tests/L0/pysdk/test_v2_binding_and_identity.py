@@ -86,7 +86,7 @@ def _cfg(**over):
     """
     cfg = {"email": "a@test.local", "gateway_url": "http://gw", "system_id": "system-1",
            "domain": "test.local", "agent_id": "a", "did_mail": "did:key:test",
-           "did_api": "did:key:test-api",
+           "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
            "workspace_id": ANCHOR_PATH, "workspace_path": ANCHOR_PATH,
            "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
            "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}
@@ -137,7 +137,7 @@ def test_is_armable_filters_paused_keyless_and_foreign(tmp_path, monkeypatch):
     assert binding_mod.is_armable(_cfg(host_did=asid), asid) is True
     assert binding_mod.is_armable(_cfg(host_did=asid, paused=True), asid) is False
     assert binding_mod.is_armable(_cfg(host_did=asid, did_mail=""), asid) is False
-    assert binding_mod.is_armable(_cfg(host_did=asid, did_api=""), asid) is False
+    assert binding_mod.is_armable(_cfg(host_did=asid, key_agreement_public_key=""), asid) is False
     assert binding_mod.is_armable(_cfg(host_did="z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS"), asid) is False
     assert binding_mod.is_armable(_cfg(system_id="shared_addr_x"), asid) is False
 

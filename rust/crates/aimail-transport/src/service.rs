@@ -2336,7 +2336,7 @@ pub(crate) fn signed_headers(
 ) -> Vec<(String, String)> {
     let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
     // M3.5: agent traffic is DID-signed only. There is no API-key/HMAC fallback; a binding without
-    // did_api simply sends no authentication and the gateway refuses it.
+    // a binding without the address DID simply sends no authentication and the gateway refuses it.
     let address_client_path = client_endpoint(path);
     if !address_client_path {
         if let Some(signer) = &config.request_signer {
@@ -2880,11 +2880,12 @@ impl PullService<HttpLink> {
 // behaviour the SDKs need is reached through `advance` / `feed` / `stop` — if an adapter ever needs a
 // fourth call, that is a signal the boundary moved, not that the surface should grow.
 
-/// If the SDK has a local address binding with an api-access DID, install a DID request signer.
+/// If the SDK has a local address binding with the one address signing DID, install a DID request
+/// signer.
 ///
 /// This is the host seam: the Python/Node SDKs already pass `home` and the address `identity` in
-/// their config document, so M3.5 request signatures do not need a separate host call. A host that
-/// wants HMAC can omit `home`/`identity`; a binding without `did_api` keeps the legacy path.
+/// their config document, so request signatures do not need a separate host call. The same
+/// Ed25519 address key signs mail and HTTP requests; there is no separate api-access key.
 pub(crate) fn install_binding_request_signer(config: &mut ServiceConfig) {
     if config.request_signer.is_some() {
         return;
@@ -2907,25 +2908,25 @@ pub(crate) fn install_binding_request_signer(config: &mut ServiceConfig) {
     let Some(leaf) = leaf else {
         return;
     };
-    let did_api = doc.text("did_api");
-    if did_api.is_empty() {
+    let did_mail = doc.text("did_mail");
+    if did_mail.is_empty() {
         return;
     }
     let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
     let Ok(Some(key)) = keystore
         .store()
-        .primary(aimail_types::KeyPurpose::ApiAccess)
+        .primary(aimail_types::KeyPurpose::MailSigning)
     else {
         return;
     };
     let Ok(did) = keystore.key_did(&key) else {
         return;
     };
-    if did != did_api {
+    if did != did_mail {
         return;
     }
     if let Ok(signer) =
-        aimail_store::AimailDid::for_address(&leaf, &did, &key, Some("api-access".to_string()))
+        aimail_store::AimailDid::for_address(&leaf, &did, &key, Some("address-signing".to_string()))
     {
         config.request_signer = Some(SharedRequestSigner(std::sync::Arc::new(signer)));
     }
@@ -4800,7 +4801,7 @@ mod scenarios {
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
         let key = keystore
-            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .generate(aimail_types::KeyPurpose::MailSigning)
             .unwrap();
         let did = keystore.key_did(&key).unwrap();
         let doc = aimail_store::binding::BindingDoc::parse(
@@ -4808,7 +4809,7 @@ mod scenarios {
                 "email": email,
                 "gateway_url": "http://gw.test",
                 "system_id": "sys1",
-                "did_api": did,
+                "did_mail": did,
                 "host_did": client_id,
                 "host_id": host.host_id,
                 "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4",
@@ -4963,11 +4964,11 @@ mod scenarios {
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
         let key = keystore
-            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .generate(aimail_types::KeyPurpose::MailSigning)
             .unwrap();
         let did = keystore.key_did(&key).unwrap();
         let doc = aimail_store::binding::BindingDoc::parse(
-            serde_json::json!({"email": email, "did_api": did})
+            serde_json::json!({"email": email, "did_mail": did})
                 .to_string()
                 .as_bytes(),
         )
@@ -5011,11 +5012,11 @@ mod scenarios {
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = aimail_store::keystore::FileKeystore::new(&leaf);
         let key = keystore
-            .generate(aimail_types::KeyPurpose::ApiAccess)
+            .generate(aimail_types::KeyPurpose::MailSigning)
             .unwrap();
         let did = keystore.key_did(&key).unwrap();
         let doc = aimail_store::binding::BindingDoc::parse(
-            serde_json::json!({"email": email, "did_api": did})
+            serde_json::json!({"email": email, "did_mail": did})
                 .to_string()
                 .as_bytes(),
         )

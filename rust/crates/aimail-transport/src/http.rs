@@ -244,6 +244,7 @@ impl HttpClient {
             .timeout(Duration::from_millis(config.timeout_ms))
             // Redirects are a gateway concern; following one would silently change the signed path.
             .redirect(reqwest::redirect::Policy::none())
+            .pool_idle_timeout(Duration::from_millis(500))
             .build()
             .map_err(|error| HttpError::Client(error.to_string()))?;
         Ok(Self { inner, config })

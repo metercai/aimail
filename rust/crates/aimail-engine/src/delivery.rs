@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use aimail_protocol::mail::{
-    anchor_id_from_vc, base64url_encode, content_v1_hash, issuer_from_vc, parse_header,
-    render_header, signing_preimage, ContentProjection, DidSignature, SigningObject,
+    anchor_id_from_vc, base64url_decode, base64url_encode, content_v1_hash, issuer_from_vc,
+    parse_header, render_header, signing_preimage, ContentProjection, DidSignature, SigningObject,
 };
 use aimail_protocol::recipient_hash;
 use aimail_protocol::sealed::{open_sealed_message, OpenSealedRequest, SealedEnvelope};
@@ -26,7 +26,7 @@ use aimail_transport::http::HttpConfig;
 use aimail_transport::service::{
     signed_headers_for_home, DeliveryVerifier, Envelope, VerifyDrop, VerifyReport,
 };
-use aimail_types::{KeyPurpose, KeyRef, Reason, Verdict, VerdictPolicy};
+use aimail_types::{KeyPurpose, Reason, Verdict, VerdictPolicy};
 
 use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 
@@ -418,14 +418,12 @@ impl HttpDidVerifier {
         if !from.contains('@') || self.base_url.is_empty() {
             return false;
         }
-        let path = sender_key_lookup_path(from);
+        let Some(nonce) = aimail_protocol::httpsig::fresh_nonce() else {
+            return false;
+        };
+        let path = aimail_protocol::recipient_keys::email_binding_lookup_path(from, &nonce);
         let reply = self.request(&self.base_url, "GET", &path, None, &[]);
         reply.status == 200
-            && reply
-                .fields
-                .get("keys")
-                .and_then(serde_json::Value::as_array)
-                .is_some_and(|keys| !keys.is_empty())
     }
 
     fn send_sealed_failure_receipt(&self, envelope: &Envelope, reason: &str) {
@@ -658,31 +656,55 @@ impl DeliveryVerifier for HttpDidVerifier {
                 Ok(Some(binding)) => binding,
                 _ => return Some("kem_no_key".to_string()),
             };
-            let key_ref = binding
+            let expected_did = if binding
                 .extra
-                .get("key_encryption_keys")
-                .and_then(serde_json::Value::as_object)
-                .and_then(|map| map.get(&slot.kid))
+                .get("did_anchor_id")
                 .and_then(serde_json::Value::as_str)
-                .map(KeyRef::new)
-                .or_else(|| {
-                    if binding.key_encryption_ref.as_deref() == Some(slot.kid.as_str()) {
-                        FileKeystore::new(&leaf)
-                            .store()
-                            .primary(KeyPurpose::KeyEncryption)
-                            .ok()
-                            .flatten()
-                    } else {
-                        None
-                    }
-                });
+                == Some(slot.kid.as_str())
+            {
+                binding.did_mail.clone()
+            } else {
+                binding
+                    .extra
+                    .get("did_mail_history")
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|history| {
+                        history.iter().find(|entry| {
+                            entry.get("anchor_id").and_then(serde_json::Value::as_str)
+                                == Some(slot.kid.as_str())
+                        })
+                    })
+                    .and_then(|entry| entry.get("did"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            };
+            let Some(expected_did) = expected_did else {
+                return Some("kem_no_key".to_string());
+            };
+            let keystore = FileKeystore::new(&leaf);
+            let key_ref = keystore
+                .keys_with_purpose(KeyPurpose::MailSigning)
+                .ok()?
+                .into_iter()
+                .find(|key| keystore.key_did(key).ok().as_deref() == Some(expected_did.as_str()));
             let Some(key_ref) = key_ref else {
                 return Some("kem_no_key".to_string());
             };
-            let secret = match FileKeystore::new(&leaf).x25519_secret(&key_ref) {
-                Ok(secret) => secret,
-                Err(_) => return Some("kem_no_key".to_string()),
+            let recipient_public =
+                match aimail_store::address_key_agreement_public_key(&leaf, &key_ref) {
+                    Ok(public) => public,
+                    Err(_) => return Some("kem_no_key".to_string()),
+                };
+            let Some(ephemeral) =
+                base64url_decode(&slot.epk).and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            else {
+                return Some("kem_no_key".to_string());
             };
+            let shared =
+                match aimail_store::address_key_agreement_agree(&leaf, &key_ref, &ephemeral) {
+                    Ok(shared) => shared,
+                    Err(_) => return Some("kem_no_key".to_string()),
+                };
             let mut bundles = Vec::with_capacity(envelope.attachment_bytes.len());
             for bytes in &envelope.attachment_bytes {
                 match bytes {
@@ -695,7 +717,8 @@ impl DeliveryVerifier for HttpDidVerifier {
                 envelope_bytes: body.as_bytes(),
                 bundles: &bundles,
                 recipient: &recipient,
-                recipient_secret: &secret,
+                recipient_shared_secret: &shared,
+                recipient_public_key: &recipient_public,
                 recipient_kid: &slot.kid,
                 outer_signature: &outer_signature,
                 from: &from,
@@ -969,14 +992,6 @@ fn anchor_lookup_path(anchor_id: &str, nonce: &str) -> String {
     )
 }
 
-/// The sender's `KeyEncryption` key-list URL with the address as one encoded path segment.
-fn sender_key_lookup_path(from: &str) -> String {
-    format!(
-        "/api/v1/did/keys/{}?purpose=key-encryption",
-        encode_path_segment(from)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1083,13 +1098,14 @@ mod tests {
         let leaf = BindingFile::at(&home).address_dir("sys1", "alice@test.local");
         std::fs::create_dir_all(&leaf).unwrap();
         let keystore = FileKeystore::new(&leaf);
-        let enc_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
-        let enc_public = keystore.public(&enc_key).unwrap();
-        let recipient_public: [u8; 32] = enc_public.bytes.clone().try_into().unwrap();
+        let mail_key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let mail_did = keystore.key_did(&mail_key).unwrap();
+        let recipient_public =
+            aimail_store::address_key_agreement_public_key(&leaf, &mail_key).unwrap();
         let mut extra = aimail_types::JsonMap::new();
         extra.insert(
-            "key_encryption_keys".to_string(),
-            serde_json::json!({"anchor-self": enc_key.0}),
+            "did_anchor_id".to_string(),
+            serde_json::json!("anchor-self"),
         );
         let binding = Binding {
             email: "alice@test.local".into(),
@@ -1106,10 +1122,10 @@ mod tests {
             binding_source: None,
             activated_at: None,
             system_name: None,
-            did_mail: Some("did:key:sender".into()),
-            did_api: None,
-            did_mail_primary: None,
-            key_encryption_ref: Some("anchor-self".into()),
+            did_mail: Some(mail_did),
+            key_agreement_public_key: Some(aimail_protocol::mail::base64url_encode(
+                &recipient_public,
+            )),
             did_binding_id: None,
             host_id: None,
             workspace_binding: None,
@@ -1122,7 +1138,13 @@ mod tests {
         let sender_public = did_sdk::crypto::ed25519::public_key_from_seed(&sender_seed);
         let sender_did = did_sdk::crypto::encode_did_key(&sender_public);
         let sender_seed_enc = [3u8; 32];
-        let sender_public_enc = aimail_protocol::sealed::x25519_public_from_seed(&sender_seed_enc);
+        let sender_secret_enc =
+            *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(
+                &sender_seed_enc,
+            )
+            .unwrap();
+        let sender_public_enc =
+            did_sdk::keyvault_core::crypto::x25519::public_key(&sender_secret_enc);
         let sender_recipient = aimail_protocol::sealed::SealRecipient {
             address: "carol@test.local".into(),
             public_key: sender_public_enc,
@@ -1173,14 +1195,26 @@ mod tests {
             "enc": {"v": 1, "alg": "x25519-xchacha20poly1305", "level": "restricted"}
         });
         envelope.attachment_bytes = vec![Some(message.bundles[0].clone())];
-        let secret = keystore.x25519_secret(&enc_key).unwrap();
+        let slot = message
+            .envelope
+            .slots
+            .iter()
+            .find(|slot| slot.to == "alice@test.local")
+            .unwrap();
+        let ephemeral: [u8; 32] = aimail_protocol::mail::base64url_decode(&slot.epk)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let shared =
+            aimail_store::address_key_agreement_agree(&leaf, &mail_key, &ephemeral).unwrap();
         let direct = aimail_protocol::sealed::open_sealed_message(
             &aimail_protocol::sealed::OpenSealedRequest {
                 subject: "budget",
                 envelope_bytes: message.envelope_bytes.as_slice(),
                 bundles: &message.bundles,
                 recipient: "alice@test.local",
-                recipient_secret: &secret,
+                recipient_shared_secret: &shared,
+                recipient_public_key: &recipient_public,
                 recipient_kid: "anchor-self",
                 outer_signature: &message.outer_signature_header,
                 from: "carol@test.local",
@@ -1230,11 +1264,16 @@ mod tests {
         let ks = FileKeystore::new(&leaf);
         let mail = ks.generate(KeyPurpose::MailSigning).unwrap();
         let mail_did = ks.key_did(&mail).unwrap();
-        let api = ks.generate(KeyPurpose::ApiAccess).unwrap();
+        let key_agreement = aimail_store::address_key_agreement_public_key(&leaf, &mail).unwrap();
         let vc = aimail_testkit::issue_email_binding_vc(&mail_did, email, "anchor-mail").unwrap();
         let issuer_did = vc.issuer.clone();
-        let preimage =
-            aimail_protocol::anchor::email_binding_preimage(&mail_did, email, &issuer_did).unwrap();
+        let preimage = aimail_protocol::anchor::email_binding_preimage(
+            &mail_did,
+            email,
+            &issuer_did,
+            &aimail_protocol::mail::base64url_encode(&key_agreement),
+        )
+        .unwrap();
         let anchor_payload_hash = aimail_protocol::anchor::payload_hash(&preimage);
         let attestation_seed = [0x77u8; 32];
         let attestation_did = did_sdk::crypto::encode_did_key(
@@ -1250,6 +1289,11 @@ mod tests {
             "created_at": 1,
             "subject": {"kind": "Email", "value": email},
             "service_id": "service:test",
+            "profile": did_sdk::EMAIL_BINDING_PROFILE,
+            "public_payload": {
+                "did": mail_did,
+                "keyAgreementPublicKey": aimail_protocol::mail::base64url_encode(&key_agreement),
+            },
             "payload_hash": anchor_payload_hash,
             "revoked": false,
             "valid_until": 0,
@@ -1284,9 +1328,7 @@ mod tests {
             activated_at: None,
             system_name: None,
             did_mail: Some(mail_did),
-            did_api: Some(ks.key_did(&api).unwrap()),
-            did_mail_primary: None,
-            key_encryption_ref: None,
+            key_agreement_public_key: Some(aimail_protocol::mail::base64url_encode(&key_agreement)),
             did_binding_id: None,
             host_id: None,
             workspace_binding: None,
@@ -1750,16 +1792,19 @@ mod tests {
             "/api/v1/did/anchor/anchor%2F..%2Fkeys%2Fx%3Fpurpose%3Devil%23frag%0D%0A?nonce=n%2Fonce%3Fx%3D1%23y"
         );
         assert_eq!(
-            sender_key_lookup_path("bob@test.local"),
-            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+            aimail_protocol::recipient_keys::email_binding_lookup_path("bob@test.local", "nonce"),
+            "/api/v1/did/anchor/email/bob%40test.local?nonce=nonce"
         );
         assert_eq!(
-            sender_key_lookup_path("bob@test.local/../alice?x=1#frag"),
-            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?purpose=key-encryption"
+            aimail_protocol::recipient_keys::email_binding_lookup_path(
+                "bob@test.local/../alice?x=1#frag",
+                "nonce"
+            ),
+            "/api/v1/did/anchor/email/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?nonce=nonce"
         );
         assert_eq!(
-            sender_key_lookup_path("bob%40test.local"),
-            "/api/v1/did/keys/bob%2540test.local?purpose=key-encryption"
+            aimail_protocol::recipient_keys::email_binding_lookup_path("bob%40test.local", "nonce"),
+            "/api/v1/did/anchor/email/bob%2540test.local?nonce=nonce"
         );
     }
 }

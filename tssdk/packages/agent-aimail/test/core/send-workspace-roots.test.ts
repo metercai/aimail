@@ -40,7 +40,7 @@ beforeEach(async () => {
     domain: 'test.local',
     system_id: SID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: 'sender',
     workspace_path: workspace,
   }, SID)
@@ -72,7 +72,7 @@ describe('send_mail workspace roots (H-06)', () => {
       domain: 'test.local',
       system_id: SID,
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       agent_id: 'sender',
     }, SID)
     await sendMail({ systemId: SID, email: EMAIL }, {

@@ -105,7 +105,7 @@ function seedBinding(email: string, hostDid: string, workspacePath?: string): vo
     host_did: hostDid,
     host_id: HOST_ID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: 'agent',
   }
   if (workspacePath !== undefined) binding['workspace_path'] = workspacePath

@@ -28,15 +28,11 @@ export interface AgentConfig {
   /** prompt rules: subject/body/sender/recipient → role file stem
    * (ruling 2026-09-23; loose-validated by readPromptRules) */
   prompt_rules?: unknown[]
-  /** M3 DID binding: mail/api DIDs, primary/anchor ids, issuer, KeyEncryption and DomainControl refs. */
+  /** Address identity: the one Ed25519 DID, its EmailBinding anchor v2 and X25519 child public key. */
   did_mail?: string
-  did_api?: string
-  did_mail_primary?: boolean
+  key_agreement_public_key?: string
   did_anchor_id?: string
-  did_api_anchor_id?: string
   did_issuer?: string
-  key_encryption_ref?: string
-  key_encryption_keys?: Record<string, string>
   did_binding_id?: string
   domain_control_anchor_id?: string
   domain_control_txt_value?: string
@@ -60,7 +56,7 @@ export interface AgentConfig {
   domains?: string[]
   /** gate for raw out-/in- snapshot writes (default false); meta is ALWAYS written */
   save_raw_snapshots?: boolean
-  /** Pinned chain-owner attestation signer (`did:key:...`) for KeyEncryption verification. */
+  /** Pinned chain-owner AnchorProof signer (`did:key:...`) for EmailBinding anchor v2 verification. */
   attestation_trust_root?: string
   /**
    * Provenance stamp — written ONLY by the activation chain (activateAddressCodePersist).

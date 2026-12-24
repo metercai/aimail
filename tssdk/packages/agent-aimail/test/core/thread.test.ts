@@ -30,7 +30,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = home
   const cfg = {
     email: EMAIL, gateway_url: 'http://127.0.0.1:9', domain: 'token.tm',
-    system_id: SYSTEM_ID, did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', session_id: 'session-1',
+    system_id: SYSTEM_ID, did_mail: 'did:key:test-mail', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', session_id: 'session-1',
   }
   const dir = path.join(home, 'systems', SYSTEM_ID, cleanAddr(EMAIL))
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })

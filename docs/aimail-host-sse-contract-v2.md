@@ -37,7 +37,7 @@ Gateway
 
 - 用户只做一件事：**用地址激活码完成地址绑定**；地址属于哪个网关系统/域由激活码在申请时确定。
 - 本地不创建“系统管理配置”，不保存 admin/domain/raw key。
-- 链上 `EmailBinding` / `KeyEncryption` / `DomainControl` 是 Anchor Credential；它们不由本文的“空间”
+- 链上 `EmailBinding` / `DomainControl` 是 Anchor Credential；它们不由本文的“空间”
   绑定替代。`AddressWorkspaceBinding` 是 Gateway 控制面的地址↔Host/workspace 映射，不写入链主。
 - **协议字段名与主体**：`host_did`（以及请求头 `X-Aimail-Client-Id`）承载**当前 HostDID**；
   稳定 `HostID` 单独放在 `host_id`。不存在独立的派生 `HostDID`；旧 `asid_…` 和
@@ -234,7 +234,7 @@ Host 运行态不在 `<aimail_home>` 下，而在 host adapter 的 Host home 内
 | `workspace_path` | 多地址/绑定 MUST | 本地 canonical workspace；原文不出宿主 |
 | `workspace_binding` | MUST | AddressWorkspaceBinding-v1（64 hex） |
 | `mapping_version` | MUST | 最近一次 Gateway 返回的 mapping 版本 |
-| `did_mail` / `did_api` | MUST（当前地址） | 地址 mail-signing / api-access DID |
+| `did_mail` / `key_agreement_public_key` | MUST（当前地址） | 唯一地址 DID（邮件与 HTTP 共用）/ EmailBinding anchor v2 的 X25519 child 公钥 |
 | `binding_source` / `activated_at` | MUST | 激活 provenance（若具备校验） |
 
 - 不写 `anchor_id`、`raw_key`、一次性 code、Session id 或 admin/domain/system 作用域密钥；
@@ -265,7 +265,7 @@ Host 运行态不在 `<aimail_home>` 下，而在 host adapter 的 Host home 内
 ### 8.1 连接与认证
 
 - **身份**：pull 表面认证用当前 **HostDID** 客户端 key，不是地址 mail/api key，也不是 API-key/HMAC。
-  地址作用域的 HTTP 接口仍由地址 api-access DID 用 `AIMail-HttpSig-v1` 签名；客户端 pull 表面用
+  地址作用域的 HTTP 接口由该地址唯一的 Ed25519 DID（`did_mail`）用 `AIMail-HttpSig-v1` 签名；客户端 pull 表面用
   `AIMail-ClientSig-v1`。
 - 必需请求头：
   - `X-Aimail-Client-Id: <current HostDID>`（服务器按当前客户端成员授权）；

@@ -28,8 +28,8 @@ type JsonObject = Map<String, Value>;
 
 use crate::{create_private_dirs, write_private, StoreError};
 
-/// The fields a V2 binding must carry (contract §7.1): the address has both its mail and
-/// api-access DID keys, and the Host/workspace identity binding from the new activation protocol.
+/// The fields a V2 binding must carry (contract §7.1): the address has one signing DID and one
+/// X25519 child public key, plus the Host/workspace identity binding from the activation protocol.
 pub const REQUIRED_FIELDS: [&str; 11] = [
     "email",
     "gateway_url",
@@ -39,7 +39,7 @@ pub const REQUIRED_FIELDS: [&str; 11] = [
     "host_id",
     "workspace_binding",
     "did_mail",
-    "did_api",
+    "key_agreement_public_key",
     "agent_id",
     "mapping_version",
 ];
@@ -82,7 +82,7 @@ impl Refusal {
     #[must_use]
     pub fn detail(&self) -> &str {
         match self {
-            Self::NotAgentScope => "no did_mail/did_api binding or no system_id",
+            Self::NotAgentScope => "no did_mail/key_agreement binding or no system_id",
             Self::NotV2 => "no host_did (V1 artefact)",
             Self::Paused => "paused",
             Self::OtherHostDid => "owned by another HostDID",
@@ -233,14 +233,13 @@ impl BindingDoc {
         !self.text("host_did").is_empty()
     }
 
-    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs both DID keys and a
-    /// system. `did_api` is required because it signs the client pull; a binding without it cannot
-    /// arm even though `did_mail` exists.
+    /// Inbound material at all (V1 artefact or V2 binding) and usable: needs the one address DID
+    /// and its published X25519 child key, plus a system.
     #[must_use]
     pub fn is_agent_scope(&self) -> bool {
         if self.text("system_id").is_empty()
             || self.text("did_mail").is_empty()
-            || self.text("did_api").is_empty()
+            || self.text("key_agreement_public_key").is_empty()
         {
             return false;
         }
@@ -313,7 +312,7 @@ impl BindingDoc {
         if !self.is_v2() {
             return Err(Refusal::NotV2);
         }
-        if self.text("did_mail").is_empty() || self.text("did_api").is_empty() {
+        if self.text("did_mail").is_empty() || self.text("key_agreement_public_key").is_empty() {
             return Err(Refusal::NotAgentScope);
         }
         let want = host_did.trim();
@@ -826,7 +825,7 @@ mod tests {
             ("workspace_binding", json!(WORKSPACE_BINDING)),
             ("mapping_version", json!(1)),
             ("did_mail", json!("did:key:test")),
-            ("did_api", json!("did:key:test-api")),
+            ("key_agreement_public_key", json!("did:key:test-api")),
             ("agent_id", json!("l2dsh")),
             ("binding_source", json!(BINDING_SOURCE_ACTIVATION)),
             ("activated_at", json!("2026-12-02T10:00:00Z")),
@@ -1246,7 +1245,7 @@ mod tests {
         assert_eq!(v["v2"], json!(true));
         assert_eq!(v["agent_scope"], json!(false));
 
-        for field in ["did_mail", "did_api"] {
+        for field in ["did_mail", "key_agreement_public_key"] {
             let mut keyless = doc();
             keyless.set(field, json!(""));
             let v = verdict(&keyless, "", false);
@@ -1281,7 +1280,7 @@ mod tests {
 
         // not-agent-scope (the V2 flag is present, but a signing key is missing)
         let mut not_scope = doc();
-        not_scope.set("did_api", json!(""));
+        not_scope.set("key_agreement_public_key", json!(""));
         let v = verdict(&not_scope, "", false);
         assert_eq!(v["groupable"]["ok"], json!(false));
         assert_eq!(v["groupable"]["code"], json!("not-agent-scope"));
@@ -1361,12 +1360,12 @@ mod tests {
     #[test]
     fn verdict_reports_provenance_failures_without_reclassifying_them() {
         let mut missing = doc();
-        missing.set("did_api", json!(""));
+        missing.set("key_agreement_public_key", json!(""));
         let v = verdict(&missing, "", false);
         assert_eq!(v["provenance"]["ok"], json!(false));
         assert!(v["provenance"]["reason"]
             .as_str()
-            .is_some_and(|reason| reason.contains("did_api")));
+            .is_some_and(|reason| reason.contains("key_agreement_public_key")));
 
         let mut no_stamp = doc();
         no_stamp.set("binding_source", json!(""));

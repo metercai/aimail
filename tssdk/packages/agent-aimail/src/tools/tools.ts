@@ -136,7 +136,7 @@ function agentIdentity(): string {
 async function requireConfig(systemId: string, email?: string): Promise<AgentConfig> {
   const cfg = email ? await loadAgentConfig(systemId, email) : undefined
   if (!cfg) throw new Error('aimail not configured for this agent (agentmail.json missing)')
-  if (!cfg.did_mail || !cfg.did_api) throw new Error('aimail DID binding not available')
+  if (!cfg.did_mail || !cfg.key_agreement_public_key) throw new Error('aimail DID binding not available')
   return cfg
 }
 

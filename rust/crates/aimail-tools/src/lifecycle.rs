@@ -1244,7 +1244,7 @@ mod tests {
             "mapping_version": 1,
             "did_mail": "did:key:new",
             "did_anchor_id": "anchor:new",
-            "did_api": "did:key:api",
+            "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
             "workspace_path": workspace_path,
         });
         let reply = json!({
@@ -1337,7 +1337,7 @@ mod tests {
             "system_id": "system-2", "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
             "host_id": HOST_ID, "workspace_binding": WORKSPACE_BINDING,
             "did_mail": "did:key:new",
-            "did_anchor_id": "anchor:new", "did_api": "did:key:api",
+            "did_anchor_id": "anchor:new", "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
         });
         let script = Script::new(json!({
             "success": true, "binding_path": binding_path,
@@ -1399,7 +1399,7 @@ mod tests {
             "host_did": "z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1", "host_id": HOST_ID,
             "workspace_binding": WORKSPACE_BINDING, "mapping_version": 1,
             "did_mail": "did:key:new",
-            "did_anchor_id": "anchor:new", "did_api": "did:key:api",
+            "did_anchor_id": "anchor:new", "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
             "binding_source": "activate-address-code",
             "manager_address": "boss@corp.test",
             "workspace_path": space.workspace.to_string_lossy(),

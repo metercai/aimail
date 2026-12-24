@@ -131,9 +131,11 @@ export function generateTestKey(): TestKey {
 }
 
 /** Lowercase canonical form used by `email_binding_preimage` for these fixtures. */
-export function anchorPayloadHash(did: string, email: string, issuerDid: string): string {
+export function anchorPayloadHash(
+  did: string, email: string, issuerDid: string, keyAgreementPublicKey: string,
+): string {
   const preimage = Buffer.from(
-    `EmailBinding-v1\n${did}\n${email.trim().toLowerCase()}\n${issuerDid}\n`,
+    `EmailBinding-v2\n${did}\n${email.trim().toLowerCase()}\n${issuerDid}\n${keyAgreementPublicKey}\n`,
     'utf-8',
   )
   return `blake2b:${blake2b256(preimage).toString('hex')}`
@@ -224,6 +226,7 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
 /** The anchor body served by the fake gateway's `/api/v1/did/anchor/:id` endpoint. */
 export function anchorJson(
   anchorId: string, subjectDid: string, email: string, issuerDid: string,
+  keyAgreementPublicKey: string,
 ): string {
   return JSON.stringify({
     anchor_id: anchorId,
@@ -233,7 +236,9 @@ export function anchorJson(
     delegated_by_did: null,
     created_at: 1,
     subject: { kind: 'Email', value: email.trim().toLowerCase() },
-    payload_hash: anchorPayloadHash(subjectDid, email, issuerDid),
+    profile: 'anchor.email-binding/v2',
+    public_payload: { did: subjectDid, keyAgreementPublicKey },
+    payload_hash: anchorPayloadHash(subjectDid, email, issuerDid, keyAgreementPublicKey),
     revoked: false,
     valid_until: 0,
   })
@@ -242,10 +247,10 @@ export function anchorJson(
 /** A G8-style AttestedAnchor response signed by the test trust root. */
 export function attestedAnchor(
   anchorId: string, subjectDid: string, email: string, issuerDid: string,
-  nonce: string, trustRoot: TestKey,
+  keyAgreementPublicKey: string, nonce: string, trustRoot: TestKey,
 ): Record<string, unknown> {
   const attestedAt = Math.floor(Date.now() / 1000)
-  const body = anchorJson(anchorId, subjectDid, email, issuerDid)
+  const body = anchorJson(anchorId, subjectDid, email, issuerDid, keyAgreementPublicKey)
   const signature = sign(
     null,
     Buffer.from(`AnchorAttestation-v1\n${nonce}\n${attestedAt}\n${body}`, 'utf-8'),

@@ -114,7 +114,7 @@ describe('path containment', () => {
       system_id: 'sys-1',
       host_did: 'z6MkgFn8PNY7yZyh6GBJ4DbbLDWPYoJB2iVFu7phPStD9E9p',
       did_mail: 'did:key:m',
-      did_api: 'did:key:a',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     }
     await expect(saveAgentConfig({ ...base, host_did: '../escape' }, 'sys-1')).rejects.toThrow()
     await expect(saveAgentConfig({ ...base, system_id: '../escape' }, 'sys-1')).rejects.toThrow()

@@ -21,10 +21,9 @@ GOOD = {
     "workspace_binding": "b" * 64,
     "mapping_version": 1,
     "did_mail": "did:key:z6MkMail",
-    "did_api": "did:key:z6MkApi",
+    "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
     "agent_id": "agent",
     "did_anchor_id": "anchor-mail",
-    "did_api_anchor_id": "anchor-api",
 }
 
 
@@ -104,10 +103,10 @@ class CheckBindingTest(unittest.TestCase):
 
     def test_missing_anchor_is_refused(self):
         value = dict(GOOD)
-        del value["did_api_anchor_id"]
+        del value["did_anchor_id"]
         r = run(value)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("did_api_anchor_id", r.stderr)
+        self.assertIn("did_anchor_id", r.stderr)
 
     def test_missing_host_id_is_refused(self):
         value = dict(GOOD)
@@ -135,11 +134,11 @@ class CheckBindingTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("legacy agent api_key", r.stderr)
 
-    def test_same_mail_and_api_did_is_refused(self):
-        value = dict(GOOD, did_api=GOOD["did_mail"])
+    def test_malformed_key_agreement_public_key_is_refused(self):
+        value = dict(GOOD, key_agreement_public_key="not-a-32-byte-x25519-key")
         r = run(value)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("must be distinct", r.stderr)
+        self.assertIn("key_agreement_public_key", r.stderr)
 
     def test_non_did_key_is_refused(self):
         value = dict(GOOD, did_mail="not-a-did")

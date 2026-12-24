@@ -41,7 +41,7 @@ function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     domain: 'e2e.local',
     system_id: SID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: email.split('@')[0],
     host_did: ASID,
     workspace_id: '/tmp/aimail-anchor-ws',

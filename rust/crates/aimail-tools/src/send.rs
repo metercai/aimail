@@ -10,10 +10,7 @@
 
 use serde_json::Value;
 
-use aimail_host::Keystore as _;
-use aimail_protocol::recipient_keys::choose_key_with_kid;
 use aimail_protocol::sealed::{seal_message, SealAttachmentInput, SealRecipient, SealRequest};
-use aimail_protocol::url::{encode_path_segment, encode_query_value};
 use aimail_store::{AimailDid, FileKeystore, Store};
 use aimail_types::{KeyPurpose, SecurityLevel};
 
@@ -777,205 +774,47 @@ fn sealed_recipient(
         .filter(|root| !root.is_empty())
     else {
         return Err(
-            "kem_no_key: attestation trust root is not pinned; refusing to encrypt to an \
+            "kem_no_key: AnchorProof trust root is not pinned; refusing to encrypt to an \
              unverified recipient key"
                 .to_string(),
         );
     };
-    let path = keys_lookup_path(&address);
+    let nonce = aimail_protocol::httpsig::fresh_nonce()
+        .ok_or_else(|| "kem_no_key: fresh nonce generation failed".to_string())?;
+    let path = aimail_protocol::recipient_keys::email_binding_lookup_path(&address, &nonce);
     let reply = sender.get(&path);
     if reply.status != 200 {
         return Err(format!(
-            "kem_no_key: KeyEncryption lookup failed for {address} (status {})",
+            "kem_no_key: EmailBinding lookup failed for {address} (status {})",
             reply.status
         ));
     }
-    let (kid, bytes) = choose_key_with_kid(&address, &reply.body)
-        .ok_or_else(|| format!("kem_no_key: no verified KeyEncryption key for {address}"))?;
-    if kid.is_empty()
-        || kid
-            .chars()
-            .any(|ch| matches!(ch, '/' | '\\' | '?' | '#' | '%' | ' ') || ch.is_control())
-    {
-        return Err(format!(
-            "kem_no_key: unsafe KeyEncryption anchor id for {address}"
-        ));
-    }
-    // The key list is self-consistent but still gateway-supplied. Fetch the chain-owner's
-    // attestation with a fresh nonce and verify it against the pinned trust root before any
-    // plaintext/attachment key is wrapped to this public key.
-    let nonce = aimail_protocol::httpsig::fresh_nonce()
-        .ok_or_else(|| "kem_no_key: fresh nonce generation failed".to_string())?;
-    let anchor_path = anchor_lookup_path(&kid, &nonce);
-    let proof_reply = sender.get(&anchor_path);
-    if proof_reply.status != 200 {
-        return Err(format!(
-            "kem_no_key: KeyEncryption attestation lookup failed for {address} (status {})",
-            proof_reply.status
-        ));
-    }
-    let attested: aimail_types::AttestedAnchor = serde_json::from_value(proof_reply.body)
-        .map_err(|_| format!("kem_no_key: malformed attestation for {address}"))?;
-    let record =
-        aimail_protocol::anchor::verify_attested_anchor(&attested, &kid, &nonce, trust_root)
-            .map_err(|error| format!("kem_no_key: attestation failed for {address}: {error}"))?;
-    if record.anchor_type != "KeyEncryption" || record.revoked {
-        return Err(format!(
-            "kem_no_key: KeyEncryption attestation for {address} is not active"
-        ));
-    }
+    let attested: aimail_types::AttestedAnchor = serde_json::from_value(reply.body)
+        .map_err(|_| format!("kem_no_key: malformed EmailBinding attestation for {address}"))?;
+    let record: did_sdk::AnchorRecord = serde_json::from_str(&attested.anchor_json)
+        .map_err(|_| format!("kem_no_key: malformed EmailBinding anchor for {address}"))?;
+    aimail_protocol::anchor::verify_attested_anchor(
+        &attested,
+        &record.anchor_id,
+        &nonce,
+        trust_root,
+    )
+    .map_err(|error| {
+        format!("kem_no_key: EmailBinding AnchorProof failed for {address}: {error}")
+    })?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(i64::MAX);
-    if record
-        .valid_until
-        .is_some_and(|until| until > 0 && until < now)
-    {
-        return Err(format!(
-            "kem_no_key: KeyEncryption attestation for {address} has expired"
-        ));
-    }
-    let public_payload = record
-        .extra
-        .get("public_payload")
-        .and_then(Value::as_object)
-        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no key payload"))?;
-    let subject = record
-        .extra
-        .get("subject")
-        .and_then(Value::as_object)
-        .and_then(|subject| {
-            let kind = subject.get("kind").and_then(Value::as_str)?;
-            let value = subject.get("value").and_then(Value::as_str)?;
-            (kind == "Email").then_some(value)
-        })
-        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no email subject"))?;
-    if !subject.eq_ignore_ascii_case(&address) {
-        return Err(format!(
-            "kem_no_key: attestation subject does not match {address}"
-        ));
-    }
-    let did = public_payload
-        .get("did")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no DID"))?;
-    let enc_pub = public_payload
-        .get("enc_pub_b64")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no public key"))?;
-    let attested_key = aimail_protocol::mail::base64url_decode(enc_pub)
-        .ok_or_else(|| format!("kem_no_key: invalid attested public key for {address}"))?;
-    if attested_key != bytes {
-        return Err(format!(
-            "kem_no_key: attested public key for {address} differs from the key list"
-        ));
-    }
-    let issuer = record
-        .extra
-        .get("issuer_did")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("kem_no_key: attestation for {address} has no issuer"))?;
-    let preimage = aimail_protocol::anchor::key_encryption_preimage(did, &address, issuer, enc_pub)
-        .map_err(|error| format!("kem_no_key: invalid attested payload for {address}: {error}"))?;
-    let expected_hash = aimail_protocol::anchor::payload_hash(&preimage);
-    if record.payload_hash.as_deref() != Some(expected_hash.as_str()) {
-        return Err(format!(
-            "kem_no_key: attested payload hash mismatch for {address}"
-        ));
-    }
-    let anchor_record = did_sdk::AnchorRecord {
-        anchor_id: record.anchor_id.clone(),
-        anchor_type: did_sdk::AnchorType::KeyEncryption,
-        submitter_id: record
-            .extra
-            .get("submitter_id")
-            .and_then(Value::as_u64)
-            .and_then(|value| u32::try_from(value).ok())
-            .unwrap_or_default(),
-        issuer_did: issuer.to_string(),
-        delegated_by_did: record
-            .extra
-            .get("delegated_by_did")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        payload_hash: expected_hash,
-        revoked: record.revoked,
-        created_at: record
-            .extra
-            .get("created_at")
-            .and_then(Value::as_u64)
-            .unwrap_or_default(),
-        valid_until: record
-            .valid_until
-            .and_then(|value| u64::try_from(value).ok())
-            .unwrap_or_default(),
-        subject: record
-            .extra
-            .get("subject")
-            .and_then(|value| serde_json::from_value(value.clone()).ok()),
-        public_payload: record.extra.get("public_payload").cloned(),
-        service_id: record
-            .extra
-            .get("service_id")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        profile: record
-            .extra
-            .get("profile")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        issuer_host: record
-            .extra
-            .get("issuer_host")
-            .and_then(|value| serde_json::from_value(value.clone()).ok()),
-        issuer_host_proof: record
-            .extra
-            .get("issuer_host_proof")
-            .and_then(|value| serde_json::from_value(value.clone()).ok()),
-        subject_host: record
-            .extra
-            .get("subject_host")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    };
-    did_sdk::verify_hosted_anchor_claim(
-        &anchor_record,
-        &did_sdk::anchor_claim::AnchorClaimContext::KeyEncryption {
-            did,
-            email: &address,
-            enc_pub_b64: enc_pub,
-        },
-    )
-    .map_err(|error| {
-        format!("kem_no_key: attested KeyEncryption host evidence is invalid: {error}")
-    })?;
-    let public_key: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| format!("kem_no_key: invalid X25519 public key for {address}"))?;
+    let binding = aimail_protocol::recipient_keys::active_email_binding(&address, &record, now)
+        .ok_or_else(|| {
+            format!("kem_no_key: no active, verified EmailBinding anchor v2 for {address}")
+        })?;
     Ok(SealRecipient {
         address,
-        public_key,
-        kid,
+        public_key: binding.key_agreement_public_key_bytes,
+        kid: binding.anchor_id,
     })
-}
-
-/// The recipient's `KeyEncryption` key-list URL with the address as one encoded path segment.
-fn keys_lookup_path(address: &str) -> String {
-    format!(
-        "/api/v1/did/keys/{}?purpose=key-encryption",
-        encode_path_segment(address)
-    )
-}
-
-/// The attested-anchor URL with the anchor id as one encoded path segment and the nonce encoded
-/// as a query value.
-fn anchor_lookup_path(anchor_id: &str, nonce: &str) -> String {
-    format!(
-        "/api/v1/did/anchor/{}?nonce={}",
-        encode_path_segment(anchor_id),
-        encode_query_value(nonce)
-    )
 }
 
 fn local_sealed_recipient(
@@ -989,28 +828,42 @@ fn local_sealed_recipient(
     let address = binding.email.to_ascii_lowercase();
     if address != from.trim().to_ascii_lowercase() {
         return Err(format!(
-            "kem_no_key: sender {from} has no local KeyEncryption key (binding is {address})"
+            "kem_no_key: sender {from} has no local address key (binding is {address})"
         ));
     }
     let kid = binding
-        .key_encryption_ref
-        .clone()
+        .extra
+        .get("did_anchor_id")
+        .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| "kem_no_key: binding has no KeyEncryption anchor".to_string())?;
+        .ok_or_else(|| "kem_no_key: binding has no EmailBinding anchor id".to_string())?
+        .to_string();
     let keystore = FileKeystore::new(binding_dir);
     let key = keystore
         .store()
-        .primary(KeyPurpose::KeyEncryption)
+        .primary(KeyPurpose::MailSigning)
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| "kem_no_key: sender has no local KeyEncryption key".to_string())?;
-    let public = keystore.public(&key).map_err(|error| error.detail)?;
-    let public_key: [u8; 32] = public
-        .bytes
-        .try_into()
-        .map_err(|_| "kem_no_key: local KeyEncryption key is not X25519".to_string())?;
+        .ok_or_else(|| "kem_no_key: sender has no address signing key".to_string())?;
+    let public =
+        aimail_store::address_key_agreement_public_key(binding_dir, &key).map_err(|error| {
+            format!(
+                "kem_no_key: local X25519 child is unavailable: {}",
+                error.detail
+            )
+        })?;
+    if let Some(stored) = binding.key_agreement_public_key.as_deref() {
+        let stored = aimail_protocol::mail::base64url_decode(stored)
+            .ok_or_else(|| "kem_no_key: stored keyAgreementPublicKey is malformed".to_string())?;
+        if stored.as_slice() != public.as_slice() {
+            return Err(
+                "kem_no_key: stored keyAgreementPublicKey does not match the address key"
+                    .to_string(),
+            );
+        }
+    }
     Ok(SealRecipient {
         address,
-        public_key,
+        public_key: public,
         kid,
     })
 }
@@ -1071,7 +924,7 @@ pub struct Send<'a> {
     pub now_unix: i64,
     /// Explicit content security level (`plain` default; no auto/downgrade).
     pub security_level: &'a str,
-    /// Effective chain-owner attestation signer for recipient KeyEncryption anchors. The bindings
+    /// Effective chain-owner AnchorProof signer for recipient EmailBinding v2 anchors. The bindings
     /// resolve it from an explicit host pin, `AIMAIL_ATTESTATION_TRUST_ROOT`, or the compiled
     /// chain-owner default. Absent still means the send fails instead of trusting the gateway's
     /// key list.
@@ -1803,6 +1656,7 @@ mod tests {
 
     use super::*;
     use aimail_host::Keystore;
+    use aimail_protocol::url::encode_path_segment;
     use serde_json::json;
 
     #[test]
@@ -1891,8 +1745,8 @@ mod tests {
         uploads: RefCell<Vec<Reply>>,
         sends: RefCell<Vec<Reply>>,
         gets: RefCell<Vec<(String, Reply)>>,
-        /// Test-only dynamic G8 response: (anchor id, exact anchor JSON, signer seed).
-        anchor_attestation: RefCell<Option<(String, String, [u8; 32])>>,
+        /// Test-only dynamic EmailBinding-by-email response: (address, anchor JSON, signer seed).
+        email_binding_attestation: RefCell<Option<(String, String, [u8; 32])>>,
         posts: RefCell<Vec<(String, String, Value)>>,
     }
 
@@ -1902,18 +1756,19 @@ mod tests {
                 uploads: RefCell::new(uploads),
                 sends: RefCell::new(sends),
                 gets: RefCell::new(Vec::new()),
-                anchor_attestation: RefCell::new(None),
+                email_binding_attestation: RefCell::new(None),
                 posts: RefCell::new(Vec::new()),
             }
         }
 
-        fn with_get(&self, path: &str, reply: Reply) {
-            self.gets.borrow_mut().push((path.to_string(), reply));
-        }
-
-        fn with_anchor_attestation(&self, anchor_id: &str, anchor_json: String, seed: [u8; 32]) {
-            *self.anchor_attestation.borrow_mut() =
-                Some((anchor_id.to_string(), anchor_json, seed));
+        fn with_email_binding_attestation(
+            &self,
+            address: &str,
+            anchor_json: String,
+            seed: [u8; 32],
+        ) {
+            *self.email_binding_attestation.borrow_mut() =
+                Some((address.to_string(), anchor_json, seed));
         }
 
         fn next(queue: &RefCell<Vec<Reply>>) -> Reply {
@@ -1932,10 +1787,12 @@ mod tests {
             if let Some(position) = gets.iter().position(|(candidate, _)| candidate == path) {
                 return gets.remove(position).1;
             }
-            if let Some((anchor_id, anchor_json, seed)) = self.anchor_attestation.borrow().clone() {
+            if let Some((address, anchor_json, seed)) =
+                self.email_binding_attestation.borrow().clone()
+            {
                 let prefix = format!(
-                    "/api/v1/did/anchor/{}?nonce=",
-                    encode_path_segment(&anchor_id)
+                    "/api/v1/did/anchor/email/{}?nonce=",
+                    encode_path_segment(&address)
                 );
                 if let Some(nonce) = path.strip_prefix(&prefix) {
                     let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
@@ -2020,6 +1877,41 @@ mod tests {
             binding,
             signing,
         }
+    }
+
+    fn email_binding_anchor(
+        email: &str,
+        did: &str,
+        key_agreement_public_key: &str,
+        anchor_id: &str,
+    ) -> Value {
+        let preimage = aimail_protocol::anchor::email_binding_preimage(
+            did,
+            email,
+            "did:web:gw.test",
+            key_agreement_public_key,
+        )
+        .unwrap();
+        let mut anchor = json!({
+            "anchor_id": anchor_id,
+            "anchor_type": {"kind": "EmailBinding"},
+            "submitter_id": 1,
+            "delegated_by_did": null,
+            "issuer_did": "did:web:gw.test",
+            "payload_hash": aimail_protocol::anchor::payload_hash(&preimage),
+            "revoked": false,
+            "valid_until": 0,
+            "created_at": 1,
+            "subject": {"kind": "Email", "value": email},
+            "public_payload": {
+                "did": did,
+                "keyAgreementPublicKey": key_agreement_public_key,
+            },
+            "service_id": "service:test",
+        });
+        aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::EMAIL_BINDING_PROFILE)
+            .expect("attach EmailBinding host evidence");
+        anchor
     }
 
     /// The request every case starts from; each test overrides the field it is about.
@@ -2927,8 +2819,15 @@ mod tests {
 
         let space = workspace("sealed-send");
         let keystore = FileKeystore::new(&space.binding);
-        let encryption_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
-        let public = keystore.public(&encryption_key).unwrap();
+        let mail_key = keystore
+            .store()
+            .primary(KeyPurpose::MailSigning)
+            .unwrap()
+            .unwrap();
+        let key_agreement =
+            aimail_store::address_key_agreement_public_key(&space.binding, &mail_key).unwrap();
+        let mut extra = aimail_types::JsonMap::new();
+        extra.insert("did_anchor_id".to_string(), json!("anchor-self"));
         let binding = Binding {
             email: "agent@test.local".into(),
             gateway_url: "http://gw.test".into(),
@@ -2945,14 +2844,12 @@ mod tests {
             activated_at: None,
             system_name: None,
             did_mail: Some(space.signing.did.clone()),
-            did_api: None,
-            did_mail_primary: None,
-            key_encryption_ref: Some("anchor-self".into()),
+            key_agreement_public_key: Some(aimail_protocol::mail::base64url_encode(&key_agreement)),
             did_binding_id: None,
             host_id: None,
             workspace_binding: None,
             mapping_version: None,
-            extra: aimail_types::JsonMap::new(),
+            extra,
         };
         Store::at(&space.binding).write_binding(&binding).unwrap();
         let script = Script::new(
@@ -2968,7 +2865,6 @@ mod tests {
         req.security_level = "restricted";
         let out = send(&script, &req);
         assert_eq!(out["success"], json!(true), "{out}");
-        assert_eq!(public.algorithm, "x25519");
         let posts = script.posts.borrow();
         assert_eq!(posts.len(), 1, "no plaintext upload may happen");
         assert_eq!(posts[0].0, SEND_PATH);
@@ -2990,13 +2886,19 @@ mod tests {
 
     #[test]
     fn a_sealed_send_uses_remote_recipient_key_and_opens_for_that_recipient() {
-        use aimail_host::Keystore as _;
         use aimail_types::Binding;
 
         let space = workspace("sealed-remote");
         let keystore = FileKeystore::new(&space.binding);
-        let encryption_key = keystore.generate(KeyPurpose::KeyEncryption).unwrap();
-        let _local_public = keystore.public(&encryption_key).unwrap();
+        let mail_key = keystore
+            .store()
+            .primary(KeyPurpose::MailSigning)
+            .unwrap()
+            .unwrap();
+        let key_agreement =
+            aimail_store::address_key_agreement_public_key(&space.binding, &mail_key).unwrap();
+        let mut extra = aimail_types::JsonMap::new();
+        extra.insert("did_anchor_id".to_string(), json!("anchor-self"));
         let binding = Binding {
             email: "agent@test.local".into(),
             gateway_url: "http://gw.test".into(),
@@ -3013,56 +2915,32 @@ mod tests {
             activated_at: None,
             system_name: None,
             did_mail: Some(space.signing.did.clone()),
-            did_api: None,
-            did_mail_primary: None,
-            key_encryption_ref: Some("anchor-self".into()),
+            key_agreement_public_key: Some(aimail_protocol::mail::base64url_encode(&key_agreement)),
             did_binding_id: None,
             host_id: None,
             workspace_binding: None,
             mapping_version: None,
-            extra: aimail_types::JsonMap::new(),
+            extra,
         };
         Store::at(&space.binding).write_binding(&binding).unwrap();
 
         let bob_seed = [0x2bu8; 32];
-        let bob_public = aimail_protocol::sealed::x25519_public_from_seed(&bob_seed);
-        let bob_secret = aimail_protocol::sealed::x25519_secret_from_seed(&bob_seed);
-        let enc = aimail_protocol::mail::base64url_encode(&bob_public);
-        let preimage = aimail_protocol::anchor::key_encryption_preimage(
-            "did:key:z6MkBob",
+        let bob_secret =
+            *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&bob_seed)
+                .unwrap();
+        let bob_public = did_sdk::keyvault_core::crypto::x25519::public_key(&bob_secret);
+        let key_agreement_b64 = aimail_protocol::mail::base64url_encode(&bob_public);
+        let anchor = email_binding_anchor(
             "bob@test.local",
-            "did:web:gw.test",
-            &enc,
-        )
-        .unwrap();
-        let hash = aimail_protocol::anchor::payload_hash(&preimage);
-        let mut key_list = json!({
-            "keys": [{
-                "anchor_id": "anchor-bob",
-                "anchor_type": {"kind": "KeyEncryption"},
-                "submitter_id": 1,
-                "delegated_by_did": null,
-                "issuer_did": "did:web:gw.test",
-                "payload_hash": hash,
-                "revoked": false,
-                "valid_until": 0,
-                "created_at": 1,
-                "subject": {"kind": "Email", "value": "bob@test.local"},
-                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc},
-                "service_id": "service:test"
-            }]
-        });
-        aimail_testkit::attach_anchor_host_evidence(
-            &mut key_list["keys"][0],
-            did_sdk::KEY_ENCRYPTION_PROFILE,
-        )
-        .expect("attach KeyEncryption host evidence");
-        let anchor_json = key_list["keys"][0].to_string();
+            "did:key:z6MkBob",
+            &key_agreement_b64,
+            "anchor-bob",
+        );
+        let anchor_json = anchor.to_string();
         let proof_seed = [0x5au8; 32];
         let trust_root = did_sdk::crypto::encode_did_key(
             &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
         );
-        let anchor_json_for_script = anchor_json.clone();
         let script = Script::new(
             vec![],
             vec![Reply {
@@ -3070,14 +2948,7 @@ mod tests {
                 body: json!({}),
             }],
         );
-        script.with_get(
-            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption",
-            Reply {
-                status: 200,
-                body: key_list,
-            },
-        );
-        script.with_anchor_attestation("anchor-bob", anchor_json_for_script, proof_seed);
+        script.with_email_binding_attestation("bob@test.local", anchor_json, proof_seed);
         let to = json!("bob@test.local");
         let cc = json!(null);
         let mut req = request(&space, &to, &cc, &[], &quiet);
@@ -3090,13 +2961,28 @@ mod tests {
         let payload = &posts[0].2;
         let envelope_text = payload["markdown"].as_str().unwrap();
         let header = payload["headers"]["DID-Signature"].as_str().unwrap();
+        let envelope =
+            aimail_protocol::sealed::SealedEnvelope::parse(envelope_text.as_bytes()).unwrap();
+        let slot = envelope
+            .slots
+            .iter()
+            .find(|slot| slot.to == "bob@test.local")
+            .unwrap();
+        assert_eq!(slot.kid, "anchor-bob");
+        let ephemeral: [u8; 32] = aimail_protocol::mail::base64url_decode(&slot.epk)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let shared =
+            did_sdk::keyvault_core::crypto::x25519::agree(&bob_secret, &ephemeral).unwrap();
         let opened = aimail_protocol::sealed::open_sealed_message(
             &aimail_protocol::sealed::OpenSealedRequest {
                 subject: "budget",
                 envelope_bytes: envelope_text.as_bytes(),
                 bundles: &[],
                 recipient: "bob@test.local",
-                recipient_secret: &bob_secret,
+                recipient_shared_secret: &shared,
+                recipient_public_key: &bob_public,
                 recipient_kid: "anchor-bob",
                 outer_signature: header,
                 from: "agent@test.local",
@@ -3113,7 +2999,7 @@ mod tests {
         let script = Script::new(vec![], vec![]);
         let error = sealed_recipient(&script, "bob@test.local", None).unwrap_err();
         assert!(
-            error.contains("attestation trust root is not pinned"),
+            error.contains("AnchorProof trust root is not pinned"),
             "{error}"
         );
     }
@@ -3121,44 +3007,31 @@ mod tests {
     #[test]
     fn lookup_paths_percent_encode_path_and_query_components() {
         assert_eq!(
-            keys_lookup_path("bob@test.local"),
-            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption"
+            aimail_protocol::recipient_keys::email_binding_lookup_path(
+                "bob@test.local",
+                "nonce-_AbC123"
+            ),
+            "/api/v1/did/anchor/email/bob%40test.local?nonce=nonce-_AbC123"
         );
         assert_eq!(
-            keys_lookup_path("bob@test.local/../alice?x=1#frag"),
-            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?purpose=key-encryption"
+            aimail_protocol::recipient_keys::email_binding_lookup_path(
+                "bob@test.local/../alice?x=1#frag",
+                "n/once?x=1#y"
+            ),
+            "/api/v1/did/anchor/email/bob%40test.local%2F..%2Falice%3Fx%3D1%23frag?nonce=n%2Fonce%3Fx%3D1%23y"
         );
         assert_eq!(
-            keys_lookup_path("bob%40test.local"),
-            "/api/v1/did/keys/bob%2540test.local?purpose=key-encryption"
-        );
-        assert_eq!(
-            anchor_lookup_path("anchor-1", "nonce-_AbC123"),
-            "/api/v1/did/anchor/anchor-1?nonce=nonce-_AbC123"
-        );
-        assert_eq!(
-            anchor_lookup_path("anchor:test", "nonce-_AbC123"),
-            "/api/v1/did/anchor/anchor%3Atest?nonce=nonce-_AbC123"
-        );
-        assert_eq!(
-            anchor_lookup_path("anchor/../keys/x?x=1#frag\r\n", "n/once?x=1#y"),
-            "/api/v1/did/anchor/anchor%2F..%2Fkeys%2Fx%3Fx%3D1%23frag%0D%0A?nonce=n%2Fonce%3Fx%3D1%23y"
+            aimail_protocol::recipient_keys::email_binding_lookup_path("bob%40test.local", "nonce"),
+            "/api/v1/did/anchor/email/bob%2540test.local?nonce=nonce"
         );
     }
 
     #[test]
-    fn a_hostile_recipient_address_cannot_restructure_the_key_lookup() {
+    fn a_hostile_recipient_address_cannot_restructure_the_email_binding_lookup() {
         let script = Script::new(vec![], vec![]);
         let hostile = "bob@test.local/../alice?purpose=anything#frag";
-        script.with_get(
-            "/api/v1/did/keys/bob%40test.local%2F..%2Falice%3Fpurpose%3Danything%23frag?purpose=key-encryption",
-            Reply {
-                status: 400,
-                body: json!({}),
-            },
-        );
         let error = sealed_recipient(&script, hostile, Some("did:key:z6MkRoot")).unwrap_err();
-        assert!(error.contains("status 400"), "{error}");
+        assert!(error.contains("status 0"), "{error}");
         assert!(
             script.gets.borrow().is_empty(),
             "the request used the encoded lookup path"
@@ -3166,59 +3039,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sealed_recipient_anchor_lookup_encodes_the_anchor_id() {
+    fn a_sealed_recipient_email_lookup_returns_the_email_binding_anchor_id() {
         let bob_seed = [0x2bu8; 32];
-        let bob_public = aimail_protocol::sealed::x25519_public_from_seed(&bob_seed);
+        let bob_secret =
+            *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&bob_seed)
+                .unwrap();
+        let bob_public = did_sdk::keyvault_core::crypto::x25519::public_key(&bob_secret);
         let enc = aimail_protocol::mail::base64url_encode(&bob_public);
         let anchor_id = "anchor:bob";
-        let preimage = aimail_protocol::anchor::key_encryption_preimage(
-            "did:key:z6MkBob",
-            "bob@test.local",
-            "did:web:gw.test",
-            &enc,
-        )
-        .unwrap();
-        let hash = aimail_protocol::anchor::payload_hash(&preimage);
-        let mut key_list = json!({
-            "keys": [{
-                "anchor_id": anchor_id,
-                "anchor_type": {"kind": "KeyEncryption"},
-                "submitter_id": 1,
-                "delegated_by_did": null,
-                "issuer_did": "did:web:gw.test",
-                "payload_hash": hash,
-                "revoked": false,
-                "valid_until": 0,
-                "created_at": 1,
-                "subject": {"kind": "Email", "value": "bob@test.local"},
-                "public_payload": {"did": "did:key:z6MkBob", "enc_pub_b64": enc},
-                "service_id": "service:test"
-            }]
-        });
-        aimail_testkit::attach_anchor_host_evidence(
-            &mut key_list["keys"][0],
-            did_sdk::KEY_ENCRYPTION_PROFILE,
-        )
-        .expect("attach KeyEncryption host evidence");
-        let anchor_json = key_list["keys"][0].to_string();
+        let anchor = email_binding_anchor("bob@test.local", "did:key:z6MkBob", &enc, anchor_id);
         let proof_seed = [0x5au8; 32];
         let trust_root = did_sdk::crypto::encode_did_key(
             &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
         );
         let script = Script::new(vec![], vec![]);
-        script.with_get(
-            "/api/v1/did/keys/bob%40test.local?purpose=key-encryption",
-            Reply {
-                status: 200,
-                body: key_list,
-            },
-        );
-        script.with_anchor_attestation(anchor_id, anchor_json, proof_seed);
+        script.with_email_binding_attestation("bob@test.local", anchor.to_string(), proof_seed);
         let recipient = sealed_recipient(&script, "bob@test.local", Some(&trust_root)).unwrap();
         assert_eq!(recipient.kid, anchor_id);
         assert!(
             script.gets.borrow().is_empty(),
-            "the fake only answered the encoded anchor path"
+            "the fake only answered the encoded by-email anchor path"
         );
     }
 

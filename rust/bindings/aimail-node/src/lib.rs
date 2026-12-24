@@ -93,36 +93,6 @@ pub fn rotate_mail_signing(email: String, home: Option<String>) -> String {
     .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
-/// M3.3b rotate the api-access DID for an address.
-#[napi]
-pub fn rotate_api_access(email: String, home: Option<String>) -> String {
-    serde_json::to_string(&aimail_client::mail_rotation::rotate_api_access(
-        &default_aimail_home(home),
-        &email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
-/// M3.3 rotate the KeyEncryption key/anchor for an address.
-#[napi]
-pub fn rotate_key_encryption(email: String, home: Option<String>) -> String {
-    serde_json::to_string(&aimail_client::key_encryption::rotate_key_encryption(
-        &default_aimail_home(home),
-        &email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
-/// M3.3 revoke the currently published KeyEncryption anchor for an address.
-#[napi]
-pub fn revoke_key_encryption(email: String, home: Option<String>) -> String {
-    serde_json::to_string(&aimail_client::key_encryption::revoke_key_encryption(
-        &default_aimail_home(home),
-        &email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
 /// The `X-Aimail-Anchor` value for `[[email, workspace_binding], …]` pairs.
 #[napi]
 pub fn workspace_binding_header(bindings: Vec<Vec<String>>) -> String {

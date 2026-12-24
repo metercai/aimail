@@ -185,7 +185,7 @@ export class MailHub {
     const legacy: AgentConfig[] = []
     let activeBindings = 0
     for (const b of bindings) {
-      if (b.paused === true || !b.did_mail || !b.did_api) continue
+      if (b.paused === true || !b.did_mail || !b.key_agreement_public_key) continue
       activeBindings++
       if (!isV2AgentScopeBinding(b)) {
         // V1 binding (no host_did): the per-address pull endpoints were retired

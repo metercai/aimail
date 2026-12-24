@@ -214,7 +214,7 @@ pub trait AnchorResolver: Send + Sync {
 /// M1's implementation returns `unsupported` for everything: `sealed-v1` does not exist yet, and
 /// the honest answer to "can you encrypt to this address" is "no", never a placeholder key.
 pub trait RecipientKeyResolver: Send + Sync {
-    /// The `KeyEncryption` key published for an address.
+    /// The `keyAgreementPublicKey` from the address's EmailBinding anchor v2.
     fn encryption_key(&self, address: &str) -> Result<PublicKey, HostError>;
 }
 
@@ -253,8 +253,7 @@ impl MemoryKeystore {
     fn purpose_tag(purpose: KeyPurpose) -> &'static str {
         match purpose {
             KeyPurpose::MailSigning => "mail-signing",
-            KeyPurpose::ApiAccess => "api-access",
-            KeyPurpose::KeyEncryption => "key-encryption",
+            KeyPurpose::AddressKeyAgreement => "address-key-agreement",
             KeyPurpose::Client => "client",
         }
     }
@@ -304,14 +303,9 @@ impl Keystore for MemoryKeystore {
         let (_, material) = keys
             .get(&key.0)
             .ok_or_else(|| HostError::refused(format!("unknown key: {}", key.0)))?;
-        // N30: the purpose tag is part of the id, so a caller holding an api-access key cannot
-        // produce a mail signature even by accident.
-        if !key.0.starts_with("mail-signing")
-            && !key.0.starts_with("api-access")
-            && !key.0.starts_with("key-encryption")
-            && !key.0.starts_with("client")
-        {
-            return Err(HostError::refused("key has no purpose"));
+        // N30: the purpose tag is part of the id; the X25519 child can never sign.
+        if !key.0.starts_with("mail-signing") && !key.0.starts_with("client") {
+            return Err(HostError::refused("key has no signing purpose"));
         }
         let mut out = material.clone();
         out.extend_from_slice(input);
@@ -417,11 +411,11 @@ mod tests {
     }
 
     #[test]
-    fn keystore_separates_the_three_purposes_and_rotates_without_losing_the_old_key() {
+    fn keystore_separates_the_purposes_and_rotates_without_losing_the_old_key() {
         let ks = MemoryKeystore::new();
         let mail = ks.generate(KeyPurpose::MailSigning).expect("generate");
-        let api = ks.generate(KeyPurpose::ApiAccess).expect("generate");
-        assert_ne!(mail, api);
+        let other = ks.generate(KeyPurpose::Client).expect("generate");
+        assert_ne!(mail, other);
         assert_eq!(ks.primary(KeyPurpose::MailSigning), Some(mail.clone()));
 
         let rotated = ks.rotate(KeyPurpose::MailSigning).expect("rotate");

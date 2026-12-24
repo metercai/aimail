@@ -41,7 +41,7 @@
             "secret"
           ],
           "default": "plain",
-          "description": "Per-message privacy level. plain sends the normal payload; restricted and above seal body and attachments for the recipient's KeyEncryption key."
+          "description": "Per-message privacy level. plain sends the normal payload; restricted and above seal body and attachments for the recipient's EmailBinding anchor v2 keyAgreementPublicKey."
         }
       },
       "required": [

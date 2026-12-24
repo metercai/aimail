@@ -24,7 +24,7 @@ describe('runtime workspace pinning', () => {
     const sid = 'sys-ws'
     await saveAgentConfig({
       email: 'alice@test.local', gateway_url: 'http://127.0.0.1:1', system_id: sid,
-      domain: 'test.local', did_mail: 'did:key:test-mail', did_api: 'did:key:test-api', manager_address: 'm@test.local',
+      domain: 'test.local', did_mail: 'did:key:test-mail', key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc', manager_address: 'm@test.local',
     } as never, sid)
     expect(await pinWorkspaceToBinding('alice@test.local', {
       id: 'w-alice', path: '/work/alice', title: 'alice',

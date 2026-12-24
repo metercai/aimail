@@ -128,7 +128,7 @@ a host-list lag into a silent SKIP.
 The post-welcome query-mail + whoami assertion no longer uses a binding `api_key`/HMAC secret.
 The binding must carry the current activation fields: `email`/`gateway_url`/`domain`/`system_id`/
 `agent_id`, the bare HostDID in `host_did`, the Host/workspace provenance (`host_id`,
-`workspace_binding`, `mapping_version`), both DID keys (`did_mail`/`did_api`) and the DID anchors;
+`workspace_binding`, `mapping_version`), the single address DID (`did_mail`), its `key_agreement_public_key` and the EmailBinding anchor;
 the check is `tests/L3/lib/check_binding.py`.
 
 - **dsh / pi / openclaw (Node hosts)**: the installed `agent-aimail` package's Node addon is
@@ -145,8 +145,7 @@ the check is `tests/L3/lib/check_binding.py`.
 The published gateway pinned by `tests/env/pins.env` is an M3 gateway: activation requires a
 chain owner and a fresh DomainControl TXT check. The L3 session therefore starts the **real**
 released chain-owner (`metercai/chain-owner` tag `v0.5.1`) with a genesis ChainOwner plus the
-gateway's Issuer participant for `l3.local`, seeded `EmailBinding` / `DomainControl` /
-`KeyEncryption` types and an attestation signer. The workflow builds the fixture's
+gateway's Issuer participant for `l3.local`, seeded `EmailBinding` / `DomainControl` types and an attestation signer. The workflow builds the fixture's
 `centralized-state-service` and
 chain-sdk's `mini_cli` from chain-owner `v0.5.1` and chain-sdk `v0.5.1`.
 

@@ -49,7 +49,7 @@ function v2(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     domain: 'e2e.local',
     system_id: 'system-b237',
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: email.split('@')[0],
     host_did: ASID,
     // The anchor (contract §7.1): the address ↔ workspace relation the routing edges are judged in.
@@ -77,7 +77,7 @@ function v1(email: string, over: Partial<AgentConfig> = {}): AgentConfig {
     domain: 'e2e.local',
     system_id: V1_SID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: email.split('@')[0],
     ...over,
   }

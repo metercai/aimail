@@ -114,6 +114,10 @@ fn status_from_anchor(anchor: &AnchorRecord, vc: &VerifiableCredential) -> Crede
     if anchor.anchor_type != "EmailBinding" {
         return CredentialStatus::Unknown;
     }
+    if anchor.extra.get("profile").and_then(|v| v.as_str()) != Some(did_sdk::EMAIL_BINDING_PROFILE)
+    {
+        return CredentialStatus::Unknown;
+    }
     if anchor.extra.get("issuer_did").and_then(|v| v.as_str()) != Some(vc.issuer.as_str()) {
         return CredentialStatus::Unknown;
     }
@@ -128,7 +132,24 @@ fn status_from_anchor(anchor: &AnchorRecord, vc: &VerifiableCredential) -> Crede
     let Some(email) = subject.get("email").and_then(serde_json::Value::as_str) else {
         return CredentialStatus::Unknown;
     };
-    let Ok(preimage) = email_binding_preimage(did, email, &vc.issuer) else {
+    let Some(payload) = anchor
+        .extra
+        .get("public_payload")
+        .and_then(|v| v.as_object())
+    else {
+        return CredentialStatus::Unknown;
+    };
+    if payload.get("did").and_then(|v| v.as_str()) != Some(did) {
+        return CredentialStatus::Unknown;
+    }
+    let Some(key_agreement_public_key) = payload
+        .get("keyAgreementPublicKey")
+        .and_then(serde_json::Value::as_str)
+    else {
+        return CredentialStatus::Unknown;
+    };
+    let Ok(preimage) = email_binding_preimage(did, email, &vc.issuer, key_agreement_public_key)
+    else {
         return CredentialStatus::Unknown;
     };
     if anchor.payload_hash.as_deref() != Some(payload_hash(&preimage).as_str()) {
@@ -262,7 +283,11 @@ mod tests {
         let attestation_did = encode_did_key(&attestation_key.verifying_key().to_bytes());
         let anchor_id = "anchor-r2-test";
         let email = "alice@example.com";
-        let preimage = email_binding_preimage(&did, email, &issuer_did).unwrap();
+        let key_agreement_public_key = aimail_protocol::mail::base64url_encode(
+            &aimail_store::address_key_agreement_public_key(&root, &key).unwrap(),
+        );
+        let preimage =
+            email_binding_preimage(&did, email, &issuer_did, &key_agreement_public_key).unwrap();
         let expected_payload_hash = payload_hash(&preimage);
         let valid_until = (unix_now() + 3600) as u64;
 
@@ -276,6 +301,8 @@ mod tests {
         let anchor_id_owned = anchor_id.to_string();
         let issuer_did_owned = issuer_did.clone();
         let email_owned = email.to_string();
+        let did_owned = did.clone();
+        let key_agreement_owned = key_agreement_public_key.clone();
         let attestation_key_clone = attestation_key.clone();
         let server_attestation_did = attestation_did.clone();
         let server = std::thread::spawn(move || {
@@ -302,6 +329,11 @@ mod tests {
                             "delegated_by_did": null,
                             "created_at": 1,
                             "subject": {"kind": "Email", "value": email_owned},
+                            "public_payload": {
+                                "did": did_owned,
+                                "keyAgreementPublicKey": key_agreement_owned,
+                            },
+                            "profile": did_sdk::EMAIL_BINDING_PROFILE,
                             "payload_hash": expected_payload_hash,
                             "revoked": server_revoked.load(Ordering::SeqCst),
                             "valid_until": valid_until,
@@ -344,7 +376,10 @@ mod tests {
         });
 
         let issuer_config = DidSdkConfig {
-            vc_storage_path: root.join("issuer-vc"),
+            store_root: root.join("issuer-vc"),
+            store_scope: did_sdk::StoreScope::default_client(),
+            password_file: root.join("issuer-vc").join("store.password"),
+            allow_auto_generate_password: true,
             ..Default::default()
         };
         let issuer_sdk =
@@ -353,8 +388,7 @@ mod tests {
         let host_root = root.join("host");
         std::fs::create_dir_all(&host_root).unwrap();
         let host_runtime =
-            futures_executor::block_on(did_sdk::host::HostRuntime::initialize_main(&host_root))
-                .unwrap();
+            futures_executor::block_on(aimail_testkit::initialize_test_host(&host_root)).unwrap();
         let host_context = host_runtime.context();
         let vc = futures_executor::block_on(issuer_sdk.issue_email_binding_vc(
             &host_context,

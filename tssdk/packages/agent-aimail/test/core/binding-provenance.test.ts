@@ -36,7 +36,7 @@ const ACTIVATED = {
   workspace_binding: WORKSPACE_BINDING,
   mapping_version: 1,
   did_mail: 'did:key:test-mail',
-  did_api: 'did:key:test-api',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
   agent_id: 'agent',
   binding_source: BINDING_SOURCE_ACTIVATION,
   activated_at: '2026-11-25T10:00:00.000Z',
@@ -68,7 +68,7 @@ describe('binding provenance', () => {
   test('the DID binding fields are required, so a stub cannot pass by adding a stamp', () => {
     for (const field of [
       'email', 'gateway_url', 'domain', 'system_id', 'host_did',
-      'host_id', 'workspace_binding', 'did_mail', 'did_api', 'agent_id', 'mapping_version',
+      'host_id', 'workspace_binding', 'did_mail', 'key_agreement_public_key', 'agent_id', 'mapping_version',
     ]) {
       const partial: Record<string, unknown> = { ...ACTIVATED }
       delete partial[field]
@@ -126,7 +126,7 @@ describe('the kernel verdict (the FFI path both SDKs share)', () => {
   })
 
   test('refusal tokens are the kernel predicates the adapters report', () => {
-    expect(bindingVerdict({ ...ACTIVATED, did_api: '' })!.groupable.code).toBe('not-agent-scope')
+    expect(bindingVerdict({ ...ACTIVATED, key_agreement_public_key: '' })!.groupable.code).toBe('not-agent-scope')
     expect(bindingVerdict(ACTIVATED, 'z6Mkp1GM6Cpf7LUSKxSssfGMfX7uENJD3xG6yRS7yKyAQUrS', false)!.groupable.code).toBe('other-host-did')
     expect(bindingVerdict(ACTIVATED, '', true)!.groupable.code).toBe('refused-by-gateway')
     const unproven = bindingVerdict({ ...ACTIVATED, binding_source: '' }, '', false)!

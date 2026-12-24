@@ -53,7 +53,7 @@ beforeEach(async () => {
     system_id: SID,
     host_did: ASID,
     did_mail: 'did:key:test-mail',
-    did_api: 'did:key:test-api',
+    key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
     agent_id: 'first',
     workspace_id: 'w',
     workspace_path: workspace,

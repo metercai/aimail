@@ -211,7 +211,7 @@ def test_activation_lands_private_binding_with_register_isomorphic_fields(
     assert seen[0]["body"]["code"] == "addr-CODE"
     assert seen[0]["body"]["email_address"] == ADDR.lower()
     assert str(seen[0]["body"]["did"]).startswith("did:key:z")
-    assert seen[0]["body"]["did_api"]
+    assert seen[0]["body"]["key_agreement_public_key"]
     assert seen[0]["body"]["proof_signature"]
 
     p = _binding(hermes_home)

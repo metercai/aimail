@@ -1,5 +1,5 @@
 {
-  "why": "The EmailBinding/DomainControl/KeyEncryption preimages and the BLAKE2b-256 payload hash are what make an anchor checkable (N13-N16); lifecycle order decides revoked/expired.",
+  "why": "The EmailBinding v2 (with keyAgreementPublicKey) and DomainControl preimages and the BLAKE2b-256 payload hash are what make an anchor checkable (N13-N16); lifecycle order decides revoked/expired.",
   "generated_by": "rust/crates/aimail-conformance/scripts/gen_m2_vectors.py (Python hashlib; independent of the Rust implementation)",
   "cases": [
     {
@@ -8,9 +8,10 @@
       "did": "did:key:x",
       "email": "Alice@Test.Local",
       "issuer": "did:key:z6MkIssuer",
+      "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
       "expect": {
-        "preimage_hex": "456d61696c42696e64696e672d76310a6469643a6b65793a780a616c69636540746573742e6c6f63616c0a6469643a6b65793a7a364d6b4973737565720a",
-        "payload_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef"
+        "preimage_hex": "456d61696c42696e64696e672d76320a6469643a6b65793a780a616c69636540746573742e6c6f63616c0a6469643a6b65793a7a364d6b4973737565720a427763484277634842776348427763484277634842776348427763484277634842776348427763484277630a",
+        "payload_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80"
       }
     },
     {
@@ -24,23 +25,12 @@
       }
     },
     {
-      "kind": "key_encryption",
-      "name": "key_encryption",
-      "did": "did:key:x",
-      "email": "alice@test.local",
-      "issuer": "did:key:z6MkIssuer",
-      "enc_pub_b64": "base64url-pub",
-      "expect": {
-        "preimage_hex": "4b6579456e6372797074696f6e2d76310a6469643a6b65793a780a616c69636540746573742e6c6f63616c0a6469643a6b65793a7a364d6b4973737565720a62617365363475726c2d7075620a",
-        "payload_hash": "blake2b:c9d880a6965dac7760b803f276959ee7dce1be0cc5207c93798b09e5d71f3a3b"
-      }
-    },
-    {
       "kind": "preimage_error",
       "name": "newline_email",
       "did": "did:key:x",
       "email": "a\nb@c",
       "issuer": "did:key:z6MkIssuer",
+      "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
       "expect_error": "field_not_a_line"
     },
     {
@@ -48,8 +38,8 @@
       "name": "valid",
       "claim_type": "EmailBinding",
       "anchor_type": "EmailBinding",
-      "payload_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
-      "expected_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
+      "payload_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
+      "expected_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
       "revoked": false,
       "valid_until": 100,
       "now": 50,
@@ -60,8 +50,8 @@
       "name": "type_mismatch",
       "claim_type": "EmailBinding",
       "anchor_type": "DomainControl",
-      "payload_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
-      "expected_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
+      "payload_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
+      "expected_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
       "revoked": false,
       "valid_until": 100,
       "now": 50,
@@ -73,7 +63,7 @@
       "claim_type": "EmailBinding",
       "anchor_type": "EmailBinding",
       "payload_hash": "blake2b:00",
-      "expected_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
+      "expected_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
       "revoked": false,
       "valid_until": 100,
       "now": 50,
@@ -84,8 +74,8 @@
       "name": "expired",
       "claim_type": "EmailBinding",
       "anchor_type": "EmailBinding",
-      "payload_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
-      "expected_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
+      "payload_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
+      "expected_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
       "revoked": false,
       "valid_until": 100,
       "now": 101,
@@ -96,8 +86,8 @@
       "name": "revoked",
       "claim_type": "EmailBinding",
       "anchor_type": "EmailBinding",
-      "payload_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
-      "expected_hash": "blake2b:39937af4b2af53c46df6e65f723725be33a1f391d614f06d83563b9583292fef",
+      "payload_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
+      "expected_hash": "blake2b:30ed620fedd3acb5432c2e6340dc43531493b83870a18bedfda2fdf46dc77b80",
       "revoked": true,
       "valid_until": 100,
       "now": 50,

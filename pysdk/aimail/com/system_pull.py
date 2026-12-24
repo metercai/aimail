@@ -243,7 +243,7 @@ def start_system_pull(*, host_did: str, gateway_url: str,
          "gateway_url": gw, "host_did": asid, "email": rep,
          # A lower-level group entry is already past admission; these marker DIDs let the shared
          # settings resolver see the V2 agent-scope shape when no explicit settings were supplied.
-         "did_mail": "group", "did_api": "group"}, env=env)
+         "did_mail": "group", "key_agreement_public_key": "group"}, env=env)
     key = _supervisor.group_key(asid, gw)
     if not resolved.get("enabled"):
         handle = SystemPullHandle(asid, gw, resolved, key=key)

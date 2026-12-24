@@ -1,8 +1,8 @@
 /**
  * Attestation trust root resolution (H-03).
  *
- * The kernel refuses to trust gateway-supplied KeyEncryption keys unless the
- * chain-owner attestation is verified against the effective root. The pin may
+ * The kernel refuses to trust gateway-supplied EmailBinding anchor v2 keys unless the
+ * chain-owner AnchorProof is verified against the effective root. The pin may
  * live in the address binding, in the system gateway config, or in the
  * `AIMAIL_ATTESTATION_TRUST_ROOT` environment variable; config fields win over
  * the environment. With none of them the kernel uses its compiled chain-owner
@@ -83,7 +83,7 @@ export function attestationTrustRootForClient(client: { identity?: string }): st
 
 /**
  * Make the resolved pin visible to the native send path, which reads
- * `AIMAIL_ATTESTATION_TRUST_ROOT` (key-encryption attestation verification).
+ * `AIMAIL_ATTESTATION_TRUST_ROOT` (EmailBinding anchor v2 AnchorProof verification).
  * An absent pin is left absent; the kernel then uses its compiled default.
  */
 export function syncAttestationTrustRootForNative(

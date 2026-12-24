@@ -2,8 +2,8 @@
 //! M3.4.0 sealed-v1 fixed vectors.
 
 use aimail_protocol::sealed::{
-    build_envelope_with_entropy, seal_message_with_entropy, x25519_public_from_secret,
-    x25519_secret_from_seed, SealAttachmentInput, SealEntropy, SealRecipient, SealRequest,
+    build_envelope_with_entropy, seal_message_with_entropy, SealAttachmentInput, SealEntropy,
+    SealRecipient, SealRequest,
 };
 use aimail_types::SecurityLevel;
 
@@ -18,12 +18,19 @@ fn decode(value: &str) -> Vec<u8> {
         .collect()
 }
 
+fn address_x25519(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+    let secret =
+        *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(seed).unwrap();
+    let public = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
+    (secret, public)
+}
+
 fn recipient(seed: &str, address: &str, kid: &str) -> SealRecipient {
     let seed: [u8; 32] = decode(seed).try_into().unwrap();
-    let secret = x25519_secret_from_seed(&seed);
+    let (_secret, public) = address_x25519(&seed);
     SealRecipient {
         address: address.to_string(),
-        public_key: x25519_public_from_secret(&secret),
+        public_key: public,
         kid: kid.to_string(),
     }
 }
@@ -36,13 +43,13 @@ fn fixed_vectors_match_the_sealed_implementation() {
     let seed: [u8; 32] = decode(fixture["x25519"]["seed_hex"].as_str().unwrap())
         .try_into()
         .unwrap();
-    let secret = x25519_secret_from_seed(&seed);
+    let (secret, public) = address_x25519(&seed);
     assert_eq!(
         hex(&secret),
         fixture["x25519"]["secret_hex"].as_str().unwrap()
     );
     assert_eq!(
-        hex(&x25519_public_from_secret(&secret)),
+        hex(&public),
         fixture["x25519"]["public_hex"].as_str().unwrap()
     );
 

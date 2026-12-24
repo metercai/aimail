@@ -82,13 +82,11 @@ export interface ActivateAddressCodeResult {
    * same mailbox the gateway recorded; empty when the gateway has none.
    */
   manager_address?: string | undefined
-  /** Persisted DID binding fields (M3). */
+  /** Persisted address-key fields: one DID, its EmailBinding anchor v2 and X25519 child key. */
   did_mail?: string | undefined
-  did_api?: string | undefined
+  key_agreement_public_key?: string | undefined
   did_anchor_id?: string | undefined
-  did_api_anchor_id?: string | undefined
   did_issuer?: string | undefined
-  key_encryption_ref?: string | undefined
   /** Raw HTTP status of the gateway response (0 = network unreachable). */
   status?: number | undefined
   /** The gateway's own failure wording (present on success too, undefined). */
@@ -300,11 +298,10 @@ export async function activateAddressCodePersist(
     expires_at: bound.expires_at as string | undefined,
     manager_address: cfg.manager_address ?? undefined,
     did_mail: cfg.did_mail,
-    did_api: cfg.did_api,
+    key_agreement_public_key:
+      String(bound.key_agreement_public_key ?? cfg.key_agreement_public_key ?? '') || undefined,
     did_anchor_id: String(bound.did_anchor_id ?? cfg.did_anchor_id ?? '') || undefined,
-    did_api_anchor_id: String(bound.did_api_anchor_id ?? cfg.did_api_anchor_id ?? '') || undefined,
     did_issuer: String(bound.issuer_did ?? cfg.did_issuer ?? '') || undefined,
-    key_encryption_ref: cfg.key_encryption_ref,
     config_path: String(bound.binding_path ?? ''),
     pointer_written: pointerWritten,
     pointer_path: pointerPath,

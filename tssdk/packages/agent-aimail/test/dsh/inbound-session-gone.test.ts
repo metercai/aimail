@@ -43,7 +43,7 @@ beforeEach(async () => {
       system_id: SID,
       host_did: 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf',
       did_mail: 'did:key:test-mail',
-      did_api: 'did:key:test-api',
+      key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       agent_id: 'agent',
     } as AgentConfig,
     SID,

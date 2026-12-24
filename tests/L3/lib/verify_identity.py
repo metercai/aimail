@@ -23,12 +23,11 @@ REQUIRED_BINDING = (
     "gateway_url",
     "host_did",
     "did_mail",
-    "did_api",
+    "key_agreement_public_key",
     "host_id",
     "workspace_binding",
     "mapping_version",
     "did_anchor_id",
-    "did_api_anchor_id",
 )
 REQUIRED_HEADERS = (
     "x-aimail-did",
@@ -136,10 +135,10 @@ def main() -> int:
         fail(f"binding missing DID fields: {missing} (keys: {sorted(b)})")
     email = str(b["email"]).strip()
     did_mail = str(b["did_mail"]).strip()
-    did_api = str(b["did_api"]).strip()
+    key_agreement_public_key = str(b["key_agreement_public_key"]).strip()
     print(f"  agent address : {email}")
     print(f"  did_mail      : {did_mail}")
-    print(f"  did_api       : {did_api}")
+    print(f"  key agreement : {key_agreement_public_key}")
 
     def signed(method: str, path: str, body_obj=None):
         body = json.dumps(body_obj).encode("utf-8") if body_obj is not None else b""

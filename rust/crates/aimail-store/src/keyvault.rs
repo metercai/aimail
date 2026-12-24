@@ -69,10 +69,34 @@ impl AimailKeyVault {
     fn checked_key(&self, key_id: &KeyId) -> Result<(KeyRef, KeyPurpose), KeyVaultError> {
         let key = Self::key_ref(key_id)?;
         let meta = self.read_meta(&key)?;
-        if meta.purpose != KeyPurpose::MailSigning && meta.purpose != KeyPurpose::ApiAccess {
+        if meta.purpose != KeyPurpose::MailSigning {
             return Err(KeyVaultError::Unsupported);
         }
         Ok((key, meta.purpose))
+    }
+
+    fn agreement_key_ref(key_id: &KeyId) -> Result<KeyRef, KeyVaultError> {
+        match key_id.namespace() {
+            Some(KeyNamespace::AddressKeyAgreement) => key_id
+                .local_id()
+                .filter(|local| !local.is_empty())
+                .map(KeyRef::new)
+                .ok_or_else(|| KeyVaultError::InvalidKeyFormat(key_id.0.clone())),
+            other => Err(KeyVaultError::NamespaceViolation {
+                key: key_id.0.clone(),
+                actual: other.unwrap_or(KeyNamespace::ClientDid),
+                expected: KeyNamespace::AddressKeyAgreement,
+            }),
+        }
+    }
+
+    fn checked_agreement_key(&self, key_id: &KeyId) -> Result<KeyRef, KeyVaultError> {
+        let key = Self::agreement_key_ref(key_id)?;
+        let meta = self.read_meta(&key)?;
+        if meta.purpose != KeyPurpose::AddressKeyAgreement || meta.algorithm != "x25519" {
+            return Err(KeyVaultError::Unsupported);
+        }
+        Ok(key)
     }
 
     fn mail_keys(&self) -> Result<Vec<KeyRef>, KeyVaultError> {
@@ -94,12 +118,51 @@ impl AimailKeyVault {
             else {
                 continue;
             };
-            if meta.purpose == KeyPurpose::MailSigning || meta.purpose == KeyPurpose::ApiAccess {
+            if meta.purpose == KeyPurpose::MailSigning {
                 keys.push(key);
             }
         }
         keys.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(keys)
+    }
+
+    fn agreement_keys(&self) -> Result<Vec<KeyRef>, KeyVaultError> {
+        let keys_dir = self.keystore.store().root().join("did").join("keys");
+        let entries =
+            fs::read_dir(&keys_dir).map_err(|error| KeyVaultError::IoError(error.to_string()))?;
+        let mut keys = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| KeyVaultError::IoError(error.to_string()))?;
+            if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let key = KeyRef::new(entry.file_name().to_string_lossy().to_string());
+            let Some(meta) = self
+                .keystore
+                .store()
+                .read_meta(&key)
+                .map_err(map_store_error)?
+            else {
+                continue;
+            };
+            if meta.purpose == KeyPurpose::AddressKeyAgreement && meta.algorithm == "x25519" {
+                keys.push(key);
+            }
+        }
+        keys.sort_by(|left, right| left.0.cmp(&right.0));
+        Ok(keys)
+    }
+
+    fn address_seed(&self, key: &KeyRef) -> Result<[u8; 32], KeyVaultError> {
+        let raw = self
+            .keystore
+            .store()
+            .read_seed(key)
+            .map_err(map_store_error)?
+            .ok_or_else(|| KeyVaultError::KeyNotFound(key.0.clone()))?;
+        raw.as_slice()
+            .try_into()
+            .map_err(|_| KeyVaultError::InvalidKeyFormat(key.0.clone()))
     }
 }
 
@@ -128,7 +191,17 @@ impl KeyVault for AimailKeyVault {
     }
 
     async fn load(&self, key_id: &KeyId) -> Result<(), KeyVaultError> {
-        let key = Self::key_ref(key_id)?;
+        let key = match key_id.namespace() {
+            Some(KeyNamespace::ClientDid) => Self::key_ref(key_id)?,
+            Some(KeyNamespace::AddressKeyAgreement) => Self::agreement_key_ref(key_id)?,
+            _ => {
+                return Err(KeyVaultError::NamespaceViolation {
+                    key: key_id.0.clone(),
+                    actual: key_id.namespace().unwrap_or(KeyNamespace::ClientDid),
+                    expected: KeyNamespace::ClientDid,
+                })
+            }
+        };
         self.keystore
             .store()
             .read_seed(&key)
@@ -148,30 +221,54 @@ impl KeyVault for AimailKeyVault {
     }
 
     async fn public_key(&self, key_id: &KeyId) -> Result<PublicKey, KeyVaultError> {
-        let (key, _purpose) = self.checked_key(key_id)?;
-        let public = self
-            .keystore
-            .public(&key)
-            .map_err(|error| KeyVaultError::SigningFailed(error.detail))?;
-        let bytes: [u8; 32] = public
-            .bytes
-            .try_into()
-            .map_err(|_| KeyVaultError::InvalidKeyFormat(key.0.clone()))?;
-        Ok(PublicKey::Ed25519(bytes))
+        match key_id.namespace() {
+            Some(KeyNamespace::AddressKeyAgreement) => {
+                let key = self.checked_agreement_key(key_id)?;
+                let public = self
+                    .keystore
+                    .public(&key)
+                    .map_err(|error| KeyVaultError::SigningFailed(error.detail))?;
+                let bytes: [u8; 32] = public
+                    .bytes
+                    .try_into()
+                    .map_err(|_| KeyVaultError::InvalidKeyFormat(key.0.clone()))?;
+                Ok(PublicKey::X25519(bytes))
+            }
+            _ => {
+                let (key, _purpose) = self.checked_key(key_id)?;
+                let public = self
+                    .keystore
+                    .public(&key)
+                    .map_err(|error| KeyVaultError::SigningFailed(error.detail))?;
+                let bytes: [u8; 32] = public
+                    .bytes
+                    .try_into()
+                    .map_err(|_| KeyVaultError::InvalidKeyFormat(key.0.clone()))?;
+                Ok(PublicKey::Ed25519(bytes))
+            }
+        }
     }
 
     async fn list_keys(
         &self,
         namespace: Option<KeyNamespace>,
     ) -> Result<Vec<KeyId>, KeyVaultError> {
-        match namespace {
-            Some(namespace) if namespace != KeyNamespace::ClientDid => Ok(Vec::new()),
-            _ => Ok(self
-                .mail_keys()?
-                .into_iter()
-                .map(|key| KeyId::new(KeyNamespace::ClientDid, &key.0))
-                .collect()),
+        let mut out = Vec::new();
+        if namespace.is_none() || namespace == Some(KeyNamespace::ClientDid) {
+            out.extend(
+                self.mail_keys()?
+                    .into_iter()
+                    .map(|key| KeyId::new(KeyNamespace::ClientDid, &key.0)),
+            );
         }
+        if namespace.is_none() || namespace == Some(KeyNamespace::AddressKeyAgreement) {
+            out.extend(
+                self.agreement_keys()?
+                    .into_iter()
+                    .map(|key| KeyId::new(KeyNamespace::AddressKeyAgreement, &key.0)),
+            );
+        }
+        Ok(out)
     }
 
     async fn delete(&self, _key_id: &KeyId) -> Result<(), KeyVaultError> {
@@ -207,6 +304,87 @@ impl KeyVault for AimailKeyVault {
             .map_err(|error| KeyVaultError::SigningFailed(error.detail))?;
         Ok(Signature(signature))
     }
+
+    async fn derive_x25519(&self, address_key_id: &KeyId) -> Result<KeyId, KeyVaultError> {
+        if address_key_id.namespace() != Some(KeyNamespace::ClientDid) {
+            return Err(KeyVaultError::NamespaceViolation {
+                key: address_key_id.0.clone(),
+                actual: address_key_id
+                    .namespace()
+                    .unwrap_or(KeyNamespace::ClientDid),
+                expected: KeyNamespace::ClientDid,
+            });
+        }
+        let (address_key, _purpose) = self.checked_key(address_key_id)?;
+        let address_seed = self.address_seed(&address_key)?;
+        let secret =
+            did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&address_seed)
+                .map_err(|error| KeyVaultError::DerivationFailed(error.to_string()))?;
+        let public = did_sdk::keyvault_core::crypto::x25519::public_key(&secret);
+        let local_id = format!("x25519_{}", hex::encode(public));
+        let key_ref = KeyRef::new(local_id.clone());
+        let meta = self
+            .keystore
+            .store()
+            .read_meta(&key_ref)
+            .map_err(map_store_error)?;
+        match meta {
+            Some(meta)
+                if meta.purpose == KeyPurpose::AddressKeyAgreement
+                    && meta.algorithm == "x25519" =>
+            {
+                let stored = self.address_seed(&key_ref)?;
+                if stored != *secret {
+                    return Err(KeyVaultError::InvalidKeyFormat(
+                        "existing X25519 key does not match the address key derivation".into(),
+                    ));
+                }
+            }
+            Some(_) => {
+                return Err(KeyVaultError::InvalidKeyFormat(
+                    "existing key at the address agreement id has the wrong purpose".into(),
+                ))
+            }
+            None => {
+                let meta = KeyMeta {
+                    purpose: KeyPurpose::AddressKeyAgreement,
+                    algorithm: "x25519".to_string(),
+                    created_at: unix_now(),
+                    superseded_at: None,
+                };
+                self.keystore
+                    .store()
+                    .put_key(&key_ref, &secret[..], &meta)
+                    .map_err(map_store_error)?;
+            }
+        }
+        Ok(KeyId::new(KeyNamespace::AddressKeyAgreement, &local_id))
+    }
+
+    async fn x25519_agree(
+        &self,
+        key_id: &KeyId,
+        peer_public_key: &[u8; 32],
+    ) -> Result<did_sdk::keyvault_core::DerivedSecret, KeyVaultError> {
+        let key = self.checked_agreement_key(key_id)?;
+        let secret = self.address_seed(&key)?;
+        let shared = did_sdk::keyvault_core::crypto::x25519::agree(&secret, peer_public_key)
+            .ok_or_else(|| {
+                KeyVaultError::AgreementFailed(
+                    "x25519 peer public key is not contributory".to_string(),
+                )
+            })?;
+        Ok(did_sdk::keyvault_core::DerivedSecret::from_bytes(
+            shared.to_vec(),
+        ))
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or_default()
 }
 
 fn map_store_error(error: StoreError) -> KeyVaultError {
@@ -360,6 +538,77 @@ fn run_did_future<F: std::future::Future>(future: F) -> Result<F::Output, HostEr
     }
 }
 
+/// Derive the address's X25519 child through the `KeyVault::derive_x25519` API and read its
+/// public key through `KeyVault::public_key`. The Ed25519 seed never leaves the vault.
+pub fn address_key_agreement_public_key(
+    root: &std::path::Path,
+    address_key: &KeyRef,
+) -> Result<[u8; 32], HostError> {
+    let vault = AimailKeyVault::new(FileKeystore::new(root));
+    address_key_agreement_public_key_with(&vault, address_key)
+}
+
+fn address_key_agreement_public_key_with(
+    vault: &AimailKeyVault,
+    address_key: &KeyRef,
+) -> Result<[u8; 32], HostError> {
+    let address_key_id = KeyId::new(KeyNamespace::ClientDid, &address_key.0);
+    let agreement_key = run_did_future(vault.derive_x25519(&address_key_id))
+        .map_err(|error| HostError::failed(error.detail))?
+        .map_err(|error| HostError::failed(format!("derive address X25519 child: {error}")))?;
+    match run_did_future(vault.public_key(&agreement_key))
+        .map_err(|error| HostError::failed(error.detail))?
+        .map_err(|error| HostError::failed(format!("read address X25519 public key: {error}")))?
+    {
+        did_sdk::keyvault_core::PublicKey::X25519(bytes) => Ok(bytes),
+        _ => Err(HostError::failed(
+            "address key agreement key is not an X25519 key",
+        )),
+    }
+}
+
+/// Compute the X25519 shared secret with the derived address child through the `KeyVault`
+/// `derive_x25519` + `x25519_agree` APIs (no private scalar leaves the vault).
+pub fn address_key_agreement_agree(
+    root: &std::path::Path,
+    address_key: &KeyRef,
+    peer_public_key: &[u8; 32],
+) -> Result<[u8; 32], HostError> {
+    let vault = AimailKeyVault::new(FileKeystore::new(root));
+    let address_key_id = KeyId::new(KeyNamespace::ClientDid, &address_key.0);
+    let agreement_key = run_did_future(vault.derive_x25519(&address_key_id))
+        .map_err(|error| HostError::failed(error.detail))?
+        .map_err(|error| HostError::failed(format!("derive address X25519 child: {error}")))?;
+    let shared = run_did_future(vault.x25519_agree(&agreement_key, peer_public_key))
+        .map_err(|error| HostError::failed(error.detail))?
+        .map_err(|error| HostError::failed(format!("address X25519 agreement: {error}")))?;
+    shared
+        .as_bytes()
+        .try_into()
+        .map_err(|_| HostError::failed("address X25519 shared secret is not 32 bytes"))
+}
+
+/// did-sdk store configuration for one address leaf (`did/` under the address directory).
+fn address_did_sdk_config(root: &std::path::Path) -> did_sdk::DidSdkConfig {
+    let store_root = root.join("did");
+    did_sdk::DidSdkConfig {
+        store_root,
+        store_scope: did_sdk::StoreScope::default_client(),
+        password_file: root.join("did").join("store.password"),
+        allow_auto_generate_password: true,
+        ..Default::default()
+    }
+}
+
+/// The did-sdk credential store directory under one address leaf.
+#[must_use]
+pub fn address_vc_store_dir(root: &std::path::Path) -> std::path::PathBuf {
+    address_did_sdk_config(root)
+        .store_config()
+        .scope_dir()
+        .join("credentials")
+}
+
 /// Address-scoped did-sdk handle for AIMail mail signing.
 pub struct AimailDid {
     sdk: std::sync::Arc<did_sdk::DidSdk>,
@@ -378,11 +627,8 @@ impl AimailDid {
     ) -> Result<Self, HostError> {
         let keystore = FileKeystore::new(root);
         let vault = AimailKeyVault::new(keystore.clone());
-        let vc_root = root.join("did").join("vc");
-        let config = did_sdk::DidSdkConfig {
-            vc_storage_path: vc_root.clone(),
-            ..Default::default()
-        };
+        let config = address_did_sdk_config(root);
+        let vc_root = config.store_config().scope_dir().join("credentials");
         let sdk = did_sdk::build_did_sdk_with_vault(&config, std::sync::Arc::new(vault))
             .map_err(|error| HostError::failed(format!("did-sdk: {error}")))?;
         let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
@@ -624,17 +870,11 @@ impl AimailDid {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let credential_state = self.email_binding_vc_state()?;
-        let mail_signing = purpose == "mail";
-        if credential_state != EmailBindingVcState::Valid
-            && (mail_signing || credential_state != EmailBindingVcState::Missing)
-        {
+        // R2 gates mail-content signing. HTTP request authentication uses the same address key
+        // but does not require a mail-content credential; the gateway checks its own auth facts.
+        if purpose == "mail" && credential_state != EmailBindingVcState::Valid {
             return Err(HostError::refused(format!(
-                "email binding credential is {credential_state:?}{}",
-                if mail_signing {
-                    "; mail signing requires a valid EmailBindingVC"
-                } else {
-                    ""
-                }
+                "email binding credential is {credential_state:?}; mail signing requires a valid EmailBindingVC"
             )));
         }
         let digest = did_sdk::crypto::blake2b256(message);
@@ -665,7 +905,7 @@ impl AimailDid {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
-    use did_sdk::{build_did_sdk_with_vault, DidSdkConfig};
+    use did_sdk::build_did_sdk_with_vault;
 
     fn temp_root(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
@@ -728,10 +968,7 @@ mod tests {
         let vault = AimailKeyVault::new(keystore.clone());
         let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
         let did = keystore.key_did(&key).unwrap();
-        let config = DidSdkConfig {
-            vc_storage_path: root.join("vc"),
-            ..Default::default()
-        };
+        let config = address_did_sdk_config(&root);
         let sdk = build_did_sdk_with_vault(&config, std::sync::Arc::new(vault)).unwrap();
         let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
         futures_executor::block_on(sdk.attach_did_key(&did, key_id, Some("mail-signing".into())))
@@ -760,10 +997,7 @@ mod tests {
         let vault = AimailKeyVault::new(keystore.clone());
         let first = keystore.generate(KeyPurpose::MailSigning).unwrap();
         let first_did = keystore.key_did(&first).unwrap();
-        let config = DidSdkConfig {
-            vc_storage_path: root.join("vc"),
-            ..Default::default()
-        };
+        let config = address_did_sdk_config(&root);
         let sdk = build_did_sdk_with_vault(&config, std::sync::Arc::new(vault.clone())).unwrap();
         sdk.set_request_handler(std::sync::Arc::new(did_sdk::AutoConfirmHandler));
         let first_key_id = KeyId::new(KeyNamespace::ClientDid, &first.0);
@@ -800,6 +1034,41 @@ mod tests {
         .unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn address_x25519_child_uses_the_vault_derive_and_agree_apis() {
+        let root = temp_root("x25519");
+        let keystore = FileKeystore::new(&root);
+        let address_key = keystore.generate(KeyPurpose::MailSigning).unwrap();
+        let vault = AimailKeyVault::new(keystore.clone());
+        let address_key_id = KeyId::new(KeyNamespace::ClientDid, &address_key.0);
+        let derived = futures_executor::block_on(vault.derive_x25519(&address_key_id)).unwrap();
+        let again = futures_executor::block_on(vault.derive_x25519(&address_key_id)).unwrap();
+        assert_eq!(derived, again, "derive_x25519 must be idempotent");
+        assert_eq!(derived.namespace(), Some(KeyNamespace::AddressKeyAgreement));
+        let PublicKey::X25519(public) =
+            futures_executor::block_on(vault.public_key(&derived)).unwrap()
+        else {
+            panic!("address key agreement child must be X25519");
+        };
+        let peer_secret =
+            *did_sdk::keyvault_core::crypto::x25519::derive_address_agreement_secret(&[9u8; 32])
+                .unwrap();
+        let peer_public = did_sdk::keyvault_core::crypto::x25519::public_key(&peer_secret);
+        let shared =
+            futures_executor::block_on(vault.x25519_agree(&derived, &peer_public)).unwrap();
+        let peer_shared =
+            did_sdk::keyvault_core::crypto::x25519::agree(&peer_secret, &public).unwrap();
+        assert_eq!(shared.as_bytes(), peer_shared.as_slice());
+        assert!(futures_executor::block_on(vault.sign(&derived, b"not a signing key")).is_err());
+        assert_eq!(
+            futures_executor::block_on(vault.list_keys(Some(KeyNamespace::AddressKeyAgreement)))
+                .unwrap(),
+            vec![derived.clone()]
+        );
+        assert!(futures_executor::block_on(vault.derive_x25519(&derived)).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
@@ -808,8 +1077,8 @@ mod email_binding_vc_tests {
     use super::*;
     use did_sdk::host::HostRuntime;
     use did_sdk::{
-        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, EmailBindingVcIssueRequest,
-        Signature as DidSignature,
+        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, DidSdkConfig,
+        EmailBindingVcIssueRequest, Signature as DidSignature,
     };
 
     fn temp_root(tag: &str) -> PathBuf {
@@ -862,6 +1131,17 @@ mod email_binding_vc_tests {
         }
     }
 
+    async fn initialize_test_host(host_root: &std::path::Path) -> HostRuntime {
+        let mut config = DidSdkConfig::default();
+        config.store_root = host_root.join("store");
+        config.store_scope = did_sdk::StoreScope::for_host_home(host_root).unwrap();
+        config.password_file = host_root.join("store.password");
+        let store = config.open_store().unwrap();
+        HostRuntime::initialize_main_with_store(host_root, &store)
+            .await
+            .unwrap()
+    }
+
     fn address_signer(root: &std::path::Path) -> (AimailDid, FileKeystore) {
         let keystore = FileKeystore::new(root);
         let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
@@ -870,20 +1150,14 @@ mod email_binding_vc_tests {
         (signer, keystore)
     }
 
-    async fn email_binding_vc(
-        client_did: &str,
-        expiration_date: Option<&str>,
-    ) -> VerifiableCredential {
+    fn email_binding_vc(client_did: &str, expiration_date: Option<&str>) -> VerifiableCredential {
         let issuer_root = temp_root("issuer");
         let keystore = FileKeystore::new(&issuer_root);
         let vault = AimailKeyVault::new(keystore.clone());
         let key = keystore.generate(KeyPurpose::MailSigning).unwrap();
         let did = keystore.key_did(&key).unwrap();
         let key_id = KeyId::new(KeyNamespace::ClientDid, &key.0);
-        let config = did_sdk::DidSdkConfig {
-            vc_storage_path: issuer_root.join("did").join("vc"),
-            ..Default::default()
-        };
+        let config = address_did_sdk_config(&issuer_root);
         let sdk = build_did_sdk_with_vault(
             &config,
             std::sync::Arc::new(AimailKeyVault::new(keystore.clone())),
@@ -897,29 +1171,25 @@ mod email_binding_vc_tests {
         };
         let host_root = temp_root("host");
         std::fs::create_dir_all(&host_root).unwrap();
-        let host_runtime = HostRuntime::initialize_main(&host_root)
-            .await
-            .expect("initialize test Host");
+        let host_runtime = futures_executor::block_on(initialize_test_host(&host_root));
         let host_context = host_runtime.context();
-        let issued = sdk
-            .issue_email_binding_vc(
-                &host_context,
-                std::sync::Arc::new(issuer),
-                EmailBindingVcIssueRequest {
-                    holder_did: client_did.to_string(),
-                    email: "alice@example.com".to_string(),
-                    subject_host: host_context.host_id().to_string(),
-                    expiration_date: expiration_date.map(str::to_string),
-                    credential_status: Some(serde_json::json!({
-                        "id": "chain:test",
-                        "type": "AnchorStatus",
-                        "anchorId": "test-anchor",
-                    })),
-                },
-                None,
-            )
-            .await
-            .expect("issue EmailBindingVC");
+        let issued = futures_executor::block_on(sdk.issue_email_binding_vc(
+            &host_context,
+            std::sync::Arc::new(issuer),
+            EmailBindingVcIssueRequest {
+                holder_did: client_did.to_string(),
+                email: "alice@example.com".to_string(),
+                subject_host: host_context.host_id().to_string(),
+                expiration_date: expiration_date.map(str::to_string),
+                credential_status: Some(serde_json::json!({
+                    "id": "chain:test",
+                    "type": "AnchorStatus",
+                    "anchorId": "test-anchor",
+                })),
+            },
+            None,
+        ))
+        .expect("issue EmailBindingVC");
         drop(host_context);
         drop(host_runtime);
         let _ = std::fs::remove_dir_all(&host_root);
@@ -931,7 +1201,7 @@ mod email_binding_vc_tests {
     fn checked_store_rejects_mismatched_delivery_bindings() {
         let root = temp_root("checked");
         let (signer, _keystore) = address_signer(&root);
-        let vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        let vc = email_binding_vc(signer.did(), None);
         let value = serde_json::to_value(&vc).unwrap();
         assert!(signer
             .store_email_binding_vc_json(
@@ -1015,14 +1285,13 @@ mod email_binding_vc_tests {
     fn stored_email_binding_vc_is_verified_and_revocation_blocks_signing() {
         let root = temp_root("valid");
         let (signer, _keystore) = address_signer(&root);
-        let vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        let vc = email_binding_vc(signer.did(), None);
         let hash = signer.store_email_binding_vc(vc).expect("store VC");
         assert!(
-            root.join("did")
-                .join("vc")
+            address_vc_store_dir(&root)
                 .join(format!("{hash}.json"))
                 .is_file(),
-            "VC must use did-sdk's did/vc/<vc_hash>.json layout"
+            "VC must use did-sdk's unified store credential layout"
         );
         assert_eq!(
             signer.email_binding_vc_state().expect("state"),
@@ -1060,7 +1329,7 @@ mod email_binding_vc_tests {
     fn tampered_email_binding_vc_blocks_signing() {
         let root = temp_root("tampered");
         let (signer, _keystore) = address_signer(&root);
-        let mut vc = futures_executor::block_on(email_binding_vc(signer.did(), None));
+        let mut vc = email_binding_vc(signer.did(), None);
         vc.credential_subject["email"] = serde_json::json!("mallory@example.com");
         signer.store_email_binding_vc(vc).expect("store VC");
         assert_eq!(
@@ -1082,10 +1351,7 @@ mod email_binding_vc_tests {
     fn expired_email_binding_vc_blocks_signing() {
         let root = temp_root("expired");
         let (signer, _keystore) = address_signer(&root);
-        let vc = futures_executor::block_on(email_binding_vc(
-            signer.did(),
-            Some("2001-01-01T00:00:00Z"),
-        ));
+        let vc = email_binding_vc(signer.did(), Some("2001-01-01T00:00:00Z"));
         signer.store_email_binding_vc(vc).expect("store VC");
         assert_eq!(
             signer.email_binding_vc_state().expect("state"),

@@ -84,8 +84,7 @@ beforeEach(async () => {
         expires_at: '2099-01-01T00:00:00Z',
         manager_address: 'manager@test.local',
         did_anchor_id: 'a'.repeat(64),
-        did_api_anchor_id: 'b'.repeat(64),
-        issuer_did: 'did:key:z6MkTestIssuer',
+              issuer_did: 'did:key:z6MkTestIssuer',
       }))
     })()
   })

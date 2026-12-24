@@ -92,39 +92,6 @@ fn rotate_mail_signing(email: &str, home: Option<&str>) -> String {
     .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
 }
 
-/// M3.3b rotate the api-access DID for an address.
-#[pyfunction]
-#[pyo3(signature = (email, home=None))]
-fn rotate_api_access(email: &str, home: Option<&str>) -> String {
-    serde_json::to_string(&aimail_client::mail_rotation::rotate_api_access(
-        &default_aimail_home(home),
-        email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
-/// M3.3 rotate the KeyEncryption key/anchor for an address.
-#[pyfunction]
-#[pyo3(signature = (email, home=None))]
-fn rotate_key_encryption(email: &str, home: Option<&str>) -> String {
-    serde_json::to_string(&aimail_client::key_encryption::rotate_key_encryption(
-        &default_aimail_home(home),
-        email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
-/// M3.3 revoke the currently published KeyEncryption anchor for an address.
-#[pyfunction]
-#[pyo3(signature = (email, home=None))]
-fn revoke_key_encryption(email: &str, home: Option<&str>) -> String {
-    serde_json::to_string(&aimail_client::key_encryption::revoke_key_encryption(
-        &default_aimail_home(home),
-        email,
-    ))
-    .unwrap_or_else(|_| r#"{"success":false,"error":"encode_failed"}"#.to_string())
-}
-
 /// The `X-Aimail-Anchor` value for a set of `(email, workspace_binding)` pairs.
 #[pyfunction]
 fn workspace_binding_header(bindings: Vec<(String, String)>) -> String {
@@ -716,9 +683,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(abi_version, m)?)?;
     m.add_function(wrap_pyfunction!(did_status, m)?)?;
     m.add_function(wrap_pyfunction!(rotate_mail_signing, m)?)?;
-    m.add_function(wrap_pyfunction!(rotate_api_access, m)?)?;
-    m.add_function(wrap_pyfunction!(rotate_key_encryption, m)?)?;
-    m.add_function(wrap_pyfunction!(revoke_key_encryption, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
     m.add_function(wrap_pyfunction!(workspace_binding_header, m)?)?;
     m.add_function(wrap_pyfunction!(thread_root, m)?)?;

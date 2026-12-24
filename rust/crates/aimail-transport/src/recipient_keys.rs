@@ -1,22 +1,30 @@
-//! Recipient `KeyEncryption` resolution through the gateway's chain-sdk interface (M3.3).
+//! Recipient `keyAgreementPublicKey` resolution from an EmailBinding anchor v2.
 //!
-//! The gateway only lists chain-owner anchors; the SDK rebuilds the `KeyEncryption-v1` preimage and
-//! checks `payload_hash` before returning the X25519 public key. A missing, revoked, expired,
-//! malformed or hash-mismatched payload is `kem_no_key`, never a placeholder key.
+//! The sender reads the address's active EmailBinding anchor v2 through the gateway's attested
+//! by-email route and verifies the AnchorProof against the pinned chain-owner proof signer. There
+//! is no separate KeyEncryption anchor or encryption-key list: one EmailBinding record yields the
+//! DID, the normalized email and the X25519 child public key.
 
 use aimail_host::{HostError, RecipientKeyResolver};
-use aimail_protocol::url::encode_path_segment;
-use aimail_types::PublicKey;
+use aimail_protocol::anchor::verify_attested_anchor;
+use aimail_protocol::httpsig::fresh_nonce;
+use aimail_protocol::recipient_keys::{
+    active_email_binding, email_binding_lookup_path, RecipientBinding,
+};
+use aimail_types::{AttestedAnchor, PublicKey};
+use did_sdk::AnchorRecord;
 use serde_json::Value;
 
+use crate::attestation::effective_attestation_trust_root;
 use crate::blocking;
 use crate::http::HttpConfig;
 
-/// Recipient-key resolver backed by `GET /api/v1/did/keys/:address?purpose=key-encryption`.
+/// Recipient-key resolver backed by `GET /api/v1/did/anchor/email/:address?nonce=...`.
 #[derive(Debug, Clone)]
 pub struct GatewayRecipientKeyResolver {
     base_url: String,
     timeout_ms: u64,
+    trust_root: Option<String>,
 }
 
 impl GatewayRecipientKeyResolver {
@@ -26,14 +34,22 @@ impl GatewayRecipientKeyResolver {
         Self {
             base_url: base_url.into(),
             timeout_ms,
+            trust_root: None,
         }
     }
-}
 
-impl RecipientKeyResolver for GatewayRecipientKeyResolver {
-    fn encryption_key(&self, address: &str) -> Result<PublicKey, HostError> {
+    /// Pin a chain-owner AnchorProof signer for tests or an explicit host configuration.
+    #[must_use]
+    pub fn with_trust_root(mut self, trust_root: impl Into<String>) -> Self {
+        self.trust_root = Some(trust_root.into());
+        self
+    }
+
+    fn binding(&self, address: &str) -> Result<RecipientBinding, HostError> {
         let address = address.trim().to_ascii_lowercase();
-        let path = keys_lookup_path(&address);
+        let nonce = fresh_nonce()
+            .ok_or_else(|| HostError::unsupported("kem_no_key: fresh nonce generation failed"))?;
+        let path = email_binding_lookup_path(&address, &nonce);
         let reply = blocking::request(
             HttpConfig::new(self.base_url.clone()).with_timeout_ms(self.timeout_ms),
             "GET",
@@ -43,108 +59,63 @@ impl RecipientKeyResolver for GatewayRecipientKeyResolver {
         );
         if reply.status != 200 {
             return Err(HostError::unsupported(format!(
-                "kem_no_key: KeyEncryption lookup failed for {address} (status {})",
+                "kem_no_key: EmailBinding lookup failed for {address} (status {})",
                 reply.status
             )));
         }
-        let body = Value::Object(reply.fields.clone());
-        choose_key(&address, &body)
-            .map(|bytes| PublicKey {
-                algorithm: "x25519".to_string(),
-                bytes,
-            })
-            .ok_or_else(|| {
+        let attested: AttestedAnchor = serde_json::from_value(Value::Object(reply.fields.clone()))
+            .map_err(|_| {
                 HostError::unsupported(format!(
-                    "kem_no_key: no verified KeyEncryption key for {address}"
+                    "kem_no_key: malformed EmailBinding attestation for {address}"
                 ))
-            })
+            })?;
+        let record: AnchorRecord = serde_json::from_str(&attested.anchor_json).map_err(|_| {
+            HostError::unsupported(format!(
+                "kem_no_key: malformed EmailBinding anchor for {address}"
+            ))
+        })?;
+        let trust_root = effective_attestation_trust_root(self.trust_root.as_deref());
+        verify_attested_anchor(&attested, &record.anchor_id, &nonce, &trust_root).map_err(
+            |error| {
+                HostError::unsupported(format!(
+                    "kem_no_key: EmailBinding AnchorProof failed for {address}: {error}"
+                ))
+            },
+        )?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs() as i64)
+            .unwrap_or(i64::MAX);
+        active_email_binding(&address, &record, now).ok_or_else(|| {
+            HostError::unsupported(format!(
+                "kem_no_key: no active EmailBinding anchor v2 for {address}"
+            ))
+        })
     }
 }
 
-/// The recipient-key lookup URL with the address as one encoded path segment.
-fn keys_lookup_path(address: &str) -> String {
-    format!(
-        "/api/v1/did/keys/{}?purpose=key-encryption",
-        encode_path_segment(address)
-    )
+impl RecipientKeyResolver for GatewayRecipientKeyResolver {
+    fn encryption_key(&self, address: &str) -> Result<PublicKey, HostError> {
+        let binding = self.binding(address)?;
+        Ok(PublicKey {
+            algorithm: "x25519".to_string(),
+            bytes: binding.key_agreement_public_key_bytes.to_vec(),
+        })
+    }
 }
 
-/// Select the newest valid KeyEncryption key (anchor id, x25519 public).
+/// Select the verified EmailBinding v2 recipient facts for `address`, if the record is active.
 #[must_use]
-pub fn choose_key_with_kid(address: &str, body: &Value) -> Option<(String, Vec<u8>)> {
-    aimail_protocol::recipient_keys::choose_key_with_kid(address, body)
+pub fn choose_key_with_kid(
+    address: &str,
+    record: &AnchorRecord,
+    now: i64,
+) -> Option<RecipientBinding> {
+    active_email_binding(address, record, now)
 }
 
-/// Select the newest valid KeyEncryption key, discarding the anchor id.
+/// Select the verified X25519 child public key for `address`.
 #[must_use]
-pub fn choose_key(address: &str, body: &Value) -> Option<Vec<u8>> {
-    aimail_protocol::recipient_keys::choose_key(address, body)
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
-    use super::*;
-    use aimail_protocol::anchor::{key_encryption_preimage, payload_hash};
-
-    fn anchor(address: &str, did: &str, enc: &str, payload_hash: &str) -> Value {
-        let mut anchor = serde_json::json!({
-            "anchor_id": "a1",
-            "anchor_type": {"kind": "KeyEncryption"},
-            "submitter_id": 1,
-            "delegated_by_did": null,
-            "issuer_did": "did:web:gw.test",
-            "payload_hash": payload_hash,
-            "revoked": false,
-            "created_at": 10,
-            "valid_until": 0,
-            "subject": {"kind": "Email", "value": address},
-            "public_payload": {"did": did, "enc_pub_b64": enc},
-            "service_id": "service:test",
-        });
-        aimail_testkit::attach_anchor_host_evidence(&mut anchor, did_sdk::KEY_ENCRYPTION_PROFILE)
-            .expect("attach KeyEncryption host evidence");
-        anchor
-    }
-
-    #[test]
-    fn chooses_a_hash_verified_key_and_rejects_tampering() {
-        let address = "alice@example.com";
-        let did = "did:key:z6MkOwner";
-        let enc = aimail_protocol::mail::base64url_encode(&[0x42u8; 32]);
-        let preimage = key_encryption_preimage(did, address, "did:web:gw.test", &enc).unwrap();
-        let hash = payload_hash(&preimage);
-        let valid = anchor(address, did, &enc, &hash);
-        assert_eq!(
-            choose_key(address, &serde_json::json!({"keys": [valid.clone()]}))
-                .unwrap()
-                .len(),
-            32
-        );
-        let tampered = anchor(address, did, &enc, "blake2b:bad");
-        assert!(choose_key(address, &serde_json::json!({"keys": [tampered]})).is_none());
-        let mut revoked = valid;
-        revoked["revoked"] = Value::Bool(true);
-        assert!(choose_key(address, &serde_json::json!({"keys": [revoked]})).is_none());
-    }
-
-    #[test]
-    fn key_lookup_paths_encode_normal_and_hostile_addresses() {
-        assert_eq!(
-            keys_lookup_path("alice@example.com"),
-            "/api/v1/did/keys/alice%40example.com?purpose=key-encryption"
-        );
-        assert_eq!(
-            keys_lookup_path("alice@example.com/../bob?purpose=evil#frag"),
-            "/api/v1/did/keys/alice%40example.com%2F..%2Fbob%3Fpurpose%3Devil%23frag?purpose=key-encryption"
-        );
-        assert_eq!(
-            keys_lookup_path("alice%40example.com"),
-            "/api/v1/did/keys/alice%2540example.com?purpose=key-encryption"
-        );
-        assert_eq!(
-            keys_lookup_path("alice@example.com\r\nX-Test: y"),
-            "/api/v1/did/keys/alice%40example.com%0D%0AX-Test%3A%20y?purpose=key-encryption"
-        );
-    }
+pub fn choose_key(address: &str, record: &AnchorRecord, now: i64) -> Option<[u8; 32]> {
+    choose_key_with_kid(address, record, now).map(|binding| binding.key_agreement_public_key_bytes)
 }

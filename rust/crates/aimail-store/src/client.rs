@@ -88,7 +88,7 @@ pub fn client_join_preimage(
     client_id: &str,
     host_id: &str,
     email: &str,
-    did_api: &str,
+    address_did: &str,
     code_hash: &str,
     workspace_binding: &str,
     nonce: &str,
@@ -99,7 +99,7 @@ pub fn client_join_preimage(
         ("client_id", client_id),
         ("host_id", host_id),
         ("email", email),
-        ("did_api", did_api),
+        ("address_did", address_did),
         ("code_hash", code_hash),
         ("workspace_binding", workspace_binding),
         ("nonce", nonce),
@@ -118,7 +118,7 @@ pub fn client_join_preimage(
     }
     let client_id = client_id.strip_prefix("did:key:").unwrap_or(client_id);
     Ok(format!(
-        "AIMail-ClientJoin-v2\n{system_id}\n{client_id}\n{host_id}\n{}\n{did_api}\n{code_hash}\n{workspace_binding}\n{nonce}\n{timestamp}\n",
+        "AIMail-ClientJoin-v2\n{system_id}\n{client_id}\n{host_id}\n{}\n{address_did}\n{code_hash}\n{workspace_binding}\n{nonce}\n{timestamp}\n",
         email.trim().to_lowercase()
     )
     .into_bytes())
@@ -131,7 +131,7 @@ pub fn client_join_proof(
     client_id: &str,
     system_id: &str,
     email: &str,
-    did_api: &str,
+    address_did: &str,
     code_hash: &str,
     workspace_binding: &str,
     nonce: &str,
@@ -144,7 +144,7 @@ pub fn client_join_proof(
         &client_id,
         host_id,
         email,
-        did_api,
+        address_did,
         code_hash,
         workspace_binding,
         nonce,
@@ -241,7 +241,7 @@ mod tests {
             "did:key:client",
             HOST_ID,
             "Alice@Test.Local",
-            "did:key:api",
+            "did:key:address",
             "codehash",
             BINDING,
             "nonce",
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(
             String::from_utf8(preimage).unwrap(),
             format!(
-                "AIMail-ClientJoin-v2\nsystem-1\nclient\n{HOST_ID}\nalice@test.local\ndid:key:api\ncodehash\n{BINDING}\nnonce\n100\n"
+                "AIMail-ClientJoin-v2\nsystem-1\nclient\n{HOST_ID}\nalice@test.local\ndid:key:address\ncodehash\n{BINDING}\nnonce\n100\n"
             )
         );
     }
@@ -296,7 +296,7 @@ mod tests {
             "did:key:client",
             HOST_ID,
             "a@test.local",
-            "did:key:api",
+            "did:key:address",
             "codehash",
             BINDING,
             "non\nce",
