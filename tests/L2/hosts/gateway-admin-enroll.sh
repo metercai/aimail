@@ -73,6 +73,20 @@ if [ "$rc" != 0 ]; then
   exit 1
 fi
 
+# Post-admin SIB bootstrap: the chain-owner process Host signs the ServiceIdentityBindings for the
+# Gateway's IssuerDID/ServiceDID. The root authority proof is supplied by the platform admin.
+if [ -n "${M3_KEYGEN_BIN:-}" ]; then
+  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$M3_KEYGEN_BIN" register-service-dids-remote \
+    "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$M3_CHAIN_CONTROLLER_DID" \
+    "$M3_CHAIN_OPERATOR_KEY" "$M3_CHAIN_ADMIN_TOKEN" \
+    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+    || {
+      echo "FAIL: chain-owner SIB bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")" >&2
+      exit 1
+    }
+  echo "PASS: Gateway ServiceDID/IssuerDID SIBs registered after admin enrollment"
+fi
+
 if [ ! -f "$work/gateway-host/.aimail-host/host-state.json" ]; then
   echo "FAIL: Gateway Host did not initialize in its own home" >&2
   exit 1
