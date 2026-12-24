@@ -5,6 +5,7 @@
  * anchor/client id never reached `signedHeadersJson`, so no client signature was produced.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -36,7 +37,7 @@ describe('real kernel client signature (H-07)', () => {
   it('signs /api/v1/aimail-client/* with the client key and anchor claims', async () => {
     const profile = path.join(home, 'profile')
     await fs.mkdir(profile, { recursive: true })
-    const host = JSON.parse(kernel().initializeHostIdentity(profile)) as {
+    const host = JSON.parse(kernel().initializeHostIdentity(profile, writeTrustRootsFile(profile))) as {
       host_id: string
       host_did: string
     }

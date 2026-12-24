@@ -25,6 +25,7 @@ import {
   generateTestKey,
   makeEmailBindingVc,
 } from '../helpers/email-binding-vc.js'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 
 const SYSTEM_ID = 'system-test'
 const EMAIL = 'agent1@token.tm'
@@ -41,7 +42,6 @@ let calls: Array<{ path: string; body: Record<string, unknown> }> = []
 let sendAnswers: Array<[number, Record<string, unknown>]> = []
 const issuer = generateTestKey()
 const trustRoot = generateTestKey()
-const prevTrustRoot = process.env.AIMAIL_ATTESTATION_TRUST_ROOT
 let currentAnchor:
   {
     anchorId: string
@@ -144,6 +144,7 @@ beforeAll(async () => {
                 return [200, attestedAnchor(
                   currentAnchor!.anchorId, currentAnchor!.subjectDid, currentAnchor!.email,
                   currentAnchor!.issuerDid, currentAnchor!.keyAgreementPublicKey, nonce, trustRoot,
+                  issuer,
                 )] as [number, Record<string, unknown>]
               })()
           : (req.url ?? '').includes('/api/v1/send')
@@ -159,8 +160,9 @@ beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-'))
   hostProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'aimail-send-host-'))
   process.env.AIMAIL_HOME = home
-  process.env.AIMAIL_ATTESTATION_TRUST_ROOT = trustRoot.did
-  const host = JSON.parse(kernel().initializeHostIdentity(hostProfile)) as {
+  const host = JSON.parse(
+    kernel().initializeHostIdentity(hostProfile, writeTrustRootsFile(hostProfile, [trustRoot.did])),
+  ) as {
     host_id: string
     host_did: string
   }
@@ -184,8 +186,6 @@ afterAll(async () => {
   await fs.rm(home, { recursive: true, force: true })
   await fs.rm(hostProfile, { recursive: true, force: true })
   delete process.env.AIMAIL_HOME
-  if (prevTrustRoot === undefined) delete process.env.AIMAIL_ATTESTATION_TRUST_ROOT
-  else process.env.AIMAIL_ATTESTATION_TRUST_ROOT = prevTrustRoot
 })
 
 describe('sendMail through the kernel', () => {

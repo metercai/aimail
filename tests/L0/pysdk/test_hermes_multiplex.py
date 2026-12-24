@@ -14,6 +14,8 @@ specific wins, then `_profile_runtime_scope` runs the turn there). Consequences 
 """
 from __future__ import annotations
 
+from _anchor import write_trust_roots_file
+
 import json
 import sys
 from pathlib import Path
@@ -36,7 +38,7 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path))
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     _asid.reset_for_tests()
-    _asid.initialize_host_identity(str(tmp_path))
+    _asid.initialize_host_identity(str(tmp_path), write_trust_roots_file(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "gateway:\n"
         "  multiplex_profiles: true\n"

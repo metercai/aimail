@@ -23,3 +23,21 @@ ACTIVATION_STAMP = {
 
 #: Default anchor used by fixtures (the path itself never has to exist for the checks).
 ANCHOR_PATH = "/tmp/aimail-anchor-ws"
+
+#: A syntactically valid Ed25519 did:key root for tests that do not verify an AnchorProof.
+TRUST_ROOT_DID = "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"
+
+
+def write_trust_roots_file(host_home, roots=None) -> str:
+    """Write did-sdk's explicit File first-provisioning source for a test Host.
+
+    After initialize_host_identity(host_home, file) the Host state contains its signed
+    trust-roots document; later reads only use that store document.
+    """
+    import json
+    from pathlib import Path
+
+    path = Path(host_home) / "trust-roots.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(roots if roots is not None else [TRUST_ROOT_DID]), encoding="utf-8")
+    return str(path)

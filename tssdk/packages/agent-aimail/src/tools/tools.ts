@@ -9,7 +9,6 @@ import * as path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { GatewayClient } from '../com/gateway.js'
 import { loadAgentConfig } from '../com/config.js'
-import { syncAttestationTrustRootForNative } from '../com/attestation.js'
 import { agentMailDir, stampSessionMeta } from '../com/meta.js'
 import { kernel } from '../com/native.js'
 import { logAimailOutbound } from '../com/log.js'
@@ -199,9 +198,6 @@ export async function sendMail(ctx: ToolCtx, args: SendMailArgs): Promise<ToolRe
   // roots), the size guard, the minted Message-ID, the local meta written before the request, the
   // retry ladder, the outbound alias, the thread summary and the snapshot. The dsh host has no
   // persona, so none is offered; the roots and the clock are its own.
-  // H-03: the native send path reads the attestation signer override from the environment; sync
-  // the binding/system-config value before the call (absent stays absent; kernel uses its default).
-  syncAttestationTrustRootForNative(cfg)
   const out = JSON.parse(
     await kernel().toolSendMail(
       cfg?.gateway_url ?? '',

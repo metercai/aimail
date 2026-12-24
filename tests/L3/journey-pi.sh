@@ -124,7 +124,6 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
     env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
       -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
       -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-      AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
     # A host turn aborts sporadically ("This operation was aborted" in pi's log, measured on
@@ -136,7 +135,6 @@ pi_host_turn() {  # pi_host_turn <prompt-file>
       env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
         -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
         -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-        AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
       pi -p "$(cat "$f")" </dev/null ) >> "$WORK/pi-turns.log" 2>&1 || rc=$?
   fi
   return $rc

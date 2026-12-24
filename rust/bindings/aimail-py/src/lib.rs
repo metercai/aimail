@@ -111,10 +111,18 @@ fn thread_root(payload_json: &str, headers_json: &str) -> PyResult<String> {
 }
 
 /// Explicitly initialize a new Host in an existing host home and return its identity JSON.
+///
+/// An optional trust-roots file (a JSON array of did:key AnchorProof roots) is the explicit
+/// first-provisioning File source; without it did-sdk's compile-time bundle applies. After this
+/// call only the Host's signed trust-roots document is read.
 #[pyfunction]
-fn initialize_host_identity(host_home: &str) -> PyResult<String> {
-    let context = aimail_store::host_runtime::initialize_main(std::path::Path::new(host_home))
-        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
+#[pyo3(signature = (host_home, trust_roots_file=None))]
+fn initialize_host_identity(host_home: &str, trust_roots_file: Option<&str>) -> PyResult<String> {
+    let context = aimail_store::host_runtime::initialize_main_with_trust_roots_file(
+        std::path::Path::new(host_home),
+        trust_roots_file.map(std::path::Path::new),
+    )
+    .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))?;
     serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
         .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))
 }
@@ -902,13 +910,16 @@ fn tool_send_mail(
             .to_string();
         }
     };
-    let attestation_trust_root =
-        aimail_transport::attestation::effective_attestation_trust_root(None);
-    aimail_transport::credential_status::install_gateway_status_resolver(
-        &signing.signer,
-        base_url,
-        Some(&attestation_trust_root),
-    );
+    let anchor_proof_roots =
+        aimail_store::host_runtime::trust_roots_for_binding_dir(std::path::Path::new(binding_dir))
+            .ok();
+    if let Some(roots) = &anchor_proof_roots {
+        aimail_transport::credential_status::install_gateway_status_resolver(
+            &signing.signer,
+            base_url,
+            roots.clone(),
+        );
+    }
     let result = py.allow_threads(|| {
         aimail_tools::send::send(
             &sender,
@@ -935,7 +946,7 @@ fn tool_send_mail(
                 signing: Some(&signing),
                 now_unix,
                 security_level,
-                attestation_trust_root: Some(attestation_trust_root.as_str()),
+                anchor_proof_roots: anchor_proof_roots.as_ref(),
             },
         )
     });

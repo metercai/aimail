@@ -146,6 +146,7 @@ pub fn leave_client_member(request: &ClientLeaveRequest<'_>) -> Value {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+    const ROOT_DID: &str = "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S";
 
     use super::*;
     use std::io::{Read, Write};
@@ -189,7 +190,13 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&host_home).expect("profile");
-        let context = aimail_store::host_runtime::initialize_main(&host_home).expect("old");
+        let roots_file = host_home.join("test-trust-roots.json");
+        std::fs::write(&roots_file, format!(r#"["{}"]"#, ROOT_DID)).expect("roots");
+        let context = aimail_store::host_runtime::initialize_main_with_trust_roots_file(
+            &host_home,
+            Some(&roots_file),
+        )
+        .expect("old");
         let old_host = aimail_store::host_runtime::identity_of(&context);
         let old = old_host.host_did;
         let (gateway_url, server) = one_shot_gateway();

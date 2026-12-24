@@ -237,7 +237,8 @@ def _cmd_host_init(args) -> int:
             print(json.dumps({"initialized": False, "reason": "existing"}, ensure_ascii=False))
             return 0
     try:
-        identity = _asid.initialize_host_identity(str(args.host_home))
+        identity = _asid.initialize_host_identity(
+            str(args.host_home), getattr(args, "trust_roots_file", None) or None)
     except Exception as error:  # noqa: BLE001 — a failed bootstrap is a CLI verdict
         print(json.dumps({"initialized": False, "error": str(error)}, ensure_ascii=False, indent=2))
         return 1
@@ -270,6 +271,8 @@ def main(argv=None) -> int:
     )
     s.add_argument("--if-missing", action="store_true",
                    help="succeed without touching an already-initialized host home")
+    s.add_argument("--trust-roots-file", default="",
+                   help="JSON array of did:key AnchorProof roots for first Host provisioning")
     s.set_defaults(fn=_cmd_host_init)
 
     args = ap.parse_args(argv)

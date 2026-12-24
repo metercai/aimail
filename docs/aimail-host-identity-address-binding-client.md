@@ -18,7 +18,7 @@ adapter's long-lived process is the Host main and owns the Host home. Its state 
   did-sdk derives the stable HostID from the canonical Host home and the selected hardware/system
   provider; the raw provider value never enters AIMail protocol fields.
 - The Host must be initialized explicitly once during provisioning. Python:
-  `aimail-agent host-init --host-home <home>`. SDK code: `initialize_host_identity(host_home)` /
+  `aimail-agent host-init --host-home <home> [--trust-roots-file <json>]`. SDK code: `initialize_host_identity(host_home)` /
   `initializeHostIdentity(hostHome)`. Normal startup, business requests and ordinary FFI calls only
   open (`open_host_identity` / `openHostIdentity`); a missing, corrupt or hardware-mismatched Host
   fails closed. There is no lazy creation or implicit recovery.
@@ -174,6 +174,15 @@ address DID, normalized email and `keyAgreementPublicKey`. The host-grounded cla
 the sealed send wraps content to that key. There is no separate KeyEncryption anchor or key list;
 `credentialStatus.anchorId` of the EmailBindingVC points to this same anchor.
 
+AnchorProof trust roots live only in the Host's signed `host-trust-roots` document. The first
+did-sdk Host initialization selects an explicit trust-roots file (`--trust-roots-file` on the
+`host-init` commands, `trust_roots_file` in the Python SDK, `trustRootsFile` in the TS SDK) or
+did-sdk's compiled bundle; after that one write, verification reads the Host store document only,
+and a root change is did-sdk `replace_trust_roots`. AIMail no longer accepts a per-product
+`AIMAIL_ATTESTATION_TRUST_ROOT`, source trust-root map, or compiled fallback. Verifier paths use
+did-sdk `AnchorVerifier` (AnchorProof-v1 plus the frozen claim registry) and the Host binding's
+`host_id` selects which open Host's roots apply.
+
 A bind with an activation code always goes to the Gateway, even when an active local binding
 exists (renewal, key rotation, authoritative mapping state). A bind without a code and an active
 local binding is the idempotent `already_bound` short-circuit. An archived binding is never restored
@@ -243,7 +252,7 @@ gateway-instance Host.
 - TypeScript: `initializeHostIdentity()`, `openHostIdentity()`, `getHostIdentity()`, `getHostId()`,
   `getHostDid()`, `currentHostHome()`. Python: `initialize_host_identity()`, `open_host_identity()`,
   `get_host_identity()`, `get_host_id()`, `get_host_did()`, `current_host_home()`.
-- Python provisioning command: `aimail-agent host-init --host-home <host-profile-home>`. Host
+- Python provisioning command: `aimail-agent host-init --host-home <host-profile-home> [--trust-roots-file <json>]`. Host
   adapters must call the explicit initialization API in their provisioning step; normal startup
   only opens.
 - `leave_client_member` signs through the already-open HostRuntime. `rebind_client` is removed.

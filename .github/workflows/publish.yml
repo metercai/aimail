@@ -130,12 +130,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check the production attestation trust root (H-03)
-        # The chain-owner signer is not finalized yet: an empty production constant must not block a
-        # release. The build falls back to the current test-environment root and the step warns.
-        # An explicitly set but invalid did:key still fails, so a typo cannot be released silently.
-        run: python3 attestation-root.py check-release
-
       - name: Resolve versions (bump from the current ones when asked)
         id: bump
         env:

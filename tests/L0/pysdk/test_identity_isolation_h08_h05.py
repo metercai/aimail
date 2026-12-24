@@ -13,6 +13,8 @@ These pin the Python side of the audit:
 """
 from __future__ import annotations
 
+from _anchor import write_trust_roots_file
+
 import asyncio
 import json
 import os
@@ -297,7 +299,7 @@ def test_deerflow_thread_identity_is_per_thread_and_fails_closed(home, tmp_path,
     from aimail.hosts.deerflow_plugin import tools as df_tools
     from aimail.com import host_identity as _asid
 
-    _asid.initialize_host_identity(str(tmp_path))
+    _asid.initialize_host_identity(str(tmp_path), write_trust_roots_file(tmp_path))
     df_identity.reset_threads_for_tests()
     cfg_a = {"email": "a@test.local", "system_id": "sys-a", "gateway_url": "http://gw"}
     cfg_b = {"email": "b@test.local", "system_id": "sys-b", "gateway_url": "http://gw"}
@@ -432,36 +434,17 @@ def test_host_first_bind_uses_binding_context_without_a_binding(home, tmp_path, 
     assert out.get("ok") is False and not called
 
 
-# ── H-03: ServiceConfig carries the attestation trust root; activation pins the env ──
+# ── H-03 retirement: no ServiceConfig/agent-config trust-root channel remains ──
 
 
-def test_service_config_attestation_trust_root_config_then_env_then_blank(monkeypatch):
+def test_service_config_no_longer_carries_attestation_trust_root(monkeypatch):
+    from aimail.com import system_pull
     from aimail.tools.aimail_tools import _GatewayClient
 
-    monkeypatch.delenv("AIMAIL_ATTESTATION_TRUST_ROOT", raising=False)
+    monkeypatch.setenv("AIMAIL_ATTESTATION_TRUST_ROOT", "did:key:z6MkEnv")
     client = _GatewayClient("http://gw")
-    base_cfg = json.loads(client._service_config(30.0, 20, "auto"))
-    assert "attestation_trust_root" in base_cfg
-    assert base_cfg["attestation_trust_root"] == ""
-
-    monkeypatch.setenv("AIMAIL_ATTESTATION_TRUST_ROOT", "did:key:z6MkEnv")
-    with base.config_scope({"email": "a@test.local", "system_id": "system-1"}):
-        cfg = json.loads(client._service_config(30.0, 20, "auto"))
-    assert cfg["attestation_trust_root"] == "did:key:z6MkEnv"
-
-    with base.config_scope({"email": "a@test.local", "system_id": "system-1",
-                            "attestation_trust_root": "did:key:z6MkConfig"}):
-        cfg = json.loads(client._service_config(30.0, 20, "auto"))
-    assert cfg["attestation_trust_root"] == "did:key:z6MkConfig"
-    # ServiceConfig JSON consumers can pin a config without touching the native env.
-    assert base.attestation_trust_root({"attestation_trust_root": " did:key:z6MkCfg "}) \
-        == "did:key:z6MkCfg"
-
-
-def test_service_config_json_fallback_carries_attestation_trust_root(monkeypatch):
-    from aimail.com import system_pull
-
-    monkeypatch.setenv("AIMAIL_ATTESTATION_TRUST_ROOT", "did:key:z6MkEnv")
+    cfg = json.loads(client._service_config(30.0, 20, "auto"))
+    assert "attestation_trust_root" not in cfg
 
     class _PlainClient:
         gateway_url = "http://gw"
@@ -473,23 +456,6 @@ def test_service_config_json_fallback_carries_attestation_trust_root(monkeypatch
                             "attestation_trust_root": "did:key:z6MkCfg"}):
         doc = json.loads(system_pull._service_config_json(
             _PlainClient(), {"interval": 30, "limit": 20, "mode": "auto"}))
-        assert doc["attestation_trust_root"] == "did:key:z6MkCfg"
-    doc = json.loads(system_pull._service_config_json(
-        _PlainClient(), {"interval": 30, "limit": 20, "mode": "auto"}))
-    assert doc["attestation_trust_root"] == "did:key:z6MkEnv"
-    assert "attestation_trust_root" in doc
-
-
-def test_activation_and_agent_context_pin_attestation_env(home, monkeypatch):
-    monkeypatch.delenv("AIMAIL_ATTESTATION_TRUST_ROOT", raising=False)
-    base.on_binding_added({
-        "email": "a@test.local", "system_id": "shared_addr_a",
-        "attestation_trust_root": "did:key:z6MkActivated",
-    })
-    assert os.environ.get("AIMAIL_ATTESTATION_TRUST_ROOT") == "did:key:z6MkActivated"
-
-    monkeypatch.delenv("AIMAIL_ATTESTATION_TRUST_ROOT", raising=False)
-    _binding(home, "shared_addr_b", "b@test.local", agent_id="agent-b",
-             attestation_trust_root="did:key:z6MkBinding")
-    base.set_agent_context("agent-b", "shared_addr_b")
-    assert os.environ.get("AIMAIL_ATTESTATION_TRUST_ROOT") == "did:key:z6MkBinding"
+    assert "attestation_trust_root" not in doc
+    assert not hasattr(base, "attestation_trust_root")
+    assert not hasattr(base, "sync_attestation_trust_root")

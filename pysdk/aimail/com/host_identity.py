@@ -46,9 +46,15 @@ def current_host_home(agent_home: str = "") -> str:
     return os.path.abspath(os.path.expanduser(home))
 
 
-def _identity_at(host_home: str, initialize: bool) -> dict:
-    raw = _ffi.initialize_host_identity(host_home) if initialize \
-        else _ffi.open_host_identity(host_home)
+def _identity_at(host_home: str, initialize: bool,
+                 trust_roots_file: Optional[str] = None) -> dict:
+    if initialize:
+        if trust_roots_file is None:
+            raw = _ffi.initialize_host_identity(host_home)
+        else:
+            raw = _ffi.initialize_host_identity(host_home, trust_roots_file)
+    else:
+        raw = _ffi.open_host_identity(host_home)
     identity = json.loads(raw)
     if (not isinstance(identity, dict)
             or not str(identity.get("host_id") or "").startswith("host_")
@@ -57,9 +63,15 @@ def _identity_at(host_home: str, initialize: bool) -> dict:
     return identity
 
 
-def initialize_host_identity(agent_home: str = "") -> dict:
-    """Explicit provisioning: initialize a new Host for this host profile home."""
-    return _identity_at(current_host_home(agent_home), True)
+def initialize_host_identity(agent_home: str = "",
+                             trust_roots_file: Optional[str] = None) -> dict:
+    """Explicit provisioning: initialize a new Host for this host profile home.
+
+    ``trust_roots_file`` is did-sdk's explicit File first-provisioning source (a JSON array of
+    did:key AnchorProof roots). When omitted did-sdk's compiled trust bundle applies; after this
+    call only the Host's signed trust-roots document is read.
+    """
+    return _identity_at(current_host_home(agent_home), True, trust_roots_file)
 
 
 def open_host_identity(agent_home: str = "") -> dict:

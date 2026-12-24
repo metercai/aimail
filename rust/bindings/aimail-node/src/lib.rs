@@ -122,11 +122,21 @@ pub fn thread_root(payload_json: String, headers_json: String) -> napi::Result<S
 }
 
 /// Explicitly initialize a new Host in an existing host home and return its identity JSON.
+///
+/// An optional trust-roots file (a JSON array of did:key AnchorProof roots) is the explicit
+/// first-provisioning File source; without it did-sdk's compile-time bundle applies. After this
+/// call only the Host's signed trust-roots document is read.
 #[napi]
-pub fn initialize_host_identity(host_home: String) -> napi::Result<String> {
+pub fn initialize_host_identity(
+    host_home: String,
+    trust_roots_file: Option<String>,
+) -> napi::Result<String> {
     let host_home = std::path::Path::new(&host_home);
-    let context = aimail_store::host_runtime::initialize_main(host_home)
-        .map_err(|error| napi::Error::from_reason(error.detail))?;
+    let context = aimail_store::host_runtime::initialize_main_with_trust_roots_file(
+        host_home,
+        trust_roots_file.as_deref().map(std::path::Path::new),
+    )
+    .map_err(|error| napi::Error::from_reason(error.detail))?;
     serde_json::to_string(&aimail_store::host_runtime::identity_of(&context))
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
@@ -911,13 +921,17 @@ impl Task for SendMail {
                 .to_string());
                 }
             };
-        let attestation_trust_root =
-            aimail_transport::attestation::effective_attestation_trust_root(None);
-        aimail_transport::credential_status::install_gateway_status_resolver(
-            &signing.signer,
-            &self.base_url,
-            Some(&attestation_trust_root),
-        );
+        let anchor_proof_roots = aimail_store::host_runtime::trust_roots_for_binding_dir(
+            std::path::Path::new(&self.binding_dir),
+        )
+        .ok();
+        if let Some(roots) = &anchor_proof_roots {
+            aimail_transport::credential_status::install_gateway_status_resolver(
+                &signing.signer,
+                &self.base_url,
+                roots.clone(),
+            );
+        }
         let result = aimail_tools::send::send(
             &sender,
             &aimail_tools::send::Send {
@@ -951,7 +965,7 @@ impl Task for SendMail {
                 signing: Some(&signing),
                 now_unix: self.now_unix,
                 security_level: &self.security_level,
-                attestation_trust_root: Some(attestation_trust_root.as_str()),
+                anchor_proof_roots: anchor_proof_roots.as_ref(),
             },
         );
         Ok(result.to_string())

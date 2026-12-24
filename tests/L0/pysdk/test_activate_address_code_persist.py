@@ -29,6 +29,8 @@ ephemeral port (no external network, no relay, no containers), ``HOME`` and
 Contract literals (binding / pointer filenames) always come from
 ``aimail_contract`` — never spelled out here (the literal ratchet gate).
 """
+from _anchor import write_trust_roots_file
+
 import json
 import os
 import stat
@@ -156,7 +158,7 @@ def hermes_home(tmp_path, monkeypatch):
     monkeypatch.delenv("AIMAIL_GW_URL", raising=False)
     _asid.set_agent_home_resolver(None)
     _asid.reset_for_tests()
-    host = _asid.initialize_host_identity(str(home))
+    host = _asid.initialize_host_identity(str(home), write_trust_roots_file(home))
     saved_provider = base._BINDING_CONTEXT_PROVIDER
     base.set_binding_context_provider(lambda: {
         "host_did": host["host_did"],

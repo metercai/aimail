@@ -11,23 +11,28 @@
 
 #![forbid(unsafe_code)]
 
-use aimail_protocol::anchor::{state, AnchorState};
+use aimail_protocol::anchor::{verify_anchor, AnchorState};
 use aimail_protocol::mail::anchor_id_from_vc;
 use aimail_protocol::mail::{
     body_hash, canonical_from, content_v1_hash, parse_header, signing_preimage, AttachmentDigest,
     ContentProjection, DidSignature, SigningObject, MAX_BODY_SIGNED,
 };
 use aimail_transport::{parse_entry_results, EntryClaim, IntegrityClaim};
-use aimail_types::{AnchorRecord, Reason, Verdict};
+use aimail_types::{AttestedAnchor, Reason, Verdict};
 use did_sdk::anchor_claim::{AnchorClaimContext, AnchorClaimError};
-use did_sdk::{verify_hosted_anchor_claim, HostedAnchorClaimError};
+use did_sdk::{AnchorError, AnchorProofRoots, AnchorVerificationError};
 
 /// What the anchor source answered. The caller maps HTTP 404 to `NotFound`, a timeout or an
 /// unreachable proxy to `Unavailable`, and a 200 body to `Found`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnchorAnswer {
-    /// The record exists.
-    Found(AnchorRecord),
+    /// The source returned an AnchorProof and the fresh nonce its request asked for.
+    Found {
+        /// The signed Anchor JSON and its AnchorProof, unconsumed until `AnchorVerifier` runs.
+        attested: AttestedAnchor,
+        /// The fresh nonce this caller requested; the proof must match it.
+        expected_nonce: String,
+    },
     /// The record does not exist (`anchor_not_found`).
     NotFound,
     /// The source could not answer (`chain_unavailable`; accepted with a flag).
@@ -64,6 +69,8 @@ pub struct VerifyInput<'a> {
     pub gateway_time: Option<i64>,
     /// The verifier's clock, used for anchor lifecycle only.
     pub now: i64,
+    /// AnchorProof roots read from the verifier Host's signed `host-trust-roots` document.
+    pub anchor_proof_roots: &'a AnchorProofRoots,
     /// Gateway `DID-Auth-Results` header value, if the gateway carried one.
     pub gateway_results: Option<&'a str>,
 }
@@ -249,8 +256,11 @@ fn verify_local(
         return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
     }
     facts.anchor_id = Some(anchor_id.to_string());
-    let record = match anchor_lookup(anchor_id) {
-        AnchorAnswer::Found(record) => record,
+    let (attested, expected_nonce) = match anchor_lookup(anchor_id) {
+        AnchorAnswer::Found {
+            attested,
+            expected_nonce,
+        } => (attested, expected_nonce),
         AnchorAnswer::NotFound => {
             return VerifyOutcome::reason_only(Reason::AnchorNotFound, facts);
         }
@@ -258,44 +268,58 @@ fn verify_local(
             return VerifyOutcome::reason_only(Reason::ChainUnavailable, facts);
         }
     };
-    let claim = match claim_view(&record) {
-        Ok(claim) => claim,
-        Err(reason) => return VerifyOutcome::reason_only(reason, facts),
+    let Some(record) = aimail_protocol::anchor::anchor_record(&attested) else {
+        return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
     };
+    if record.anchor_type != did_sdk::AnchorType::EmailBinding {
+        return VerifyOutcome::reason_only(Reason::AnchorTypeMismatch, facts);
+    }
     let Some(key_agreement_public_key) = record
-        .extra
-        .get("public_payload")
+        .public_payload
+        .as_ref()
         .and_then(|payload| payload.get("keyAgreementPublicKey"))
         .and_then(serde_json::Value::as_str)
     else {
         return VerifyOutcome::reason_only(Reason::NotVerifiable, facts);
     };
-    if let Err(error) = verify_hosted_anchor_claim(
-        &claim,
-        &AnchorClaimContext::EmailBinding {
-            did: &signature.did,
-            email: &from,
-            key_agreement_public_key,
-        },
+    let context = AnchorClaimContext::EmailBinding {
+        did: &signature.did,
+        email: &from,
+        key_agreement_public_key,
+    };
+    let now = u64::try_from(input.now).unwrap_or(0);
+    match verify_anchor(
+        &attested,
+        anchor_id,
+        &expected_nonce,
+        input.anchor_proof_roots,
+        &context,
+        now,
     ) {
-        let reason = match error {
-            HostedAnchorClaimError::Claim(AnchorClaimError::TypeMismatch { .. }) => {
-                Reason::AnchorTypeMismatch
-            }
-            HostedAnchorClaimError::Claim(AnchorClaimError::PayloadHashMismatch { .. }) => {
-                Reason::AnchorHashMismatch
-            }
-            _ => Reason::NotVerifiable,
-        };
-        return VerifyOutcome::reason_only(reason, facts);
-    }
-    match state(&record, input.now) {
-        AnchorState::Valid => {
+        Ok(_) => {
             facts.anchor_state = Some(AnchorState::Valid);
             VerifyOutcome::new(Verdict::Accept, None, facts)
         }
-        AnchorState::Revoked => VerifyOutcome::reason_only(Reason::AnchorRevoked, facts),
-        AnchorState::Expired => VerifyOutcome::reason_only(Reason::AnchorExpired, facts),
+        Err(error) => {
+            let reason = match error {
+                AnchorError::Lifecycle(AnchorVerificationError::AnchorRevoked(_)) => {
+                    Reason::AnchorRevoked
+                }
+                AnchorError::Lifecycle(AnchorVerificationError::AnchorExpired(_)) => {
+                    Reason::AnchorExpired
+                }
+                AnchorError::Claim(AnchorClaimError::TypeMismatch { .. }) => {
+                    Reason::AnchorTypeMismatch
+                }
+                AnchorError::Claim(AnchorClaimError::PayloadHashMismatch { .. }) => {
+                    Reason::AnchorHashMismatch
+                }
+                // A proof failure previously surfaced as no usable anchor from the source.
+                AnchorError::Proof(_) => Reason::AnchorNotFound,
+                _ => Reason::NotVerifiable,
+            };
+            VerifyOutcome::reason_only(reason, facts)
+        }
     }
 }
 
@@ -305,7 +329,8 @@ fn verify_local(
 /// verifier. EmailBinding verification now uses the host-grounded profile: the DTO's profile,
 /// issuer_host, issuer_host_proof and subject_host fields are mapped into the did-sdk view so the
 /// same hosted claim checks applied by the Gateway apply here.
-fn claim_view(record: &AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
+#[cfg(test)]
+fn claim_view(record: &aimail_types::AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
     let payload_hash = record
         .payload_hash
         .clone()
@@ -379,6 +404,7 @@ fn claim_view(record: &AnchorRecord) -> Result<did_sdk::AnchorRecord, Reason> {
     })
 }
 
+#[cfg(test)]
 fn did_sdk_anchor_type(value: &str) -> did_sdk::AnchorType {
     use did_sdk::AnchorType;
 
@@ -421,6 +447,7 @@ mod tests {
         base64url_encode, content_v1_hash, render_header, signing_preimage, AttachmentDigest,
         ContentProjection, DidSignature, SigningObject,
     };
+    use aimail_types::AnchorRecord;
     use did_sdk::crypto::encode_did_key;
     use std::collections::BTreeMap;
 
@@ -429,6 +456,7 @@ mod tests {
     const TO: &str = "bob@test.local";
     const T: i64 = 1_765_144_656;
     const ISSUER: &str = "did:key:z6MkIssuer";
+    const PROOF_SEED: [u8; 32] = [0x6e; 32];
 
     struct Fixture {
         did: String,
@@ -436,6 +464,7 @@ mod tests {
         projection_hash: String,
         rcpt_hash: String,
         anchor: AnchorRecord,
+        anchor_roots: AnchorProofRoots,
     }
 
     fn fixture(attachments: &[(String, Vec<u8>)]) -> Fixture {
@@ -523,16 +552,19 @@ mod tests {
             anchor_id: "anchor-1".to_string(),
             anchor_type: "EmailBinding".to_string(),
             payload_hash: Some(anchored_hash),
-            valid_until: Some(t.saturating_add(1000)),
+            valid_until: Some(if t > i64::MAX - 1000 { 0 } else { t + 1000 }),
             revoked: false,
             extra,
         };
+        let proof_signer =
+            encode_did_key(&did_sdk::crypto::ed25519::public_key_from_seed(&PROOF_SEED));
         Fixture {
             did,
             header,
             projection_hash: bh,
             rcpt_hash: rh,
             anchor,
+            anchor_roots: AnchorProofRoots::from_dids([proof_signer]).unwrap(),
         }
     }
 
@@ -553,12 +585,35 @@ mod tests {
             attachments,
             gateway_time: Some(T + 10),
             now: T,
+            anchor_proof_roots: &fixture.anchor_roots,
             gateway_results: None,
         }
     }
 
+    fn signed_answer(record: &AnchorRecord) -> AnchorAnswer {
+        let sdk_record = claim_view(record).unwrap();
+        let anchor_json = serde_json::to_string(&sdk_record).unwrap();
+        let nonce = "proof-nonce-1";
+        let signer = encode_did_key(&did_sdk::crypto::ed25519::public_key_from_seed(&PROOF_SEED));
+        let input = did_sdk::anchor_proof_v1_signing_input(nonce, 1_700_000_000, &anchor_json);
+        let signature = did_sdk::crypto::ed25519::sign_with_seed(&PROOF_SEED, &input);
+        AnchorAnswer::Found {
+            attested: AttestedAnchor {
+                anchor_json,
+                proof: aimail_types::AnchorProof {
+                    version: 1,
+                    nonce: nonce.into(),
+                    attested_at: 1_700_000_000,
+                    signer,
+                    signature: hex::encode(signature),
+                },
+            },
+            expected_nonce: nonce.into(),
+        }
+    }
+
     fn found(fixture: &Fixture) -> AnchorAnswer {
-        AnchorAnswer::Found(fixture.anchor.clone())
+        signed_answer(&fixture.anchor)
     }
 
     #[test]
@@ -878,7 +933,7 @@ mod tests {
         revoked.revoked = true;
         assert_eq!(
             verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
-                AnchorAnswer::Found(revoked.clone())
+                signed_answer(&revoked)
             })
             .reason,
             Some(Reason::AnchorRevoked)
@@ -887,7 +942,7 @@ mod tests {
         expired.valid_until = Some(T - 1);
         assert_eq!(
             verify(&input(&fixture, Some(body), FROM, &to, &[]), &|_| {
-                AnchorAnswer::Found(expired.clone())
+                signed_answer(&expired)
             })
             .reason,
             Some(Reason::AnchorExpired)

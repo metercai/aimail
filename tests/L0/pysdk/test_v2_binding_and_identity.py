@@ -5,6 +5,8 @@ These pin the behaviours the release must keep, mirroring the TS suite item by i
 (``host-identity`` / ``poll-entry`` / ``stream/plan``) so a py/ts drift is a red test
 rather than a field bug.
 """
+from _anchor import write_trust_roots_file
+
 import json
 import os
 
@@ -31,7 +33,7 @@ def test_host_identity_requires_explicit_init_then_opens_the_same_host(tmp_path)
         asid_mod.get_host_identity(profile)
     assert not (tmp_path / "profile" / ".aimail-host" / "host-state.json").exists()
 
-    host = asid_mod.initialize_host_identity(profile)
+    host = asid_mod.initialize_host_identity(profile, write_trust_roots_file(profile))
     assert host["host_id"].startswith("host_") and len(host["host_id"]) == 69
     assert host["host_did"].startswith("z6Mk")
     assert host["host_did_full"].startswith("did:key:z6Mk")
@@ -43,8 +45,8 @@ def test_host_identity_requires_explicit_init_then_opens_the_same_host(tmp_path)
 def test_host_id_changes_with_host_home(tmp_path):
     one_profile = _profile(tmp_path, "home-a")
     other_profile = _profile(tmp_path, "home-b")
-    one = asid_mod.initialize_host_identity(one_profile)
-    other_home = asid_mod.initialize_host_identity(other_profile)
+    one = asid_mod.initialize_host_identity(one_profile, write_trust_roots_file(one_profile))
+    other_home = asid_mod.initialize_host_identity(other_profile, write_trust_roots_file(other_profile))
     assert one["host_id"] != other_home["host_id"]
     assert one["host_did"] != other_home["host_did"]
 
@@ -58,8 +60,8 @@ def test_home_resolver_is_the_host_seam(tmp_path):
     """Hosts select a separate Host identity from THEIR home/profile."""
     one_profile = _profile(tmp_path, "one")
     other_profile = _profile(tmp_path, "other")
-    one = asid_mod.initialize_host_identity(one_profile)
-    other_host = asid_mod.initialize_host_identity(other_profile)
+    one = asid_mod.initialize_host_identity(one_profile, write_trust_roots_file(one_profile))
+    other_host = asid_mod.initialize_host_identity(other_profile, write_trust_roots_file(other_profile))
     assert one["host_id"] != other_host["host_id"]
     asid_mod.set_agent_home_resolver(lambda: one_profile)
     try:

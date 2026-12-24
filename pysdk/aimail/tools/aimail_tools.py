@@ -361,8 +361,6 @@ class _GatewayClient:
                 cfg = json.loads(Path(binding_path).read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 — hot-add is best-effort
                 cfg = {}
-        if isinstance(cfg, dict):
-            _abm.sync_attestation_trust_root(cfg)
 
         # 2. Gateway connection file — create-if-absent only, **agent scope**.
         #    This file carries connection facts and a scope marker only; the DID binding lives
@@ -433,7 +431,6 @@ class _GatewayClient:
                 host_did = str(value)
         chosen = mode
         from ..com import aimail_base as _abm
-        attestation_trust_root = _abm.attestation_trust_root(_load_profile_config() or {})
         if chosen is None:
             try:
                 from ..com.aimail_base import PULL_MODE_ENV, parse_pull_mode
@@ -448,7 +445,6 @@ class _GatewayClient:
             "home": str(__import__("aimail.com.aimail_base", fromlist=["aimail_base"]).aimail_home()),
             "system_id": "",
             "system_name": "",
-            "attestation_trust_root": attestation_trust_root,
             "limit": max(1, min(int(limit or 20), 200)),
             "interval_ms": int(max(0.0, float(interval or 30.0)) * 1000),
             "mode": chosen,
@@ -725,8 +721,6 @@ def aimail_address(
     # The kernel says *when* a binding appeared; what the host does about it is one callback.
     if out.get("added"):
         _abm.on_binding_added(out["added"])
-    if isinstance(out.get("value"), dict):
-        _abm.sync_attestation_trust_root(out["value"])
     return out.get("value") or {}
 
 

@@ -616,7 +616,7 @@ dependencies = [
 [[package]]
 name = "did-sdk"
 version = "0.7.0"
-source = "git+https://github.com/metercai/did-sdk?branch=main#c9c4bae1050477ef82e00efe325db61c342cb4dd"
+source = "git+https://github.com/metercai/did-sdk?branch=main#abad0e6adfee95c7f3a86c898a0aa197571c8843"
 dependencies = [
  "argon2",
  "async-lock",
@@ -649,7 +649,7 @@ dependencies = [
 [[package]]
 name = "did-sdk-host-platform"
 version = "0.1.0"
-source = "git+https://github.com/metercai/did-sdk?branch=main#c9c4bae1050477ef82e00efe325db61c342cb4dd"
+source = "git+https://github.com/metercai/did-sdk?branch=main#abad0e6adfee95c7f3a86c898a0aa197571c8843"
 dependencies = [
  "windows-sys 0.61.2",
 ]

@@ -766,15 +766,12 @@ fn fetch_agent_signature(sender: &dyn Sender, email: &str) -> Option<String> {
 fn sealed_recipient(
     sender: &dyn Sender,
     address: &str,
-    attestation_trust_root: Option<&str>,
+    anchor_proof_roots: Option<&did_sdk::AnchorProofRoots>,
 ) -> Result<SealRecipient, String> {
     let address = address.trim().to_ascii_lowercase();
-    let Some(trust_root) = attestation_trust_root
-        .map(str::trim)
-        .filter(|root| !root.is_empty())
-    else {
+    let Some(roots) = anchor_proof_roots else {
         return Err(
-            "kem_no_key: AnchorProof trust root is not pinned; refusing to encrypt to an \
+            "kem_no_key: Host trust-roots document is unavailable; refusing to encrypt to an \
              unverified recipient key"
                 .to_string(),
         );
@@ -791,25 +788,23 @@ fn sealed_recipient(
     }
     let attested: aimail_types::AttestedAnchor = serde_json::from_value(reply.body)
         .map_err(|_| format!("kem_no_key: malformed EmailBinding attestation for {address}"))?;
-    let record: did_sdk::AnchorRecord = serde_json::from_str(&attested.anchor_json)
-        .map_err(|_| format!("kem_no_key: malformed EmailBinding anchor for {address}"))?;
-    aimail_protocol::anchor::verify_attested_anchor(
+    let record = aimail_protocol::anchor::anchor_record(&attested)
+        .ok_or_else(|| format!("kem_no_key: malformed EmailBinding anchor for {address}"))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(u64::MAX);
+    let binding = aimail_protocol::recipient_keys::verify_email_binding_anchor(
+        &address,
         &attested,
         &record.anchor_id,
         &nonce,
-        trust_root,
+        roots,
+        now,
     )
-    .map_err(|error| {
-        format!("kem_no_key: EmailBinding AnchorProof failed for {address}: {error}")
+    .ok_or_else(|| {
+        format!("kem_no_key: no active, verified EmailBinding anchor v2 for {address}")
     })?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(i64::MAX);
-    let binding = aimail_protocol::recipient_keys::active_email_binding(&address, &record, now)
-        .ok_or_else(|| {
-            format!("kem_no_key: no active, verified EmailBinding anchor v2 for {address}")
-        })?;
     Ok(SealRecipient {
         address,
         public_key: binding.key_agreement_public_key_bytes,
@@ -924,11 +919,10 @@ pub struct Send<'a> {
     pub now_unix: i64,
     /// Explicit content security level (`plain` default; no auto/downgrade).
     pub security_level: &'a str,
-    /// Effective chain-owner AnchorProof signer for recipient EmailBinding v2 anchors. The bindings
-    /// resolve it from an explicit host pin, `AIMAIL_ATTESTATION_TRUST_ROOT`, or the compiled
-    /// chain-owner default. Absent still means the send fails instead of trusting the gateway's
-    /// key list.
-    pub attestation_trust_root: Option<&'a str>,
+    /// AnchorProof roots read from the Host trust-roots document by the Host adapter. This is
+    /// typed internal hand-off, never an environment/config root string. `None` lets the sender
+    /// read the local binding Host's document on demand; absent still fails closed.
+    pub anchor_proof_roots: Option<&'a did_sdk::AnchorProofRoots>,
 }
 
 /// Send one mail: resolve and upload the attachments, then compose, attempt, and record.
@@ -1079,6 +1073,9 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
     let (did_header, wire_body, wire_attachments, wire_body_signed) = if sealed {
         let to_addresses = address_list(req.to);
         let cc_addresses = cc_list(req.cc).unwrap_or_default();
+        let resolved_roots = req.anchor_proof_roots.cloned().or_else(|| {
+            aimail_store::host_runtime::trust_roots_for_binding_dir(req.binding_dir).ok()
+        });
         let local = match local_sealed_recipient(req.binding_dir, &from) {
             Ok(recipient) => recipient,
             Err(error) => {
@@ -1095,7 +1092,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             if address.eq_ignore_ascii_case(&local.address) {
                 to_recipients.push(local.clone());
             } else {
-                match sealed_recipient(sender, address, req.attestation_trust_root) {
+                match sealed_recipient(sender, address, resolved_roots.as_ref()) {
                     Ok(recipient) => to_recipients.push(recipient),
                     Err(error) => {
                         return serde_json::json!({
@@ -1113,7 +1110,7 @@ pub fn send(sender: &dyn Sender, req: &Send) -> Value {
             if address.eq_ignore_ascii_case(&local.address) {
                 cc_recipients.push(local.clone());
             } else {
-                match sealed_recipient(sender, address, req.attestation_trust_root) {
+                match sealed_recipient(sender, address, resolved_roots.as_ref()) {
                     Ok(recipient) => cc_recipients.push(recipient),
                     Err(error) => {
                         return serde_json::json!({
@@ -1945,7 +1942,7 @@ mod tests {
             signing: Some(&space.signing),
             now_unix: 1_765_144_656,
             security_level: "plain",
-            attestation_trust_root: None,
+            anchor_proof_roots: None,
         }
     }
 
@@ -2941,6 +2938,8 @@ mod tests {
         let trust_root = did_sdk::crypto::encode_did_key(
             &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
         );
+        let anchor_proof_roots =
+            did_sdk::AnchorProofRoots::from_dids([trust_root.clone()]).unwrap();
         let script = Script::new(
             vec![],
             vec![Reply {
@@ -2953,7 +2952,7 @@ mod tests {
         let cc = json!(null);
         let mut req = request(&space, &to, &cc, &[], &quiet);
         req.security_level = "restricted";
-        req.attestation_trust_root = Some(&trust_root);
+        req.anchor_proof_roots = Some(&anchor_proof_roots);
         let out = send(&script, &req);
         assert_eq!(out["success"], json!(true), "{out}");
         let posts = script.posts.borrow();
@@ -2999,7 +2998,7 @@ mod tests {
         let script = Script::new(vec![], vec![]);
         let error = sealed_recipient(&script, "bob@test.local", None).unwrap_err();
         assert!(
-            error.contains("AnchorProof trust root is not pinned"),
+            error.contains("Host trust-roots document is unavailable"),
             "{error}"
         );
     }
@@ -3030,7 +3029,11 @@ mod tests {
     fn a_hostile_recipient_address_cannot_restructure_the_email_binding_lookup() {
         let script = Script::new(vec![], vec![]);
         let hostile = "bob@test.local/../alice?purpose=anything#frag";
-        let error = sealed_recipient(&script, hostile, Some("did:key:z6MkRoot")).unwrap_err();
+        let roots = did_sdk::AnchorProofRoots::from_dids([did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&[0x5au8; 32]),
+        )])
+        .unwrap();
+        let error = sealed_recipient(&script, hostile, Some(&roots)).unwrap_err();
         assert!(error.contains("status 0"), "{error}");
         assert!(
             script.gets.borrow().is_empty(),
@@ -3052,9 +3055,11 @@ mod tests {
         let trust_root = did_sdk::crypto::encode_did_key(
             &did_sdk::crypto::ed25519::public_key_from_seed(&proof_seed),
         );
+        let anchor_proof_roots = did_sdk::AnchorProofRoots::from_dids([trust_root]).unwrap();
         let script = Script::new(vec![], vec![]);
         script.with_email_binding_attestation("bob@test.local", anchor.to_string(), proof_seed);
-        let recipient = sealed_recipient(&script, "bob@test.local", Some(&trust_root)).unwrap();
+        let recipient =
+            sealed_recipient(&script, "bob@test.local", Some(&anchor_proof_roots)).unwrap();
         assert_eq!(recipient.kid, anchor_id);
         assert!(
             script.gets.borrow().is_empty(),

@@ -213,9 +213,6 @@ TOML
     M3_CHAIN_OPERATOR_KEY M3_CHAIN_ISSUER_KEY M3_CHAIN_CONTROLLER_DID M3_CHAIN_PASSWORD_FILE \
     M3_RELAY_DNS M3_SERVICE_ID M3_SERVICE_DID_KEY \
     M3_DNS_PORT M3_DID_MODE M3_RECIPIENT_BINDING
-  # Host SDKs pin the chain-owner attestation signer (H-03); this run's trust root is the same
-  # value the gateway verifies with, so every host process gets it explicitly (Docker needs -e).
-  export AIMAIL_ATTESTATION_TRUST_ROOT="$M3_ATTESTATION_TRUST_ROOT"
   return 0
 }
 

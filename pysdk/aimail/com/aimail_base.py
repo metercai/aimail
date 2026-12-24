@@ -399,41 +399,6 @@ _LEGACY_GATEWAY_CONFIG_FIELDS = frozenset({
 })
 
 
-#: Environment override the native send path reads to verify recipient EmailBinding anchor v2 proofs.
-ATTESTATION_TRUST_ROOT_ENV = "AIMAIL_ATTESTATION_TRUST_ROOT"
-
-
-def attestation_trust_root(cfg: Optional[dict] = None) -> str:
-    """Pinned chain-owner attestation signer: active config first, then the environment.
-
-    Returned as ``""`` when neither source has one; callers serialize the key anyway so it is
-    never silently absent (the kernel then uses its compiled chain-owner default).
-    """
-    if cfg is None:
-        cfg = _load_profile_config() or {}
-    root = str((cfg or {}).get("attestation_trust_root") or "").strip()
-    if root:
-        return root
-    return str(os.environ.get(ATTESTATION_TRUST_ROOT_ENV) or "").strip()
-
-
-def sync_attestation_trust_root(cfg: Optional[dict] = None) -> str:
-    """Mirror a config's trust root into the env the native send path reads.
-
-    The kernel's send FFI reads ``AIMAIL_ATTESTATION_TRUST_ROOT``, then falls back to its compiled
-    chain-owner root (the ServiceConfig carries the same value for pull/preprocess). Host
-    startup/activation paths call this when a binding/config records the field; absent is fine.
-    """
-    root = ""
-    if isinstance(cfg, dict):
-        root = str(cfg.get("attestation_trust_root") or "").strip()
-    else:
-        root = attestation_trust_root()
-    if root:
-        os.environ[ATTESTATION_TRUST_ROOT_ENV] = root
-    return root
-
-
 def _load_gateway_config(system_id: str = "") -> Optional[dict]:
     """load gateway connection config
 
@@ -503,7 +468,6 @@ def _load_gateway_config(system_id: str = "") -> Optional[dict]:
                 # DID binding for the address) is the current configuration, never a legacy
                 # management credential.
                 if cfg.get("gateway_url"):
-                    sync_attestation_trust_root(cfg)
                     return cfg
         except Exception:
             pass
@@ -698,7 +662,6 @@ def _scan_systems_for_agent(agent_id: str, system_id: str = "") -> Optional[dict
                 cfg = json.loads(aj.read_text())
                 if cfg.get("agent_id") == agent_id:
                     cfg.setdefault("system_id", sys_dir.name)
-                    sync_attestation_trust_root(cfg)
                     return cfg
             except Exception:
                 continue
@@ -713,10 +676,7 @@ def _load_agent_config(agent_id: str, system_id: str = "") -> Optional[dict]:
     text = _ffi.find_binding_by_agent_id(str(aimail_home()), str(agent_id or ""), str(system_id or ""))
     if text is None:
         return None
-    cfg = json.loads(text)
-    if isinstance(cfg, dict):
-        sync_attestation_trust_root(cfg)
-    return cfg
+    return json.loads(text)
 
 
 load_agent_config = _load_agent_config
@@ -819,7 +779,6 @@ def set_agent_context(agent_id: str, system_id: str = "") -> None:
         raise RuntimeError(f"agent '{agent_id}' not registered — run register_agent.py first")
     if not _is_safe_system_id(cfg.get("system_id", system_id)) or not _is_safe_email(cfg.get("email", "")):
         raise RuntimeError("agent binding has an unsafe identity")
-    sync_attestation_trust_root(cfg)
     _ACTIVE_AGENT_CONFIG = cfg
     _CONFIG_LOADER = lambda: cfg  # noqa: E731
     if cfg.get("email"):
@@ -1126,7 +1085,6 @@ def iter_agentmail_configs(system_id: str = "") -> list:
                 continue
             if isinstance(d, dict) and d.get("email"):
                 d.setdefault("_config_path", str(p))
-                sync_attestation_trust_root(d)
                 out.append(d)
     return out
 
@@ -1597,10 +1555,6 @@ def on_binding_added(cfg: dict) -> None:
         _fire_binding_created(dict(cfg))
     except Exception as e:  # noqa: BLE001 — the file state is already correct
         logger.warning("[aimail] binding-created hook failed: %s", e)
-    # Not identity: the native send path has no per-call config and reads one env var for the
-    # pinned attestation signer. A binding that records it must leave the sender able to verify.
-    if isinstance(cfg, dict):
-        sync_attestation_trust_root(cfg)
 
 
 def _fire_binding_created(cfg: dict) -> None:

@@ -19,7 +19,6 @@ use aimail_store::binding::BindingFile;
 use aimail_store::keystore::FileKeystore;
 use aimail_store::AimailDid;
 use aimail_store::Store;
-use aimail_transport::attestation::effective_attestation_trust_root;
 use aimail_transport::blocking;
 use aimail_transport::broker::HostHttp;
 use aimail_transport::http::HttpConfig;
@@ -27,6 +26,7 @@ use aimail_transport::service::{
     signed_headers_for_home, DeliveryVerifier, Envelope, VerifyDrop, VerifyReport,
 };
 use aimail_types::{KeyPurpose, Reason, Verdict, VerdictPolicy};
+use did_sdk::AnchorProofRoots;
 
 use crate::verify::{verify, AnchorAnswer, AttachmentEvidence, VerifyInput};
 
@@ -40,8 +40,9 @@ pub struct HttpDidVerifier {
     home: PathBuf,
     system_id: String,
     policy: VerdictPolicy,
-    attestation_trust_root: Option<String>,
-    anchor_source_trust_roots: std::collections::BTreeMap<String, String>,
+    /// Verified roots handed in by the Host adapter from its `host-trust-roots` document.
+    /// Normally `None`; verification resolves them lazily from the local binding's Host.
+    anchor_proof_roots: Option<AnchorProofRoots>,
     /// Optional host transport (H-07 broker). When set, every verifier HTTP leg — anchor fetch
     /// (primary and cross-gateway sources), sender-key lookup and the sealed-failure receipt —
     /// goes through this seam instead of the kernel's own client. `None` keeps the existing
@@ -52,8 +53,8 @@ pub struct HttpDidVerifier {
 impl HttpDidVerifier {
     /// Build a verifier for one address/profile.
     ///
-    /// Uses the effective chain-owner attestation root: `AIMAIL_ATTESTATION_TRUST_ROOT` when set
-    /// and non-empty, otherwise the compiled default.
+    /// AnchorProof roots are read from the local binding Host's signed trust-roots document when
+    /// verification runs; no environment or compiled trust-root default exists here.
     #[must_use]
     pub fn new(
         base_url: impl Into<String>,
@@ -70,16 +71,16 @@ impl HttpDidVerifier {
             home: home.into(),
             system_id: system_id.into(),
             policy: VerdictPolicy::Enforce,
-            attestation_trust_root: Some(effective_attestation_trust_root(None)),
-            anchor_source_trust_roots: std::collections::BTreeMap::new(),
+            anchor_proof_roots: None,
             host: None,
         }
     }
 
     /// Build from the service's own config (the bindings call this).
     ///
-    /// An explicit `attestation_trust_root` wins; absent/empty falls back to the environment
-    /// override or the compiled chain-owner root.
+    /// The Host adapter may hand over roots already read from the Host document through
+    /// `ServiceConfig::anchor_proof_roots`; otherwise verification reads the local binding's Host
+    /// trust-roots document on demand.
     #[must_use]
     pub fn from_service_config(config: &aimail_transport::service::ServiceConfig) -> Self {
         let mut verifier = Self::new(
@@ -92,10 +93,7 @@ impl HttpDidVerifier {
         verifier.anchor = config.anchor.clone();
         verifier.allowed_sources = config.anchor_sources.clone();
         verifier.policy = config.verdict_policy;
-        verifier.attestation_trust_root = Some(effective_attestation_trust_root(
-            config.attestation_trust_root.as_deref(),
-        ));
-        verifier.anchor_source_trust_roots = config.anchor_source_trust_roots.clone();
+        verifier.anchor_proof_roots = config.anchor_proof_roots.clone();
         verifier
     }
 
@@ -211,19 +209,6 @@ impl HttpDidVerifier {
         if anchor_id.is_empty() {
             return AnchorAnswer::NotFound;
         }
-        let trust_root = if with_auth {
-            self.attestation_trust_root.clone()
-        } else {
-            self.anchor_source_trust_roots
-                .get(base_url.trim_end_matches('/'))
-                .cloned()
-        };
-        // A plain anchor fetch is not evidence: without a pinned attestation signer the gateway
-        // could invent the ISG/EmailBinding record that we are about to trust. Refuse to read a
-        // plain record instead of silently accepting "the gateway said so".
-        let Some(trust_root) = trust_root else {
-            return AnchorAnswer::Unavailable;
-        };
         let mut nonce = [0u8; 32];
         if getrandom::fill(&mut nonce).is_err() {
             return AnchorAnswer::Unavailable;
@@ -250,14 +235,9 @@ impl HttpDidVerifier {
                     Ok(value) => value,
                     Err(_) => return AnchorAnswer::NotFound,
                 };
-                match aimail_protocol::anchor::verify_attested_anchor(
-                    &attested,
-                    anchor_id,
-                    &nonce,
-                    &trust_root,
-                ) {
-                    Ok(record) => AnchorAnswer::Found(record),
-                    Err(_) => AnchorAnswer::NotFound,
+                AnchorAnswer::Found {
+                    attested,
+                    expected_nonce: nonce,
                 }
             }
             404 => AnchorAnswer::NotFound,
@@ -477,11 +457,17 @@ impl HttpDidVerifier {
         else {
             return;
         };
-        aimail_transport::credential_status::install_gateway_status_resolver(
-            &signer,
-            &self.base_url,
-            self.attestation_trust_root.as_deref(),
-        );
+        let roots = self
+            .anchor_proof_roots
+            .clone()
+            .or_else(|| aimail_store::host_runtime::trust_roots_for_binding_dir(&leaf).ok());
+        if let Some(roots) = roots {
+            aimail_transport::credential_status::install_gateway_status_resolver(
+                &signer,
+                &self.base_url,
+                roots,
+            );
+        }
         let message_id = envelope.message_id.trim().to_string();
         if !self.receipt_allowed(&local, &from, &message_id) {
             return;
@@ -803,8 +789,14 @@ impl DeliveryVerifier for HttpDidVerifier {
         let cc = strings(did.get("rcpt_cc_raw"));
         let gateway_time = did.get("gateway_time").and_then(|value| value.as_i64());
         let gateway_results = did.get("results").and_then(|value| value.as_str());
-        let required_pin_missing =
-            policy == VerdictPolicy::Enforce && self.attestation_trust_root.is_none();
+        let resolved_roots = self.anchor_proof_roots.clone().or_else(|| {
+            self.leaf_for(&envelope.delivery_email).and_then(|leaf| {
+                aimail_store::host_runtime::trust_roots_for_binding_dir(&leaf).ok()
+            })
+        });
+        let required_pin_missing = policy == VerdictPolicy::Enforce && resolved_roots.is_none();
+        let fallback_roots = AnchorProofRoots::default();
+        let anchor_proof_roots = resolved_roots.as_ref().unwrap_or(&fallback_roots);
 
         let names = did
             .get("attachments")
@@ -856,12 +848,13 @@ impl DeliveryVerifier for HttpDidVerifier {
             attachments: &attachments,
             gateway_time,
             now: unix_now(),
+            anchor_proof_roots,
             gateway_results,
         };
         let outcome = verify(&input, &|anchor_id| {
             let answer = self.anchor(&anchor_base, anchor_auth, anchor_id);
             anchor_seen.set(match &answer {
-                AnchorAnswer::Found(_) => "found",
+                AnchorAnswer::Found { .. } => "found",
                 AnchorAnswer::NotFound => "not_found",
                 AnchorAnswer::Unavailable => "unavailable",
             });
@@ -909,7 +902,7 @@ impl DeliveryVerifier for HttpDidVerifier {
             return VerifyReport {
                 drop: Some(VerifyDrop {
                     reason: reason.as_str().to_string(),
-                    detail: "attestation trust root is not pinned".to_string(),
+                    detail: "Host trust-roots document is unavailable".to_string(),
                     audit: Vec::new(),
                 }),
                 audit,
@@ -998,42 +991,6 @@ mod tests {
 
     use super::*;
     use aimail_transport::service::{Envelope, ServiceConfig};
-
-    static ATTESTATION_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// Save/restore `AIMAIL_ATTESTATION_TRUST_ROOT` for one test. Tests that change it hold
-    /// [`ATTESTATION_ENV_LOCK`] so a sibling test cannot observe the temporary value.
-    struct AttestationEnv {
-        previous: Option<std::ffi::OsString>,
-    }
-
-    impl AttestationEnv {
-        fn set(value: Option<&str>) -> Self {
-            let key = aimail_transport::attestation::ATTESTATION_TRUST_ROOT_ENV;
-            let previous = std::env::var_os(key);
-            match value {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
-            Self { previous }
-        }
-    }
-
-    impl Drop for AttestationEnv {
-        fn drop(&mut self) {
-            let key = aimail_transport::attestation::ATTESTATION_TRUST_ROOT_ENV;
-            match self.previous.take() {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
-        }
-    }
-
-    fn lock_attestation_env() -> std::sync::MutexGuard<'static, ()> {
-        ATTESTATION_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
 
     fn envelope(signature: &str) -> Envelope {
         Envelope {
@@ -1431,7 +1388,7 @@ mod tests {
             receipt
         });
         let mut verifier = HttpDidVerifier::new(format!("http://{address}"), 1000, &home, "sys1");
-        verifier.attestation_trust_root = Some(attestation_did);
+        verifier.anchor_proof_roots = Some(AnchorProofRoots::from_dids([attestation_did]).unwrap());
         let result = verifier.open_sealed(&mut envelope);
         assert_eq!(result.as_deref(), Some("sealed_unsupported"));
         let request = server.join().unwrap().expect("receipt request");
@@ -1655,126 +1612,42 @@ mod tests {
         ));
         let base_url = format!("http://{address}");
         let mut verifier = HttpDidVerifier::new(&base_url, 1_000, &home, "sys1");
-        verifier.attestation_trust_root = Some(trust_root);
+        let roots = AnchorProofRoots::from_dids([trust_root.clone()]).unwrap();
+        verifier.anchor_proof_roots = Some(roots.clone());
         let answer = verifier.anchor(&base_url, true, anchor_id);
         server.join().unwrap();
         match answer {
-            AnchorAnswer::Found(record) => {
+            AnchorAnswer::Found {
+                attested,
+                expected_nonce,
+            } => {
+                use did_sdk::AnchorProofVerifier as _;
+                let evidence = aimail_protocol::anchor::anchor_evidence(&attested);
+                let expectation = did_sdk::Expectation::new(anchor_id, &expected_nonce);
+                let record = did_sdk::AnchorProofV1Verifier
+                    .verify(&evidence, &expectation, &roots)
+                    .unwrap();
                 assert_eq!(record.anchor_id, anchor_id);
-                assert_eq!(record.anchor_type, "EmailBinding");
+                assert_eq!(record.anchor_type.as_str(), "EmailBinding");
             }
-            other => panic!("expected verified G8 anchor, got {other:?}"),
+            other => panic!("expected fetched G8 anchor evidence, got {other:?}"),
         }
     }
 
-    fn service_config_without_a_pin() -> ServiceConfig {
-        ServiceConfig::new("http://127.0.0.1:1")
-    }
-
     #[test]
-    fn a_pull_verifier_without_a_pin_uses_the_compiled_attestation_root() {
-        let _lock = lock_attestation_env();
-        let _env = AttestationEnv::set(None);
-        let compiled = aimail_transport::attestation::default_attestation_trust_root();
-        let config = service_config_without_a_pin();
-        assert!(config.attestation_trust_root.is_none());
-
+    fn service_config_hands_host_roots_through_without_an_env_or_compiled_fallback() {
+        let config = ServiceConfig::new("http://127.0.0.1:1");
         let verifier = HttpDidVerifier::from_service_config(&config);
-        assert_eq!(
-            verifier.attestation_trust_root.as_deref(),
-            Some(compiled.as_str())
-        );
-        assert!(
-            verifier.anchor_source_trust_roots.is_empty(),
-            "per-source anchors keep their own pins; only the primary root is defaulted"
-        );
+        assert!(verifier.anchor_proof_roots.is_none());
 
-        let direct = HttpDidVerifier::new("http://127.0.0.1:1", 200, std::env::temp_dir(), "sys1");
-        assert_eq!(
-            direct.attestation_trust_root.as_deref(),
-            Some(compiled.as_str())
+        let signer = did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&[0x5au8; 32]),
         );
-
-        let mut empty = service_config_without_a_pin();
-        empty.attestation_trust_root = Some("   ".to_string());
-        let verifier = HttpDidVerifier::from_service_config(&empty);
-        assert_eq!(
-            verifier.attestation_trust_root.as_deref(),
-            Some(compiled.as_str())
-        );
-    }
-
-    #[test]
-    fn the_attestation_env_override_replaces_the_compiled_root() {
-        let _lock = lock_attestation_env();
-        let _env = AttestationEnv::set(Some("did:key:z6MkEnvRoot"));
-        let config = service_config_without_a_pin();
+        let roots = AnchorProofRoots::from_dids([signer]).unwrap();
+        let mut config = ServiceConfig::new("http://127.0.0.1:1");
+        config.anchor_proof_roots = Some(roots.clone());
         let verifier = HttpDidVerifier::from_service_config(&config);
-        assert_eq!(
-            verifier.attestation_trust_root.as_deref(),
-            Some("did:key:z6MkEnvRoot")
-        );
-
-        let direct = HttpDidVerifier::new("http://127.0.0.1:1", 200, std::env::temp_dir(), "sys1");
-        assert_eq!(
-            direct.attestation_trust_root.as_deref(),
-            Some("did:key:z6MkEnvRoot")
-        );
-    }
-
-    #[test]
-    fn an_explicit_config_pin_wins_over_the_attestation_env_override() {
-        let _lock = lock_attestation_env();
-        let _env = AttestationEnv::set(Some("did:key:z6MkEnvRoot"));
-        let mut config = service_config_without_a_pin();
-        config.attestation_trust_root = Some("did:key:z6MkConfigRoot".to_string());
-        let verifier = HttpDidVerifier::from_service_config(&config);
-        assert_eq!(
-            verifier.attestation_trust_root.as_deref(),
-            Some("did:key:z6MkConfigRoot")
-        );
-    }
-
-    #[test]
-    fn a_pull_verifier_without_a_pin_requests_attested_anchors() {
-        use std::io::{Read, Write};
-        use std::net::TcpListener;
-
-        let _lock = lock_attestation_env();
-        let _env = AttestationEnv::set(None);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = String::new();
-            let mut buf = [0u8; 1024];
-            loop {
-                let read = stream.read(&mut buf).unwrap();
-                if read == 0 {
-                    break;
-                }
-                request.push_str(&String::from_utf8_lossy(&buf[..read]));
-                if request.contains("\r\n\r\n") {
-                    break;
-                }
-            }
-            write!(
-                stream,
-                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            )
-            .unwrap();
-            request
-        });
-        let base_url = format!("http://{address}");
-        let config = ServiceConfig::new(base_url.clone());
-        let verifier = HttpDidVerifier::from_service_config(&config);
-        let answer = verifier.anchor(&base_url, true, "anchor:test");
-        let request = server.join().unwrap();
-        assert!(matches!(answer, AnchorAnswer::NotFound), "{answer:?}");
-        assert!(
-            request.contains("/api/v1/did/anchor/anchor%3Atest?nonce="),
-            "the compiled default must still ask for an attested anchor: {request}"
-        );
+        assert_eq!(verifier.anchor_proof_roots.as_ref(), Some(&roots));
     }
 
     #[test]

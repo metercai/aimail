@@ -48,48 +48,11 @@ impl fmt::Display for AnchorError {
 
 impl std::error::Error for AnchorError {}
 
-/// G8 attestation verification failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AttestationError {
-    /// Unsupported proof version.
-    UnsupportedVersion,
-    /// Proof nonce does not equal the fresh nonce requested by the SDK.
-    NonceMismatch,
-    /// Proof signer does not equal the pinned trust root.
-    SignerMismatch,
-    /// Signature is not canonical hex/Ed25519 or does not verify.
-    BadSignature,
-    /// The signed anchor JSON was not a valid chain-sdk anchor record.
-    MalformedAnchor,
-    /// The anchor id in the signed JSON differs from the requested id.
-    AnchorMismatch,
-}
-
-impl fmt::Display for AttestationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnsupportedVersion => write!(f, "unsupported attestation version"),
-            Self::NonceMismatch => write!(f, "attestation nonce mismatch"),
-            Self::SignerMismatch => write!(f, "attestation signer is not pinned"),
-            Self::BadSignature => write!(f, "attestation signature invalid"),
-            Self::MalformedAnchor => write!(f, "attested anchor JSON is malformed"),
-            Self::AnchorMismatch => write!(f, "attested anchor id mismatch"),
-        }
-    }
-}
-
-impl std::error::Error for AttestationError {}
-
-/// Verify a G8 chain-owner attestation through did-sdk and map its signed JSON to an AIMail anchor
-/// record.
-pub fn verify_attested_anchor(
-    attested: &AttestedAnchor,
-    expected_anchor_id: &str,
-    expected_nonce: &str,
-    trust_root: &str,
-) -> Result<AnchorRecord, AttestationError> {
+/// Convert AIMail's wire `AttestedAnchor` into did-sdk's Anchor evidence.
+#[must_use]
+pub fn anchor_evidence(attested: &AttestedAnchor) -> did_sdk::AnchorEvidence {
     let proof = &attested.proof;
-    let did_attested = did_sdk::AttestedAnchor {
+    did_sdk::AnchorEvidence {
         anchor_json: attested.anchor_json.clone(),
         proof: did_sdk::AnchorProof {
             version: proof.version,
@@ -98,108 +61,32 @@ pub fn verify_attested_anchor(
             signer: proof.signer.clone(),
             signature: proof.signature.clone(),
         },
-    };
-    did_sdk::verify_attested_anchor(
-        &did_attested,
-        expected_anchor_id,
-        expected_nonce,
-        trust_root,
-    )
-    .map_err(map_did_attestation_error)?;
-    map_chain_anchor(&attested.anchor_json, expected_anchor_id)
-}
-
-fn map_did_attestation_error(error: did_sdk::AnchorVerificationError) -> AttestationError {
-    use did_sdk::AnchorVerificationError as E;
-
-    match error {
-        E::UnsupportedVersion(_) => AttestationError::UnsupportedVersion,
-        E::NonceMismatch => AttestationError::NonceMismatch,
-        E::SignerMismatch { .. } | E::UntrustedSigner { .. } | E::NoTrustedSigner(_) => {
-            AttestationError::SignerMismatch
-        }
-        E::InvalidProof(_) | E::InvalidTrustAnchor(_) => AttestationError::BadSignature,
-        E::InvalidAnchorJson(_) => AttestationError::MalformedAnchor,
-        E::AnchorIdMismatch { .. } => AttestationError::AnchorMismatch,
-        // The explicit-signer verifier only returns the variants above.
-        _ => AttestationError::MalformedAnchor,
     }
 }
 
-fn map_chain_anchor(
-    anchor_json: &str,
+/// Parse the exact signed Anchor JSON as did-sdk's canonical record view.
+#[must_use]
+pub fn anchor_record(attested: &AttestedAnchor) -> Option<did_sdk::AnchorRecord> {
+    serde_json::from_str(&attested.anchor_json).ok()
+}
+
+/// Verify one Anchor through did-sdk's two-stage [`did_sdk::AnchorVerifier`] and default registry.
+///
+/// The caller supplies the `AnchorProofRoots` it read from its Host's signed
+/// `host-trust-roots` document, the expected anchor id and fresh nonce, and the type-specific
+/// claim context. Unknown proof versions, untrusted signers, lifecycle failures and unknown claim
+/// profiles all fail closed inside the verifier.
+pub fn verify_anchor(
+    attested: &AttestedAnchor,
     expected_anchor_id: &str,
-) -> Result<AnchorRecord, AttestationError> {
-    use serde_json::Value;
-    let value: Value =
-        serde_json::from_str(anchor_json).map_err(|_| AttestationError::MalformedAnchor)?;
-    let object = value.as_object().ok_or(AttestationError::MalformedAnchor)?;
-    let anchor_id = object
-        .get("anchor_id")
-        .and_then(Value::as_str)
-        .ok_or(AttestationError::MalformedAnchor)?
-        .to_string();
-    if anchor_id != expected_anchor_id {
-        return Err(AttestationError::AnchorMismatch);
-    }
-    let anchor_type_object = object
-        .get("anchor_type")
-        .and_then(Value::as_object)
-        .ok_or(AttestationError::MalformedAnchor)?;
-    let anchor_type = {
-        let kind = anchor_type_object
-            .get("kind")
-            .and_then(Value::as_str)
-            .ok_or(AttestationError::MalformedAnchor)?;
-        if kind == "Custom" {
-            anchor_type_object
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or(AttestationError::MalformedAnchor)?
-                .to_string()
-        } else {
-            kind.to_string()
-        }
-    };
-    let revoked = object
-        .get("revoked")
-        .and_then(Value::as_bool)
-        .ok_or(AttestationError::MalformedAnchor)?;
-    let valid_until = object
-        .get("valid_until")
-        .and_then(Value::as_u64)
-        .map(|value| (value != 0).then_some(value as i64))
-        .ok_or(AttestationError::MalformedAnchor)?;
-    let payload_hash = object
-        .get("payload_hash")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let mut extra = std::collections::BTreeMap::new();
-    for key in [
-        "issuer_did",
-        "subject",
-        "public_payload",
-        "submitter_id",
-        "created_at",
-        "delegated_by_did",
-        "service_id",
-        "profile",
-        "issuer_host",
-        "issuer_host_proof",
-        "subject_host",
-    ] {
-        if let Some(value) = object.get(key) {
-            extra.insert(key.to_string(), value.clone());
-        }
-    }
-    Ok(AnchorRecord {
-        anchor_id,
-        anchor_type,
-        payload_hash,
-        valid_until,
-        revoked,
-        extra,
-    })
+    expected_nonce: &str,
+    roots: &did_sdk::AnchorProofRoots,
+    context: &did_sdk::anchor_claim::AnchorClaimContext<'_>,
+    now: u64,
+) -> Result<did_sdk::VerifiedAnchor, did_sdk::AnchorError> {
+    let evidence = anchor_evidence(attested);
+    let expectation = did_sdk::Expectation::new(expected_anchor_id, expected_nonce);
+    did_sdk::AnchorVerifier::new(roots.clone()).verify(&evidence, &expectation, context, now)
 }
 
 /// `AIMailDidBinding-v1\n{address}\n{purpose}\n{did}\n{ts}\n`.
@@ -448,65 +335,88 @@ mod tests {
     }
 
     #[test]
-    fn attested_anchor_verifies_and_maps_chain_fields() {
+    fn anchor_record_parses_the_signed_chain_view() {
         let attested = attested_fixture();
-        let record =
-            verify_attested_anchor(&attested, "anchor:test", "nonce-1", &attested.proof.signer)
-                .unwrap();
+        let record = anchor_record(&attested).expect("record");
         assert_eq!(record.anchor_id, "anchor:test");
-        assert_eq!(record.anchor_type, "EmailBinding");
-        assert_eq!(record.payload_hash.as_deref(), Some("blake2b:aa"));
-        assert_eq!(record.valid_until, None);
+        assert_eq!(record.anchor_type.as_str(), "EmailBinding");
+        assert_eq!(record.payload_hash, "blake2b:aa");
         assert_eq!(
-            record.extra.get("issuer_did"),
-            Some(&serde_json::json!("did:web:gw.example"))
-        );
-        assert_eq!(
-            record.extra.get("public_payload"),
-            Some(&serde_json::json!({
+            record.public_payload,
+            Some(serde_json::json!({
                 "did": "did:key:z6MkIssuerHost",
                 "keyAgreementPublicKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
             }))
         );
+        assert_eq!(record.issuer_did, "did:web:gw.example");
         assert_eq!(
-            record.extra.get("service_id"),
-            Some(&serde_json::json!("service:test"))
+            record.profile.as_deref(),
+            Some(did_sdk::EMAIL_BINDING_PROFILE)
         );
-        assert_eq!(
-            record.extra.get("profile"),
-            Some(&serde_json::json!("anchor.email-binding/v2"))
-        );
-        assert_eq!(
-            record.extra.get("subject_host"),
-            Some(&serde_json::json!(
-                "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            ))
-        );
-        assert!(record.extra.contains_key("issuer_host"));
-        assert!(record.extra.contains_key("issuer_host_proof"));
     }
 
     #[test]
-    fn attested_anchor_rejects_tamper_nonce_signer_and_anchor_id() {
+    fn anchor_verifier_rejects_tamper_nonce_signer_and_anchor_id() {
         let attested = attested_fixture();
+        let signer = attested.proof.signer.clone();
+        let roots = did_sdk::AnchorProofRoots::from_dids([signer.clone()]).unwrap();
+        let other_signer = did_sdk::crypto::encode_did_key(
+            &did_sdk::crypto::ed25519::public_key_from_seed(&[0x44; 32]),
+        );
+        let other_roots = did_sdk::AnchorProofRoots::from_dids([other_signer]).unwrap();
+        let did = "did:key:z6MkIssuerHost";
+        let key = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
+        let context = did_sdk::anchor_claim::AnchorClaimContext::EmailBinding {
+            did,
+            email: "alice@example.com",
+            key_agreement_public_key: key,
+        };
         let mut tampered = attested.clone();
         tampered.anchor_json = tampered.anchor_json.replace("blake2b:aa", "blake2b:bb");
-        assert_eq!(
-            verify_attested_anchor(&tampered, "anchor:test", "nonce-1", &attested.proof.signer),
-            Err(AttestationError::BadSignature)
-        );
-        assert_eq!(
-            verify_attested_anchor(&attested, "anchor:test", "other", &attested.proof.signer),
-            Err(AttestationError::NonceMismatch)
-        );
-        assert_eq!(
-            verify_attested_anchor(&attested, "anchor:test", "nonce-1", "did:key:z6MkOther"),
-            Err(AttestationError::SignerMismatch)
-        );
-        assert_eq!(
-            verify_attested_anchor(&attested, "anchor:other", "nonce-1", &attested.proof.signer),
-            Err(AttestationError::AnchorMismatch)
-        );
+        assert!(matches!(
+            verify_anchor(
+                &tampered,
+                "anchor:test",
+                "nonce-1",
+                &roots,
+                &context,
+                1_700_000_000
+            ),
+            Err(did_sdk::AnchorError::Proof(_))
+        ));
+        assert!(matches!(
+            verify_anchor(
+                &attested,
+                "anchor:test",
+                "other",
+                &roots,
+                &context,
+                1_700_000_000
+            ),
+            Err(did_sdk::AnchorError::Proof(_))
+        ));
+        assert!(matches!(
+            verify_anchor(
+                &attested,
+                "anchor:test",
+                "nonce-1",
+                &other_roots,
+                &context,
+                1_700_000_000,
+            ),
+            Err(did_sdk::AnchorError::Proof(_))
+        ));
+        assert!(matches!(
+            verify_anchor(
+                &attested,
+                "anchor:other",
+                "nonce-1",
+                &roots,
+                &context,
+                1_700_000_000
+            ),
+            Err(did_sdk::AnchorError::Proof(_))
+        ));
     }
 
     #[test]

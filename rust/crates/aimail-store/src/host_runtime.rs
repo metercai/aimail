@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use aimail_host::HostError;
 use did_sdk::host::{HostContext, HostRuntime};
-use did_sdk::{DidSdkConfig, DidSdkError, DidStore, StoreScope};
+use did_sdk::{AnchorProofRoots, DidSdkConfig, DidSdkError, DidStore, StoreScope, TrustRootSource};
 use serde::Serialize;
 
 static RUNTIMES: OnceLock<Mutex<HashMap<PathBuf, HostRuntime>>> = OnceLock::new();
@@ -32,9 +32,19 @@ fn lock_runtimes() -> MutexGuard<'static, HashMap<PathBuf, HostRuntime>> {
 }
 
 fn canonical_home(host_home: &Path) -> Result<PathBuf, HostError> {
-    did_sdk::canonical_host_home(host_home)
-        .map(PathBuf::from)
-        .map_err(|error| HostError::failed(format!("Host home is unavailable: {error}")))
+    let canonical = std::fs::canonicalize(host_home).map_err(|error| {
+        HostError::failed(format!(
+            "Host home {} is unavailable: {error}",
+            host_home.display()
+        ))
+    })?;
+    if !canonical.is_dir() {
+        return Err(HostError::failed(format!(
+            "Host home {} is not a directory",
+            canonical.display()
+        )));
+    }
+    Ok(canonical)
 }
 
 /// Open the Host-scope did-sdk store (keys, credentials, documents) for a canonical host home.
@@ -47,6 +57,20 @@ fn open_host_store(canonical: &Path) -> Result<DidStore, HostError> {
     config
         .open_store()
         .map_err(|error| HostError::failed(format!("Host store: {error}")))
+}
+
+/// Drive a did-sdk Host future from AIMail's synchronous entry points.
+///
+/// did-sdk's Host state and trust-roots document reads use `tokio::fs`; a Tokio runtime context
+/// must therefore be entered while the future is polled. We do not nest `Runtime::block_on`, so
+/// this remains usable from sync FFI callers and test threads that are not already on a worker.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Host future runtime");
+    let _guard = runtime.enter();
+    futures_executor::block_on(future)
 }
 
 fn initialize_main_with<F>(host_home: &Path, initialize: F) -> Result<HostContext, HostError>
@@ -91,10 +115,93 @@ where
 /// This is the only entry point that creates Host state and a HostSeed. It returns the process
 /// [`HostContext`] and keeps the Host main runtime alive for the lifetime of the process. The call
 /// fails when this process already has a runtime for the home or when Host state/seed already exists.
+///
+/// First provisioning without an explicit trust-roots file uses did-sdk's compile-time bundle; a
+/// non-empty bundle is required. After the one write the roots come only from the Host store's
+/// `host-trust-roots/current` document.
 pub fn initialize_main(host_home: &Path) -> Result<HostContext, HostError> {
-    initialize_main_with(host_home, |canonical, store| {
-        futures_executor::block_on(HostRuntime::initialize_main_with_store(canonical, store))
+    initialize_main_with_trust_roots_file(host_home, None)
+}
+
+/// Initialize a new Host with an explicit first-provisioning trust-roots file.
+///
+/// The file is a JSON array of Ed25519 `did:key` AnchorProof signer roots. Passing `Some(path)`
+/// selects the File source and never falls back to the compiled bundle; `None` uses did-sdk's
+/// compile-time bundle. After successful initialization only the Host store document is read.
+pub fn initialize_main_with_trust_roots_file(
+    host_home: &Path,
+    trust_roots_file: Option<&Path>,
+) -> Result<HostContext, HostError> {
+    let source = trust_roots_file
+        .map(|path| TrustRootSource::File(path.to_path_buf()))
+        .unwrap_or(TrustRootSource::Compiled);
+    initialize_main_with(host_home, move |canonical, store| {
+        block_on(HostRuntime::initialize_main_with_store_and_trust_roots(
+            canonical, store, source,
+        ))
     })
+}
+
+/// Read the verified AnchorProof roots from the open Host's `host-trust-roots` document.
+pub fn trust_roots_for_host_id(host_id: &str) -> Result<AnchorProofRoots, HostError> {
+    let runtime = lock_runtimes()
+        .values()
+        .find(|runtime| runtime.host_id() == host_id)
+        .cloned()
+        .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;
+    block_on(runtime.trust_roots())
+        .map_err(|error| HostError::failed(format!("Host trust roots: {error}")))
+}
+
+/// Read the verified AnchorProof roots for a Host home.
+///
+/// Uses the live main runtime when this process has one; otherwise opens the Host-scope store and
+/// uses did-sdk's read-only `host_trust_roots` verification. It never consults the initialization
+/// source (File or Compiled) after the Host was created.
+pub fn trust_roots_for_host_home(host_home: &Path) -> Result<AnchorProofRoots, HostError> {
+    let canonical = canonical_home(host_home)?;
+    if let Some(runtime) = lock_runtimes().get(&canonical).cloned() {
+        return block_on(runtime.trust_roots())
+            .map_err(|error| HostError::failed(format!("Host trust roots: {error}")));
+    }
+    let store = open_host_store(&canonical)?;
+    block_on(did_sdk::host::host_trust_roots(&canonical, &store))
+        .map_err(|error| HostError::failed(format!("Host trust roots: {error}")))
+}
+
+/// Read the verified AnchorProof roots of the Host named by an address binding.
+pub fn trust_roots_for_binding_dir(binding_dir: &Path) -> Result<AnchorProofRoots, HostError> {
+    let path = binding_dir.join(aimail_contract::naming::BINDING_FILE);
+    let bytes = std::fs::read(&path).map_err(|error| {
+        HostError::refused(format!(
+            "binding {} is unavailable: {error}",
+            path.display()
+        ))
+    })?;
+    let doc = crate::binding::BindingDoc::parse(&bytes)
+        .map_err(|error| HostError::refused(format!("binding is unreadable: {error}")))?;
+    let host_id = doc.text("host_id");
+    if host_id.trim().is_empty() {
+        return Err(HostError::refused(
+            "binding has no host_id for Host trust roots",
+        ));
+    }
+    trust_roots_for_host_id(&host_id)
+}
+
+/// Find an address binding under an AIMail home and read its Host's trust roots.
+pub fn trust_roots_for_binding_identity(
+    home: &Path,
+    email: &str,
+) -> Result<AnchorProofRoots, HostError> {
+    let wanted = email.trim().to_ascii_lowercase();
+    let leaf = crate::binding::BindingFile::at(home)
+        .scan("")
+        .into_iter()
+        .find(|(_, doc)| doc.email() == wanted)
+        .and_then(|(path, _)| path.parent().map(Path::to_path_buf))
+        .ok_or_else(|| HostError::refused(format!("no binding for {email}")))?;
+    trust_roots_for_binding_dir(&leaf)
 }
 
 /// Open an existing Host in an explicit, already existing host home.
@@ -103,7 +210,7 @@ pub fn initialize_main(host_home: &Path) -> Result<HostContext, HostError> {
 /// runtime for the canonical home; a missing or invalid Host fails closed.
 pub fn open_main(host_home: &Path) -> Result<HostContext, HostError> {
     open_main_with(host_home, |canonical, store| {
-        futures_executor::block_on(HostRuntime::open_main_with_store(canonical, store))
+        block_on(HostRuntime::open_main_with_store(canonical, store))
     })
 }
 
@@ -312,7 +419,7 @@ mod tests {
         let seed_store = Arc::new(MemoryHostSeedStore::new());
         let seed_for_init = seed_store.clone();
         let initialized = initialize_main_with(&home.path, move |canonical| {
-            futures_executor::block_on(HostRuntime::initialize_main_with_providers(
+            block_on(HostRuntime::initialize_main_with_providers(
                 canonical,
                 test_providers(),
                 seed_for_init,
@@ -336,7 +443,7 @@ mod tests {
 
         let seed_for_open = seed_store.clone();
         let reopened = open_main_with(&home.path, move |canonical| {
-            futures_executor::block_on(HostRuntime::open_main_with_providers(
+            block_on(HostRuntime::open_main_with_providers(
                 canonical,
                 test_providers(),
                 seed_for_open,
@@ -357,7 +464,7 @@ mod tests {
         let seed_store = Arc::new(MemoryHostSeedStore::new());
         let seed_for_open = seed_store.clone();
         let error = open_main_with(&home.path, move |canonical| {
-            futures_executor::block_on(HostRuntime::open_main_with_providers(
+            block_on(HostRuntime::open_main_with_providers(
                 canonical,
                 test_providers(),
                 seed_for_open,
@@ -371,7 +478,7 @@ mod tests {
 
         let seed_for_init = seed_store.clone();
         let initialized = initialize_main_with(&home.path, move |canonical| {
-            futures_executor::block_on(HostRuntime::initialize_main_with_providers(
+            block_on(HostRuntime::initialize_main_with_providers(
                 canonical,
                 test_providers(),
                 seed_for_init,
@@ -390,7 +497,7 @@ mod tests {
         let seed_store = Arc::new(MemoryHostSeedStore::new());
         let seed_for_init = seed_store.clone();
         let context = initialize_main_with(&home.path, move |canonical| {
-            futures_executor::block_on(HostRuntime::initialize_main_with_providers(
+            block_on(HostRuntime::initialize_main_with_providers(
                 canonical,
                 test_providers(),
                 seed_for_init,

@@ -344,6 +344,14 @@ keyAgreementPublicKey 并验证 AnchorProof 与 claim；`kid` = 该 EmailBinding
 验证方不重算 Ed25519→X25519 派生关系；归属由 EmailBinding anchor v2 的 issuer / AnchorProof / Host
 evidence 签名覆盖。
 
+AnchorProof 的信任根只来自验证方 Host 的已签名 `host-trust-roots` 文档
+（did-sdk `HostRuntime::trust_roots()`）。首次初始化时由 Host bootstrap 选择显式 trust-roots
+file 源或发布编译 bundle，此后只读 Host store 文档；后续变更只能走
+`replace_trust_roots`。AIMail 不再有 `AIMAIL_ATTESTATION_TRUST_ROOT`、来源 trust-root 配置或
+产品内编译默认根；验证统一经过 did-sdk `AnchorVerifier` 的 AnchorProof-v1 与冻结的 claim
+registry（EmailBinding v2 / DomainControl v1 / HostIdentityAnchor v1），生命周期与 claim 的
+固定顺序由 did-sdk 执行。
+
 ### 4.5 `issuer` 语义
 
 | 字段 | 含义 | 进 preimage |

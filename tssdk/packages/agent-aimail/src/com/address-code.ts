@@ -33,7 +33,6 @@ import { assertPathWithin, isValidClientId, isValidEmail, isValidSystemId } from
 import { BINDING_FILE, POINTER_FILE } from './contract.js'
 import { getAddressModel } from './host-capabilities.js'
 import { parseStep, type KernelDelivery } from '../com/native.js'
-import { attestationTrustRootForClient } from './attestation.js'
 import type { GatewayResponse } from './types.js'
 
 /**
@@ -563,16 +562,11 @@ export function serviceConfigForClient(
   client: RequestClient,
   opts: Pick<StartPollingOptions, 'limit' | 'intervalMs' | 'mode'> = {},
 ): string {
-  // H-03: pin the chain-owner attestation signer. The binding/system gateway config wins over
-  // AIMAIL_ATTESTATION_TRUST_ROOT; with none of them the field is omitted and the kernel uses
-  // its compiled chain-owner default rather than trusting the gateway's keys.
-  const attestationTrustRoot = attestationTrustRootForClient(client)
   return JSON.stringify({
     base_url: client.baseUrl,
     identity: client.identity ?? '',
     anchor: client.extraHeaders?.['X-Aimail-Anchor'] ?? '',
     host_did: client.extraHeaders?.['X-Aimail-Client-Id'] ?? '',
-    ...(attestationTrustRoot ? { attestation_trust_root: attestationTrustRoot } : {}),
     // The kernel resolves the binding, ledger and thread edge under `home`; the per-profile dir has no
     // `systems/`, which made every delivery skip (measured 2026-12-04: zero inbound, zero ack).
     home: AIMAIL_HOME(),

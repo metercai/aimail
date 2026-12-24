@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aimail_host::Keystore as _;
 use aimail_store::{AimailDid, AimailKeyVault, FileKeystore};
 use aimail_types::KeyPurpose;
-use did_sdk::host::HostRuntime;
+use did_sdk::host::HostContext;
 use did_sdk::keyvault_core::{KeyAlgorithm, KeyId, KeyNamespace, KeyVault as _};
 use did_sdk::{
     build_did_sdk_with_vault, AnchorHostEvidenceClaims, AnchorSubject, AnchorType,
@@ -83,18 +83,30 @@ fn address_sdk_config(root: &std::path::Path) -> DidSdkConfig {
     }
 }
 
-pub async fn initialize_test_host(host_root: &std::path::Path) -> Result<HostRuntime, String> {
-    let mut config = DidSdkConfig::default();
-    config.store_root = host_root.join("store");
-    config.store_scope = StoreScope::for_host_home(host_root)
-        .map_err(|error| format!("Host store scope: {error}"))?;
-    config.password_file = host_root.join("store.password");
-    let store = config
-        .open_store()
-        .map_err(|error| format!("Host store: {error}"))?;
-    HostRuntime::initialize_main_with_store(host_root, &store)
-        .await
-        .map_err(|error| format!("initialize test Host: {error}"))
+/// Initialize a test Host with the AnchorProof roots a test verifies against.
+///
+/// The roots file is passed explicitly as did-sdk's File first-provisioning source. After this
+/// call only the Host's signed `host-trust-roots` document is read.
+pub fn initialize_test_host_with_roots(
+    host_root: &std::path::Path,
+    roots: &[String],
+) -> Result<HostContext, String> {
+    let roots_file = host_root.join("trust-roots.json");
+    std::fs::write(
+        &roots_file,
+        serde_json::to_vec(roots).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("write test Host trust roots: {error}"))?;
+    aimail_store::host_runtime::initialize_main_with_trust_roots_file(host_root, Some(&roots_file))
+        .map_err(|error| format!("initialize test Host: {}", error.detail))
+}
+
+/// Initialize a test Host with one deterministic fixture AnchorProof root.
+pub fn initialize_test_host(host_root: &std::path::Path) -> Result<HostContext, String> {
+    let root = did_sdk::crypto::encode_did_key(&did_sdk::crypto::ed25519::public_key_from_seed(
+        &[0x5a; 32],
+    ));
+    initialize_test_host_with_roots(host_root, &[root])
 }
 
 /// Issue a cryptographically valid `EmailBindingVC` for one address key.
@@ -123,8 +135,7 @@ pub fn issue_email_binding_vc(
     };
     let host_root = temp_root("host");
     std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
-    let host_runtime = block_on(initialize_test_host(&host_root))?;
-    let host_context = host_runtime.context();
+    let host_context = initialize_test_host(&host_root)?;
     let issued = block_on(sdk.issue_email_binding_vc(
         &host_context,
         Arc::new(issuer),
@@ -143,7 +154,6 @@ pub fn issue_email_binding_vc(
     ))
     .map_err(|error| error.to_string())?;
     drop(host_context);
-    drop(host_runtime);
     let _ = std::fs::remove_dir_all(&host_root);
     let _ = std::fs::remove_dir_all(&issuer_root);
     Ok(issued.credential)
@@ -187,8 +197,7 @@ pub fn anchor_host_evidence(
     }
     let host_root = temp_root("anchor-host");
     std::fs::create_dir_all(&host_root).map_err(|error| error.to_string())?;
-    let host_runtime = block_on(initialize_test_host(&host_root))?;
-    let host_context = host_runtime.context();
+    let host_context = initialize_test_host(&host_root)?;
     let subject_host = address_subject.then(|| host_context.host_id().to_string());
     let claims = AnchorHostEvidenceClaims {
         anchor_type: anchor_type.clone(),
@@ -214,7 +223,6 @@ pub fn anchor_host_evidence(
         "subject_host": subject_host,
     });
     drop(host_context);
-    drop(host_runtime);
     let _ = std::fs::remove_dir_all(&host_root);
     Ok(fields)
 }

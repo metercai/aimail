@@ -7,6 +7,8 @@ surface the plugin is allowed to touch — `register_platform`, `register_tool`,
 `_gateway_accepted` — and assert the plugin's behaviour through it. That is also how the
 ack rule is pinned: a host that does NOT set the flag must never produce an ack.
 """
+from _anchor import write_trust_roots_file
+
 from aimail.com.aimail_contract import AGENT_TOOLSET_NAME, BINDING_FILE
 import asyncio
 import types
@@ -131,7 +133,7 @@ def home(tmp_path, monkeypatch):
     (tmp_path / "profile").mkdir()
     monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path / "profile"))
     _asid.reset_for_tests()
-    _asid.initialize_host_identity(str(tmp_path / "profile"))
+    _asid.initialize_host_identity(str(tmp_path / "profile"), write_trust_roots_file(tmp_path / "profile"))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     return tmp_path / "profile"
 
@@ -142,7 +144,7 @@ def home(tmp_path, monkeypatch):
     (tmp_path / "profile").mkdir()
     monkeypatch.setenv("AIMAIL_MACHINE_HOME", str(tmp_path / "profile"))
     _asid.reset_for_tests()
-    _asid.initialize_host_identity(str(tmp_path / "profile"))
+    _asid.initialize_host_identity(str(tmp_path / "profile"), write_trust_roots_file(tmp_path / "profile"))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.setattr("gateway.platforms.base", types.SimpleNamespace(), raising=False)
     return tmp_path / "profile"

@@ -53,12 +53,10 @@ source so they do not have to be re-derived:
 | Directory to pack | `packages/aimail-desktop-plugin/dist/` (build output only) | this package |
 | Version | `manifest.version` must equal `package.json` version — the build refuses otherwise | this package |
 
-Release check: the bundled native addon defaults to the SDK's compiled chain-owner attestation
-root. `publish.yml` runs `python3 attestation-root.py check-release` before bumping/tagging. While
-`PRODUCTION_ATTESTATION_TRUST_ROOT` is empty (chain-owner not finalized), the step warns and the
-artifact uses the current test-environment key; it does not block the release. Once the production
-`did:key` is available, set it with `python3 attestation-root.py set <did:key>` and commit the
-source constant.
+AnchorProof trust roots come only from the Host's signed `host-trust-roots` document, which is
+created by the did-sdk Host bootstrap (an explicit trust-roots file or its compiled release bundle).
+The old product-level `attestation-root.py` release pin and `AIMAIL_ATTESTATION_TRUST_ROOT` override
+have been removed.
 
 ## Host contract this plugin relies on
 

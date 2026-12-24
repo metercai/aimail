@@ -6,7 +6,6 @@
  * 401 stops the loop fatally, nothing probes or opens a stream even when the config asks for
  * `sse`, and `stop()` while a request is pending returns without hanging or acking.
  */
-import { createPrivateKey, sign as ed25519Sign } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,6 +20,8 @@ import {
   type KernelBrokerPullService,
 } from '../../src/com/native.js'
 import { BINDING_FILE } from '../../src/com/contract.js'
+import { attestedAnchor, generateTestKey } from '../helpers/email-binding-vc.js'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 
 const DEV_ADDON = devAddonPath()
 const HAVE_ADDON = existsSync(DEV_ADDON) || Boolean(process.env.AIMAIL_NATIVE_LIB)
@@ -121,24 +122,24 @@ function httpAnswer(status: number, body: unknown): string {
   })
 }
 
-// Deterministic valid-mail fixture (sender seed 0x07 x32, trust-root seed 0x05 x32), matching
+// Deterministic valid-mail fixture (sender seed 0x07 x32), matching
 // `rust/crates/aimail-engine/tests/broker_pull.rs`:
 //   did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z (sender)
-//   did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2 (trust root / anchor attestor)
 const VALID_DID_SIGNATURE =
   'DID-Signature: v=1; did="did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"; ' +
   't=1765144656; s=ype-awHXunz9hqwsoiLuMca760JnBQZ4oGZ4169-7UgNXAzzGVdPIzAXM5S5nSlVP2uhR8_M5Z_zGMevrB4yBQ; ' +
   'vc="chain:anchor-1"; bh="sha256:e798ffc913a0fb0d8eeb3d6b79a1bbfa3911d02408cb5a5e809a747b715bce48"; ' +
   'rh="sha256:dd2b2dbfae40dee4b1bc3572a46302d5ffb1dd1e7d6d32e0e6fab321f9daf151"'
-const TRUST_ROOT_DID = 'did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2'
-const TRUST_ROOT_SEED = Buffer.from('05'.repeat(32), 'hex')
-const ANCHOR_PAYLOAD_HASH =
-  'blake2b:27e9ce175fd96c83db40c66d2781cf632d1aaf6b3c2505642f6629755409053b'
+const SENDER_DID = 'did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z'
+const trustRoot = generateTestKey()
+const anchorIssuer = generateTestKey()
+const ANCHOR_KEY_AGREEMENT = Buffer.alloc(32, 7).toString('base64url')
+const ANCHOR_SUBJECT = 'boss@corp.test'
 const ISSUER_DID = 'did:web:gw.test'
 const VALID_BATCH_BODY = {
   message_id: 'm-valid@test.local',
   subject: 'budget',
-  from: 'boss@corp.test',
+  from: ANCHOR_SUBJECT,
   to: 'a@test.local',
   body: 'hello\nworld',
   did: {
@@ -151,38 +152,12 @@ const VALID_BATCH_BODY = {
   },
 }
 
-/** The attested-anchor response, signing the per-request nonce with the pinned trust root. */
+/** The valid EmailBinding v2 attested-anchor response for the mail's sender. */
 function anchorAnswer(nonce: string): string {
-  const anchorJson = JSON.stringify({
-    anchor_id: 'anchor-1',
-    anchor_type: { kind: 'EmailBinding' },
-    submitter_id: 1,
-    issuer_did: ISSUER_DID,
-    delegated_by_did: null,
-    payload_hash: ANCHOR_PAYLOAD_HASH,
-    revoked: false,
-    created_at: 1,
-    valid_until: 0,
-  })
-  const attestedAt = 1_700_000_000
-  const input = `AnchorAttestation-v1\n${nonce}\n${attestedAt}\n${anchorJson}`
-  const pkcs8Prefix = Buffer.from('302e020100300506032b657004220420', 'hex')
-  const key = createPrivateKey({
-    key: Buffer.concat([pkcs8Prefix, TRUST_ROOT_SEED]),
-    format: 'der',
-    type: 'pkcs8',
-  })
-  const signature = ed25519Sign(null, Buffer.from(input), key).toString('hex')
-  return JSON.stringify({
-    anchor_json: anchorJson,
-    proof: {
-      version: 1,
-      nonce,
-      attested_at: attestedAt,
-      signer: TRUST_ROOT_DID,
-      signature,
-    },
-  })
+  return JSON.stringify(attestedAnchor(
+    'anchor-1', SENDER_DID, ANCHOR_SUBJECT, ISSUER_DID, ANCHOR_KEY_AGREEMENT, nonce,
+    trustRoot, anchorIssuer,
+  ))
 }
 
 async function tsFiles(dir: string): Promise<string[]> {
@@ -524,7 +499,11 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
     const native = kernel()
     const gw = 'http://127.0.0.1:9'
     const home = await mkdtemp(join(tmpdir(), 'aimail-broker-valid-'))
+    const hostProfile = await mkdtemp(join(tmpdir(), 'aimail-broker-valid-host-'))
     try {
+      const host = JSON.parse(
+        native.initializeHostIdentity(hostProfile, writeTrustRootsFile(hostProfile, [trustRoot.did])),
+      ) as { host_id: string }
       const bindingDir = join(home, 'systems', 'sys-1', 'a_test.local')
       await mkdir(bindingDir, { recursive: true })
       await writeFile(
@@ -533,6 +512,7 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
           email: 'a@test.local',
           gateway_url: gw,
           system_id: 'sys-1',
+          host_id: host.host_id,
         }),
       )
       const service = new native.BrokerPullService(
@@ -542,7 +522,6 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
           identity: 'a@test.local',
           system_id: 'sys-1',
           month: '202612',
-          attestation_trust_root: TRUST_ROOT_DID,
         }),
       )
       const collector = new Collector()
@@ -625,6 +604,7 @@ describe.skipIf(!brokerAvailable())('BrokerPullService over the real addon', () 
       expect(urls.some((url) => url.includes('/api/v1/did/anchor/anchor-1?nonce='))).toBe(true)
     } finally {
       await rm(home, { recursive: true, force: true })
+      await rm(hostProfile, { recursive: true, force: true })
     }
   })
 

@@ -16,6 +16,7 @@
  * - bad action / missing email ⇒ explicit failure.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 import { promises as fs } from 'node:fs'
 import * as http from 'node:http'
 import * as os from 'node:os'
@@ -139,7 +140,7 @@ beforeEach(async () => {
   await fs.mkdir(hostProfile, { recursive: true })
   process.env.AIMAIL_AGENT_HOME = hostProfile
   resetHostIdentityForTests()
-  await initializeHostIdentity(hostProfile)
+  await initializeHostIdentity(hostProfile, writeTrustRootsFile(hostProfile))
 })
 
 afterEach(async () => {

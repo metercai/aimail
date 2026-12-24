@@ -134,7 +134,7 @@ export interface KernelNative {
   /** `Message-ID` → file-name-safe key (strip brackets, replace unsafe chars, dot-only → `unnamed`). */
   sanitizeMessageId(messageId: string): string
   /** Explicitly initialize a new Host in an existing host home; returns the identity JSON. */
-  initializeHostIdentity(hostHome: string): string
+  initializeHostIdentity(hostHome: string, trustRootsFile?: string): string
   /** Open an existing Host in a host home; never creates state. Returns the identity JSON. */
   openHostIdentity(hostHome: string): string
   leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, hostHome?: string, timeoutMs?: number): string

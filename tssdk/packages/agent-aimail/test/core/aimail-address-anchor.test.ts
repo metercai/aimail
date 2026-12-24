@@ -7,6 +7,7 @@
  * registers it with the ClientJoin-v2 proof, and stores it locally for pull claims.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -54,7 +55,7 @@ beforeEach(async () => {
   await fs.mkdir(hostHome, { recursive: true })
   setAgentHomeResolver(() => hostHome)
   resetHostIdentityForTests()
-  await initializeHostIdentity(hostHome)
+  await initializeHostIdentity(hostHome, writeTrustRootsFile(hostHome))
   setProfileDirResolver(() => path.join(home, '.pi'))
   bodies = []
   server = createServer((req, res) => {

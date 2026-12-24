@@ -59,16 +59,25 @@ function parseIdentity(raw: string): HostIdentity {
   return { host_id, host_did }
 }
 
-function identityAt(home: string, initialize: boolean): HostIdentity {
+function identityAt(home: string, initialize: boolean, trustRootsFile?: string): HostIdentity {
   const raw = initialize
-    ? kernel().initializeHostIdentity(home)
+    ? kernel().initializeHostIdentity(home, trustRootsFile)
     : kernel().openHostIdentity(home)
   return parseIdentity(raw)
 }
 
-/** Explicit provisioning: initialize a new Host in an existing host profile home. */
-export async function initializeHostIdentity(hostHome?: string): Promise<HostIdentity> {
-  return identityAt(await selectedHome(hostHome), true)
+/**
+ * Explicit provisioning: initialize a new Host in an existing host profile home.
+ *
+ * `trustRootsFile` is did-sdk's explicit File first-provisioning source (a JSON array of
+ * did:key AnchorProof roots). Without it did-sdk's compiled bundle applies; after this call only
+ * the Host's signed trust-roots document is read.
+ */
+export async function initializeHostIdentity(
+  hostHome?: string,
+  trustRootsFile?: string,
+): Promise<HostIdentity> {
+  return identityAt(await selectedHome(hostHome), true, trustRootsFile)
 }
 
 /** Open the existing Host in a host profile home; missing/invalid state fails closed. */

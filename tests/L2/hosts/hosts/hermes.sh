@@ -59,7 +59,7 @@ host_journey() {
   docker run -d --rm --network host --user 0:0 --name "$name" \
     -e "AIMAIL_MACHINE_HOME=/opt/l2home" -e "AIMAIL_AGENT_HOME=/opt/l2home" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" -e "SDK_KIND=${SDK_KIND:-ts}" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "AH2=${S4_ADDR:-}" -e "AC2=${S4_CODE:-}" -e "LIFECYCLE=${LIFECYCLE:-0}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" -v "$out:/out" \
@@ -111,7 +111,7 @@ host_journey() {
     if [ "'"${SDK_KIND:-ts}"'" = none ]; then
       echo "L3: Host provisioning is left to the published package flow" > /out/host_init.log
     else
-      "$VPY" -m aimail.tools.aimail_agent host-init --host-home /opt/l2home --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home /opt/l2home --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
     fi
     cp /opt/data/.hermes/config.yaml "$H/config.yaml"
@@ -829,7 +829,7 @@ host_negative() {
       "$PY" -m pip install -q --no-input --no-cache-dir --break-system-packages /opt/sdk/*.whl 2>/dev/null
       H=/opt/l2neg; rm -rf "$H"; mkdir -p "$H"
       export AIMAIL_HOME=/opt/data/.aimail AIMAIL_MACHINE_HOME="$H" AIMAIL_AGENT_HOME="$H"
-      "$VPY" -m aimail.tools.aimail_agent host-init --host-home "$H" --if-missing \
+      "$VPY" -m aimail.tools.aimail_agent host-init --host-home "$H" --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       # Deterministic negative: the same `aimail_address` handler the model would call; the gateway
       # returns the typed failure. No hermes CLI/model turn is needed to prove nothing was bound.

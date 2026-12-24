@@ -162,7 +162,6 @@ def _service_config_json(client, resolved: dict) -> str:
         home = str(_base.aimail_home())
     except Exception:  # noqa: BLE001 — an env failure degrades to no routing, as before
         home = ""
-    attestation_trust_root = _base.attestation_trust_root()
     return json.dumps({
         "base_url": getattr(client, "gateway_url", "") or "",
         "identity": getattr(client, "identity", "") or "",
@@ -171,7 +170,6 @@ def _service_config_json(client, resolved: dict) -> str:
         "home": home,
         "system_id": "",
         "system_name": "",
-        "attestation_trust_root": attestation_trust_root,
         "limit": max(1, min(limit, 200)),
         "interval_ms": int(max(0.0, float(interval_s)) * 1000),
         "mode": mode or "auto",

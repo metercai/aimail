@@ -99,10 +99,6 @@ pub struct ServiceConfig {
     pub base_url: String,
     /// Cross-gateway anchor sources that may be fetched from a `vc` issuer, as exact base URLs.
     pub anchor_sources: Vec<String>,
-    /// Pinned chain-owner attestation signer per cross-gateway anchor source (base URL → did:key).
-    /// Per-source pins have no compiled fallback: another gateway can belong to a different
-    /// chain-owner.
-    pub anchor_source_trust_roots: std::collections::BTreeMap<String, String>,
     /// `X-Api-Identity` value (the address).
     pub identity: String,
     /// `X-Aimail-Anchor` value, when the binding has an anchor.
@@ -136,10 +132,11 @@ pub struct ServiceConfig {
     pub month: Option<String>,
     /// Inbound DID verdict policy (M3 default: enforce).
     pub verdict_policy: aimail_types::VerdictPolicy,
-    /// Optional chain-owner attestation signer pin for G8 anchor reads. An explicit value wins;
-    /// absent/empty falls back to `AIMAIL_ATTESTATION_TRUST_ROOT`, then the compiled chain-owner
-    /// root.
-    pub attestation_trust_root: Option<String>,
+    /// Verified AnchorProof roots supplied by the Host adapter from its signed trust-roots
+    /// document. This is typed internal hand-off, never read from config JSON, an environment
+    /// variable, or a compiled product default. `None` makes the inbound verifier read the local
+    /// binding Host's trust-roots document on demand.
+    pub anchor_proof_roots: Option<did_sdk::AnchorProofRoots>,
     /// Optional DID request signer; when set, requests use `AIMail-HttpSig-v1` instead of HMAC.
     pub request_signer: Option<SharedRequestSigner>,
 }
@@ -151,7 +148,6 @@ impl ServiceConfig {
         Self {
             base_url: base_url.into(),
             anchor_sources: Vec::new(),
-            anchor_source_trust_roots: std::collections::BTreeMap::new(),
             identity: String::new(),
             anchor: String::new(),
             host_did: String::new(),
@@ -167,7 +163,7 @@ impl ServiceConfig {
             host_context: aimail_host::CarrierContext::empty(),
             month: None,
             verdict_policy: aimail_types::VerdictPolicy::Enforce,
-            attestation_trust_root: None,
+            anchor_proof_roots: None,
             request_signer: None,
         }
     }
@@ -2953,32 +2949,7 @@ pub fn config_from_json(text: &str) -> Result<ServiceConfig, String> {
             .filter(|source| !source.is_empty())
             .collect();
     }
-    if let Some(roots) = value
-        .get("anchor_source_trust_roots")
-        .and_then(Value::as_object)
-    {
-        config.anchor_source_trust_roots = roots
-            .iter()
-            .filter_map(|(source, root)| {
-                root.as_str().map(|root| {
-                    (
-                        source.trim().trim_end_matches('/').to_string(),
-                        root.trim().to_string(),
-                    )
-                })
-            })
-            .filter(|(source, root)| !source.is_empty() && !root.is_empty())
-            .collect();
-    }
     config.anchor = text_of("anchor");
-    if let Some(root) = value
-        .get("attestation_trust_root")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|root| !root.is_empty())
-    {
-        config.attestation_trust_root = Some(root.to_string());
-    }
     // The HostDID a V2 binding carries: it selects the aggregate pull surface and rides on
     // every leg. Absent means a pre-V2 binding, which keeps the admin endpoints.
     config.host_did = text_of("host_did");
@@ -4793,7 +4764,17 @@ mod scenarios {
         ));
         let profile = home.join("profile-a");
         std::fs::create_dir_all(&profile).unwrap();
-        let context = aimail_store::host_runtime::initialize_main(&profile).unwrap();
+        let roots_file = profile.join("test-trust-roots.json");
+        std::fs::write(
+            &roots_file,
+            r#"["did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"]"#,
+        )
+        .unwrap();
+        let context = aimail_store::host_runtime::initialize_main_with_trust_roots_file(
+            &profile,
+            Some(&roots_file),
+        )
+        .unwrap();
         let host = aimail_store::host_runtime::identity_of(&context);
         let client_id = host.host_did.clone();
         let email = "alice@test.local";
@@ -5045,7 +5026,7 @@ mod scenarios {
     }
 
     #[test]
-    fn config_json_parses_per_source_attestation_trust_roots() {
+    fn config_json_ignores_retired_attestation_trust_root_fields() {
         let config = config_from_json(
             &serde_json::json!({
                 "base_url": "http://gw.test",
@@ -5058,21 +5039,12 @@ mod scenarios {
             .to_string(),
         )
         .expect("config");
-        assert_eq!(
-            config
-                .anchor_source_trust_roots
-                .get("https://peer.example")
-                .map(String::as_str),
-            Some("did:key:z6MkPeer")
-        );
-        assert_eq!(
-            config.attestation_trust_root.as_deref(),
-            Some("did:key:z6MkOwner")
-        );
+        assert_eq!(config.anchor_sources, vec!["https://peer.example"]);
+        assert!(config.anchor_proof_roots.is_none());
     }
 
     #[test]
-    fn a_service_without_an_explicit_attestation_pin_no_longer_warns_at_startup() {
+    fn a_service_without_an_explicit_trust_root_warns_nothing_at_startup() {
         let mut config = poll_config();
         config.home = Some(temp_home("unpinned-warning"));
         let mut service = PullService::new(config, Script::new());
@@ -5081,7 +5053,7 @@ mod scenarios {
                 .drain_ledger()
                 .iter()
                 .any(|line| line.contains("attestation trust root")),
-            "the compiled chain-owner root is the default, so an absent ServiceConfig pin is not a warning"
+            "the Host trust-roots document is read at verification, so startup has no root warning"
         );
     }
 

@@ -100,7 +100,6 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
     env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
       -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
       -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-      AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
   return $?
 }
@@ -634,7 +633,6 @@ if command -v openclaw >/dev/null 2>&1; then
   env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
     -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
     -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-    AIMAIL_ATTESTATION_TRUST_ROOT="${L3_M3_ATTESTATION_TRUST_ROOT:-}" \
     nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
   # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
   # `[agent-aimail] mail tools: 14` when its register() runs, and the bind turn only sees tools

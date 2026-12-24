@@ -9,6 +9,8 @@ behaviour through it. The two measured traps are pinned explicitly:
   * a contribution with ``enabled=False`` (or a rejected registry) must NOT look installed;
   * a refused run must RAISE, because the shared client acks every normal return.
 """
+from _anchor import write_trust_roots_file
+
 import asyncio
 import json
 import sys
@@ -76,7 +78,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AIMAIL_HOME", str(tmp_path / "aimail"))
     monkeypatch.setenv("DEERFLOW_HOME", str(tmp_path))
     _asid.reset_for_tests()
-    _asid.initialize_host_identity(str(tmp_path))
+    _asid.initialize_host_identity(str(tmp_path), write_trust_roots_file(tmp_path))
     monkeypatch.delenv("AIMAIL_AGENT_SYSTEM_ID", raising=False)
     monkeypatch.delenv("AIMAIL_DEERFLOW_API", raising=False)
     return tmp_path

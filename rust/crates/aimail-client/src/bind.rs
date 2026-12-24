@@ -462,11 +462,9 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
             json!(domain_control_txt_value),
         );
     }
-    // H-03: never adopt the trust root from the activation response. The chain-owner signer is the
-    // trust anchor; the SDK carries the compiled chain-owner root and the operator can override it
-    // (system config or environment), so the proxy gateway whose attestations it verifies cannot
-    // choose it. The SDK checks `proof.signer == effective root`; this keeps the root independent
-    // of the gateway.
+    // H-03: never adopt AnchorProof trust roots from the activation response. They come only from
+    // this Host's signed `host-trust-roots` document read by did-sdk `AnchorVerifier`; a proxy
+    // gateway whose attestations are verified cannot choose its own signer.
     let agent_id = if request.agent_id.trim().is_empty() {
         email_address.split('@').next().unwrap_or("").to_string()
     } else {
@@ -586,6 +584,7 @@ fn unix_now() -> i64 {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
+    const ROOT_DID: &str = "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S";
 
     use super::*;
 
@@ -610,7 +609,13 @@ mod tests {
         std::fs::create_dir_all(&home).expect("home");
         std::fs::create_dir_all(&profile).expect("profile");
         std::fs::create_dir_all(&workspace).expect("workspace");
-        let context = aimail_store::host_runtime::initialize_main(&profile).expect("host");
+        let roots_file = profile.join("test-trust-roots.json");
+        std::fs::write(&roots_file, format!(r#"["{}"]"#, ROOT_DID)).expect("roots");
+        let context = aimail_store::host_runtime::initialize_main_with_trust_roots_file(
+            &profile,
+            Some(&roots_file),
+        )
+        .expect("host");
         let host = aimail_store::host_runtime::identity_of(&context);
         let workspace_path = workspace.to_str().expect("utf-8 workspace");
         let canonical = aimail_ident::canonical_workspace_path(workspace_path).expect("canonical");

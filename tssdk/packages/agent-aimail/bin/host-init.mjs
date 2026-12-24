@@ -7,23 +7,28 @@
  * The command calls did-sdk's initializeHostIdentity with the host adapter's profile home.
  *
  * usage: agent-aimail-host-init --host-home <host-profile-home> [--if-missing]
+ *        [--trust-roots-file <json>]
  */
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 function usage() {
-  console.error('usage: agent-aimail-host-init --host-home <host-profile-home> [--if-missing]')
+  console.error('usage: agent-aimail-host-init --host-home <host-profile-home> [--if-missing] [--trust-roots-file <json>]')
   process.exit(2)
 }
 
 const args = process.argv.slice(2)
 let hostHome = ''
 let ifMissing = false
+let trustRootsFile = ''
 for (let i = 0; i < args.length; i += 1) {
   const arg = args[i]
   if (arg === '--if-missing') ifMissing = true
   else if (arg === '--host-home') {
     hostHome = args[i + 1] ?? ''
+    i += 1
+  } else if (arg === '--trust-roots-file') {
+    trustRootsFile = args[i + 1] ?? ''
     i += 1
   } else usage()
 }
@@ -37,7 +42,7 @@ if (ifMissing && existsSync(state)) {
 
 try {
   const mod = await import(new URL('../dist/com/host-identity.js', import.meta.url).href)
-  const identity = await mod.initializeHostIdentity(home)
+  const identity = await mod.initializeHostIdentity(home, trustRootsFile || undefined)
   console.log(JSON.stringify({
     initialized: true,
     host_id: identity.host_id,

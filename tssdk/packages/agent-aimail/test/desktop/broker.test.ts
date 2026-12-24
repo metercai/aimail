@@ -44,9 +44,8 @@ afterEach(() => {
 })
 
 describe('desktopBrokerServiceConfig', () => {
-  it('is poll-only, rooted at the host home, and forwards a host-resolved pin', () => {
+  it('is poll-only, rooted at the host home, and carries no trust-root config', () => {
     vi.stubEnv('AIMAIL_HOME', '/tmp/aimail-desktop-home')
-    vi.stubEnv('AIMAIL_ATTESTATION_TRUST_ROOT', 'did:key:z6MkDesktopHostRoot')
     const json = JSON.parse(
       desktopBrokerServiceConfig({
         gatewayUrl: 'https://gw.example',
@@ -65,8 +64,8 @@ describe('desktopBrokerServiceConfig', () => {
       interval_ms: 12_000,
       limit: 20,
       mode: 'poll',
-      attestation_trust_root: 'did:key:z6MkDesktopHostRoot',
     })
+    expect('attestation_trust_root' in json).toBe(false)
   })
 })
 

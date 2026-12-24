@@ -139,8 +139,7 @@ fn spawn_anchor_status_server(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|duration| duration.as_secs())
                 .unwrap_or_default();
-            let signing_input =
-                format!("AnchorProof-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+            let signing_input = format!("AnchorProof-v1\n{nonce}\n{attested_at}\n{anchor_json}");
             let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
                 &attestation_seed,
                 signing_input.as_bytes(),
@@ -358,7 +357,7 @@ fn anchor_binding_hash() -> String {
 }
 
 /// The attested anchor the gateway would answer for this test identity. The proof is signed with
-/// the pinned trust root over the per-request nonce, so `verify_attested_anchor` really runs.
+/// the pinned trust root over the per-request nonce, so did-sdk's `AnchorVerifier` really runs.
 fn anchor_response(nonce: &str) -> Result<HostReply, String> {
     let mut anchor = serde_json::json!({
         "anchor_id": ANCHOR_ID,
@@ -551,13 +550,10 @@ fn valid_signed_mail_verifies_through_the_host_anchor_lookup_and_acks() {
             }
         });
         let mut config = config(&home);
-        let trust_root = trust_root_did();
-        config.attestation_trust_root = Some(trust_root.clone());
+        config.anchor_proof_roots =
+            Some(did_sdk::AnchorProofRoots::from_dids([trust_root_did()]).unwrap());
         if cross_gateway {
             config.anchor_sources = vec!["https://other-gw.test".to_string()];
-            config
-                .anchor_source_trust_roots
-                .insert("https://other-gw.test".to_string(), trust_root);
         }
         let mut service = service(config, host.clone());
 
@@ -771,7 +767,8 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     });
     let mut service_config = config(&home);
     service_config.base_url = status_base.clone();
-    service_config.attestation_trust_root = Some(attestation_did);
+    service_config.anchor_proof_roots =
+        Some(did_sdk::AnchorProofRoots::from_dids([attestation_did]).unwrap());
     let verifier = HttpDidVerifier::from_service_config(&service_config).with_host(host.clone());
     assert_eq!(
         verifier.open_sealed(&mut envelope).as_deref(),

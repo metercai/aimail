@@ -47,7 +47,6 @@ function waitFor(predicate, label, ms = 8000) {
 async function main() {
   const home = mkdtempSync(join(tmpdir(), 'aimail-pi-smoke-'))
   process.env.AIMAIL_HOME = home
-  delete process.env.AIMAIL_ATTESTATION_TRUST_ROOT
   let service
   const calls = {
     fetch: 0,

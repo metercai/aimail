@@ -28,13 +28,6 @@ export {
   updateAgentConfig,
 } from './config.js'
 export {
-  ATTESTATION_TRUST_ROOT_ENV,
-  cleanAttestationTrustRoot,
-  attestationTrustRootForConfig,
-  attestationTrustRootForClient,
-  syncAttestationTrustRootForNative,
-} from './attestation.js'
-export {
   isValidSystemId,
   isValidClientId,
   isValidEmail,

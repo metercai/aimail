@@ -2,21 +2,25 @@
 //!
 //! The did-sdk base never queries a chain. AIMail's host adapter supplies this
 //! resolver, which reads the EmailBinding fact anchor through the gateway's
-//! attested anchor endpoint and verifies it against the pinned chain-owner root.
-//! Unavailable/mismatched statuses fail closed (`Unknown`); only an active,
-//! well-formed EmailBinding anchor matching the credential claims is `Valid`.
+//! attested anchor endpoint and verifies it with the Host trust-roots document
+//! through did-sdk's default `AnchorVerifier`. Unavailable/mismatched statuses
+//! fail closed (`Unknown`); only an active, well-formed EmailBinding anchor
+//! matching the credential claims is `Valid`.
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aimail_protocol::anchor::{email_binding_preimage, payload_hash, verify_attested_anchor};
+use aimail_protocol::anchor::{anchor_record, verify_anchor};
 use aimail_protocol::httpsig::fresh_nonce;
 use aimail_protocol::url::{encode_path_segment, encode_query_value};
-use aimail_types::{AnchorRecord, AttestedAnchor};
+use aimail_types::AttestedAnchor;
 use async_trait::async_trait;
-use did_sdk::{CredentialStatus, CredentialStatusResolver, DidSdkError, VerifiableCredential};
+use did_sdk::anchor_claim::AnchorClaimContext;
+use did_sdk::{
+    AnchorError, AnchorProofRoots, AnchorVerificationError, CredentialStatus,
+    CredentialStatusResolver, DidSdkError, VerifiableCredential,
+};
 
-use crate::attestation::effective_attestation_trust_root;
 use crate::http::{HttpClient, HttpConfig};
 
 /// Default short budget for the per-signature status check.
@@ -26,20 +30,17 @@ const DEFAULT_TIMEOUT_MS: u64 = 5_000;
 #[derive(Debug, Clone)]
 pub struct GatewayCredentialStatusResolver {
     base_url: String,
-    trust_root: String,
+    roots: AnchorProofRoots,
     timeout_ms: u64,
 }
 
 impl GatewayCredentialStatusResolver {
-    /// Create a resolver for one gateway base URL.
-    ///
-    /// `explicit_trust_root` wins over `AIMAIL_ATTESTATION_TRUST_ROOT` and the
-    /// compiled chain-owner root, mirroring the rest of the verifier paths.
+    /// Create a resolver for one gateway base URL and the Host's AnchorProof roots.
     #[must_use]
-    pub fn new(base_url: impl Into<String>, explicit_trust_root: Option<&str>) -> Self {
+    pub fn new(base_url: impl Into<String>, roots: AnchorProofRoots) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            trust_root: effective_attestation_trust_root(explicit_trust_root),
+            roots,
             timeout_ms: DEFAULT_TIMEOUT_MS,
         }
     }
@@ -55,6 +56,17 @@ impl GatewayCredentialStatusResolver {
             .and_then(serde_json::Value::as_str)
             .filter(|value| !value.trim().is_empty())
         else {
+            return CredentialStatus::Unknown;
+        };
+        let subject = &vc.credential_subject;
+        let Some(did) = subject
+            .get("id")
+            .or_else(|| subject.get("did"))
+            .and_then(serde_json::Value::as_str)
+        else {
+            return CredentialStatus::Unknown;
+        };
+        let Some(email) = subject.get("email").and_then(serde_json::Value::as_str) else {
             return CredentialStatus::Unknown;
         };
         let Some(nonce) = fresh_nonce() else {
@@ -78,11 +90,39 @@ impl GatewayCredentialStatusResolver {
         let Ok(attested) = serde_json::from_value::<AttestedAnchor>(value) else {
             return CredentialStatus::Unknown;
         };
-        let Ok(anchor) = verify_attested_anchor(&attested, anchor_id, &nonce, &self.trust_root)
+        let Some(record) = anchor_record(&attested) else {
+            return CredentialStatus::Unknown;
+        };
+        let Some(key_agreement_public_key) = record
+            .public_payload
+            .as_ref()
+            .and_then(|payload| payload.get("keyAgreementPublicKey"))
+            .and_then(serde_json::Value::as_str)
         else {
             return CredentialStatus::Unknown;
         };
-        status_from_anchor(&anchor, vc)
+        let context = AnchorClaimContext::EmailBinding {
+            did,
+            email,
+            key_agreement_public_key,
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or_default();
+        match verify_anchor(&attested, anchor_id, &nonce, &self.roots, &context, now) {
+            Ok(verified) => {
+                if verified.record().issuer_did != vc.issuer {
+                    CredentialStatus::Unknown
+                } else {
+                    CredentialStatus::Valid
+                }
+            }
+            Err(AnchorError::Lifecycle(AnchorVerificationError::AnchorRevoked(_))) => {
+                CredentialStatus::Revoked
+            }
+            Err(_) => CredentialStatus::Unknown,
+        }
     }
 }
 
@@ -93,7 +133,7 @@ impl CredentialStatusResolver for GatewayCredentialStatusResolver {
     }
 }
 
-/// Install the gateway resolver on one mail/API signer.
+/// Install the gateway resolver on one mail signer with the Host's AnchorProof roots.
 ///
 /// The signer's status check then runs when a matching EmailBindingVC is
 /// present. The `Missing` state remains reachable for pre-credential enrollment
@@ -102,72 +142,11 @@ impl CredentialStatusResolver for GatewayCredentialStatusResolver {
 pub fn install_gateway_status_resolver(
     signer: &aimail_store::AimailDid,
     base_url: &str,
-    explicit_trust_root: Option<&str>,
+    roots: AnchorProofRoots,
 ) {
     signer.set_credential_status_resolver(Arc::new(GatewayCredentialStatusResolver::new(
-        base_url,
-        explicit_trust_root,
+        base_url, roots,
     )));
-}
-
-fn status_from_anchor(anchor: &AnchorRecord, vc: &VerifiableCredential) -> CredentialStatus {
-    if anchor.anchor_type != "EmailBinding" {
-        return CredentialStatus::Unknown;
-    }
-    if anchor.extra.get("profile").and_then(|v| v.as_str()) != Some(did_sdk::EMAIL_BINDING_PROFILE)
-    {
-        return CredentialStatus::Unknown;
-    }
-    if anchor.extra.get("issuer_did").and_then(|v| v.as_str()) != Some(vc.issuer.as_str()) {
-        return CredentialStatus::Unknown;
-    }
-    let subject = &vc.credential_subject;
-    let Some(did) = subject
-        .get("id")
-        .or_else(|| subject.get("did"))
-        .and_then(serde_json::Value::as_str)
-    else {
-        return CredentialStatus::Unknown;
-    };
-    let Some(email) = subject.get("email").and_then(serde_json::Value::as_str) else {
-        return CredentialStatus::Unknown;
-    };
-    let Some(payload) = anchor
-        .extra
-        .get("public_payload")
-        .and_then(|v| v.as_object())
-    else {
-        return CredentialStatus::Unknown;
-    };
-    if payload.get("did").and_then(|v| v.as_str()) != Some(did) {
-        return CredentialStatus::Unknown;
-    }
-    let Some(key_agreement_public_key) = payload
-        .get("keyAgreementPublicKey")
-        .and_then(serde_json::Value::as_str)
-    else {
-        return CredentialStatus::Unknown;
-    };
-    let Ok(preimage) = email_binding_preimage(did, email, &vc.issuer, key_agreement_public_key)
-    else {
-        return CredentialStatus::Unknown;
-    };
-    if anchor.payload_hash.as_deref() != Some(payload_hash(&preimage).as_str()) {
-        return CredentialStatus::Unknown;
-    }
-    if anchor.revoked {
-        return CredentialStatus::Revoked;
-    }
-    if let Some(valid_until) = anchor.valid_until {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs() as i64)
-            .unwrap_or_default();
-        if now >= valid_until {
-            return CredentialStatus::Unknown;
-        }
-    }
-    CredentialStatus::Valid
 }
 
 #[cfg(test)]
@@ -176,6 +155,7 @@ mod tests {
 
     use super::*;
     use aimail_host::Keystore as _;
+    use aimail_protocol::anchor::{email_binding_preimage, payload_hash};
     use aimail_store::keystore::FileKeystore;
     use aimail_store::{AimailDid, EmailBindingVcState};
     use aimail_types::KeyPurpose;
@@ -216,7 +196,8 @@ mod tests {
 
     #[test]
     fn missing_or_wrong_type_credential_status_is_unknown() {
-        let resolver = GatewayCredentialStatusResolver::new("http://127.0.0.1:9", None);
+        let resolver =
+            GatewayCredentialStatusResolver::new("http://127.0.0.1:9", AnchorProofRoots::default());
         let mut vc = email_binding_vc();
         vc.credential_status = None;
         assert_eq!(
@@ -321,7 +302,7 @@ mod tests {
                             .and_then(|line| line.split("nonce=").nth(1))
                             .and_then(|rest| rest.split(' ').next())
                             .unwrap_or("");
-                        let anchor = serde_json::json!({
+                        let mut anchor = serde_json::json!({
                             "anchor_id": anchor_id_owned,
                             "anchor_type": {"kind": "EmailBinding"},
                             "submitter_id": 1,
@@ -338,6 +319,11 @@ mod tests {
                             "revoked": server_revoked.load(Ordering::SeqCst),
                             "valid_until": valid_until,
                         });
+                        aimail_testkit::attach_anchor_host_evidence(
+                            &mut anchor,
+                            did_sdk::EMAIL_BINDING_PROFILE,
+                        )
+                        .unwrap();
                         let anchor_json = anchor.to_string();
                         let attested_at = unix_now() as u64;
                         let signing_input = format!(
@@ -387,9 +373,7 @@ mod tests {
         issuer_sdk.set_request_handler(Arc::new(AutoConfirmHandler));
         let host_root = root.join("host");
         std::fs::create_dir_all(&host_root).unwrap();
-        let host_runtime =
-            futures_executor::block_on(aimail_testkit::initialize_test_host(&host_root)).unwrap();
-        let host_context = host_runtime.context();
+        let host_context = aimail_testkit::initialize_test_host(&host_root).unwrap();
         let vc = futures_executor::block_on(issuer_sdk.issue_email_binding_vc(
             &host_context,
             Arc::new(TestIssuer {
@@ -412,7 +396,6 @@ mod tests {
         .unwrap()
         .credential;
         drop(host_context);
-        drop(host_runtime);
         let vc_json = serde_json::to_value(&vc).unwrap();
         signer
             .store_email_binding_vc_json(&vc_json, email, Some(&issuer_did), anchor_id)
@@ -420,7 +403,7 @@ mod tests {
         install_gateway_status_resolver(
             &signer,
             &format!("http://{address}"),
-            Some(&attestation_did),
+            AnchorProofRoots::from_dids([attestation_did.clone()]).unwrap(),
         );
         assert_eq!(
             signer.email_binding_vc_state().unwrap(),

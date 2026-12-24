@@ -223,11 +223,55 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
   }
 }
 
+/** Sorted-key canonical JSON, matching did-sdk's `keyvault_core::sd::canonical_json`. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  const record = value as Record<string, unknown>
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+}
+
 /** The anchor body served by the fake gateway's `/api/v1/did/anchor/:id` endpoint. */
 export function anchorJson(
   anchorId: string, subjectDid: string, email: string, issuerDid: string,
-  keyAgreementPublicKey: string,
+  keyAgreementPublicKey: string, issuer: TestKey,
 ): string {
+  const value = email.trim().toLowerCase()
+  const subject = { kind: 'Email', value }
+  const publicPayload = { did: subjectDid, keyAgreementPublicKey }
+  const payloadHash = anchorPayloadHash(subjectDid, email, issuerDid, keyAgreementPublicKey)
+  const hostId = `host_${'a'.repeat(64)}`
+  const hostKeyBindingHash = `blake2b:${'b'.repeat(64)}`
+  const issuerHost = {
+    host_id: hostId,
+    host_did: issuer.did,
+    host_key_binding_hash: hostKeyBindingHash,
+    generation: 1,
+  }
+  const claims = {
+    anchor_type: { kind: 'EmailBinding' },
+    issuer_did: issuerDid,
+    payload_hash: payloadHash,
+    subject,
+    subject_host: hostId,
+    service_id: null,
+    delegated_by_did: null,
+    public_payload: publicPayload,
+    issuer_host: issuerHost,
+  }
+  const evidenceInput = Buffer.from(
+    `AnchorHostEvidence-v1\nanchor.email-binding/v2\n${canonicalJson(claims)}\n`,
+    'utf-8',
+  )
+  const proofPayloadHash = `blake2b:${blake2b256(evidenceInput).toString('hex')}`
+  const issuedAt = Math.floor(Date.now() / 1000)
+  const nonce = randomBytes(32).toString('hex')
+  const proofInput = Buffer.from(
+    `HostExecutionProof-v1\nhost.execution-proof/v1\nanchor.email-binding.issue\n` +
+      `${proofPayloadHash}\n${hostId}\n${issuer.did}\n${hostKeyBindingHash}\n1\n` +
+      `${issuedAt}\n${nonce}`,
+    'utf-8',
+  )
   return JSON.stringify({
     anchor_id: anchorId,
     anchor_type: { kind: 'EmailBinding' },
@@ -235,25 +279,39 @@ export function anchorJson(
     issuer_did: issuerDid,
     delegated_by_did: null,
     created_at: 1,
-    subject: { kind: 'Email', value: email.trim().toLowerCase() },
+    subject,
     profile: 'anchor.email-binding/v2',
-    public_payload: { did: subjectDid, keyAgreementPublicKey },
-    payload_hash: anchorPayloadHash(subjectDid, email, issuerDid, keyAgreementPublicKey),
+    public_payload: publicPayload,
+    payload_hash: payloadHash,
     revoked: false,
     valid_until: 0,
+    subject_host: hostId,
+    issuer_host: issuerHost,
+    issuer_host_proof: {
+      profile: 'host.execution-proof/v1',
+      purpose: 'anchor.email-binding.issue',
+      payload_hash: proofPayloadHash,
+      host_id: hostId,
+      host_did: issuer.did,
+      host_key_binding_hash: hostKeyBindingHash,
+      generation: 1,
+      issued_at: issuedAt,
+      nonce,
+      signature: Array.from(sign(null, proofInput, issuer.privateKey)),
+    },
   })
 }
 
 /** A G8-style AttestedAnchor response signed by the test trust root. */
 export function attestedAnchor(
   anchorId: string, subjectDid: string, email: string, issuerDid: string,
-  keyAgreementPublicKey: string, nonce: string, trustRoot: TestKey,
+  keyAgreementPublicKey: string, nonce: string, trustRoot: TestKey, issuer: TestKey,
 ): Record<string, unknown> {
   const attestedAt = Math.floor(Date.now() / 1000)
-  const body = anchorJson(anchorId, subjectDid, email, issuerDid, keyAgreementPublicKey)
+  const body = anchorJson(anchorId, subjectDid, email, issuerDid, keyAgreementPublicKey, issuer)
   const signature = sign(
     null,
-    Buffer.from(`AnchorAttestation-v1\n${nonce}\n${attestedAt}\n${body}`, 'utf-8'),
+    Buffer.from(`AnchorProof-v1\n${nonce}\n${attestedAt}\n${body}`, 'utf-8'),
     trustRoot.privateKey,
   )
   return {

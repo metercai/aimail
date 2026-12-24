@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 pub mod aggregate;
-pub mod attestation;
 pub mod blocking;
 pub mod broker;
 pub mod credential_status;

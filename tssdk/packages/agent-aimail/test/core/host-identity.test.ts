@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 import * as os from 'node:os'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -25,7 +26,7 @@ describe('Host identity lifecycle', () => {
       await expect(getHostIdentity()).rejects.toThrow()
       expect(fs.existsSync(path.join(profile, '.aimail-host', 'host-state.json'))).toBe(false)
 
-      const first = await initializeHostIdentity()
+      const first = await initializeHostIdentity(undefined, writeTrustRootsFile(profile))
       expect(first.host_id).toMatch(/^host_[0-9a-f]{64}$/)
       expect(first.host_did).toMatch(/^z6Mk/)
       expect(await getHostId()).toBe(first.host_id)
@@ -47,8 +48,8 @@ describe('Host identity lifecycle', () => {
     const first = tempDir('aimail-host-a-')
     const second = tempDir('aimail-host-b-')
     try {
-      const a = await initializeHostIdentity(first)
-      const b = await initializeHostIdentity(second)
+      const a = await initializeHostIdentity(first, writeTrustRootsFile(first))
+      const b = await initializeHostIdentity(second, writeTrustRootsFile(second))
       expect(a.host_id).not.toBe(b.host_id)
       expect(a.host_did).not.toBe(b.host_did)
     } finally {

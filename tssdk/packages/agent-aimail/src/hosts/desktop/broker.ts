@@ -8,7 +8,6 @@
  * and the service-config document, so neither the plugin nor a test has to
  * know the kernel's message protocol.
  */
-import { attestationTrustRootForClient } from '../../com/attestation.js'
 import { AIMAIL_HOME } from '../../com/config.js'
 import { kernel } from '../../com/native.js'
 import type { DesktopInboxSettings } from './inbox.js'
@@ -80,16 +79,10 @@ function errorText(error: unknown): string {
 
 /**
  * The kernel's ServiceConfig for this host. `mode` is always poll; the native
- * constructor also forces it. The compiled chain-owner pin remains the default:
- * a host-specific pin is forwarded only when the SDK resolves one.
+ * constructor also forces it. AnchorProof roots come from the Host trust-roots
+ * document, never from a ServiceConfig field.
  */
 export function desktopBrokerServiceConfig(settings: DesktopInboxSettings): string {
-  let trustRoot = ''
-  try {
-    trustRoot = attestationTrustRootForClient({ identity: settings.address ?? '' })
-  } catch {
-    // An unreadable host config must not disable the compiled kernel default.
-  }
   const intervalSeconds = Math.max(1, Math.round(settings.intervalSeconds ?? 30))
   return JSON.stringify({
     base_url: settings.gatewayUrl,
@@ -100,7 +93,6 @@ export function desktopBrokerServiceConfig(settings: DesktopInboxSettings): stri
     limit: 20,
     interval_ms: intervalSeconds * 1_000,
     mode: 'poll',
-    ...(trustRoot ? { attestation_trust_root: trustRoot } : {}),
   })
 }
 

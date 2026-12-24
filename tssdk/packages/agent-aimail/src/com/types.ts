@@ -57,7 +57,6 @@ export interface AgentConfig {
   /** gate for raw out-/in- snapshot writes (default false); meta is ALWAYS written */
   save_raw_snapshots?: boolean
   /** Pinned chain-owner AnchorProof signer (`did:key:...`) for EmailBinding anchor v2 verification. */
-  attestation_trust_root?: string
   /**
    * Provenance stamp — written ONLY by the activation chain (activateAddressCodePersist).
    * Absence means "this binding was not produced by consuming an activation code"; see

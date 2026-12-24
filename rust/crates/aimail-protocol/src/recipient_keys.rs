@@ -5,10 +5,11 @@
 //! DID, normalized email and `keyAgreementPublicKey`; there is no separate KeyEncryption anchor or
 //! encryption-key list.
 
-use crate::anchor::email_binding_preimage;
+use crate::anchor::verify_anchor;
 use crate::url::{encode_path_segment, encode_query_value};
+use aimail_types::AttestedAnchor;
 use did_sdk::anchor_claim::{decode_key_agreement_public_key, AnchorClaimContext};
-use did_sdk::{verify_hosted_anchor_claim, AnchorRecord, AnchorSubject, AnchorType};
+use did_sdk::{AnchorProofRoots, AnchorRecord, AnchorSubject, AnchorType};
 
 /// The verified recipient facts from one EmailBinding anchor v2.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,13 +40,12 @@ pub fn email_binding_lookup_path(address: &str, nonce: &str) -> String {
     )
 }
 
-/// Validate one chain-owner EmailBinding anchor v2 for `address`.
+/// Extract the recipient facts from an EmailBinding anchor record (shape only).
 ///
-/// Returns the DID and X25519 child public key only after the payload hash, public payload,
-/// normalized email subject and host-grounded EmailBinding v2 claim all verify. Revoked/expired
-/// lifecycle is the caller's decision; a mismatch is no recipient key, never a placeholder key.
+/// The AnchorProof, lifecycle, payload hash and host-grounded claim are checked by
+/// [`verify_email_binding_anchor`] through did-sdk's default `AnchorVerifier`.
 #[must_use]
-pub fn verified_email_binding(address: &str, record: &AnchorRecord) -> Option<RecipientBinding> {
+pub fn email_binding_from_record(address: &str, record: &AnchorRecord) -> Option<RecipientBinding> {
     let address = address.trim().to_ascii_lowercase();
     if record.anchor_type != AnchorType::EmailBinding {
         return None;
@@ -60,20 +60,6 @@ pub fn verified_email_binding(address: &str, record: &AnchorRecord) -> Option<Re
     if email != address {
         return None;
     }
-    let preimage =
-        email_binding_preimage(did, &address, &record.issuer_did, key_agreement_public_key).ok()?;
-    if record.payload_hash != crate::anchor::payload_hash(&preimage) {
-        return None;
-    }
-    verify_hosted_anchor_claim(
-        record,
-        &AnchorClaimContext::EmailBinding {
-            did,
-            email: &address,
-            key_agreement_public_key,
-        },
-    )
-    .ok()?;
     let key_agreement_public_key_bytes =
         decode_key_agreement_public_key(key_agreement_public_key).ok()?;
     Some(RecipientBinding {
@@ -86,31 +72,60 @@ pub fn verified_email_binding(address: &str, record: &AnchorRecord) -> Option<Re
     })
 }
 
-/// Validate one active chain-owner EmailBinding anchor v2 at `now` (unix seconds).
-///
-/// Revocation and expiry are rejected here; the caller still needs the AnchorProof/trust-root
-/// check before calling this pure claim view.
+/// Build the exact EmailBinding claim context from an anchor record for `did` and `address`.
 #[must_use]
-pub fn active_email_binding(
+pub fn email_binding_context<'a>(
+    address: &'a str,
+    did: &'a str,
+    record: &'a AnchorRecord,
+) -> Option<AnchorClaimContext<'a>> {
+    let payload = record.public_payload.as_ref()?.as_object()?;
+    let key_agreement_public_key = payload.get("keyAgreementPublicKey")?.as_str()?;
+    Some(AnchorClaimContext::EmailBinding {
+        did,
+        email: address,
+        key_agreement_public_key,
+    })
+}
+
+/// Verify one by-email EmailBinding anchor with did-sdk's default AnchorVerifier registry.
+///
+/// `roots` must come from the verifier Host's signed `host-trust-roots` document. The proof,
+/// lifecycle, payload hash, public payload and host-grounded EmailBinding v2 claim are all
+/// checked in did-sdk's fixed order.
+#[must_use]
+pub fn verify_email_binding_anchor(
     address: &str,
-    record: &AnchorRecord,
-    now: i64,
+    attested: &AttestedAnchor,
+    expected_anchor_id: &str,
+    expected_nonce: &str,
+    roots: &AnchorProofRoots,
+    now: u64,
 ) -> Option<RecipientBinding> {
-    if record.revoked {
-        return None;
-    }
-    if record.valid_until != 0 && now > record.valid_until as i64 {
-        return None;
-    }
-    verified_email_binding(address, record)
+    let record = crate::anchor::anchor_record(attested)?;
+    let binding = email_binding_from_record(address, &record)?;
+    let context = email_binding_context(&binding.email, &binding.did, &record)?;
+    verify_anchor(
+        attested,
+        expected_anchor_id,
+        expected_nonce,
+        roots,
+        &context,
+        now,
+    )
+    .ok()?;
+    Some(binding)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
+    use crate::anchor::email_binding_preimage;
     use crate::mail::base64url_encode;
-    use did_sdk::crypto::ed25519::sign_with_seed;
+    use did_sdk::anchor_verifier::anchor_proof_v1_signing_input;
+    use did_sdk::crypto::ed25519::{public_key_from_seed, sign_with_seed};
+    use did_sdk::crypto::encode_did_key;
     use did_sdk::host::proof::payload_hash as host_payload_hash;
     use did_sdk::host::{
         derive_host_id, host_did_from_seed, HostExecutionProof, HostKeyBinding, HostRef,
@@ -217,11 +232,36 @@ mod tests {
         serde_json::from_value(value).expect("chain anchor view")
     }
 
+    fn attest(record: &SdkAnchorRecord, nonce: &str) -> (AttestedAnchor, AnchorProofRoots) {
+        let seed = [0x33; 32];
+        let signer = encode_did_key(&public_key_from_seed(&seed));
+        let anchor_json = serde_json::to_string(record).unwrap();
+        let input = anchor_proof_v1_signing_input(nonce, 1_700_000_000, &anchor_json);
+        let proof = aimail_types::AnchorProof {
+            version: 1,
+            nonce: nonce.to_string(),
+            attested_at: 1_700_000_000,
+            signer: signer.clone(),
+            signature: hex::encode(sign_with_seed(&seed, &input)),
+        };
+        let roots = AnchorProofRoots::from_dids([signer]).unwrap();
+        (AttestedAnchor { anchor_json, proof }, roots)
+    }
+
     #[test]
     fn returns_did_and_key_agreement_for_the_matching_address() {
         let alice = "alice@example.com";
         let record = anchor(alice, "anchor-email", 10);
-        let binding = verified_email_binding(alice, &record).expect("verified recipient binding");
+        let (attested, roots) = attest(&record, "nonce-1");
+        let binding = verify_email_binding_anchor(
+            alice,
+            &attested,
+            "anchor-email",
+            "nonce-1",
+            &roots,
+            1_700_000_000,
+        )
+        .expect("verified recipient binding");
         assert_eq!(binding.anchor_id, "anchor-email");
         assert_eq!(binding.did, "did:key:z6MkTest");
         assert_eq!(binding.email, alice);
@@ -232,16 +272,43 @@ mod tests {
     fn rejects_wrong_address_tampered_hash_and_bad_key() {
         let alice = "alice@example.com";
         let record = anchor(alice, "anchor-email", 10);
-        assert!(verified_email_binding("bob@example.com", &record).is_none());
+        let (attested, roots) = attest(&record, "nonce-1");
+        assert!(verify_email_binding_anchor(
+            "bob@example.com",
+            &attested,
+            "anchor-email",
+            "nonce-1",
+            &roots,
+            1_700_000_000
+        )
+        .is_none());
         let mut bad_hash = record.clone();
         bad_hash.payload_hash = "blake2b:00".into();
-        assert!(verified_email_binding(alice, &bad_hash).is_none());
+        let (attested, roots) = attest(&bad_hash, "nonce-1");
+        assert!(verify_email_binding_anchor(
+            alice,
+            &attested,
+            "anchor-email",
+            "nonce-1",
+            &roots,
+            1_700_000_000
+        )
+        .is_none());
         let mut bad_key = record.clone();
         bad_key.public_payload = Some(json!({
             "did": "did:key:z6MkTest",
             "keyAgreementPublicKey": "AAAA"
         }));
-        assert!(verified_email_binding(alice, &bad_key).is_none());
+        let (attested, roots) = attest(&bad_key, "nonce-1");
+        assert!(verify_email_binding_anchor(
+            alice,
+            &attested,
+            "anchor-email",
+            "nonce-1",
+            &roots,
+            1_700_000_000
+        )
+        .is_none());
     }
 
     #[test]
@@ -249,7 +316,16 @@ mod tests {
         let alice = "alice@example.com";
         let mut record = anchor(alice, "anchor-email", 10);
         record.issuer_host_proof = None;
-        assert!(verified_email_binding(alice, &record).is_none());
+        let (attested, roots) = attest(&record, "nonce-1");
+        assert!(verify_email_binding_anchor(
+            alice,
+            &attested,
+            "anchor-email",
+            "nonce-1",
+            &roots,
+            1_700_000_000
+        )
+        .is_none());
     }
 
     #[test]

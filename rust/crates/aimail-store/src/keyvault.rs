@@ -1075,10 +1075,10 @@ mod tests {
 mod email_binding_vc_tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
-    use did_sdk::host::HostRuntime;
+    use did_sdk::host::HostContext;
     use did_sdk::{
-        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, DidSdkConfig,
-        EmailBindingVcIssueRequest, Signature as DidSignature,
+        build_did_sdk_with_vault, AutoConfirmHandler, CredentialIssuer, EmailBindingVcIssueRequest,
+        Signature as DidSignature,
     };
 
     fn temp_root(tag: &str) -> PathBuf {
@@ -1131,14 +1131,14 @@ mod email_binding_vc_tests {
         }
     }
 
-    async fn initialize_test_host(host_root: &std::path::Path) -> HostRuntime {
-        let mut config = DidSdkConfig::default();
-        config.store_root = host_root.join("store");
-        config.store_scope = did_sdk::StoreScope::for_host_home(host_root).unwrap();
-        config.password_file = host_root.join("store.password");
-        let store = config.open_store().unwrap();
-        HostRuntime::initialize_main_with_store(host_root, &store)
-            .await
+    fn initialize_test_host(host_root: &std::path::Path) -> HostContext {
+        let roots_file = host_root.join("trust-roots.json");
+        std::fs::write(
+            &roots_file,
+            r#"["did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"]"#,
+        )
+        .unwrap();
+        crate::host_runtime::initialize_main_with_trust_roots_file(host_root, Some(&roots_file))
             .unwrap()
     }
 
@@ -1171,8 +1171,7 @@ mod email_binding_vc_tests {
         };
         let host_root = temp_root("host");
         std::fs::create_dir_all(&host_root).unwrap();
-        let host_runtime = futures_executor::block_on(initialize_test_host(&host_root));
-        let host_context = host_runtime.context();
+        let host_context = initialize_test_host(&host_root);
         let issued = futures_executor::block_on(sdk.issue_email_binding_vc(
             &host_context,
             std::sync::Arc::new(issuer),
@@ -1191,7 +1190,6 @@ mod email_binding_vc_tests {
         ))
         .expect("issue EmailBindingVC");
         drop(host_context);
-        drop(host_runtime);
         let _ = std::fs::remove_dir_all(&host_root);
         let _ = std::fs::remove_dir_all(&issuer_root);
         issued.credential

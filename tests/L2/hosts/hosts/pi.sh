@@ -31,7 +31,7 @@ _pi_run() {  # _pi_run <out> <prompt> [<want>]   want: more|fewer|paused|answere
   # per turn would lose it, so the journey shares one state directory.
   docker run --rm --network host -v "$hdir:/root" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "PROMPT=$prompt" -e "WANT=$want" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
@@ -62,7 +62,7 @@ PY
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       . /opt/v2lib/turnlib.sh
@@ -142,7 +142,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
   docker run --rm -i --network host --name "l2pi-live-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
@@ -157,7 +157,7 @@ _pi_delivery() {  # _pi_delivery <out> <addr> <token>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
@@ -241,7 +241,7 @@ _pi_live_start() {  # _pi_live_start <out>
   docker run --rm -i --network host --name "$name" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" \
     -e "AIMAIL_PULL_MODE=${AIMAIL_PULL_MODE:-auto}" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$hdir:/root" -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
     -v "${GW_WORK}:/gw:ro" \
     -v "$out:/out" \
@@ -251,7 +251,7 @@ _pi_live_start() {  # _pi_live_start <out>
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
       pi install /root/pkg/package >/tmp/install.log 2>&1 || true
-      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       mkdir -p /root/ws && cd /root/ws
       exec pi --mode rpc
@@ -333,11 +333,11 @@ host_journey() {
     # returns the typed SINGLE_ADDRESS_HOST envelope, which s4_multiaddr.sh reads from *.log.
     docker run --rm --network host -v "$out/home:/root" \
       -e "LLM_API_KEY=${LLM_API_KEY:?}" \
-      -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+      -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
       -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" \
       --entrypoint bash "$PI_IMAGE" -lc '
         export HOME=/root
-        node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
+        node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
           > /tmp/host_init.log 2>&1 || { echo "Host initialization failed"; cat /tmp/host_init.log; exit 3; }
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
           AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \
@@ -534,14 +534,14 @@ host_negative() {
   mkdir -p "$out/home_neg"
   docker run --rm --network host -v "$out/home_neg:/root" \
     -e "AH=$addr" -e "GWURL=${GW_URL}" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$PI_IMAGE" -lc '
       set -u
       export HOME=/root
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
-      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing \
+      node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
         AIMAIL_HOST_ADDRESS_MODEL=single TSSDK_DIST=/root/pkg/package/dist \

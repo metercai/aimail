@@ -7,6 +7,8 @@ binding file. The adapter only writes the profile pointer afterwards.
 """
 from __future__ import annotations
 
+from _anchor import write_trust_roots_file
+
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -75,7 +77,7 @@ def test_bind_carries_did_proof_and_writes_the_address_leaf(monkeypatch, tmp_pat
     host_home = tmp_path / "host"
     host_home.mkdir()
     monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
-    _asid.initialize_host_identity(str(host_home))
+    _asid.initialize_host_identity(str(host_home), write_trust_roots_file(host_home))
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -113,7 +115,7 @@ def test_bind_refuses_an_unsafe_system_id_from_the_gateway(monkeypatch, tmp_path
     host_home = tmp_path / "host"
     host_home.mkdir()
     monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
-    _asid.initialize_host_identity(str(host_home))
+    _asid.initialize_host_identity(str(host_home), write_trust_roots_file(host_home))
 
     class _UnsafeHandler(_Handler):
         def do_POST(self):  # noqa: N802 — http.server API
@@ -171,7 +173,7 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
     host_home = tmp_path / "host"
     host_home.mkdir()
     monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
-    _asid.initialize_host_identity(str(host_home))
+    _asid.initialize_host_identity(str(host_home), write_trust_roots_file(host_home))
 
     class _PinInjectingHandler(_Handler):
         def do_POST(self):  # noqa: N802 — http.server API
@@ -232,7 +234,7 @@ def test_workspace_binding_conflict_has_its_own_client_error_code(monkeypatch, t
     host_home = tmp_path / "host"
     host_home.mkdir()
     monkeypatch.setenv("AIMAIL_AGENT_HOME", str(host_home))
-    _asid.initialize_host_identity(str(host_home))
+    _asid.initialize_host_identity(str(host_home), write_trust_roots_file(host_home))
 
     class _ConflictHandler(_Handler):
         def do_POST(self):  # noqa: N802 — http.server API

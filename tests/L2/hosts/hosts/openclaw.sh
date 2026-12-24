@@ -41,7 +41,7 @@ host_journey() {
   mkdir -p "$out"; chmod 777 "$out" 2>/dev/null || true
   docker run --rm --network host --name "l2oc-$$" \
     -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "AC=$code" -e "GWURL=${GW_URL}" \
-    -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -e "SECOND=$second" -e "LIFECYCLE=$lifecycle" -e "TOKEN=$token" -e "GWSMTP=$((GW_SMTP + 1))" \
     -e "S6=$S6FLAG" -e "S7=$S7FLAG" -e "S8=$S8FLAG" -e "S9=$S9FLAG" -e "M3=$M3FLAG" -e "OPENCLAW_SKIP_CRON=1" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" \
@@ -107,7 +107,7 @@ PY
         openclaw config set plugins.load.paths "[\"$_pkgdir\"]" --json >>/tmp/enable.log 2>&1 || true
       fi
       [ -n "$_pkgdir" ] || { echo "agent-aimail package not found"; exit 3; }
-      node "$_pkgdir/bin/host-init.mjs" --host-home /app/.openclaw --if-missing \
+      node "$_pkgdir/bin/host-init.mjs" --host-home /app/.openclaw --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       { echo "── plugins list (aimail rows)"; openclaw plugins list 2>&1 | grep -i aimail || echo "<no aimail row>";
         echo "── plugins.load.paths"; openclaw config get plugins.load.paths 2>&1 | head -3;
@@ -562,7 +562,7 @@ host_negative() {
       _negpkg="$(find /app/.openclaw/extensions -name tool-registry.js 2>/dev/null | head -1)"
       [ -n "$_negpkg" ] || { echo "agent-aimail SDK dist not found"; exit 3; }
       _negdist="$(dirname "$(dirname "$_negpkg")")"
-      node "$(dirname "$_negdist")/bin/host-init.mjs" --host-home /app/.openclaw --if-missing \
+      node "$(dirname "$_negdist")/bin/host-init.mjs" --host-home /app/.openclaw --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/app/.aimail AIMAIL_AGENT_HOME=/app/.openclaw \
         AIMAIL_HOST_ADDRESS_MODEL=multi TSSDK_DIST="$_negdist" \

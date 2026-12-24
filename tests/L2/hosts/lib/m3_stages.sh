@@ -27,7 +27,7 @@ m3_whitelist_host() {
 m3_run_ts() {
   local c="$1" home="$2" dist="$3" email="$4" stages="$5" roots="$6"
   local smtp="${M3_SMTP_PORT_EFFECTIVE:-$((GW_SMTP + 1))}"
-  docker exec -e "M3_GW_ADMIN=${GW_ADMIN:-}" -e "M3_GW_SID=${GW_SID:-}" -e "M3_S12_EXTERNAL=${M3_S12_EXTERNAL:-0}" -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" "$c" bash -lc 'export AIMAIL_HOME="$1"; exec python3 /opt/v2lib/m3_inside.py --out /out --home "$1" --kind ts --dist "$2" --email "$3" --gateway "$4" --stages "$5" --host-roots "$6" --smtp-port "$7" --sink "l2-s12-sink@example.com"' \
+  docker exec -e "M3_GW_ADMIN=${GW_ADMIN:-}" -e "M3_GW_SID=${GW_SID:-}" -e "M3_S12_EXTERNAL=${M3_S12_EXTERNAL:-0}" -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" "$c" bash -lc 'export AIMAIL_HOME="$1"; exec python3 /opt/v2lib/m3_inside.py --out /out --home "$1" --kind ts --dist "$2" --email "$3" --gateway "$4" --stages "$5" --host-roots "$6" --smtp-port "$7" --sink "l2-s12-sink@example.com"' \
     _ "$home" "$dist" "$email" "$GW_URL" "$stages" "$roots" "$smtp"
 }
 
@@ -35,6 +35,6 @@ m3_run_ts() {
 m3_run_py() {
   local c="$1" home="$2" py="$3" email="$4" stages="$5" roots="$6"
   local smtp="${M3_SMTP_PORT_EFFECTIVE:-$((GW_SMTP + 1))}"
-  docker exec -e "M3_GW_ADMIN=${GW_ADMIN:-}" -e "M3_GW_SID=${GW_SID:-}" -e "M3_S12_EXTERNAL=${M3_S12_EXTERNAL:-0}" -e "AIMAIL_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" "$c" bash -lc 'export AIMAIL_HOME="$1"; exec python3 /opt/v2lib/m3_inside.py --out /out --home "$1" --kind py --py "$2" --email "$3" --gateway "$4" --stages "$5" --host-roots "$6" --smtp-port "$7" --sink "l2-s12-sink@example.com"' \
+  docker exec -e "M3_GW_ADMIN=${GW_ADMIN:-}" -e "M3_GW_SID=${GW_SID:-}" -e "M3_S12_EXTERNAL=${M3_S12_EXTERNAL:-0}" -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" "$c" bash -lc 'export AIMAIL_HOME="$1"; exec python3 /opt/v2lib/m3_inside.py --out /out --home "$1" --kind py --py "$2" --email "$3" --gateway "$4" --stages "$5" --host-roots "$6" --smtp-port "$7" --sink "l2-s12-sink@example.com"' \
     _ "$home" "$py" "$email" "$GW_URL" "$stages" "$roots" "$smtp"
 }

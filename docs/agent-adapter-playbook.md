@@ -82,7 +82,7 @@ Core code must not import a host adapter. Host facts are injected through the pr
 - Explicit provisioning (installation, first enablement or an operator command) is the only place
   that calls `initializeHostIdentity` / `initialize_host_identity`. The host-native setup/install
   command invokes the adapter command: TS `agent-aimail-host-init --host-home <home>`; Python
-  `aimail-agent host-init --host-home <home>` (both support `--if-missing`). Normal startup and
+  `aimail-agent host-init --host-home <home>` (both support `--if-missing` and optional `--trust-roots-file <json>`). Normal startup and
   ordinary FFI calls only open an already initialized Host.
 
 ### 2.2 Host home, HostID and HostDID

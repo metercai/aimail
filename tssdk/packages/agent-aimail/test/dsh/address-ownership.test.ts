@@ -5,6 +5,7 @@
  *     (current workspace + this host/profile's HostDID), never across addresses.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { writeTrustRootsFile } from '../helpers/host-roots.js'
 import { promises as fs } from 'node:fs'
 import * as http from 'node:http'
 import * as os from 'node:os'
@@ -95,7 +96,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   process.env.AIMAIL_AGENT_HOME = hostProfile
   const host = JSON.parse(
-    kernel().initializeHostIdentity(hostProfile),
+    kernel().initializeHostIdentity(hostProfile, writeTrustRootsFile(hostProfile)),
   ) as { host_id: string; host_did: string }
   HOST_ID = host.host_id
   ASID = host.host_did
