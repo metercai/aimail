@@ -28,7 +28,6 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
   M3_SERVICE_ID="${M3_SERVICE_ID:-service:l2}"
-  M3_CHAIN_OWNER_SERVICE_ID="${M3_CHAIN_OWNER_SERVICE_ID:-service:l2-chain-owner}"
   [ -x "$chain" ] || { m3_fail "missing chain-owner binary $chain (build current chain-owner)"; return 2; }
   [ -x "$keygen" ] || { m3_fail "missing chain-sdk keygen $keygen (cargo build --release --example mini_cli)"; return 2; }
   command -v dnsmasq >/dev/null 2>&1 || { m3_fail "dnsmasq not installed on L2 host"; return 2; }
@@ -183,18 +182,6 @@ vc_storage_path = "$work/gateway-vc"
 [chain_sdk.centralized]
 endpoint = "$M3_CHAIN_ENDPOINT"
 TOML
-  # The chain-owner's own Service HostBinding/HIA: its process Host becomes the platform Host
-  # for the chain-owner ServiceID. The Service HostBinding authority is the chain-owner G8
-  # attestation signer; the chain-owner root actor authorizes the service registration and the
-  # Host's own acceptance. The chain-owner process initialized this Host home above.
-  CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service \
-    "$M3_CHAIN_ENDPOINT" "$M3_CHAIN_OWNER_SERVICE_ID" "$op" chain_owner \
-    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
-    || { m3_fail "chain-owner service registry bootstrap failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-  CHAIN_SDK_CONFIG_FILE="$work/chain-gateway.toml" "$keygen" enroll-gateway-host \
-    "$M3_CHAIN_OWNER_SERVICE_ID" "$cw/host" "$trust" \
-    >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
-    || { m3_fail "chain-owner own Service Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service \
     "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$op" \
     >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
