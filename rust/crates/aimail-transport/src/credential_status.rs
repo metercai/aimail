@@ -341,7 +341,7 @@ mod tests {
                         let anchor_json = anchor.to_string();
                         let attested_at = unix_now() as u64;
                         let signing_input = format!(
-                            "AnchorAttestation-v1\n{}\n{}\n{}",
+                            "AnchorProof-v1\n{}\n{}\n{}",
                             nonce, attested_at, anchor_json
                         );
                         let signature = hex::encode(

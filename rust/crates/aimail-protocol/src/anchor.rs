@@ -430,7 +430,7 @@ mod tests {
             "subject_host": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         })
         .to_string();
-        let input = format!("AnchorAttestation-v1\nnonce-1\n1700000000\n{anchor_json}");
+        let input = format!("AnchorProof-v1\nnonce-1\n1700000000\n{anchor_json}");
         let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
             &seed,
             input.as_bytes(),

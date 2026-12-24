@@ -1399,7 +1399,7 @@ mod tests {
                         .unwrap()
                         .as_secs();
                     let signing_input =
-                        format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+                        format!("AnchorProof-v1\n{nonce}\n{attested_at}\n{anchor_json}");
                     let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
                         &attestation_seed,
                         signing_input.as_bytes(),
@@ -1620,7 +1620,7 @@ mod tests {
                     .nth(1)
                     .unwrap();
                 let nonce = target.split("nonce=").nth(1).unwrap();
-                let input = format!("AnchorAttestation-v1\n{nonce}\n1700000000\n{anchor_json}");
+                let input = format!("AnchorProof-v1\n{nonce}\n1700000000\n{anchor_json}");
                 let signature = hex(&did_sdk::crypto::ed25519::sign_with_seed(
                     &seed,
                     input.as_bytes(),

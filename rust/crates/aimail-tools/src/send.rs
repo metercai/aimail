@@ -1797,7 +1797,7 @@ mod tests {
                 if let Some(nonce) = path.strip_prefix(&prefix) {
                     let public = did_sdk::crypto::ed25519::public_key_from_seed(&seed);
                     let signer = did_sdk::crypto::encode_did_key(&public);
-                    let input = format!("AnchorAttestation-v1\n{nonce}\n1700000000\n{anchor_json}");
+                    let input = format!("AnchorProof-v1\n{nonce}\n1700000000\n{anchor_json}");
                     let signature =
                         did_sdk::crypto::ed25519::sign_with_seed(&seed, input.as_bytes())
                             .iter()

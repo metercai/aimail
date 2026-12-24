@@ -140,7 +140,7 @@ fn spawn_anchor_status_server(
                 .map(|duration| duration.as_secs())
                 .unwrap_or_default();
             let signing_input =
-                format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+                format!("AnchorProof-v1\n{nonce}\n{attested_at}\n{anchor_json}");
             let signature = hex::encode(did_sdk::crypto::ed25519::sign_with_seed(
                 &attestation_seed,
                 signing_input.as_bytes(),
@@ -382,7 +382,7 @@ fn anchor_response(nonce: &str) -> Result<HostReply, String> {
         .expect("attach anchor host evidence");
     let anchor_json = anchor.to_string();
     let attested_at = 1_700_000_000u64;
-    let input = format!("AnchorAttestation-v1\n{nonce}\n{attested_at}\n{anchor_json}");
+    let input = format!("AnchorProof-v1\n{nonce}\n{attested_at}\n{anchor_json}");
     let signature = did_sdk::crypto::ed25519::sign_with_seed(&TRUST_SEED, input.as_bytes());
     let proof = serde_json::json!({
         "version": 1,
