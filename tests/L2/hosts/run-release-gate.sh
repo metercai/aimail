@@ -136,7 +136,12 @@ fi
 lease_gate() {
   local args=""
   [ "$QUICK" = 1 ] && args="--skip-ttl"
+  # Both the matrix gateway and this throwaway lease gateway start an M3 chain-owner + dnsmasq.
+  # They run concurrently, so they need distinct fixture ports as well as distinct HTTP/SMTP ports.
+  local lease_chain_port=$(( ${M3_CHAIN_PORT:-18081} + 101 ))
+  local lease_dns_port=$(( ${M3_DNS_PORT:-15353} + 101 ))
   OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
+    M3_CHAIN_PORT="$lease_chain_port" M3_DNS_PORT="$lease_dns_port" \
     bash "$V2/lease-conformance.sh" $args 2>&1 | tee "$OUT/gw-lease.log" \
     | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
 }
