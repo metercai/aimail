@@ -34,14 +34,26 @@ for (let i = 0; i < args.length; i += 1) {
 }
 if (!hostHome.trim()) usage()
 const home = resolve(hostHome)
-const state = join(home, '.aimail-host', 'host-state.json')
-if (ifMissing && existsSync(state)) {
-  console.log(JSON.stringify({ initialized: false, reason: 'existing' }))
-  process.exit(0)
+const mod = await import(new URL('../dist/com/host-identity.js', import.meta.url).href)
+if (ifMissing) {
+  // The Host state lives in did-sdk's Host store, not under the retired .aimail-host path.
+  // Opening it is the authoritative "already initialized" probe here: this CLI runs before the
+  // host process starts, so it never contends with a live Host main.
+  try {
+    const identity = await mod.openHostIdentity(home)
+    console.log(JSON.stringify({
+      initialized: false,
+      reason: 'existing',
+      host_id: identity.host_id,
+      host_did: identity.host_did,
+    }))
+    process.exit(0)
+  } catch {
+    // Missing/invalid state? Fall through to the explicit initialize call, which reports the
+    // authoritative failure for a corrupt Host.
+  }
 }
-
 try {
-  const mod = await import(new URL('../dist/com/host-identity.js', import.meta.url).href)
   const identity = await mod.initializeHostIdentity(home, trustRootsFile || undefined)
   console.log(JSON.stringify({
     initialized: true,

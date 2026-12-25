@@ -232,10 +232,18 @@ def _cmd_setup(args) -> int:
 def _cmd_host_init(args) -> int:
     """Explicit provisioning: initialize one Host in an existing host profile home."""
     if getattr(args, "if_missing", False):
-        state = Path(str(args.host_home)) / ".aimail-host" / "host-state.json"
-        if state.exists():
-            print(json.dumps({"initialized": False, "reason": "existing"}, ensure_ascii=False))
+        # The Host state lives in did-sdk's Host store, not under the retired .aimail-host path.
+        # Opening it is the authoritative "already initialized" probe: this CLI runs before the
+        # host process starts, so it never contends with a live Host main.
+        try:
+            identity = _asid.open_host_identity(str(args.host_home))
+            print(json.dumps({
+                "initialized": False, "reason": "existing",
+                "host_identity": identity,
+            }, ensure_ascii=False))
             return 0
+        except Exception:  # noqa: BLE001 — missing/corrupt falls through to the explicit init
+            pass
     try:
         identity = _asid.initialize_host_identity(
             str(args.host_home), getattr(args, "trust_roots_file", None) or None)
