@@ -1,7 +1,7 @@
 //! Process-level bridge to did-sdk's Host execution identity.
 //!
 //! AIMail processes establish a Host main runtime for an explicit host home instead of creating
-//! legacy Host SelfIdentity files under `AIMAIL_HOME/hosts`. The process owns one main runtime per
+//! legacy Host identity files under `AIMAIL_HOME/hosts`. The process owns one main runtime per
 //! canonical host home; repeated opens return the same runtime.
 //!
 //! Only [`initialize_main`] creates Host state and a HostSeed. [`open_main`] never creates either

@@ -566,7 +566,7 @@ fn versions(root: &Path) -> Finding {
     // the kernel pull loop runs on its own thread over a poll-only broker link, and JS only
     // carries one HTTP request/response and returns the delivery verdict. No Python export, no
     // existing `PullService`/`PullRegistry`/`HttpLink` contract changed.
-    // 29: stable Host SelfIdentity/workspace-binding surfaces replace the old anchor/selector
+    // 29: stable Host identity/workspace-binding surfaces replace the old anchor/selector
     // exports and `role_calibrator` is removed; the Gateway now sends the welcome automatically.
     // 2.0: breaking removal of `anchor_id`, `anchor_header`, `derive_host_did`,
     // `ensure_client_identity`, the legacy Host identity exports (`derive_host_id`,

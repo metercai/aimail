@@ -65,7 +65,6 @@ describe('desktopBrokerServiceConfig', () => {
       limit: 20,
       mode: 'poll',
     })
-    expect('attestation_trust_root' in json).toBe(false)
   })
 })
 

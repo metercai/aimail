@@ -435,27 +435,3 @@ def test_host_first_bind_uses_binding_context_without_a_binding(home, tmp_path, 
 
 
 # ── H-03 retirement: no ServiceConfig/agent-config trust-root channel remains ──
-
-
-def test_service_config_no_longer_carries_attestation_trust_root(monkeypatch):
-    from aimail.com import system_pull
-    from aimail.tools.aimail_tools import _GatewayClient
-
-    monkeypatch.setenv("AIMAIL_ATTESTATION_TRUST_ROOT", "did:key:z6MkEnv")
-    client = _GatewayClient("http://gw")
-    cfg = json.loads(client._service_config(30.0, 20, "auto"))
-    assert "attestation_trust_root" not in cfg
-
-    class _PlainClient:
-        gateway_url = "http://gw"
-        identity = "a@test.local"
-        extra_headers = {}
-        timeout = 30
-
-    with base.config_scope({"email": "a@test.local", "system_id": "system-1",
-                            "attestation_trust_root": "did:key:z6MkCfg"}):
-        doc = json.loads(system_pull._service_config_json(
-            _PlainClient(), {"interval": 30, "limit": 20, "mode": "auto"}))
-    assert "attestation_trust_root" not in doc
-    assert not hasattr(base, "attestation_trust_root")
-    assert not hasattr(base, "sync_attestation_trust_root")

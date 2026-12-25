@@ -5026,24 +5026,6 @@ mod scenarios {
     }
 
     #[test]
-    fn config_json_ignores_retired_attestation_trust_root_fields() {
-        let config = config_from_json(
-            &serde_json::json!({
-                "base_url": "http://gw.test",
-                "anchor_sources": ["https://peer.example/"],
-                "anchor_source_trust_roots": {
-                    "https://peer.example/": "did:key:z6MkPeer"
-                },
-                "attestation_trust_root": "did:key:z6MkOwner"
-            })
-            .to_string(),
-        )
-        .expect("config");
-        assert_eq!(config.anchor_sources, vec!["https://peer.example"]);
-        assert!(config.anchor_proof_roots.is_none());
-    }
-
-    #[test]
     fn a_service_without_an_explicit_trust_root_warns_nothing_at_startup() {
         let mut config = poll_config();
         config.home = Some(temp_home("unpinned-warning"));

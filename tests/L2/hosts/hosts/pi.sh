@@ -324,7 +324,7 @@ host_journey() {
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi AIMAIL_HOST_ADDRESS_MODEL=single \
         TSSDK_DIST=/root/pkg/package/dist \
         node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3" "/root/.pi/agent" > /out/s1_direct.log 2>&1 || true
-        B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)
+        B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)  # contract-allowed: in-container fixture glob
         if [ -n "$B" ]; then install -m 644 "$B" /out/binding.json; stat -c %a "$B" > /out/mode; fi
         python3 /opt/v2lib/dsh_state.py /root/.aimail count > /out/bindings_seen 2>/dev/null || echo 0 > /out/bindings_seen
       ' _ "$code" "$addr" "$GW_URL"

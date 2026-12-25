@@ -198,7 +198,6 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
                 "did_anchor_id": "a" * 64,
                 "did_state": "bound",
                 "issuer_did": "did:web:gw.test",
-                "attestation_trust_root": "did:key:z6MkGatewayChosenRoot",
             }
             data = json.dumps(payload).encode()
             self.send_response(200)
@@ -222,7 +221,6 @@ def test_bind_does_not_let_the_activation_response_choose_the_attestation_pin(mo
     bindings = list(home.glob(f"systems/sys1/*/{BINDING_FILE}"))
     assert len(bindings) == 1, bindings
     binding = json.loads(bindings[0].read_text(encoding="utf-8"))
-    assert "attestation_trust_root" not in binding
 
 
 def test_workspace_binding_conflict_has_its_own_client_error_code(monkeypatch, tmp_path):

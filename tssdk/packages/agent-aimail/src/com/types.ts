@@ -15,7 +15,7 @@ export interface AgentConfig {
   system_id: string
   /** current HostDID carried by the protocol field `host_did` (SSE aggregation) */
   host_did?: string
-  /** stable Client HostID from the Host SelfIdentity */
+  /** stable Client HostID from the Host identity */
   host_id?: string
   /** AddressWorkspaceBinding-v1 digest (lower(email) + HostID + canonical workspace) */
   workspace_binding?: string
