@@ -27,8 +27,8 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
 
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
-  M3_SERVICE_ID="${M3_SERVICE_ID:-service:l2}"
-  M3_CHAIN_OWNER_SERVICE_ID="${M3_CHAIN_OWNER_SERVICE_ID:-service:l2-chain-owner}"
+  M3_SERVICE_ID="${M3_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-did-fixture}"
+  M3_CHAIN_OWNER_SERVICE_ID="${M3_CHAIN_OWNER_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-chain-owner-fixture}"
   [ -x "$chain" ] || { m3_fail "missing chain-owner binary $chain (build current chain-owner)"; return 2; }
   [ -x "$keygen" ] || { m3_fail "missing chain-sdk keygen $keygen (cargo build --release --example mini_cli)"; return 2; }
   command -v dnsmasq >/dev/null 2>&1 || { m3_fail "dnsmasq not installed on L2 host"; return 2; }
@@ -65,18 +65,96 @@ TOML
   CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" init-keys "$M3_SERVICE_ID" \
     >"$work/chain-keygen.out" 2>"$work/chain-keygen.err" \
     || { m3_fail "chain-sdk keygen failed: $(tail -1 "$work/chain-keygen.err")"; return 2; }
-  local op svc idk issuer_did op_ss58
+  local op svc idk issuer_did op_ss58 service_vm issuer_vm
   op="$(sed -n 's/^operator = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
-  svc="$(sed -n 's/^service_did = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  svc="$(sed -n 's/^service_did_key = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
   idk="$(sed -n 's/^issuer_did_key = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
-  issuer_did="$(sed -n 's/^issuer_did = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  service_vm="$(sed -n 's/^service_verification_method = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  issuer_vm="$(sed -n 's/^issuer_verification_method = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  issuer_did="did:key:${idk#*did_key_}"
   op_ss58="${op#chain-account/}"
-  [ -n "$op" ] && [ -n "$svc" ] && [ -n "$idk" ] && [ -n "$issuer_did" ] \
+  [ -n "$op" ] && [ -n "$svc" ] && [ -n "$idk" ] && [ -n "$service_vm" ] \
+    && [ -n "$issuer_vm" ] && [ -n "$issuer_did" ] \
     && [ -n "$op_ss58" ] \
     || { m3_fail "keygen did not print operator/service/issuer ids"; return 2; }
+  # The did:web document for the gateway ServiceID is published from the generated keys.
+  # The L2 run supplies M3_DID_DOC_GITHUB_BRANCH and L2_GITHUB_TOKEN (contents:write) so this
+  # document is reachable by chain-owner's production HTTPS resolver.
+  local service_mb="${svc#*did_key_}"
+  local issuer_mb="${idk#*did_key_}"
+  python3 - "$work/l2-gateway-did.json" "$M3_SERVICE_ID" "$service_vm" "$service_mb" "$issuer_vm" "$issuer_mb" <<'PY'
+import json, sys
+path, sid, svm, smb, ivm, imb = sys.argv[1:]
+doc = {
+    "id": sid,
+    "verification_method": [
+        {"id": svm, "type": "Ed25519VerificationKey2020", "controller": sid, "publicKeyMultibase": smb},
+        {"id": ivm, "type": "Ed25519VerificationKey2020", "controller": sid, "publicKeyMultibase": imb},
+    ],
+    "authentication": [svm],
+    "assertion_method": [ivm],
+}
+with open(path, "w") as out:
+    json.dump(doc, out)
+PY
+  local did_branch="${M3_DID_DOC_GITHUB_BRANCH:-l2-did-fixture}"
+  local did_token="${L2_GITHUB_TOKEN:-}"
+  [ -n "$did_branch" ] && [ -n "$did_token" ] \
+    || { m3_fail "did:web service fixture needs M3_DID_DOC_GITHUB_BRANCH and L2_GITHUB_TOKEN"; return 2; }
+  python3 - "$work/l2-gateway-did.json" "$did_branch" "$did_token" <<'PY'
+import base64, json, sys, urllib.error, urllib.request
+path, branch, token = sys.argv[1:]
+repo = "metercai/chain-sdk"
+headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
+url = f"https://api.github.com/repos/{repo}/contents/did.json?ref={branch}"
+req = urllib.request.Request(url, headers=headers)
+sha = None
+try:
+    sha = json.load(urllib.request.urlopen(req))["sha"]
+except urllib.error.HTTPError as error:
+    if error.code != 404:
+        raise
+payload = {
+    "message": "test(l2): publish generated did:web fixture document",
+    "content": base64.b64encode(open(path, "rb").read()).decode(),
+    "branch": branch,
+}
+if sha:
+    payload["sha"] = sha
+req = urllib.request.Request(
+    f"https://api.github.com/repos/{repo}/contents/did.json",
+    data=json.dumps(payload).encode(),
+    headers={**headers, "Content-Type": "application/json"},
+    method="PUT",
+)
+response = urllib.request.urlopen(req)
+if response.status not in (200, 201):
+    raise SystemExit(f"publish did:web fixture failed: HTTP {response.status}")
+PY
+  [ "$?" -eq 0 ] || { m3_fail "could not publish did:web service document"; return 2; }
   # The L2 fixture uses the issuer operator as the chain's root participant so
   # the same key can bootstrap the ServiceID registry without a second vault.
   M3_ROOT_CONTROLLER="$op_ss58"
+  M3_ATTESTATION_SEED="${M3_ATTESTATION_SEED:-1111111111111111111111111111111111111111111111111111111111111111}"
+  local seed_signer
+  seed_signer="$(python3 - "$M3_ATTESTATION_SEED" <<'PY'
+import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+raw = bytes.fromhex(sys.argv[1])
+public = Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes(
+    serialization.Encoding.Raw, serialization.PublicFormat.Raw
+)
+number = int.from_bytes(b"\xed\x01" + public, "big")
+encoded = ""
+while number:
+    number, remainder = divmod(number, 58)
+    encoded = alphabet[remainder] + encoded
+print("did:key:z" + encoded)
+PY
+)"
+  printf '["%s"]' "$seed_signer" >"$work/chain-owner-trust-roots.json"
 
   cat >"$work/chain-owner.toml" <<TOML
 [service]
@@ -117,14 +195,13 @@ kind = "EmailBinding"
 [[genesis.anchor_types]]
 kind = "DomainControl"
 [[genesis.anchor_types]]
-kind = "KeyEncryption"
-[[genesis.anchor_types]]
 kind = "HostIdentityAnchor"
 
 [host]
 enabled = true
 home = "$cw/host"
 mode = "initialize"
+trust_roots_file = "$work/chain-owner-trust-roots.json"
 
 [host_bindings]
 enabled = true
@@ -138,7 +215,6 @@ allowed_vc_types = []
 seed_env = "M3_ATTESTATION_SEED"
 TOML
 
-  M3_ATTESTATION_SEED="${M3_ATTESTATION_SEED:-1111111111111111111111111111111111111111111111111111111111111111}"
   M3_CHAIN_ADMIN_TOKEN="${M3_CHAIN_ADMIN_TOKEN:-l2-m3-admin-$$}"
   export M3_ATTESTATION_SEED M3_CHAIN_ADMIN_TOKEN
   nohup "$chain" --config "$work/chain-owner.toml" >"$work/chain-owner.log" 2>&1 &
@@ -154,6 +230,8 @@ TOML
   local trust
   trust="$(printf '%s' "$health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("attestation_signer") or "")')"
   [ -n "$trust" ] || { m3_fail "chain-owner /health has no attestation_signer"; return 2; }
+  printf '["%s"]' "$trust" >"$work/gateway-host-trust-roots.json"
+  export CHAIN_SDK_HOST_TRUST_ROOTS_FILE="$work/gateway-host-trust-roots.json"
 
   M3_CHAIN_ENDPOINT="http://127.0.0.1:$M3_CHAIN_PORT"
   mkdir -p "$work/gateway-host"
@@ -196,10 +274,11 @@ TOML
       "$M3_SERVICE_ID" "$work/gateway-host" "$trust" \
       >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
       || { m3_fail "Gateway Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-    CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-dids \
-      "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_did" "$op" "$work/gateway-host" \
+    CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-role-binding \
+      "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_vm" issuer "$M3_SERVICE_ID" \
+      "$op" "$work/gateway-host" \
       >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
-      || { m3_fail "service DID registration failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
+      || { m3_fail "service issuer role binding failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   fi
   M3_ATTESTATION_TRUST_ROOT="$trust"
   M3_CHAIN_KEY_VAULT="$work/chain-keys"
@@ -231,6 +310,7 @@ recipient_binding = "$M3_RECIPIENT_BINDING"
 enabled = true
 home = "$work/gateway-host"
 mode = "$( [ "$M3_GATEWAY_ENROLL_MODE" = "admin" ] && printf initialize || printf open )"
+trust_roots_file = "$work/gateway-host-trust-roots.json"
 
 [chain_anchor]
 enabled = true

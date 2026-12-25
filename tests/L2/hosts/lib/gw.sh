@@ -141,7 +141,7 @@ TOML
     cat >>"$work/config.toml" <<TOML
 
 [chain_anchor]
-service_id = "svc:l2"
+service_id = "did:web:l2.invalid"
 TOML
   fi
   python3 "$AIMAIL_ROOT/tests/env/lib/smtp_sink.py" --port "$smtp" --spool "$work/mail.spool" >"$work/smtp.log" 2>&1 &
