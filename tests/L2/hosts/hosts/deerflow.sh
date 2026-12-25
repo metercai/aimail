@@ -595,7 +595,8 @@ host_negative() {
   local jour="$1" addr="$2" out
   out="$jour/neg"; mkdir -p "$out"
   docker run --rm --network host --name "l2df-neg-$$" \
-    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" -e "DF_PORT=$DF_API_PORT" \ -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "AH=$addr" -e "GWURL=${GW_URL}" -e "DF_PORT=$DF_API_PORT" \
+    -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$DF_IMAGE" -lc '
       set -u
