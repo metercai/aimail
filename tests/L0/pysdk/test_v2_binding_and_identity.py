@@ -31,7 +31,6 @@ def test_host_identity_requires_explicit_init_then_opens_the_same_host(tmp_path)
     asid_mod.reset_for_tests()
     with pytest.raises(Exception):
         asid_mod.get_host_identity(profile)
-    assert not (tmp_path / "profile" / ".aimail-host" / "host-state.json").exists()
 
     host = asid_mod.initialize_host_identity(profile, write_trust_roots_file(profile))
     assert host["host_id"].startswith("did:key:z6Mk")

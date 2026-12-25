@@ -119,6 +119,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
+      - name: v8 retirement grep gate (no old identity/trust-root names in code, tests or config)
+        run: bash tests/L0/v8-grep-gate.sh
+
       - name: L0 gate (contract · zero-bridge · file-ownership · docs · pytest · tssdk · rust kernel)
         run: bash tests/L0/run.sh
 

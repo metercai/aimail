@@ -24,7 +24,6 @@ describe('Host identity lifecycle', () => {
     try {
       setAgentHomeResolver(() => profile)
       await expect(getHostIdentity()).rejects.toThrow()
-      expect(fs.existsSync(path.join(profile, '.aimail-host', 'host-state.json'))).toBe(false)
 
       const first = await initializeHostIdentity(undefined, writeTrustRootsFile(profile))
       expect(first.host_id).toMatch(/^did:key:z6Mk/)

@@ -30,7 +30,7 @@ def main() -> int:
     ap.add_argument("binding")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--gateway-db", help="Gateway SQLite DB: compare the authoritative AddressWorkspaceBinding row")
-    ap.add_argument("--aimail-home", help="AIMAIL_HOME: verify the binding's Host SelfIdentity state")
+    ap.add_argument("--aimail-home", help="AIMAIL_HOME (accepted; v8 Host state lives in the did-sdk Host store)")
     args = ap.parse_args()
 
     try:
@@ -122,27 +122,6 @@ def main() -> int:
                 if welcome_ready not in (0, 1):
                     problems.append(f"gateway welcome_ready is {welcome_ready!r}")
 
-    if args.aimail_home and host_id:
-        identity_path = Path(args.aimail_home) / "hosts" / host_id / "self-identity.json"
-        try:
-            state_doc = json.loads(identity_path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            problems.append(f"Host SelfIdentity state unreadable at {identity_path}: {exc}")
-        else:
-            identities = state_doc.get("identities") if isinstance(state_doc, dict) else None
-            identity = identities.get(host_id) if isinstance(identities, dict) else None
-            if not isinstance(identity, dict):
-                problems.append(f"Host SelfIdentity state has no active identity for {host_id}")
-            else:
-                if identity.get("self_id") != host_id:
-                    problems.append("Host SelfIdentity self_id != binding host_id")
-                if identity.get("state") != "active":
-                    problems.append(f"Host SelfIdentity state is {identity.get('state')!r}, expected 'active'")
-                active = str(identity.get("active_did") or "").removeprefix("did:key:")
-                if str(b.get("host_did") or "").removeprefix("did:key:") != active:
-                    problems.append(
-                        "binding host_did is not the current active HostDID in SelfIdentity state"
-                    )
 
     if problems:
         print("binding incomplete: " + "; ".join(problems), file=sys.stderr)

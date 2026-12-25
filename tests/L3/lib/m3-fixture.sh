@@ -3,7 +3,7 @@
 #
 # The published gateway cannot activate an M3 address without a chain anchor.  This
 # starts the released chain-owner (Genesis ChainOwner + gateway Issuer for l3.local,
-# seeded EmailBinding/DomainControl/KeyEncryption, attestation signer), creates the
+# seeded EmailBinding/DomainControl anchors and attestation signer), creates the
 # gateway's chain KeyVault and managed ServiceDID identity with chain-sdk's mini_cli,
 # serves the DomainControl TXT value from a tiny Python responder, and records the exact trust
 # root.  It runs in every L3 session; the binaries are built by the workflow from the released
@@ -158,8 +158,6 @@ authorized_domains = ["$L3_M3_DOMAIN"]
 kind = "EmailBinding"
 [[genesis.anchor_types]]
 kind = "DomainControl"
-[[genesis.anchor_types]]
-kind = "KeyEncryption"
 
 [policy]
 allow_all_issuers = true
