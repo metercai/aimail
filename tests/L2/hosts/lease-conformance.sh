@@ -107,7 +107,8 @@ BINDING="$OUT/binding.json"
 mkdir -p "$OUT/agent-home" "$OUT/workspace"
 if ! PYTHONPATH="${M3_PYTHONPATH}${PYTHONPATH:+:$PYTHONPATH}" \
     AIMAIL_AGENT_HOME="$OUT/agent-home" \
-    python3 "$V2/lib/host_init.py" "$OUT/agent-home" --if-missing \
+python3 "$V2/lib/host_init.py" "$OUT/agent-home" --if-missing \
+    --trust-roots-file <(printf '["%s"]' "$M3_ATTESTATION_TRUST_ROOT") \
     >"$OUT/host-init.log" 2>&1; then
   echo "C15 lease C1.1 GAP — Host initialization failed (see $OUT/host-init.log)"
   exit 0
