@@ -21,7 +21,7 @@ for root in "$@"; do
   echo "[v8-grep-gate] $root"
   hits="$(git -C "$root" grep -nEI \
     -- "$pattern" -- . \
-    ':!docs/**' ':!tests/evidence/**' ':!*.md' || true)"
+    ':!docs/**' ':!tests/evidence/**' ':!*.md' ':!tests/L0/v8-grep-gate.sh' || true)"
   if [ -n "$hits" ]; then
     echo "$hits" | head -80
     echo "[v8-grep-gate] FAIL: forbidden retired names in runtime/test/config inputs" >&2
