@@ -115,6 +115,10 @@ host_journey() {
       # deterministically through the SAME aimail_address handler the S4 pattern. The workspace is
       # the session cwd, which is the anchor the adapter resolves inside a real turn.
       if [ ! -f /out/binding.json ] || ! grep -q '"workspace_path"' /out/binding.json 2>/dev/null; then
+        # The S1 fallback runs while `dsh web` (the Host main) is still alive. The
+        # aimail_address handler opens the Host identity, so mirror the S4 fallback by
+        # clearing the advisory home lock before opening the same Host in this helper.
+        rm -f "${DSH_HOME:-/root/.dsh}/profiles/${DSH_PROFILE:-web}/.did_host/home.lock"
         _s1dist="$(dirname "$(dirname "$(find /root/.dsh -name tool-registry.js 2>/dev/null | head -1)")")"
         cat > /tmp/s1_direct.mjs <<MJS
 import fs from "node:fs"
