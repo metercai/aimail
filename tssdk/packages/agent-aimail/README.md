@@ -35,7 +35,7 @@ The profile hosts (DSH, Pi, OpenClaw) derive the stable HostID from their profil
 (`~/.dsh/profiles/<profile>`, `~/.pi`, `~/.openclaw`). The Python Hermes and DeerFlow adapters use
 one Host per gateway instance (the gateway home, not the OS user's home). The current HostDID is
 the current client key under that HostID; `host_id` and `host_did` are both written to bindings.
-Host state is owned by did-sdk HostRuntime under that home (`.aimail-host`). Provisioning must
+Host state is owned by did-sdk HostRuntime in that home's Host-scope store. Provisioning must
 initialize it explicitly: the host-native setup/install command invokes
 `agent-aimail-host-init --host-home <home>` (Python hosts: `aimail-agent host-init --host-home
 <home>`), which calls did-sdk `initializeHostIdentity`. Normal startup and business calls only

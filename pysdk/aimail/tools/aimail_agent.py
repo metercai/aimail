@@ -232,7 +232,7 @@ def _cmd_setup(args) -> int:
 def _cmd_host_init(args) -> int:
     """Explicit provisioning: initialize one Host in an existing host profile home."""
     if getattr(args, "if_missing", False):
-        # The Host state lives in did-sdk's Host store, not under the retired .aimail-host path.
+        # The Host state lives in did-sdk's Host store, not under the retired Host state path.
         # Opening it is the authoritative "already initialized" probe: this CLI runs before the
         # host process starts, so it never contends with a live Host main.
         try:

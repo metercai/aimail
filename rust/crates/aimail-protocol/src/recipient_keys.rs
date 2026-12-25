@@ -2,7 +2,7 @@
 //!
 //! One address has one Ed25519 address key (one `did:key` DID) and an X25519 child derived inside
 //! the KeyVault. Senders resolve the address's active EmailBinding anchor v2, which publishes the
-//! DID, normalized email and `keyAgreementPublicKey`; there is no separate KeyEncryption anchor or
+//! DID, normalized email and `keyAgreementPublicKey`; there is no separate encryption anchor or
 //! encryption-key list.
 
 use crate::anchor::verify_anchor;

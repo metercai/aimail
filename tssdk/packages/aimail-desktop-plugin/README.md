@@ -55,7 +55,7 @@ source so they do not have to be re-derived:
 
 AnchorProof trust roots come only from the Host's signed `host-trust-roots` document, which is
 created by the did-sdk Host bootstrap (an explicit trust-roots file or its compiled release bundle).
-The old product-level `attestation-root.py` release pin and `AIMAIL_ATTESTATION_TRUST_ROOT` override
+The old product-level trust-root release pin and environment override
 have been removed.
 
 ## Host contract this plugin relies on

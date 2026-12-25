@@ -36,7 +36,7 @@ if (!hostHome.trim()) usage()
 const home = resolve(hostHome)
 const mod = await import(new URL('../dist/com/host-identity.js', import.meta.url).href)
 if (ifMissing) {
-  // The Host state lives in did-sdk's Host store, not under the retired .aimail-host path.
+  // The Host state lives in did-sdk's Host store, not under the retired Host state path.
   // Opening it is the authoritative "already initialized" probe here: this CLI runs before the
   // host process starts, so it never contends with a live Host main.
   try {

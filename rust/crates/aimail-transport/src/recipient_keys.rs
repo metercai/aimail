@@ -2,7 +2,7 @@
 //!
 //! The sender reads the address's active EmailBinding anchor v2 through the gateway's attested
 //! by-email route and verifies the AnchorProof with the Host trust-roots document through
-//! did-sdk's default `AnchorVerifier`. There is no separate KeyEncryption anchor or key list: one
+//! did-sdk's default `AnchorVerifier`. There is no separate encryption anchor or key list: one
 //! EmailBinding record yields the DID, the normalized email and the X25519 child public key.
 
 use aimail_host::{HostError, RecipientKeyResolver};
