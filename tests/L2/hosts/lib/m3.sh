@@ -27,7 +27,7 @@ m3_prepare_gateway() {  # m3_prepare_gateway <gateway-workdir>
 
   local chain="$root/chain-owner/target/release/centralized-state-service"
   local keygen="${M3_KEYGEN_BIN:-$root/chain-sdk/target/release/examples/mini_cli}"
-  M3_SERVICE_ID="${M3_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-did-fixture}"
+  M3_SERVICE_ID="${M3_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-did-fixture-v8}"
   M3_CHAIN_OWNER_SERVICE_ID="${M3_CHAIN_OWNER_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-chain-owner-fixture}"
   [ -x "$chain" ] || { m3_fail "missing chain-owner binary $chain (build current chain-owner)"; return 2; }
   [ -x "$keygen" ] || { m3_fail "missing chain-sdk keygen $keygen (cargo build --release --example mini_cli)"; return 2; }
@@ -97,7 +97,7 @@ doc = {
 with open(path, "w") as out:
     json.dump(doc, out)
 PY
-  local did_branch="${M3_DID_DOC_GITHUB_BRANCH:-l2-did-fixture}"
+  local did_branch="${M3_DID_DOC_GITHUB_BRANCH:-l2-did-fixture-v8}"
   local did_token="${L2_GITHUB_TOKEN:-}"
   [ -n "$did_branch" ] && [ -n "$did_token" ] \
     || { m3_fail "did:web service fixture needs M3_DID_DOC_GITHUB_BRANCH and L2_GITHUB_TOKEN"; return 2; }
