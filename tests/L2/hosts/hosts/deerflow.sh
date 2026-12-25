@@ -584,7 +584,7 @@ m3_deerflow_host_stages() {
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   m3_whitelist_host "$addr"
-  m3_run_py "l2df-$$" "/app/.aimail" "/app/backend/.venv/bin/python" "$addr" "$stages" "/app/backend/.deer-flow" >> "$out/m3_stage.log" 2>&1 || true
+  m3_run_py "l2df-$$" "/app/.aimail" "/app/backend/.venv/bin/python" "$addr" "$stages" "/app/backend/.deer-flow" "/app" >> "$out/m3_stage.log" 2>&1 || true
   return 0
 }
 host_s3_delivery() { :; }

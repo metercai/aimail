@@ -4,7 +4,7 @@
 # User decision (Q22/Q23): agent/user-side HMAC is retired; the management-plane API-key HMAC stays
 # as independent management auth. So this stage asserts:
 #   * the new address is different from the host's bound address and the activation/bind wrote DID
-#     material (did_mail/did_api/did_anchor_id) with NO agent API key;
+#     material (did_mail/key_agreement_public_key/did_anchor_id) with NO agent API key;
 #   * a request from that new address authenticates with the DID headers and returns 200;
 #   * a gateway-level direct check shows no agent API key row for the new address and the fresh
 #     install's HMAC policy rejects agent-scope HMAC (management auth is untouched).
@@ -60,12 +60,13 @@ if b.get("email", "").lower() == new_addr and new_addr:
 else:
     print("FAIL\tthe new address has no local binding (binding email=%r)" % b.get("email"))
 
-for field in ("did_mail", "did_api"):
+for field in ("did_mail", "key_agreement_public_key"):
     value = str(b.get(field) or "")
-    if value.startswith("did:key:"):
+    valid = value.startswith("did:key:") if field == "did_mail" else bool(value)
+    if valid:
         print("OK\tnew binding carries %s (%s)" % (field, value[:24] + "…"))
     else:
-        print("FAIL\tnew binding has no %s DID (%r)" % (field, value))
+        print("FAIL\tnew binding has no %s (%r)" % (field, value))
 if b.get("did_anchor_id"):
     print("OK\tnew binding carries did_anchor_id")
 else:

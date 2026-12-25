@@ -519,7 +519,7 @@ m3_pi_host_stages() {
   _pi_live_start "$out"
   c="$(cat "$out/pi-live.name" 2>/dev/null)"
   if [ -n "$c" ]; then
-    m3_run_ts "$c" "/root/.aimail" "/root/pkg/package/dist" "$addr" "$stages" "/root/.pi" >> "$out/m3_stage.log" 2>&1 || true
+    m3_run_ts "$c" "/root/.aimail" "/root/pkg/package/dist" "$addr" "$stages" "/root/.pi" "/root/.pi" >> "$out/m3_stage.log" 2>&1 || true
   else
     echo "m3: pi live session did not record a container name" > "$out/m3_error.log"
   fi

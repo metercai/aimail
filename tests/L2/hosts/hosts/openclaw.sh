@@ -531,14 +531,14 @@ m3_openclaw_host_stages() {
     # The S10 agent turn also holds the admission slot. Run S10 first, let its turn release, then
     # run S11 (no mail) and S12. This is host sequencing, not a product verdict change.
     if [ "$_wanted_s10" = "1" ]; then
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
     fi
     if [ "$_wanted_s11" = "1" ]; then
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
     fi
     if [ "$_wanted_s12" = "1" ]; then
       [ "$_wanted_s10" = "1" ] && sleep 180
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
     fi
   fi
   : > "$out/m3_stages_done"

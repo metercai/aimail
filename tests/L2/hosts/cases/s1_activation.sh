@@ -47,7 +47,7 @@ checks = {
 if m3:
     checks.update({
         "did_mail": str(d.get("did_mail", "")).startswith("did:key:"),
-        "did_api": str(d.get("did_api", "")).startswith("did:key:"),
+        "key_agreement_public_key": bool(d.get("key_agreement_public_key")),
         "did_anchor_id": bool(d.get("did_anchor_id")),
         "no_agent_api_key": not d.get("api_key"),
     })

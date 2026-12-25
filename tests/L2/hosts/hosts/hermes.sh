@@ -805,7 +805,7 @@ m3_hermes_host_stages() {
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   m3_whitelist_host "$addr"
-  m3_run_py "l2hermes-$$" "/opt/data/.aimail" "/opt/hermes/.venv/bin/python" "$addr" "$stages" "/opt/l2home:/opt/data" >> "$out/m3_stage.log" 2>&1 || true
+  m3_run_py "l2hermes-$$" "/opt/data/.aimail" "/opt/hermes/.venv/bin/python" "$addr" "$stages" "/opt/l2home:/opt/data" "/opt/l2home" >> "$out/m3_stage.log" 2>&1 || true
   return 0
 }
 host_s3_delivery() { :; }

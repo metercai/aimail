@@ -186,6 +186,23 @@ pub fn trust_roots_for_binding_dir(binding_dir: &Path) -> Result<AnchorProofRoot
             "binding has no host_id for Host trust roots",
         ));
     }
+    if let Ok(roots) = trust_roots_for_host_id(&host_id) {
+        return Ok(roots);
+    }
+    // Synchronous SDK entry points (and the deterministic L2 drivers) call `send` in a fresh
+    // process without first opening the Host main runtime. The Host profile home is still known
+    // from the standard environment variable; open it read-only, verify it is the binding's Host,
+    // and then read the same signed trust-roots document from its did-sdk store.
+    if let Ok(host_home) = std::env::var("AIMAIL_AGENT_HOME") {
+        let host_home = host_home.trim();
+        if !host_home.is_empty() {
+            if let Ok(context) = open_main(Path::new(host_home)) {
+                if context.host_id() == host_id {
+                    return trust_roots_for_host_id(&host_id);
+                }
+            }
+        }
+    }
     trust_roots_for_host_id(&host_id)
 }
 

@@ -78,13 +78,16 @@ def main():
             except Exception:
                 continue
         asid = str(args.get("host_did") or cfg.get("host_did") or "")
-        if not asid:
+        hostid = str(args.get("host_id") or cfg.get("host_id") or "")
+        if not asid or not hostid:
             from aimail.com import host_identity as _asid
-            asid = _asid.get_host_did()
+            identity = _asid.get_host_identity()
+            asid = asid or str(identity.get("host_did") or "")
+            hostid = hostid or str(identity.get("host_id") or "")
         _base.set_binding_context_provider(lambda: {
             "address_model": args.get("address_model") or "single",
             "host_did": asid,
-            "host_id": str(args.get("host_id") or cfg.get("host_id") or ""),
+            "host_id": hostid,
             "workspace_path": str(args.get("workspace") or cfg.get("workspace_path") or ""),
         })
         result = _tools.aimail_address(

@@ -389,7 +389,7 @@ m3_dsh_host_stages() {
   else
     # /root/.dsh (not just sessions/): dsh keeps a session projection cache too, and the transcript
     # is zstd-encoded; m3_inside handles compression and skips node_modules.
-    m3_run_ts "l2dsh-$$" "/root/.aimail" "$dist" "$addr" "$stages" "/root/.dsh" >> "$out/m3_stage.log" 2>&1 || true
+    m3_run_ts "l2dsh-$$" "/root/.aimail" "$dist" "$addr" "$stages" "/root/.dsh" "/root/.dsh/profiles/web" >> "$out/m3_stage.log" 2>&1 || true
   fi
   : > "$out/m3_stages_done"
   return 0
