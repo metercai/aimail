@@ -142,8 +142,13 @@ lease_gate() {
   # They run concurrently, so they need distinct fixture ports as well as distinct HTTP/SMTP ports.
   local lease_chain_port=$(( ${M3_CHAIN_PORT:-18081} + 101 ))
   local lease_dns_port=$(( ${M3_DNS_PORT:-15353} + 101 ))
+  # Lease and matrix gateways have separate chain-owner/keyvaults, so they must not share
+  # the same did:web ServiceID: each prepare rewrites did.json for its own generated keys.
+  local lease_service_id="${M3_LEASE_SERVICE_ID:-${M3_SERVICE_ID:-did:web:raw.githubusercontent.com:metercai:chain-sdk:l2-did-fixture-v8}-lease}"
+  local lease_did_branch="${M3_LEASE_DID_DOC_GITHUB_BRANCH:-${M3_DID_DOC_GITHUB_BRANCH:-l2-did-fixture-v8}-lease}"
   OUT="$OUT/lease" GW_HTTP_PORT="${LEASE_HTTP_PORT:-18590}" GW_SMTP_PORT="${LEASE_SMTP_PORT:-12590}" \
     M3_CHAIN_PORT="$lease_chain_port" M3_DNS_PORT="$lease_dns_port" \
+    M3_SERVICE_ID="$lease_service_id" M3_DID_DOC_GITHUB_BRANCH="$lease_did_branch" \
     bash "$V2/lease-conformance.sh" $args 2>&1 | tee "$OUT/gw-lease.log" \
     | sed -E 's/^/[gw] /' | tee -a "$OUT/matrix.log"
 }
