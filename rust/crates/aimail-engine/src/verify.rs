@@ -369,7 +369,7 @@ fn claim_view(record: &aimail_types::AnchorRecord) -> Result<did_sdk::AnchorReco
         .map(str::to_string);
     Ok(did_sdk::AnchorRecord {
         anchor_id: record.anchor_id.clone(),
-        anchor_type: did_sdk_anchor_type(&record.anchor_type),
+        anchor_type: did_sdk_anchor_type(&record.anchor_type).ok_or(Reason::NotVerifiable)?,
         submitter_id,
         issuer_did,
         delegated_by_did,
@@ -405,15 +405,15 @@ fn claim_view(record: &aimail_types::AnchorRecord) -> Result<did_sdk::AnchorReco
 }
 
 #[cfg(test)]
-fn did_sdk_anchor_type(value: &str) -> did_sdk::AnchorType {
+fn did_sdk_anchor_type(value: &str) -> Option<did_sdk::AnchorType> {
     use did_sdk::AnchorType;
 
     match value {
-        "EmailBinding" => AnchorType::EmailBinding,
-        "DomainControl" => AnchorType::DomainControl,
-        "HostIdentityAnchor" => AnchorType::HostIdentityAnchor,
-        "IssuedVc" => AnchorType::IssuedVc,
-        other => panic!("unsupported anchor type in fixture: {other}"),
+        "EmailBinding" => Some(AnchorType::EmailBinding),
+        "DomainControl" => Some(AnchorType::DomainControl),
+        "HostIdentityAnchor" => Some(AnchorType::HostIdentityAnchor),
+        "IssuedVc" => Some(AnchorType::IssuedVc),
+        _ => None,
     }
 }
 

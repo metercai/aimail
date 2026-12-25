@@ -49,11 +49,13 @@ fn canonical_home(host_home: &Path) -> Result<PathBuf, HostError> {
 
 /// Open the Host-scope did-sdk store (keys, credentials, documents) for a canonical host home.
 fn open_host_store(canonical: &Path) -> Result<DidStore, HostError> {
-    let mut config = DidSdkConfig::default();
-    config.store_root = canonical.join("store");
-    config.store_scope = StoreScope::for_host_home(canonical)
-        .map_err(|error| HostError::failed(format!("Host store scope: {error}")))?;
-    config.password_file = canonical.join("store.password");
+    let config = DidSdkConfig {
+        store_root: canonical.join("store"),
+        store_scope: StoreScope::for_host_home(canonical)
+            .map_err(|error| HostError::failed(format!("Host store scope: {error}")))?,
+        password_file: canonical.join("store.password"),
+        ..DidSdkConfig::default()
+    };
     config
         .open_store()
         .map_err(|error| HostError::failed(format!("Host store: {error}")))
@@ -64,6 +66,7 @@ fn open_host_store(canonical: &Path) -> Result<DidStore, HostError> {
 /// did-sdk's Host state and trust-roots document reads use `tokio::fs`; a Tokio runtime context
 /// must therefore be entered while the future is polled. We do not nest `Runtime::block_on`, so
 /// this remains usable from sync FFI callers and test threads that are not already on a worker.
+#[allow(clippy::expect_used)] // a single-thread Tokio runtime for this process-wide FFI bridge
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

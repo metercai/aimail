@@ -757,9 +757,8 @@ fn sealed_failure_sender_lookup_and_receipt_post_go_through_the_host() {
     let host = FakeHost::new(move |request| {
         if request.url.starts_with(&format!(
             "{host_base}/api/v1/did/anchor/email/bob%40test.local?nonce="
-        )) {
-            reply(200, r#"{}"#)
-        } else if request.url == format!("{host_base}/api/v1/send") {
+        )) || request.url == format!("{host_base}/api/v1/send")
+        {
             reply(200, "{}")
         } else {
             Err(format!("unexpected request {}", request.url))
