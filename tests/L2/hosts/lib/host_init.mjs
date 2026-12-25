@@ -25,18 +25,17 @@ if (positional.length !== 2) usage()
 
 const dist = resolve(positional[0])
 const home = resolve(positional[1])
-const state = join(home, '.aimail-host', 'host-state.json')
-if (ifMissing && existsSync(state)) {
-  console.log(JSON.stringify({ initialized: false, reason: 'existing' }))
-  process.exit(0)
-}
-
 const modulePath = join(dist, 'com', 'host-identity.js')
 if (!existsSync(modulePath)) {
   console.error(`[host_init] SDK dist missing ${modulePath}`)
   process.exit(2)
 }
 const mod = await import(pathToFileURL(modulePath).href)
+if (ifMissing && (await mod.hostInitialized(home))) {
+  console.log(JSON.stringify({ initialized: false, reason: 'existing' }))
+  process.exit(0)
+}
+
 const identity = await mod.initializeHostIdentity(home)
 console.log(
   JSON.stringify({

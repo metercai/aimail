@@ -82,6 +82,7 @@ sanitize_message_id = _core.sanitize_message_id
 sign_v1 = _core.sign_v1
 initialize_host_identity = _core.initialize_host_identity
 open_host_identity = _core.open_host_identity
+host_initialized = _core.host_initialized
 leave_client_member = _core.leave_client_member
 write_binding_json = _core.write_binding_json
 binding_verdict_json = _core.binding_verdict_json

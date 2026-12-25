@@ -127,6 +127,13 @@ fn initialize_host_identity(host_home: &str, trust_roots_file: Option<&str>) -> 
         .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))
 }
 
+/// Whether a Host is initialized for this host home.
+#[pyfunction]
+fn host_initialized(host_home: &str) -> PyResult<bool> {
+    aimail_store::host_runtime::is_host_initialized(std::path::Path::new(host_home))
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.detail))
+}
+
 /// Open an existing Host in a host home and return its identity JSON.
 #[pyfunction]
 fn open_host_identity(host_home: &str) -> PyResult<String> {
@@ -702,6 +709,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sanitize_message_id, m)?)?;
     m.add_function(wrap_pyfunction!(initialize_host_identity, m)?)?;
     m.add_function(wrap_pyfunction!(open_host_identity, m)?)?;
+    m.add_function(wrap_pyfunction!(host_initialized, m)?)?;
     m.add_function(wrap_pyfunction!(leave_client_member, m)?)?;
     m.add_function(wrap_pyfunction!(bind_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_v1, m)?)?;

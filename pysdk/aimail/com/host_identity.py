@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """AIMail's Host identity view backed by the process did-sdk HostRuntime.
 
-The host profile home selects the Host; its state lives under ``<hostHome>/.aimail-host``.
-``host_did`` is the AIMail protocol alias (bare did:key multibase) for the current HostDID.
-Normal startup only opens; ``initialize_host_identity`` is the explicit provisioning call.
+The host profile home selects the Host; its state lives in did-sdk's Host-scope store.
+The v8 HostID is the Host Ed25519 did:key; ``host_did`` is its AIMail protocol alias (bare
+multibase) for the current HostDID. Normal startup only opens; ``initialize_host_identity``
+is the explicit provisioning call.
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ def _identity_at(host_home: str, initialize: bool,
         raw = _ffi.open_host_identity(host_home)
     identity = json.loads(raw)
     if (not isinstance(identity, dict)
-            or not str(identity.get("host_id") or "").startswith("host_")
+            or not str(identity.get("host_id") or "").startswith("did:key:")
             or not str(identity.get("host_did") or "").startswith("z6Mk")):
         raise RuntimeError("kernel returned an invalid Host identity")
     return identity
@@ -77,6 +78,11 @@ def initialize_host_identity(agent_home: str = "",
 def open_host_identity(agent_home: str = "") -> dict:
     """Open an existing Host; missing state is never created automatically."""
     return _identity_at(current_host_home(agent_home), False)
+
+
+def host_initialized(agent_home: str = "") -> bool:
+    """Whether this host profile has a HostState document; never creates or repairs a Host."""
+    return bool(_ffi.host_initialized(current_host_home(agent_home)))
 
 
 def get_host_identity(agent_home: str = "") -> dict:

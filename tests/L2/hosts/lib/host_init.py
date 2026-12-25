@@ -33,11 +33,11 @@ def main(argv: list[str]) -> int:
         )
         return 2
     home = os.path.abspath(os.path.expanduser(positional[0]))
-    state = os.path.join(home, ".aimail-host", "host-state.json")
-    if if_missing and os.path.exists(state):
+    from aimail.com.host_identity import host_initialized, initialize_host_identity
+
+    if if_missing and host_initialized(home):
         print(json.dumps({"initialized": False, "reason": "existing"}))
         return 0
-    from aimail.com.host_identity import initialize_host_identity
 
     identity = initialize_host_identity(home, trust_roots_file=trust_roots_file)
     print(

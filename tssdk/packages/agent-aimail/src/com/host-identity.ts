@@ -53,7 +53,7 @@ function parseIdentity(raw: string): HostIdentity {
   const value = JSON.parse(raw) as Record<string, unknown>
   const host_id = String(value.host_id ?? '')
   const host_did = String(value.host_did ?? '')
-  if (!host_id.startsWith('host_') || !host_did.startsWith('z6Mk')) {
+  if (!host_id.startsWith('did:key:') || !host_did.startsWith('z6Mk')) {
     throw new Error('kernel returned an invalid Host identity')
   }
   return { host_id, host_did }
@@ -83,6 +83,11 @@ export async function initializeHostIdentity(
 /** Open the existing Host in a host profile home; missing/invalid state fails closed. */
 export async function openHostIdentity(hostHome?: string): Promise<HostIdentity> {
   return identityAt(await selectedHome(hostHome), false)
+}
+
+/** Whether a host profile home has a HostState document; never creates or repairs a Host. */
+export async function hostInitialized(hostHome?: string): Promise<boolean> {
+  return kernel().hostInitialized(await selectedHome(hostHome))
 }
 
 /** Resolve this process's HostID + current HostDID by opening the existing Host. */

@@ -137,6 +137,8 @@ export interface KernelNative {
   initializeHostIdentity(hostHome: string, trustRootsFile?: string): string
   /** Open an existing Host in a host home; never creates state. Returns the identity JSON. */
   openHostIdentity(hostHome: string): string
+  /** Whether a Host is initialized for this host home. */
+  hostInitialized(hostHome: string): boolean
   leaveClientMember(gatewayUrl: string, address: string, systemId: string, home?: string, hostHome?: string, timeoutMs?: number): string
   /** The binding file path for one address, as the layout decides it. */
   bindingPath(home: string, systemId: string, address: string): string

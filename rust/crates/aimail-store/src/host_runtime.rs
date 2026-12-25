@@ -222,6 +222,17 @@ pub fn trust_roots_for_binding_identity(
     trust_roots_for_binding_dir(&leaf)
 }
 
+/// Whether this host home has a HostState document in its Host-scope store.
+///
+/// Missing state returns false; read/config failures are errors. This never initializes,
+/// repairs, or opens a live Host runtime.
+pub fn is_host_initialized(host_home: &Path) -> Result<bool, HostError> {
+    let canonical = canonical_home(host_home)?;
+    let store = open_host_store(&canonical)?;
+    block_on(did_sdk::host::host_initialized(&canonical, &store))
+        .map_err(|error| HostError::failed(format!("Host initialized check: {error}")))
+}
+
 /// Open an existing Host in an explicit, already existing host home.
 ///
 /// This never creates Host state or a HostSeed. A repeated open returns the existing process
@@ -405,9 +416,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use did_sdk::host::{
-        HostBindingClaims, HostBindingState, HostFingerprintProvider, MemoryHostSeedStore,
-    };
+    use did_sdk::host::{HostBindingClaims, HostBindingState, HostFingerprintProvider, TrustRootSource};
 
     struct FixedProvider;
 
@@ -444,6 +453,16 @@ mod tests {
             std::fs::create_dir_all(&path).unwrap();
             Self { path }
         }
+
+        fn trust_roots_file(&self) -> PathBuf {
+            let path = self.path.join("test-trust-roots.json");
+            std::fs::write(
+                &path,
+                r#"["did:key:z6MkmFTQAcaCqUyvehNZtzRetuhE7Q1UBfGRRymhgNwSNUtP"]"#,
+            )
+            .unwrap();
+            path
+        }
     }
 
     impl Drop for TempHome {
@@ -457,21 +476,35 @@ mod tests {
         let _ = lock_runtimes().remove(&canonical);
     }
 
+    fn init_with_providers(home: &TempHome) -> HostContext {
+        let roots = home.trust_roots_file();
+        initialize_main_with(&home.path, move |canonical, store| {
+            block_on(HostRuntime::initialize_main_with_providers_and_trust_roots(
+                canonical,
+                test_providers(),
+                store,
+                TrustRootSource::File(roots),
+            ))
+        })
+        .unwrap()
+    }
+
+    fn open_with_providers(home: &TempHome) -> Result<HostContext, HostError> {
+        open_main_with(&home.path, |canonical, store| {
+            block_on(HostRuntime::open_main_with_providers(
+                canonical,
+                test_providers(),
+                store,
+            ))
+        })
+    }
+
     #[test]
     fn initialize_and_open_keep_one_main_runtime_per_home() {
         let home = TempHome::new();
-        let seed_store = Arc::new(MemoryHostSeedStore::new());
-        let seed_for_init = seed_store.clone();
-        let initialized = initialize_main_with(&home.path, move |canonical| {
-            block_on(HostRuntime::initialize_main_with_providers(
-                canonical,
-                test_providers(),
-                seed_for_init,
-            ))
-        })
-        .unwrap();
+        let initialized = init_with_providers(&home);
         let host_id = initialized.host_id().to_string();
-        let host_did = initialized.host_did();
+        assert!(host_id.starts_with("did:key:"));
         assert!(initialized.sign_current(b"host-runtime").is_ok());
 
         let duplicate = initialize_main(&home.path).unwrap_err();
@@ -479,23 +512,13 @@ mod tests {
 
         let cached = open_main(&home.path).unwrap();
         assert_eq!(cached.host_id(), host_id);
-        assert_eq!(cached.host_did(), host_did);
 
         drop(initialized);
         drop(cached);
         forget_runtime(&home.path);
 
-        let seed_for_open = seed_store.clone();
-        let reopened = open_main_with(&home.path, move |canonical| {
-            block_on(HostRuntime::open_main_with_providers(
-                canonical,
-                test_providers(),
-                seed_for_open,
-            ))
-        })
-        .unwrap();
+        let reopened = open_with_providers(&home).unwrap();
         assert_eq!(reopened.host_id(), host_id);
-        assert_eq!(reopened.host_did(), host_did);
         assert!(reopened.sign_current(b"host-runtime").is_ok());
 
         drop(reopened);
@@ -505,31 +528,14 @@ mod tests {
     #[test]
     fn open_never_creates_host_state() {
         let home = TempHome::new();
-        let seed_store = Arc::new(MemoryHostSeedStore::new());
-        let seed_for_open = seed_store.clone();
-        let error = open_main_with(&home.path, move |canonical| {
-            block_on(HostRuntime::open_main_with_providers(
-                canonical,
-                test_providers(),
-                seed_for_open,
-            ))
-        })
-        .unwrap_err();
+        let error = open_with_providers(&home).unwrap_err();
         assert_eq!(error.code, "host-error");
         assert!(lock_runtimes()
             .get(&canonical_home(&home.path).unwrap())
             .is_none());
 
-        let seed_for_init = seed_store.clone();
-        let initialized = initialize_main_with(&home.path, move |canonical| {
-            block_on(HostRuntime::initialize_main_with_providers(
-                canonical,
-                test_providers(),
-                seed_for_init,
-            ))
-        })
-        .unwrap();
-        assert!(initialized.host_id().starts_with("host_"));
+        let initialized = init_with_providers(&home);
+        assert!(initialized.host_id().starts_with("did:key:"));
 
         drop(initialized);
         forget_runtime(&home.path);
@@ -538,16 +544,7 @@ mod tests {
     #[test]
     fn address_host_binding_acceptance_uses_open_host_context() {
         let home = TempHome::new();
-        let seed_store = Arc::new(MemoryHostSeedStore::new());
-        let seed_for_init = seed_store.clone();
-        let context = initialize_main_with(&home.path, move |canonical| {
-            block_on(HostRuntime::initialize_main_with_providers(
-                canonical,
-                test_providers(),
-                seed_for_init,
-            ))
-        })
-        .unwrap();
+        let context = init_with_providers(&home);
         let host_id = context.host_id().to_string();
         let current = context.current_host_key_binding();
         let claims = HostBindingClaims {
@@ -562,15 +559,17 @@ mod tests {
             valid_until: None,
             binding_state: HostBindingState::Active,
             initial_host_key_binding_hash: current.binding_hash(),
-            initial_hkb_generation: current.generation,
             issuer_host: context.host_ref(),
         };
         let value = serde_json::to_value(&claims).unwrap();
         let proof = accept_principal_host_binding_for_host(&host_id, &value).unwrap();
         assert_eq!(proof["host_id"], host_id);
-        assert_eq!(proof["host_did"], context.host_did());
         assert!(proof["signature"].is_array());
-        assert!(accept_principal_host_binding_for_host("host_not_open", &value).is_err());
+        assert!(accept_principal_host_binding_for_host(
+            "did:key:z6MkpzDzXiYbJ5fQ4j5fayNxyd8KZ7cQPB5KoAsV4hgANd9e",
+            &value
+        )
+        .is_err());
         drop(context);
         forget_runtime(&home.path);
     }

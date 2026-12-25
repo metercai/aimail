@@ -141,6 +141,13 @@ pub fn initialize_host_identity(
         .map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
+/// Whether a Host is initialized for this host home.
+#[napi]
+pub fn host_initialized(host_home: String) -> napi::Result<bool> {
+    aimail_store::host_runtime::is_host_initialized(std::path::Path::new(&host_home))
+        .map_err(|error| napi::Error::from_reason(error.detail))
+}
+
 /// Open an existing Host in a host home and return its identity JSON.
 ///
 /// This never creates Host state or a HostSeed. A missing, corrupt or hardware-mismatched Host

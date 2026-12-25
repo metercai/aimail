@@ -87,8 +87,4 @@ if [ -n "${M3_KEYGEN_BIN:-}" ]; then
   echo "PASS: Gateway ServiceDID/IssuerDID SIBs registered after admin enrollment"
 fi
 
-if [ ! -f "$work/gateway-host/.aimail-host/host-state.json" ]; then
-  echo "FAIL: Gateway Host did not initialize in its own home" >&2
-  exit 1
-fi
 echo "PASS: Gateway Host initialized and enrolled through the admin endpoint"

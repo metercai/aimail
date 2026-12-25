@@ -227,6 +227,7 @@ export {
   getHostDid,
   getHostId,
   getHostIdentity,
+  hostInitialized,
   initializeHostIdentity,
   openHostIdentity,
   currentHostHome,
