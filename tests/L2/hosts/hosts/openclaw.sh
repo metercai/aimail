@@ -537,14 +537,23 @@ m3_openclaw_host_stages() {
     for _s in $STAGES; do
       case "$_s" in
         s10)
+          _s10_completed_before="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           _ran_s10=1
+          # S10 is delivered to the live hook pipeline, so its agent run can hold the single
+          # admission slot long after the ack. Wait for that run to complete (any status) instead
+          # of a fixed 180s, or S12's mail is accepted but cannot be acked inside probe_mail's
+          # 180s window (verified 2026-12-25: acks 4 -> 4, two inbounds, no ack).
+          for _i in $(seq 1 300); do
+            _now="$(docker exec "l2oc-$$" bash -lc 'grep -ac "hook agent run completed" /tmp/gw2.log 2>/dev/null || true' 2>/dev/null || echo 0)"
+            [ "${_now:-0}" -gt "${_s10_completed_before:-0}" ] 2>/dev/null && break
+            sleep 2
+          done
           ;;
         s11)
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           ;;
         s12)
-          [ "$_ran_s10" = 1 ] && sleep 180
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           ;;
       esac

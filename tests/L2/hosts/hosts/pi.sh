@@ -543,6 +543,9 @@ host_negative() {
       export HOME=/root
       TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
       rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+      # The main journey has pi install create ~/.pi; the fresh negative home has no install yet,
+      # and host-init takes an existing profile home (it does not create the profile directory).
+      mkdir -p /root/.pi
       node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
         > /out/host_init.log 2>&1 || { echo "Host initialization failed"; cat /out/host_init.log; exit 3; }
       AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi \
