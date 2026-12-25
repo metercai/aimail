@@ -406,9 +406,11 @@ PY
           >> /out/s8_drive.log 2>&1 || true
       fi
       # M3 s10/s11/s12: keep the host gateway pull alive while the harness drives the SDK and
-      # reads the host session stores.
+      # reads the host session stores. The adapter can spend up to 900s draining the hook agent
+      # admission queue before S10 and again before S12, so the old 900s ceiling killed this
+      # container mid-run in the middle of those waits. Keep it alive for the whole M3 phase.
       if [ "${M3:-0}" = "1" ]; then
-        i=0; while [ ! -f /out/m3_stages_done ] && [ $i -lt 900 ]; do i=$((i+1)); sleep 1; done
+        i=0; while [ ! -f /out/m3_stages_done ] && [ $i -lt 3600 ]; do i=$((i+1)); sleep 1; done
       fi
     ' >"$out/rc" 2>&1 &
   local pid=$!
