@@ -616,7 +616,7 @@ dependencies = [
 [[package]]
 name = "did-sdk"
 version = "0.7.0"
-source = "git+https://github.com/metercai/did-sdk?branch=main#82c338d5e506f88d126252542693a5fec5fdb40d"
+source = "git+https://github.com/metercai/did-sdk?branch=main#80c40160b9d1dbcc7b25a9f8561650913a733138"
 dependencies = [
  "argon2",
  "async-lock",
@@ -649,7 +649,7 @@ dependencies = [
 [[package]]
 name = "did-sdk-host-platform"
 version = "0.1.0"
-source = "git+https://github.com/metercai/did-sdk?branch=main#82c338d5e506f88d126252542693a5fec5fdb40d"
+source = "git+https://github.com/metercai/did-sdk?branch=main#80c40160b9d1dbcc7b25a9f8561650913a733138"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -742,7 +742,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1657,7 +1657,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1864,7 +1864,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

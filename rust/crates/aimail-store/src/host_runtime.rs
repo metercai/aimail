@@ -285,10 +285,36 @@ pub fn context_for_host_home(host_home: &Path) -> Option<HostContext> {
     lock_runtimes().get(&canonical).map(HostRuntime::context)
 }
 
-/// Identity view for one open HostID.
+/// Identity view for one HostID.
+///
+/// Uses the open Host main runtime when this process owns it. A direct SDK helper running beside
+/// the host process may not acquire the main-home lock; in that case read and validate the Host
+/// state document through the Host store using the standard Host profile-home environment.
 #[must_use]
 pub fn identity_for_host_id(host_id: &str) -> Option<HostRuntimeIdentity> {
-    context_for_host_id(host_id).map(|context| identity_of(&context))
+    if let Some(context) = context_for_host_id(host_id) {
+        return Some(identity_of(&context));
+    }
+    let host_home = std::env::var("AIMAIL_AGENT_HOME").ok()?;
+    let canonical = canonical_home(Path::new(host_home.trim())).ok()?;
+    let store = open_host_store(&canonical).ok()?;
+    let identity = block_on(did_sdk::host::host_current_identity(&canonical, &store)).ok()?;
+    if identity.host_id != host_id {
+        return None;
+    }
+    Some(HostRuntimeIdentity {
+        host_id: identity.host_id,
+        host_did: identity
+            .host_did
+            .strip_prefix("did:key:")
+            .unwrap_or(&identity.host_did)
+            .to_string(),
+        host_did_full: identity.host_did,
+        host_home: identity.host_home,
+        generation: identity.generation,
+        host_key_binding_hash: identity.host_key_binding_hash,
+        is_main: false,
+    })
 }
 
 /// Identity view for one open Host home.
