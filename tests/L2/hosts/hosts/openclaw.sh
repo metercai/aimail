@@ -530,18 +530,25 @@ m3_openclaw_host_stages() {
   if [ -z "$dist" ] || [ "$dist" = "." ]; then
     echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
   else
-    # The S10 agent turn also holds the admission slot. Run S10 first, let its turn release, then
-    # run S11 (no mail) and S12. This is host sequencing, not a product verdict change.
-    if [ "$_wanted_s10" = "1" ]; then
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
-    fi
-    if [ "$_wanted_s11" = "1" ]; then
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
-    fi
-    if [ "$_wanted_s12" = "1" ]; then
-      [ "$_wanted_s10" = "1" ] && sleep 180
-      m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
-    fi
+    # Run the selected M3 stages in the harness's requested order (s11 grows client membership and
+    # must therefore come after mail/ack stages). The S10 agent turn also holds the admission slot;
+    # when S12 follows S10, wait for that run to release before the direct S12 send.
+    local _ran_s10=0
+    for _s in $STAGES; do
+      case "$_s" in
+        s10)
+          m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+          _ran_s10=1
+          ;;
+        s11)
+          m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+          ;;
+        s12)
+          [ "$_ran_s10" = 1 ] && sleep 180
+          m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
+          ;;
+      esac
+    done
   fi
   : > "$out/m3_stages_done"
   return 0
