@@ -30,7 +30,9 @@ if (process.env.AIMAIL_AGENT_HOME) {
 const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
-if (cfg && cfg.workspace_path) args.workspace_path = cfg.workspace_path
+// Optional 5th argument: the known host anchor, for the S1 fallback where no binding exists yet.
+const workspace = process.argv[5] || (cfg && cfg.workspace_path)
+if (workspace) args.workspace_path = workspace
 // The caller pins AIMAIL_AGENT_HOME to the SAME host profile home the real host uses, so the
 // standalone helper derives the same HostID/HostDID group instead of the OS home's (measured
 // 2026-12-06: one host, two asids, S9 probe 200). No retired HostDID override.

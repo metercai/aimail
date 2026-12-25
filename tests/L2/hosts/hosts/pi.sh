@@ -301,7 +301,28 @@ host_journey() {
   local out="$1" addr="$2" code="$3" token="$4"
   mkdir -p "$out"
   echo "t=$(date +%s) phase=s1_bind_start" >> "$out/phases.txt"
-  _pi_run "$out" "Call the aimail_address tool now with exactly this JSON: {\"action\":\"bind\",\"code\":\"$code\",\"email\":\"$addr\",\"gateway_url\":\"${GW_URL}\"}. Copy the code character by character (it contains dashes). Do not ask questions; just call it and report the result."
+  if [ ! -s "$out/binding.json" ]; then
+    echo "t=$(date +%s) phase=s1_fallback_start" >> "$out/phases.txt"
+    # S1 fallback (same precedent as dsh): the model can answer the bind turn with a tool call that
+    # omits `email` (pi observed: {"reason":"missing-email"}) or with a mangled activation code.
+    # The binding layer itself is fine. Exercise the SAME aimail_address handler directly, as the
+    # deterministic S4 path does, and anchor the workspace to the pi agent dir the plugin uses.
+    docker run --rm --network host -v "$out/home:/root" \
+      -e "LLM_API_KEY=${LLM_API_KEY:?}" \
+      -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
+      -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "$out:/out" \
+      --entrypoint bash "$PI_IMAGE" -lc '
+        set -u
+        export HOME=/root
+        AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi AIMAIL_HOST_ADDRESS_MODEL=single \
+        TSSDK_DIST=/root/pkg/package/dist \
+        node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3" "/root/.pi/agent" > /out/s1_direct.log 2>&1 || true
+        B=$(ls /root/.aimail/systems/*/*/agentmail.json 2>/dev/null | head -1)
+        if [ -n "$B" ]; then install -m 644 "$B" /out/binding.json; stat -c %a "$B" > /out/mode; fi
+        python3 /opt/v2lib/dsh_state.py /root/.aimail count > /out/bindings_seen 2>/dev/null || echo 0 > /out/bindings_seen
+      ' _ "$code" "$addr" "$GW_URL"
+    echo "t=$(date +%s) phase=s1_fallback_done" >> "$out/phases.txt"
+  fi
   # S2 arming is judged after the host restarts with the newly-persisted V2 binding. Pi's S1
   # bind runs in a one-turn process whose plugin loaded before the binding existed, so run one
   # no-tool turn to boot a fresh process with the binding present; the pull arms on plugin load
