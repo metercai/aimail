@@ -196,10 +196,11 @@ pub fn trust_roots_for_binding_dir(binding_dir: &Path) -> Result<AnchorProofRoot
     if let Ok(host_home) = std::env::var("AIMAIL_AGENT_HOME") {
         let host_home = host_home.trim();
         if !host_home.is_empty() {
-            if let Ok(context) = open_main(Path::new(host_home)) {
-                if context.host_id() == host_id {
-                    return trust_roots_for_host_id(&host_id);
-                }
+            // A host process already holds the main lock; a direct SDK driver cannot, and must
+            // not, acquire it. The did-sdk read-only helper verifies the Host state and signed
+            // trust-roots document without the home lock.
+            if let Ok(roots) = trust_roots_for_host_home(Path::new(host_home)) {
+                return Ok(roots);
             }
         }
     }
