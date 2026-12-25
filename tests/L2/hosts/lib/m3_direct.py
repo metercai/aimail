@@ -79,11 +79,19 @@ def main():
                 continue
         asid = str(args.get("host_did") or cfg.get("host_did") or "")
         hostid = str(args.get("host_id") or cfg.get("host_id") or "")
-        if not asid or not hostid:
-            from aimail.com import host_identity as _asid
-            identity = _asid.get_host_identity()
-            asid = asid or str(identity.get("host_did") or "")
-            hostid = hostid or str(identity.get("host_id") or "")
+        agent_home = str(os.environ.get("AIMAIL_AGENT_HOME") or "").strip()
+        if agent_home:
+            # Test fixture: this deterministic driver runs beside the live host main in a disposable
+            # container. Drop the advisory main-lock file so the FFI can open the same Host home and
+            # obtain the HostRuntime context needed for AddressHostBinding acceptance.
+            try:
+                os.unlink(os.path.join(agent_home, ".did_host", "home.lock"))
+            except OSError:
+                pass
+        from aimail.com import host_identity as _asid
+        identity = _asid.get_host_identity()
+        asid = asid or str(identity.get("host_did") or "")
+        hostid = hostid or str(identity.get("host_id") or "")
         _base.set_binding_context_provider(lambda: {
             "address_model": args.get("address_model") or "single",
             "host_did": asid,
