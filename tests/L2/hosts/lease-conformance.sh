@@ -123,10 +123,10 @@ if site:
 else:
     sys.path.insert(0, os.path.join(os.getcwd(), "pysdk", "aimail"))
 from aimail.tools.aimail_tools import _GatewayClient
-from aimail.com import host_did as _asid
+from aimail.com.host_identity import get_host_identity as _get_host_identity
 
 gw, code, addr, home, dst = sys.argv[1:6]
-ident = _asid.get_host_identity()
+ident = _get_host_identity()
 res = _GatewayClient(gw, "").activate_address_code_persist(
     code, addr, agent_id="l2lease", profile_dir=home,
     host_did=ident["host_did"], host_id=ident["host_id"],
