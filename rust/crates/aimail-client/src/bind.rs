@@ -493,13 +493,10 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         mapping_version,
         extra,
     };
-    if let Err(error) = Store::at(&leaf).write_binding(&binding) {
-        return json!({
-            "success": false,
-            "error": "the binding could not be written after activation",
-            "detail": error.to_string(),
-        });
-    }
+    // The binding file is the activation-complete signal for host turn watchers. Persist the
+    // EmailBindingVC BEFORE publishing it: a watcher may stop the agent as soon as the file
+    // appears, and a process stopped in that window used to leave a binding with no mail VC
+    // (pi/openclaw L2: S10/S12 then failed as Missing/Unknown despite successful activation).
     let mut email_binding_vc_hash = None;
     let mut email_binding_vc_error = None;
     if let Some(value) = email_binding_vc {
@@ -524,6 +521,13 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         }
     }
 
+    if let Err(error) = Store::at(&leaf).write_binding(&binding) {
+        return json!({
+            "success": false,
+            "error": "the binding could not be written after activation",
+            "detail": error.to_string(),
+        });
+    }
     json!({
         "success": true,
         "system_id": system_id,
