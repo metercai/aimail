@@ -240,7 +240,6 @@ TOML
 mode = "centralized"
 role = "issuer"
 participant_id = 0
-attestation_trust_root = "$trust"
 
 [chain_sdk.key_vault]
 scheme = "file-keystore"
@@ -336,7 +335,6 @@ participant_did_key = "$M3_CHAIN_ISSUER_KEY"
 service_id = "$M3_SERVICE_ID"
 service_did_key = "$M3_SERVICE_DID_KEY"
 vc_storage_path = "$work/gateway-vc"
-attestation_trust_root = "$M3_ATTESTATION_TRUST_ROOT"
 TOML
 }
 

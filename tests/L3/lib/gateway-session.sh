@@ -190,7 +190,6 @@ participant_did_key = "$L3_M3_PARTICIPANT_KEY"
 service_id = "$L3_M3_SERVICE_ID"
 service_did_key = "$L3_M3_SERVICE_DID_KEY"
 vc_storage_path = ${L3_M3_VC_TOML}
-attestation_trust_root = "$L3_M3_ATTESTATION_TRUST_ROOT"
 EOF
 # ── l3.local must RESOLVE on the runner ────────────────────────────────────────────────────────
 # The activation prompt the gateway mails carries `gateway: http://l3.local:<port>` (built from
