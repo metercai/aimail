@@ -150,7 +150,7 @@ python3 "$V2/lib/gw.py" wl --gateway "$GW_URL" --key "${GW_ADMIN:-}" --identity 
   >"$OUT/whitelist.log" 2>&1 || echo "── WARNING: whitelist entry failed (see $OUT/whitelist.log)" >&2
 
 echo "── lease conformance: poll TTL ${SLOT_LEASE_TTL_POLL_S:-120}s, stream TTL ${TTL}s"
-if ! AIMAIL_HOME="$OUT/home" python3 "$V2/lib/lease_conformance.py" --binding "$BINDING" --smtp "$((GW_SMTP_PORT + 1))" \
+if ! AIMAIL_HOME="$OUT/home" AIMAIL_AGENT_HOME="$OUT/agent-home" python3 "$V2/lib/lease_conformance.py" --binding "$BINDING" --smtp "$((GW_SMTP_PORT + 1))" \
       --ttl-poll "${SLOT_LEASE_TTL_POLL_S:-120}" --ttl-stream "$TTL" --epsilon 30 \
       --out "$OUT/lease.json" $EXTRA >"$OUT/lease.log" 2>&1; then
   echo "GAP C15 lease C1.1 — the checker crashed (see $OUT/lease.log)"

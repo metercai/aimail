@@ -61,6 +61,11 @@ def _headers(cfg: dict, client_id: str, accept: str, method: str, path: str, bod
         raise RuntimeError("current lease probe requires M3_PYTHONPATH and AIMAIL_HOME")
     sys.path.insert(0, site) if site not in sys.path else None
     from aimail.com import _ffi
+    from aimail.com.host_identity import open_host_identity
+
+    # The aggregate pull endpoints authenticate with the HostDID client signature. Opening the
+    # already-provisioned Host in this process gives the FFI signer its Host main runtime.
+    open_host_identity()
 
     extra = {
         "X-Aimail-Client": client_id,
