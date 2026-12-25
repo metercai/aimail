@@ -276,7 +276,7 @@ TOML
     local role_attempt role_ok=0
     for role_attempt in 1 2 3; do
       if CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-role-binding \
-        "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_vm" issuer "$M3_SERVICE_ID" \
+        "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_vm" issuer mail \
         "$op" "$work/gateway-host" \
         >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err"; then
         role_ok=1
