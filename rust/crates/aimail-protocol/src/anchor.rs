@@ -297,24 +297,20 @@ mod tests {
             "service_id": "service:test",
             "profile": "anchor.email-binding/v2",
             "issuer_host": {
-                "host_id": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "host_did": "did:key:z6MkIssuerHost",
-                "host_key_binding_hash": "blake2b:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                "generation": 1
+                "host_id": "did:key:z6MkhQ9TneXAmiZkCMegvp2ZNxAzbhnLFCjpTqCrvXxYRmJf",
+                "host_key_binding_hash": "blake2b:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             },
             "issuer_host_proof": {
-                "profile": "host.execution-proof/v1",
+                "profile": "host.execution-proof/v2",
                 "purpose": "anchor.email-binding.issue",
                 "payload_hash": "blake2b:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-                "host_id": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "host_did": "did:key:z6MkIssuerHost",
+                "host_id": "did:key:z6MkhQ9TneXAmiZkCMegvp2ZNxAzbhnLFCjpTqCrvXxYRmJf",
                 "host_key_binding_hash": "blake2b:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                "generation": 1,
                 "issued_at": 1700000000,
                 "nonce": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
                 "signature": vec![0u8; 64]
             },
-            "subject_host": "host_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "subject_host": "did:key:z6MkhQ9TneXAmiZkCMegvp2ZNxAzbhnLFCjpTqCrvXxYRmJf"
         })
         .to_string();
         let input = format!("AnchorProof-v1\nnonce-1\n1700000000\n{anchor_json}");

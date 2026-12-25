@@ -188,14 +188,10 @@ pub fn address_dir_name(address: &str) -> String {
 /// Domain separator for the AddressWorkspaceBinding-v1 digest.
 pub const WORKSPACE_BINDING_DOMAIN: &str = "AddressWorkspaceBinding-v1";
 
-/// Whether `value` is a stable HostID (`host_` + 64 lowercase hex).
+/// Whether `value` is a v8 HostID: the Host's Ed25519 did:key (HostID = HostDID).
 #[must_use]
 pub fn is_valid_host_id(value: &str) -> bool {
-    value.len() == 69
-        && value.starts_with("host_")
-        && value.as_bytes()[5..]
-            .iter()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    did_sdk::host::validate_host_id_shape(value).is_ok()
 }
 
 /// Whether `value` is an `AddressWorkspaceBinding-v1` digest (64 lowercase hex).
@@ -512,9 +508,9 @@ mod tests {
         assert_eq!(address_dir_name("/"), "_");
     }
 
-    const HOST_ID: &str = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    const BINDING: &str = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
-    const OTHER_BINDING: &str = "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01";
+    const HOST_ID: &str = "did:key:z6MkwBPw6zorW3GwZCja1QizpA5fXoAPp2u3EF2DQdNfe1Hh";
+    const BINDING: &str = "3464766853f0dc127cace489d47971dbb8d3f07f009a90819d4bcd679f711503";
+    const OTHER_BINDING: &str = "6cbf47cd662dd1508cf5cdcc6a8770f9656a9f8ea6d94000e4996b42f864eae2";
 
     #[test]
     fn workspace_binding_is_the_documented_nul_separated_digest() {
@@ -534,7 +530,9 @@ mod tests {
     fn host_id_format_is_strict() {
         assert!(is_valid_host_id(HOST_ID));
         assert!(!is_valid_host_id("host_ABC"));
-        assert!(!is_valid_host_id(&format!("host_{}", "A".repeat(64))));
+        assert!(!is_valid_host_id(
+            "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
         assert!(!is_valid_host_id(
             "HOST_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         ));

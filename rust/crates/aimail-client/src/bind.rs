@@ -220,7 +220,6 @@ pub fn bind_address(request: &BindRequest<'_>) -> Value {
         "code": request.code,
         "host_id": host_id,
         "initial_host_key_binding_hash": host_identity.host_key_binding_hash,
-        "initial_hkb_generation": host_identity.generation,
     });
     let preflight = aimail_transport::blocking::request(
         HttpConfig::new(request.gateway_url.to_string()).with_timeout_ms(request.timeout_ms),

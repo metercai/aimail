@@ -192,7 +192,7 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
   const signature = sign(null, Buffer.from(signingInput, 'utf-8'), input.issuer.privateKey)
   const issuedAt = Math.floor(Date.now() / 1000)
   const nonce = randomBytes(32).toString('hex')
-  const hostProfile = 'host.execution-proof/v1'
+  const hostProfile = 'host.execution-proof/v2'
   const hostPurpose = 'credential.email-binding-vc.issue'
   const payloadHash = `blake2b:${blake2b256(Buffer.from(signingInput, 'utf-8')).toString('hex')}`
   const hostSigningInput =
@@ -267,7 +267,7 @@ export function anchorJson(
   const issuedAt = Math.floor(Date.now() / 1000)
   const nonce = randomBytes(32).toString('hex')
   const proofInput = Buffer.from(
-    `HostExecutionProof-v1\nhost.execution-proof/v1\nanchor.email-binding.issue\n` +
+    `HostExecutionProof-v1\nhost.execution-proof/v2\nanchor.email-binding.issue\n` +
       `${proofPayloadHash}\n${hostId}\n${issuer.did}\n${hostKeyBindingHash}\n1\n` +
       `${issuedAt}\n${nonce}`,
     'utf-8',
@@ -288,7 +288,7 @@ export function anchorJson(
     subject_host: hostId,
     issuer_host: issuerHost,
     issuer_host_proof: {
-      profile: 'host.execution-proof/v1',
+      profile: 'host.execution-proof/v2',
       purpose: 'anchor.email-binding.issue',
       payload_hash: proofPayloadHash,
       host_id: hostId,

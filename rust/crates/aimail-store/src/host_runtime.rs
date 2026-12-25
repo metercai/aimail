@@ -254,16 +254,16 @@ pub struct HostRuntimeIdentity {
 /// Describe the current identity of one live Host context.
 #[must_use]
 pub fn identity_of(context: &HostContext) -> HostRuntimeIdentity {
-    let host_did_full = context.host_did();
+    let host_id = context.host_id().to_string();
     HostRuntimeIdentity {
-        host_id: context.host_id().to_string(),
-        host_did: host_did_full
+        host_did: host_id
             .strip_prefix("did:key:")
-            .unwrap_or(&host_did_full)
+            .unwrap_or(&host_id)
             .to_string(),
-        host_did_full,
+        host_did_full: host_id.clone(),
+        host_id,
         host_home: context.host_home().to_string_lossy().into_owned(),
-        generation: context.current_generation(),
+        generation: 1,
         host_key_binding_hash: context.current_host_key_binding().binding_hash(),
         is_main: context.is_main(),
     }
@@ -302,16 +302,16 @@ pub fn identity_for_host_id(host_id: &str) -> Option<HostRuntimeIdentity> {
     if identity.host_id != host_id {
         return None;
     }
+    let host_id = identity.host_id;
     Some(HostRuntimeIdentity {
-        host_id: identity.host_id,
-        host_did: identity
-            .host_did
+        host_did: host_id
             .strip_prefix("did:key:")
-            .unwrap_or(&identity.host_did)
+            .unwrap_or(&host_id)
             .to_string(),
-        host_did_full: identity.host_did,
+        host_did_full: host_id.clone(),
+        host_id,
         host_home: identity.host_home,
-        generation: identity.generation,
+        generation: 1,
         host_key_binding_hash: identity.host_key_binding_hash,
         is_main: false,
     })
@@ -347,7 +347,7 @@ pub fn sign_host_payload(
 ) -> Result<Vec<u8>, HostError> {
     let context = context_for_host_id(host_id)
         .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;
-    let expected = normalized_host_did(&context.host_did())
+    let expected = normalized_host_did(context.host_id())
         .ok_or_else(|| HostError::failed("open Host runtime returned an invalid HostDID"))?;
     let requested = normalized_host_did(host_did)
         .ok_or_else(|| HostError::refused("client id is not a HostDID"))?;
@@ -387,7 +387,7 @@ pub fn sign_host_payload_for_client(client_id: &str, payload: &[u8]) -> Result<V
     let context = lock_runtimes()
         .values()
         .find(|runtime| {
-            normalized_host_did(&runtime.host_did()).as_deref() == Some(requested.as_str())
+            normalized_host_did(runtime.host_id()).as_deref() == Some(requested.as_str())
         })
         .map(HostRuntime::context)
         .ok_or_else(|| HostError::refused("Host identity is not open in this process"))?;

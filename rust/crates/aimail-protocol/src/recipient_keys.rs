@@ -128,7 +128,7 @@ mod tests {
     use did_sdk::crypto::encode_did_key;
     use did_sdk::host::proof::payload_hash as host_payload_hash;
     use did_sdk::host::{
-        derive_host_id, host_did_from_seed, HostExecutionProof, HostKeyBinding, HostRef,
+        HostExecutionProof, HostKeyBinding, HostRef, host_id_from_key_seed,
         HOST_EXECUTION_PROOF_PROFILE, HOST_KEY_BINDING_PROFILE, HOST_ROOT_SCHEME,
     };
     use did_sdk::{
@@ -141,19 +141,13 @@ mod tests {
         let seed = [0x71; 32];
         let mut binding = HostKeyBinding {
             profile: HOST_KEY_BINDING_PROFILE.into(),
-            host_id: derive_host_id(&[0x72; 32]),
-            host_did: host_did_from_seed(&seed),
-            generation: 1,
-            previous_binding_id: None,
-            previous_host_did: None,
+            host_id: host_id_from_key_seed(&seed),
             issued_at: 1,
             valid_from: Some(1),
             valid_until: None,
-            key_nonce: "00".repeat(32),
             host_root_scheme: HOST_ROOT_SCHEME,
             host_fingerprint_provider: "test.provider".into(),
             signature: Vec::new(),
-            rotation_signature: None,
         };
         binding.signature = sign_with_seed(&seed, &binding.signing_input());
         (binding, seed)
@@ -170,9 +164,7 @@ mod tests {
             purpose: purpose.into(),
             payload_hash: host_payload_hash(payload),
             host_id: binding.host_id.clone(),
-            host_did: binding.host_did.clone(),
             host_key_binding_hash: binding.binding_hash(),
-            generation: binding.generation,
             issued_at: 1,
             nonce: "11".repeat(32),
             signature: Vec::new(),
