@@ -70,7 +70,7 @@ TOML
   svc="$(sed -n 's/^service_did_key = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
   idk="$(sed -n 's/^issuer_did_key = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
   service_vm="$(sed -n 's/^service_verification_method = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
-  issuer_vm="$(sed -n 's/^issuer_verification_method = "\(.*\)"/\1/p' "$work/chain-keygen.out")"
+  issuer_vm="$M3_SERVICE_ID#issuer-mail"
   issuer_did="did:key:${idk#*did_key_}"
   op_ss58="${op#chain-account/}"
   [ -n "$op" ] && [ -n "$svc" ] && [ -n "$idk" ] && [ -n "$service_vm" ] \
