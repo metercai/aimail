@@ -402,7 +402,7 @@ host_stop() { docker rm -f "l2dsh-$$" >/dev/null 2>&1 || true; }
 host_negative() {
   local out="$1" addr="$2"
   docker run --rm --network host \
-    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "GWURL=${GW_URL}" \
+    -e "LLM_API_KEY=${LLM_API_KEY:?}" -e "DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}" -e "AH=$addr" -e "GWURL=${GW_URL}" \ -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
     -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
     --entrypoint bash "$DSH_IMAGE" -lc '
       set -u
