@@ -128,7 +128,7 @@ mod tests {
     use did_sdk::crypto::encode_did_key;
     use did_sdk::host::proof::payload_hash as host_payload_hash;
     use did_sdk::host::{
-        HostExecutionProof, HostKeyBinding, HostRef, host_id_from_key_seed,
+        host_id_from_key_seed, HostExecutionProof, HostKeyBinding, HostRef,
         HOST_EXECUTION_PROOF_PROFILE, HOST_KEY_BINDING_PROFILE, HOST_ROOT_SCHEME,
     };
     use did_sdk::{

@@ -416,7 +416,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use did_sdk::host::{HostBindingClaims, HostBindingState, HostFingerprintProvider, TrustRootSource};
+    use did_sdk::host::{
+        HostBindingClaims, HostBindingState, HostFingerprintProvider, TrustRootSource,
+    };
 
     struct FixedProvider;
 
