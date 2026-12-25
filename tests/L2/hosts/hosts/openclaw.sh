@@ -503,7 +503,9 @@ PY
 host_s1_activate() { host_journey "$@"; }
 m3_openclaw_host_stages() {
   local out="$1" addr="$2" stages="" _s dist
-  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  for _s in $STAGES; do
+    case "$_s" in s10|s11|s12) stages="$stages $_s" ;; esac
+  done
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"

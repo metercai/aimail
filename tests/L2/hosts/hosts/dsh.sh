@@ -380,7 +380,9 @@ host_s1_activate() { host_journey "$1" "$2" "$3" "${4:-NONE}"; }
 # Deterministic M3 stages: the container stays alive on /out/m3_stages_done (M3 wait block).
 m3_dsh_host_stages() {
   local out="$1" addr="$2" stages="" _s dist
-  for _s in s10 s11 s12; do m3_wanted "$_s" && stages="$stages $_s"; done
+  for _s in $STAGES; do
+    case "$_s" in s10|s11|s12) stages="$stages $_s" ;; esac
+  done
   [ -n "$stages" ] || return 0
   stages="${stages# }"
   M3_WHITELIST_LOG="$out/whitelist.json" m3_whitelist_host "$addr"
