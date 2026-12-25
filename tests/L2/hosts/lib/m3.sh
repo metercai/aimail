@@ -274,10 +274,19 @@ TOML
       "$M3_SERVICE_ID" "$work/gateway-host" "$trust" \
       >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
       || { m3_fail "Gateway Host enrollment failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
-    CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-role-binding \
-      "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_vm" issuer "$M3_SERVICE_ID" \
-      "$op" "$work/gateway-host" \
-      >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err" \
+    local role_attempt role_ok=0
+    for role_attempt in 1 2 3; do
+      if CHAIN_SDK_CONFIG_FILE="$work/chain-keygen.toml" "$keygen" register-service-role-binding \
+        "$M3_CHAIN_ENDPOINT" "$M3_SERVICE_ID" "$issuer_vm" issuer "$M3_SERVICE_ID" \
+        "$op" "$work/gateway-host" \
+        >>"$work/chain-bootstrap.out" 2>>"$work/chain-bootstrap.err"; then
+        role_ok=1
+        break
+      fi
+      echo "role binding attempt $role_attempt failed: $(tail -1 "$work/chain-bootstrap.err")" >>"$work/chain-bootstrap.err"
+      sleep 3
+    done
+    [ "$role_ok" = 1 ] \
       || { m3_fail "service issuer role binding failed: $(tail -1 "$work/chain-bootstrap.err")"; return 2; }
   fi
   M3_ATTESTATION_TRUST_ROOT="$trust"
