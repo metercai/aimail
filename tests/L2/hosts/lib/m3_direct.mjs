@@ -71,6 +71,10 @@ try {
     const mod = await importTools(args.dist)
     const def = mod.AGENT_TOOL_DEFS.find((t) => t.name === 'aimail_address')
     if (!def) throw new Error('aimail_address not in the tool spec')
+    if (args.host_did && args.host_id) {
+      const identityMod = await import(pathToFileURL(path.join(args.dist, 'com', 'host-identity.js')).href)
+      identityMod.setHostIdentityForTests?.({ host_id: args.host_id, host_did: args.host_did })
+    }
     const toolArgs = {
       action: 'bind',
       code: args.code,

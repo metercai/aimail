@@ -529,6 +529,10 @@ def stage_s11(args):
         "gateway": args.gateway,
         "workspace": workspace,
         "address_model": "single",
+        # A direct driver runs beside the live host process, which owns the did-sdk Host main
+        # lock. Reuse the host's already-known identity instead of trying to open the main home.
+        "host_did": host_cfg.get("host_did") or "",
+        "host_id": host_cfg.get("host_id") or "",
     }, home=iso)
     evidence["bind"] = {
         "ok": bind.get("ok"),
