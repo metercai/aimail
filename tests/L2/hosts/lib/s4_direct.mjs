@@ -21,6 +21,10 @@ try {
     }
   }
 } catch (e) { console.error("no-binding: " + e) }
+if (cfg && cfg.host_id && cfg.host_did) {
+  const identityMod = await import(pathToFileURL(process.env.TSSDK_DIST + "/com/host-identity.js").href)
+  identityMod.setHostIdentityForTests?.({ host_id: cfg.host_id, host_did: cfg.host_did })
+}
 const mod = await import(pathToFileURL(process.env.TSSDK_DIST + "/tools/tool-registry.js").href)
 const tool = mod.AGENT_TOOL_DEFS.find(function (t) { return t.name === "aimail_address" })
 const args = { action: "bind", code: code, email: email, gateway_url: (cfg && cfg.gateway_url) || gw }
