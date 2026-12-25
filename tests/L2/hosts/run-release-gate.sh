@@ -57,7 +57,9 @@ else
   # model plus the host's own callbacks, so a check that counts host-internal sessions re-judges a
   # rule the contract no longer states. S1-S4, S9 and neg stay: they are the product surface.
   # M3 s10/s11/s12 join the full map (Q9: all five hosts); quick stays s1–s4+neg.
-  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s9 s10 s11 s12;pi:s1 s2 s3 s4 neg s9 s10 s11 s12;openclaw:s1 s2 s3 s4 neg s9 s10 s11 s12;hermes:s1 s2 s3 s4 neg s9 s10 s11 s12;deerflow:s1 s2 s3 s4 neg s9 s10 s11 s12"
+  # s11 activates a second address under the same Host and therefore grows the client membership
+  # set. Run it last, after the mail/ack stages, so those stages sign the membership state they loaded.
+  _STAGE_MAP="dsh:s1 s2 s3 s4 neg s9 s10 s12 s11;pi:s1 s2 s3 s4 neg s9 s10 s12 s11;openclaw:s1 s2 s3 s4 neg s9 s10 s12 s11;hermes:s1 s2 s3 s4 neg s9 s10 s12 s11;deerflow:s1 s2 s3 s4 neg s9 s10 s12 s11"
 fi
 
 _hosts_for_run() {
