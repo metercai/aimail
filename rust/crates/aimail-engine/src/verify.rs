@@ -412,13 +412,8 @@ fn did_sdk_anchor_type(value: &str) -> did_sdk::AnchorType {
         "EmailBinding" => AnchorType::EmailBinding,
         "DomainControl" => AnchorType::DomainControl,
         "HostIdentityAnchor" => AnchorType::HostIdentityAnchor,
-        "DidDocument" => AnchorType::DidDocument,
-        "Warrant" => AnchorType::Warrant,
-        "Delegation" => AnchorType::Delegation,
-        "OrgMembership" => AnchorType::OrgMembership,
         "IssuedVc" => AnchorType::IssuedVc,
-        "GatewayAccess" => AnchorType::GatewayAccess,
-        other => AnchorType::Custom(other.to_string()),
+        other => panic!("unsupported anchor type in fixture: {other}"),
     }
 }
 
