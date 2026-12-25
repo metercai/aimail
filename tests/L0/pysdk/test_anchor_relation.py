@@ -16,7 +16,7 @@ import aimail.com.pull_client as pc  # noqa: E402
 
 WS_A = "/work/project-a"
 WS_B = "/work/project-b"
-HOST_ID = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+HOST_ID = "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9"
 
 
 def binding(email, host_id, path):

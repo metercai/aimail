@@ -213,7 +213,7 @@ def test_host_init_command_is_an_explicit_provisioning_step(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert rc == 0 and out["initialized"] is True
     identity = out["host_identity"]
-    assert identity["host_id"].startswith("host_") and len(identity["host_id"]) == 69
+    assert identity["host_id"].startswith("did:key:z6Mk")
     assert identity["host_did"].startswith("z6Mk")
 
     # An already initialized/opened Host is never silently reinitialized.

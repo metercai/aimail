@@ -17,7 +17,7 @@ GOOD = {
     "domain": "test.local",
     "system_id": "system-1",
     "host_did": "z6MkqEkf7VHWGE82KaE8HHnktgK2skKE48zpZthLF6K2ry4U",
-    "host_id": "host_" + "a" * 64,
+    "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
     "workspace_binding": "b" * 64,
     "mapping_version": 1,
     "did_mail": "did:key:z6MkMail",
@@ -154,7 +154,7 @@ class CheckBindingTest(unittest.TestCase):
 
     def test_gateway_host_id_mismatch_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            db, aimail_home = outcome(GOOD, Path(d), holder_host_id="host_" + "c" * 64)
+            db, aimail_home = outcome(GOOD, Path(d), holder_host_id="did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9")
             r = run(GOOD, gateway_db=db, aimail_home=aimail_home)
             self.assertEqual(r.returncode, 1)
             self.assertIn("holder_host_id", r.stderr)

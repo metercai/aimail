@@ -232,7 +232,7 @@ mod tests {
     use super::*;
 
     const HOST_ID: &str = "did:key:z6MksSnJzxEVDnVfZmoL7wWxpvk9PaMeSxrXkUq4oVb5sVNx";
-    const BINDING: &str = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+    const BINDING: &str = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc";
 
     #[test]
     fn client_join_preimage_is_the_wire_format() {

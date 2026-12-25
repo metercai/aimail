@@ -7,10 +7,10 @@ binding.
 """
 
 #: Stable HostID shared by fixtures that only need a structurally valid binding.
-HOST_ID = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+HOST_ID = "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9"
 
 #: Structurally valid AddressWorkspaceBinding-v1 digest for non-integration fixtures.
-WORKSPACE_BINDING = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+WORKSPACE_BINDING = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc"
 
 #: Fields a real activation writes into the binding.
 ACTIVATION_STAMP = {

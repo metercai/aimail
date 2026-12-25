@@ -535,8 +535,8 @@ mod tests {
     #[test]
     fn broker_link_resolves_the_binding_anchor_claim_like_http() {
         let home = temp_home("anchor");
-        let host_id = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let workspace_binding = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+        let host_id = "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9";
+        let workspace_binding = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc";
         write_binding(
             &home,
             "a@test.local",

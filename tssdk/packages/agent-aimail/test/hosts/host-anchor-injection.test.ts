@@ -20,7 +20,7 @@ let prevHome: string | undefined
 let prevAimail: string | undefined
 let prevAsid: string | undefined
 let calls: unknown[][] = []
-const HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+const HOST_ID = 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9'
 
 function stubToolAddress(): void {
   const real = kernel()

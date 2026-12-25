@@ -83,7 +83,7 @@ def test_host_did_and_host_id_are_shared_across_profiles_of_one_gateway(machine,
     # isolates profiles by their per-workspace binding ownership, not by minting a Host per profile.
     ha = identity.host_id(None, str(machine))
     hb = identity.host_id(None, str(machine / "profiles" / "l2b"))
-    assert ha == hb and ha.startswith("host_")
+    assert ha == hb and ha.startswith("did:key:")
 
 
 def test_routes_are_read_from_the_owner_config(machine):

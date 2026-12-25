@@ -430,7 +430,6 @@ class _GatewayClient:
             elif lowered == "x-aimail-client-id":
                 host_did = str(value)
         chosen = mode
-        from ..com import aimail_base as _abm
         if chosen is None:
             try:
                 from ..com.aimail_base import PULL_MODE_ENV, parse_pull_mode

@@ -103,7 +103,7 @@ def test_system_id_paths_reject_traversal(home, tmp_path, bad):
         res = client.activate_address_code_persist(
             "code", "a@test.local", profile_dir=str(tmp_path / "profile"),
             host_did="z6MkfEZ8BR24TVmqYmjUoj2vMz7LHNPTdmhYMXfnrGjUdbj1",
-            host_id="host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+            host_id="did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9")
         assert res.get("success") is False, res
     finally:
         monkeypatch.undo()

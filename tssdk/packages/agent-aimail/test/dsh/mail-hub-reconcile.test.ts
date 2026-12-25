@@ -93,7 +93,7 @@ beforeEach(async () => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
   process.env.DSH_HOME = dsh
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
+  setHostIdentityForTests({ host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9', host_did: ASID })
   h.starts.length = 0
   h.startAgentPull.mockClear()
   await seedBinding('a@test.local')

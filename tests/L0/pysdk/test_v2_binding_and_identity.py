@@ -34,7 +34,7 @@ def test_host_identity_requires_explicit_init_then_opens_the_same_host(tmp_path)
     assert not (tmp_path / "profile" / ".aimail-host" / "host-state.json").exists()
 
     host = asid_mod.initialize_host_identity(profile, write_trust_roots_file(profile))
-    assert host["host_id"].startswith("host_") and len(host["host_id"]) == 69
+    assert host["host_id"].startswith("did:key:z6Mk")
     assert host["host_did"].startswith("z6Mk")
     assert host["host_did_full"].startswith("did:key:z6Mk")
     assert host["host_home"] == os.path.realpath(profile)

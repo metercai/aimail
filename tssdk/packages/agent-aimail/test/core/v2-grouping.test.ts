@@ -149,7 +149,7 @@ beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-v2grp-'))
   prevHome = process.env.AIMAIL_HOME
   process.env.AIMAIL_HOME = home
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
+  setHostIdentityForTests({ host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9', host_did: ASID })
 })
 afterEach(async () => {
   if (prevHome === undefined) delete process.env.AIMAIL_HOME

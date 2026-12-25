@@ -60,7 +60,7 @@ class MockClient implements RequestClient {
 
 let home: string
 let prevHome: string | undefined
-const TEST_HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+const TEST_HOST_ID = 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9'
 const TEST_HOST_DID = 'z6MkgQB86vLpropjvzbjDknebJTW76GWSXWqCDLqthYfy1Lf'
 
 beforeEach(async () => {

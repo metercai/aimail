@@ -131,7 +131,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    const BINDING: &str = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+    const BINDING: &str = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc";
 
     fn one_shot(status: u16, body: String) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("listener");

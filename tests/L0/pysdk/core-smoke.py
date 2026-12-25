@@ -82,7 +82,7 @@ def main() -> int:
     print("  ✓ Host identity uses explicit initialize/open")
 
     # The vector-pinned value: AddressWorkspaceBinding-v1 replaces the old address+workspace hash.
-    binding = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+    binding = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc"
     header = module.workspace_binding_header([("Alice@Test.Local", binding)])
     if header != f"alice@test.local;{binding}":
         fail(f"workspace_binding_header() = {header!r}")
@@ -111,7 +111,13 @@ def main() -> int:
         "address_dir_name": lambda: module.address_dir_name("agent@example.com"),
         "sanitize_message_id": lambda: module.sanitize_message_id("<m@test.local>"),
         "binding_verdict_json": lambda: module.binding_verdict_json(
-            '{"system_id":"shared_addr_x","did_mail":"did:key:test","key_agreement_public_key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"}',
+            json.dumps({ "email": "agent@example.com", "gateway_url": "https://gw.test", "domain": "example.com",
+                "system_id": "system-1", "host_did": "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
+                "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
+                "workspace_binding": "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc",
+                "mapping_version": 1, "did_mail": "did:key:test-mail",
+                "key_agreement_public_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+                "agent_id": "agent", "binding_source": "activate-address-code", "activated_at": "2026-11-25T10:00:00Z"}),
             "", False),
         "sign_v1": lambda: module.sign_v1("k-1", "GET", "/api/v1/whoami", "", 1765144656000),
         "evidence_line": lambda: module.evidence_line("session-gone", "t1", "/w", "s0", "s1"),
@@ -140,8 +146,8 @@ def main() -> int:
             fail(f"sanitize_message_id() = {value!r}, expected 'm_test.local'")
         if name == "binding_verdict_json":
             checked = json.loads(value)
-            if checked.get("v1") is not True or checked.get("agent_scope") is not True:
-                fail(f"binding_verdict_json() = {checked!r}, expected a V1 agent-scope verdict")
+            if checked.get("v1") is not False or checked.get("v2") is not True or checked.get("agent_scope") is not True:
+                fail(f"binding_verdict_json() = {checked!r}, expected a valid V2 agent-scope verdict")
         if name == "capabilities" and set(value) != {
             "did-sign",
             "did-verify",

@@ -5,21 +5,21 @@
     {
       "kind": "workspace_binding",
       "email": "Alice@Test.Local",
-      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
       "workspace_path": "/work/ws",
-      "expected": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+      "expected": "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc"
     },
     {
       "kind": "workspace_binding",
       "email": "a@b.c",
-      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
       "workspace_path": "/tmp/x",
-      "expected": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
+      "expected": "a401c5aa19d75a6b7f9c7c258dfa17d14fe3b42c4013e5f417b8086717d1c90d"
     },
     {
       "kind": "workspace_binding",
       "email": "",
-      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
       "workspace_path": "/tmp/x",
       "expected": ""
     },
@@ -33,7 +33,7 @@
     {
       "kind": "workspace_binding",
       "email": "a@b.c",
-      "host_id": "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "host_id": "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
       "workspace_path": "",
       "expected": ""
     },
@@ -42,11 +42,11 @@
       "bindings": [
         {
           "email": "Alice@Test.local",
-          "workspace_binding": "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+          "workspace_binding": "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc"
         },
         {
           "email": "alice@test.local",
-          "workspace_binding": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
+          "workspace_binding": "a401c5aa19d75a6b7f9c7c258dfa17d14fe3b42c4013e5f417b8086717d1c90d"
         },
         {
           "email": "bob@test.local",
@@ -54,10 +54,10 @@
         },
         {
           "email": "carol@test.local",
-          "workspace_binding": "6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
+          "workspace_binding": "a401c5aa19d75a6b7f9c7c258dfa17d14fe3b42c4013e5f417b8086717d1c90d"
         }
       ],
-      "expected": "alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4,carol@test.local;6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01"
+      "expected": "alice@test.local;1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc,carol@test.local;a401c5aa19d75a6b7f9c7c258dfa17d14fe3b42c4013e5f417b8086717d1c90d"
     },
     {
       "kind": "thread_root",

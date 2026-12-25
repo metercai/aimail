@@ -46,7 +46,7 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
       process.stdout.write(JSON.stringify({
         abi: native.abiVersion(),
         binding: native.workspaceBindingHeader([
-          ['Alice@Test.Local', '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'],
+          ['Alice@Test.Local', '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc'],
         ]),
         root: native.threadRoot('{"references": "<root@x> <second@x>"}', '{}'),
         tools: (spec.tools ?? spec).length,
@@ -57,7 +57,7 @@ describe.skipIf(!process.env.AIMAIL_FORCE_NATIVE && !HAVE_ADDON)('native loader'
     expect(facts.abi[0]).toBe(2)
     expect(facts.abi[1]).toBeGreaterThanOrEqual(0)
     expect(facts.binding).toBe(
-      'alice@test.local;1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4',
+      'alice@test.local;1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc',
     )
     expect(facts.root).toBe('root@x')
     expect(facts.tools).toBe(14)

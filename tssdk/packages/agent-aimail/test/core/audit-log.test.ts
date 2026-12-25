@@ -31,7 +31,7 @@ beforeEach(async () => {
   process.env.AIMAIL_HOME = home
   prevLevel = process.env.AIMAIL_LOG_LEVEL
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: 'z6MknKfAWRfKdkqysi7Qa69eypvLM63cqeVtWykeh1CNAnUV' })
+  setHostIdentityForTests({ host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9', host_did: 'z6MknKfAWRfKdkqysi7Qa69eypvLM63cqeVtWykeh1CNAnUV' })
 })
 
 afterEach(async () => {

@@ -27,7 +27,7 @@ describe('Host identity lifecycle', () => {
       expect(fs.existsSync(path.join(profile, '.aimail-host', 'host-state.json'))).toBe(false)
 
       const first = await initializeHostIdentity(undefined, writeTrustRootsFile(profile))
-      expect(first.host_id).toMatch(/^host_[0-9a-f]{64}$/)
+      expect(first.host_id).toMatch(/^did:key:z6Mk/)
       expect(first.host_did).toMatch(/^z6Mk/)
       expect(await getHostId()).toBe(first.host_id)
       expect(await getHostDid()).toBe(first.host_did)

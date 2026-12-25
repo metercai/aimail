@@ -55,8 +55,8 @@ def main() -> int:
     ).startswith("z6Mk"):
         problems.append("host_did is not a bare HostDID did:key")
     host_id = str(b.get("host_id") or "").strip()
-    if host_id and not re.fullmatch(r"host_[0-9a-f]{64}", host_id):
-        problems.append("host_id is not host_<64 lowercase hex>")
+    if host_id and not host_id.startswith("did:key:"):
+        problems.append("host_id is not a did:key HostID")
     workspace_binding = str(b.get("workspace_binding") or "").strip()
     if workspace_binding and not re.fullmatch(r"[0-9a-f]{64}", workspace_binding):
         problems.append("workspace_binding is not 64 lowercase hex")

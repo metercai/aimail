@@ -40,7 +40,7 @@ from aimail.com.aimail_base import (
 ADDR = "agent.demo@example.test"
 ASID = ""
 HOST_ID = ""
-WORKSPACE_BINDING = "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4"
+WORKSPACE_BINDING = "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc"
 RELEASE_URL = ""
 SID = "shared_addr_example.test"
 

@@ -27,8 +27,8 @@ import { BINDING_FILE } from '../../src/com/contract.js'
 
 const GW = 'https://gw.example'
 const ASID = 'z6MkqnoUUJhYJSCpuSmP963Tw9BJRX4ea2BLVU9fYwpSRjPf'
-const BINDING_A = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
-const BINDING_B = '6caada64db2e39f5d8248a94535e845c0898d45ad891cfb1b7e2f997f711cc01'
+const BINDING_A = '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc'
+const BINDING_B = 'a401c5aa19d75a6b7f9c7c258dfa17d14fe3b42c4013e5f417b8086717d1c90d'
 
 let home = ''
 let prevHome: string | undefined
@@ -50,7 +50,7 @@ function seedBinding(sid: string, email: string, extra: Record<string, unknown> 
       did_mail: 'did:key:test-mail',
       key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
       host_did: ASID,
-      host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9',
       workspace_binding: `/work/${email.split('@')[0]}`.endsWith('/a') ? BINDING_A : BINDING_B,
       workspace_path: `/work/${email.split('@')[0]}`,
       ...extra,

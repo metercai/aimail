@@ -21,7 +21,7 @@ import { BINDING_FILE } from '../../src/com/contract.js'
 import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/com/host-identity.js'
 
 const ASID = 'z6MknFM1o1Rjz6wk5s48zwen8pfQ8tWPzWaLvBqqBfoTiKkf'
-const BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
+const BINDING = '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc'
 
 let home = ''
 let dsh = ''
@@ -62,7 +62,7 @@ beforeEach(async () => {
   prevAsid = process.env.AIMAIL_AGENT_SYSTEM_ID
   process.env.HOME = home
   process.env.AIMAIL_HOME = path.join(home, 'aimail-home')
-  setHostIdentityForTests({ host_id: 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', host_did: ASID })
+  setHostIdentityForTests({ host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9', host_did: ASID })
   await seedBinding('a@test.local', '/work/a')
 })
 

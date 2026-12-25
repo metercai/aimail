@@ -193,7 +193,7 @@ describe('sendMail through the kernel', () => {
 
   it('writes the local meta before the request and sends exactly that Message-ID', async () => {
     const res = await sendMail(ctx, { to: ['a@x', 'b@x'], subject: 'hi', body: 'yo' })
-    expect(res.success).toBe(true)
+    expect(res.success, JSON.stringify(res)).toBe(true)
 
     const documents = await metaDocuments()
     expect(documents).toHaveLength(1)
@@ -257,7 +257,7 @@ describe('sendMail through the kernel', () => {
     const res = await sendMail(ctx, {
       to: 'persona@token.tm', subject: 're: hi', body: 'yo', message_id: parent,
     })
-    expect(res.success).toBe(true)
+    expect(res.success, JSON.stringify(res)).toBe(true)
     const sent = calls.find(c => c.path.includes('/api/v1/send'))!.body
     const headers = sent.headers as Record<string, string>
     expect(headers['In-Reply-To']).toBe(parent)
@@ -283,7 +283,7 @@ describe('sendMail through the kernel', () => {
   it('409 duplicate_send is a success and stays out of the log', async () => {
     sendAnswers = [[409, { error: 'duplicate_send' }]]
     const res = await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
-    expect(res.success).toBe(true)
+    expect(res.success, JSON.stringify(res)).toBe(true)
     expect(res.duplicate).toBe(true)
     const log = path.join(path.dirname(agentMailDir(EMAIL)), 'agentmail.log')
     expect(await fs.readFile(log, 'utf-8').catch(() => '')).toBe('')
@@ -291,7 +291,7 @@ describe('sendMail through the kernel', () => {
 
   it('bootstraps the thread summary for a new mail and appends the outbound log line', async () => {
     const res = await sendMail(ctx, { to: 'a@x', subject: 'hi', body: 'yo' })
-    expect(res.success).toBe(true)
+    expect(res.success, JSON.stringify(res)).toBe(true)
     expect(res.thread_bootstrapped).toBe(true)
 
     const log = path.join(path.dirname(agentMailDir(EMAIL)), 'agentmail.log')

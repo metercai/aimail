@@ -1181,9 +1181,9 @@ mod tests {
     }
 
     const ADDR: &str = "agent@test.local";
-    const HOST_ID: &str = "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const HOST_ID: &str = "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9";
     const WORKSPACE_BINDING: &str =
-        "1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4";
+        "1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc";
 
     fn write_binding(space: &Env, address: &str, key: &str, extra: Value) -> std::path::PathBuf {
         write_binding_for(space, "system-1", address, key, extra)

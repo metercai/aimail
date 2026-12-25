@@ -161,10 +161,8 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
   // The fake gateway has no separate Host runtime, so its issuer key doubles as the issuer
   // HostDID. The address's real HostID (subjectHost) comes from the kernel's initialized Host.
   const issuerHost = {
-    host_id: `host_${'a'.repeat(64)}`,
-    host_did: input.issuer.did,
+    host_id: input.issuer.did,
     host_key_binding_hash: `blake2b:${'b'.repeat(64)}`,
-    generation: 1,
   }
   const unsigned: Record<string, unknown> = {
     '@context': ['https://www.w3.org/ns/credentials/v2'],
@@ -196,9 +194,8 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
   const hostPurpose = 'credential.email-binding-vc.issue'
   const payloadHash = `blake2b:${blake2b256(Buffer.from(signingInput, 'utf-8')).toString('hex')}`
   const hostSigningInput =
-    `HostExecutionProof-v1\n${hostProfile}\n${hostPurpose}\n${payloadHash}\n` +
-    `${issuerHost.host_id}\n${issuerHost.host_did}\n${issuerHost.host_key_binding_hash}\n` +
-    `${issuerHost.generation}\n${issuedAt}\n${nonce}`
+    `HostExecutionProof-v2\n${hostProfile}\n${hostPurpose}\n${payloadHash}\n` +
+    `${issuerHost.host_id}\n${issuerHost.host_key_binding_hash}\n${issuedAt}\n${nonce}`
   const hostSignature = sign(null, Buffer.from(hostSigningInput, 'utf-8'), input.issuer.privateKey)
   return {
     ...unsigned,
@@ -213,9 +210,7 @@ export function makeEmailBindingVc(input: EmailBindingVcInput): Record<string, u
       purpose: hostPurpose,
       payload_hash: payloadHash,
       host_id: issuerHost.host_id,
-      host_did: issuerHost.host_did,
       host_key_binding_hash: issuerHost.host_key_binding_hash,
-      generation: issuerHost.generation,
       issued_at: issuedAt,
       nonce,
       signature: Array.from(hostSignature),
@@ -240,13 +235,11 @@ export function anchorJson(
   const subject = { kind: 'Email', value }
   const publicPayload = { did: subjectDid, keyAgreementPublicKey }
   const payloadHash = anchorPayloadHash(subjectDid, email, issuerDid, keyAgreementPublicKey)
-  const hostId = `host_${'a'.repeat(64)}`
+  const hostId = issuer.did
   const hostKeyBindingHash = `blake2b:${'b'.repeat(64)}`
   const issuerHost = {
     host_id: hostId,
-    host_did: issuer.did,
     host_key_binding_hash: hostKeyBindingHash,
-    generation: 1,
   }
   const claims = {
     anchor_type: { kind: 'EmailBinding' },
@@ -267,9 +260,8 @@ export function anchorJson(
   const issuedAt = Math.floor(Date.now() / 1000)
   const nonce = randomBytes(32).toString('hex')
   const proofInput = Buffer.from(
-    `HostExecutionProof-v1\nhost.execution-proof/v2\nanchor.email-binding.issue\n` +
-      `${proofPayloadHash}\n${hostId}\n${issuer.did}\n${hostKeyBindingHash}\n1\n` +
-      `${issuedAt}\n${nonce}`,
+    `HostExecutionProof-v2\nhost.execution-proof/v2\nanchor.email-binding.issue\n` +
+      `${proofPayloadHash}\n${hostId}\n${hostKeyBindingHash}\n${issuedAt}\n${nonce}`,
     'utf-8',
   )
   return JSON.stringify({
@@ -292,9 +284,7 @@ export function anchorJson(
       purpose: 'anchor.email-binding.issue',
       payload_hash: proofPayloadHash,
       host_id: hostId,
-      host_did: issuer.did,
       host_key_binding_hash: hostKeyBindingHash,
-      generation: 1,
       issued_at: issuedAt,
       nonce,
       signature: Array.from(sign(null, proofInput, issuer.privateKey)),

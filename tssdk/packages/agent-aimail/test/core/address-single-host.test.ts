@@ -21,9 +21,9 @@ import { resetHostIdentityForTests, setHostIdentityForTests } from '../../src/co
 const SID = 'system-s1'
 const FIRST = 'first@test.local'
 const SECOND = 'second@test.local'
-const HOST_ID = 'host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+const HOST_ID = 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9'
 const HOST_DID = 'z6MkTestSingleHost'
-const WORKSPACE_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
+const WORKSPACE_BINDING = '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc'
 
 let home: string
 let workspace: string

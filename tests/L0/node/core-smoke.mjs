@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 const REPO = fileURLToPath(new URL('../../..', import.meta.url))
 const CANDIDATES = ['libaimail_node.so', 'libaimail_node.dylib', 'aimail_node.dll', 'libaimail_node.dll'].map((name) => join(REPO, 'rust', 'target', 'debug', name))
 const CDYLIB = CANDIDATES.find((path) => existsSync(path)) ?? CANDIDATES[0]
-const EXPECTED_BINDING = '1ca93fb661cba2d5a7e8cccfc261e72411b641880e5b4cd90412966cc5cb3fe4'
+const EXPECTED_BINDING = '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc'
 
 function fail(message) {
   console.error(`[node-smoke] FAIL: ${message}`)
@@ -89,12 +89,21 @@ if (native.sanitizeMessageId('<m@test.local>') !== 'm_test.local' || native.sani
   fail('sanitizeMessageId() does not answer the kernel Message-ID rule')
 }
 const bindingVerdict = JSON.parse(native.bindingVerdictJson(
-  JSON.stringify({ system_id: 'shared_addr_x', did_mail: 'did:key:test', did_api: 'did:key:test-api' }),
+  JSON.stringify({
+  email: 'agent@example.com', gateway_url: 'https://gw.test', domain: 'example.com', system_id: 'system-1',
+  host_did: 'z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1',
+  host_id: 'did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9',
+  workspace_binding: '1ab7996757517a040ef6abd0680138d771664c709dd13f3d732c2a8f900b2ebc',
+  mapping_version: 1, did_mail: 'did:key:test-mail',
+  key_agreement_public_key: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
+  agent_id: 'agent', binding_source: 'activate-address-code', activated_at: '2026-11-25T10:00:00Z',
+}),
   '',
   false,
 ))
-if (bindingVerdict.v1 !== true || bindingVerdict.agent_scope !== true || bindingVerdict.groupable?.code !== 'not-v2') {
-  fail(`bindingVerdictJson() = ${JSON.stringify(bindingVerdict)}, expected a V1 agent-scope verdict`)
+if (bindingVerdict.v2 !== true || bindingVerdict.v1 !== false || bindingVerdict.agent_scope !== true
+  || bindingVerdict.provenance?.ok !== true || bindingVerdict.groupable?.ok !== true || bindingVerdict.armable?.ok !== true) {
+  fail(`bindingVerdictJson() = ${JSON.stringify(bindingVerdict)}, expected a valid V2 agent-scope verdict`)
 }
 console.log('  ✓ H-05 identifier/message-id exports answer the canonical rules')
 

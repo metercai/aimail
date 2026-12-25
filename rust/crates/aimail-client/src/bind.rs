@@ -735,7 +735,7 @@ mod tests {
             home: &home,
             agent_id: "",
             host_did: "z6MkgBP4vw43KWg2aFubmxLMWojscZguXcyXXPxcD4f8FXv1",
-            host_id: "host_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            host_id: "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9",
             workspace_path: workspace.to_str().expect("utf-8 workspace"),
             now: "2026-12-19T00:00:00Z",
             timeout_ms: 100,

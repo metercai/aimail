@@ -22,7 +22,7 @@ def make_db(path: Path, *, state="active", welcome_state="pending", welcome_read
     )
     con.execute(
         "INSERT INTO address_workspace_binding VALUES (?,?,?,?,?,?,?)",
-        (ADDR, "host_" + "a" * 64, "b" * 64, 1, state, welcome_state, welcome_ready),
+        (ADDR, "did:key:z6MkrFPxiAh899gsyv9BrVvTXgnYxWX2sPy1nGG8Bipi6mU9", "b" * 64, 1, state, welcome_state, welcome_ready),
     )
     con.commit()
     con.close()
