@@ -310,10 +310,17 @@ host_journey() {
     docker run --rm --network host -v "$out/home:/root" \
       -e "LLM_API_KEY=${LLM_API_KEY:?}" \
       -e "M3_ATTESTATION_TRUST_ROOT=${M3_ATTESTATION_TRUST_ROOT:-}" \
-      -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "$out:/out" \
+      -v "$V2_ROOT/lib:/opt/v2lib:ro" -v "$V2_ROOT/lib/host-hardware/hardware-fingerprint:/run/aimail-host/hardware-fingerprint:ro" -v "${SDK_TARBALL_DIR:?}:/opt/sdk:ro" -v "$out:/out" \
       --entrypoint bash "$PI_IMAGE" -lc '
         set -u
         export HOME=/root
+        # Be self-contained: when the preceding model turn died before installing its package,
+        # /root/pkg is absent (observed: ERR_MODULE_NOT_FOUND in the first fallback attempt).
+        TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
+        rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
+        mkdir -p /root/.pi
+        node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
+          > /out/host_init.log 2>&1 || true
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi AIMAIL_HOST_ADDRESS_MODEL=single \
         TSSDK_DIST=/root/pkg/package/dist \
         node /opt/v2lib/s4_direct.mjs "$1" "$2" "$3" "/root/.pi/agent" > /out/s1_direct.log 2>&1 || true
