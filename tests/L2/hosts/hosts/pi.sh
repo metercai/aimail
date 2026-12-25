@@ -318,7 +318,7 @@ host_journey() {
         # /root/pkg is absent (observed: ERR_MODULE_NOT_FOUND in the first fallback attempt).
         TGZ="$(ls -t /opt/sdk/*.tgz | head -1)"
         rm -rf /root/pkg && mkdir -p /root/pkg && tar -xzf "$TGZ" -C /root/pkg
-        mkdir -p /root/.pi
+        mkdir -p /root/.pi/agent
         node /root/pkg/package/bin/host-init.mjs --host-home /root/.pi --if-missing --trust-roots-file <(printf "[\"%s\"]" "$M3_ATTESTATION_TRUST_ROOT") \
           > /out/host_init.log 2>&1 || true
         AIMAIL_HOME=/root/.aimail AIMAIL_AGENT_HOME=/root/.pi AIMAIL_HOST_ADDRESS_MODEL=single \
