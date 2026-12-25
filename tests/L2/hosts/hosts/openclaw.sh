@@ -531,26 +531,40 @@ m3_openclaw_host_stages() {
     echo "m3: no SDK dist found under /app/.openclaw/extensions" > "$out/m3_error.log"
   else
     # Run the selected M3 stages in the harness's requested order (s11 grows client membership and
-    # must therefore come after mail/ack stages). The S10 agent turn also holds the admission slot;
-    # when S12 follows S10, wait for that run to release before the direct S12 send.
+    # must therefore come after mail/ack stages). openclaw admits one hook agent run at a time. The
+    # S9 mail's run can still be active when M3 starts, and S10's run is still active when S12 is
+    # due: both used to answer HTTP 503 "hook agent run did not start before admission timeout"
+    # (measured 2026-12-25: S12 acks 4 -> 4, two inbounds, no ack). A fixed sleep is not reliable
+    # (worker watchdog 300-461s, and the host event loop can freeze for 200s under load).
+    #
+    # The accurate busy signal is accepted deliveries minus completed hook runs: `delivery
+    # dispatched` in the SDK ledger means hooks/agent accepted the work (it is the ack path), while
+    # `hook agent run completed` is written for every finished run (whatever its status). Wait for
+    # that queue to drain before the next mail-driven stage. This is host-adapter pacing only.
+    _oc_hooks_idle() {
+      local _h_i _h_line _h_a _h_c
+      for _h_i in $(seq 1 450); do
+        _h_line="$(docker exec "l2oc-$$" bash -lc 'a=$(cat /app/.aimail/systems/*/*/agentmail.log 2>/dev/null | grep -ac "\"status\":\"delivered\"" || true); c=$(grep -ac "hook agent run completed" /tmp/gw2.log 2>/dev/null || true); echo "${a:-0} ${c:-0}"' 2>/dev/null || echo '0 0')"
+        read -r _h_a _h_c <<< "$_h_line"
+        [ "${_h_a:-0}" -le "${_h_c:-0}" ] 2>/dev/null && return 0
+        sleep 2
+      done
+      echo "m3: openclaw hook admission did not go idle within 900s (accepted=$_h_a completed=$_h_c)" >> "$out/m3_error.log"
+      return 1
+    }
     local _ran_s10=0
     for _s in $STAGES; do
       case "$_s" in
         s10)
+          _oc_hooks_idle
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s10" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           _ran_s10=1
-          # S10 is delivered to the live hook pipeline, and its agent run holds the image's single
-          # admission slot after the ack. openclaw's own worker task timeout is ~300s (the reply
-          # watchdog has been measured at 461s). A 180s pause was not enough: S12's mail then reached
-          # the dispatcher and got HTTP 503 "hook agent run did not start before admission timeout",
-          # leaving acks 4 -> 4 after its 180s probe. A generic "hook agent run completed" counter is
-          # not a safe release signal (cron/nested runs also increment it), so wait out the ceiling.
-          sleep 500
           ;;
         s11)
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s11" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           ;;
         s12)
+          _oc_hooks_idle
           m3_run_ts "l2oc-$$" "/app/.aimail" "$dist" "$addr" "s12" "/app/.openclaw" "/app/.openclaw" >> "$out/m3_stage.log" 2>&1 || true
           ;;
       esac
