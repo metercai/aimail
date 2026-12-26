@@ -117,7 +117,7 @@ PY
          "$GW_HOME/chain-bootstrap.out" "$GW_HOME/chain-bootstrap.err" \
          "$GW_HOME/m3-chain-owner.log" "$GW_HOME/m3-dns.log" \
          "$GW_HOME/m3-chain-owner.pid" "$GW_HOME/m3-dns.pid"
-  mkdir -p "$cw" "$vc" "$gw_host"
+  mkdir -p "$cw" "$cw/host" "$vc" "$gw_host"
   cp -R "$fixture/keys" "$keys"
   cp "$fixture/keys.password" "$pw"
   cp "$fixture/did.json" "$did_copy"

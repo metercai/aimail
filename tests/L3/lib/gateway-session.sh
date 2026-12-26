@@ -266,6 +266,15 @@ ADMIN_KEY_FILE="$GW_HOME/data/aimail.db.admin_key"
 [ -f "$ADMIN_KEY_FILE" ] || ADMIN_KEY_FILE="$(ls "$GW_HOME/data"/*.admin_key 2>/dev/null | head -1)"
 ADMIN_KEY="$(tr -d '[:space:]' < "$ADMIN_KEY_FILE" 2>/dev/null)"
 GW_URL="http://127.0.0.1:${GW_HTTP_PORT}"
+# The ServiceID/Host bootstrap writes the keys before the HTTP listener is bound.
+# Wait for the API itself (not just the key files) before creating the domain.
+for i in $(seq 1 120); do
+  if curl -fsS --max-time 2 "$GW_URL/health" >/dev/null 2>&1; then break; fi
+  kill -0 "$GW_PID" 2>/dev/null || die "gateway exited before its HTTP API became ready — boot log: $(tail -5 "$GW_HOME/boot.log")"
+  sleep 1
+done
+curl -fsS --max-time 2 "$GW_URL/health" >/dev/null 2>&1 \
+  || die "gateway HTTP API did not become ready — boot log: $(tail -5 "$GW_HOME/boot.log" 2>/dev/null)"
 ok "gateway up: $GW_URL (system_id=$SYSTEM_ID)"
 say "  system key : ${SYS_KEY:0:8}… (agent-side, install -k)"
 say "  admin  key : ${ADMIN_KEY:0:8}… (platform, welcome/approve)"
