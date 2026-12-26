@@ -120,6 +120,7 @@ PY
   mkdir -p "$cw" "$cw/host" "$vc" "$gw_host"
   cp -R "$fixture/keys" "$keys"
   cp "$fixture/keys.password" "$pw"
+  chmod 600 "$pw" 2>/dev/null || true   # git checkout loses 0600; did-sdk enforces it
   cp "$fixture/did.json" "$did_copy"
 
   # The committed did:web fixture is a fixed, public, test-only identity: every run uses
