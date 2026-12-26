@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "keys": [
+    {
+      "key_id": "chain-account/5DU8tuC1Ycyw4PJqpfgyE1VMdCzR3S5CsFsUzWQBkgaTZSW5",
+      "namespace": "chain_account",
+      "algorithm": "sr25519",
+      "file": "5DU8tuC1Ycyw4PJqpfgyE1VMdCzR3S5CsFsUzWQBkgaTZSW5-44e80fb86580d63d.enc",
+      "created_at": 1798325294
+    },
+    {
+      "key_id": "participant-did/did_key_z6Mkpvt3cVSvLA5foTbkVBXX6YrUC3ctHDn6j3bB7XukX8Aq",
+      "namespace": "participant_did",
+      "algorithm": "ed25519",
+      "file": "did_key_z6Mkpvt3cVSvLA5foTbkVBXX6YrUC3ctHDn6j3bB7XukX8Aq-8d4e28a29afa8b01.enc",
+      "created_at": 1798325295
+    },
+    {
+      "key_id": "service-did/did_key_z6MkmnqHLnZuFeSGVxcAKDe18iyyfQcVLFrece8TXi7F7UM8",
+      "namespace": "service_did",
+      "algorithm": "ed25519",
+      "file": "did_key_z6MkmnqHLnZuFeSGVxcAKDe18iyyfQcVLFrece8TXi7F7UM8-53979e6610635b78.enc",
+      "created_at": 1798325297
+    },
+    {
+      "key_id": "issuer-did/did_key_z6MkggXBe6NSC7hoTiGezLVQHCfEU7s7SjEmhAo3fMYtQFYx",
+      "namespace": "issuer_did",
+      "algorithm": "ed25519",
+      "file": "did_key_z6MkggXBe6NSC7hoTiGezLVQHCfEU7s7SjEmhAo3fMYtQFYx-caa69a29ec10a980.enc",
+      "created_at": 1798325298
+    }
+  ],
+  "secrets": []
+}

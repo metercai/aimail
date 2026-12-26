@@ -1,0 +1,23 @@
+{
+  "id": "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway",
+  "verification_method": [
+    {
+      "id": "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#service",
+      "type": "Ed25519VerificationKey2020",
+      "controller": "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway",
+      "publicKeyMultibase": "z6MkmnqHLnZuFeSGVxcAKDe18iyyfQcVLFrece8TXi7F7UM8"
+    },
+    {
+      "id": "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#issuer-mail",
+      "type": "Ed25519VerificationKey2020",
+      "controller": "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway",
+      "publicKeyMultibase": "z6MkggXBe6NSC7hoTiGezLVQHCfEU7s7SjEmhAo3fMYtQFYx"
+    }
+  ],
+  "authentication": [
+    "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#service"
+  ],
+  "assertion_method": [
+    "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#issuer-mail"
+  ]
+}

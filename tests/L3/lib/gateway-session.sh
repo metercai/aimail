@@ -134,6 +134,8 @@ mkdir -p "$GW_HOME/gateway-vc"
 L3_M3_KEYS_TOML="'$(_l3_m3_mixed "$L3_M3_KEYS_DIR")'"
 L3_M3_PASSWORD_TOML="'$(_l3_m3_mixed "$L3_M3_PASSWORD_FILE")'"
 L3_M3_VC_TOML="'$(_l3_m3_mixed "$GW_HOME/gateway-vc")'"
+L3_M3_HOST_HOME_TOML="'$(_l3_m3_mixed "$L3_M3_GATEWAY_HOST_HOME")'"
+L3_M3_HOST_TRUST_TOML="'$(_l3_m3_mixed "$L3_M3_GATEWAY_HOST_TRUST_ROOTS")'"
 # Windows(git-bash): config is the **file content** read by the gateway(native PE), MSYS only translates argv
 # does not translate strings inside files —— /d/a/... in Windows semantics = D:\d\a\... (relative to current drive root),
 # Misalignment with the D:\a\... on the bash side ⇒ the gateway wrote to the path it understood, but bash cannot find the key.
@@ -175,20 +177,23 @@ initial_backoff_secs = 1
 fresh_install = true
 [did]
 mode = "verified"
+[host]
+enabled = true
+home = ${L3_M3_HOST_HOME_TOML}
+mode = "open"
+trust_roots_file = ${L3_M3_HOST_TRUST_TOML}
 [chain_anchor]
 enabled = true
 endpoint = "$L3_M3_CHAIN_ENDPOINT"
 participant_id = 0
-controller_did = "did:web:gw.example.com"
+controller_did = "$L3_M3_ISSUER_DID"
 key_vault_scheme = "file-keystore"
 key_vault_path = ${L3_M3_KEYS_TOML}
 password_env = "L3_CHAIN_KEYSTORE_PASSWORD"
 password_file = ${L3_M3_PASSWORD_TOML}
 allow_auto_generate_password = false
 operator_key = "$L3_M3_OPERATOR_KEY"
-participant_did_key = "$L3_M3_PARTICIPANT_KEY"
 service_id = "$L3_M3_SERVICE_ID"
-service_did_key = "$L3_M3_SERVICE_DID_KEY"
 vc_storage_path = ${L3_M3_VC_TOML}
 EOF
 # ── l3.local must RESOLVE on the runner ────────────────────────────────────────────────────────

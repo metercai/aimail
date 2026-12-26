@@ -144,23 +144,34 @@ the check is `tests/L3/lib/check_binding.py`.
 
 The published gateway pinned by `tests/env/pins.env` is an M3 gateway: activation requires a
 chain owner and a fresh DomainControl TXT check. The L3 session therefore starts the **real**
-released chain-owner (`metercai/chain-owner` tag `v0.5.1`) with a genesis ChainOwner plus the
-gateway's Issuer participant for `l3.local`, seeded `EmailBinding` / `DomainControl` types and an attestation signer. The workflow builds the fixture's
-`centralized-state-service` and
-chain-sdk's `mini_cli` from chain-owner `v0.5.1` and chain-sdk `v0.5.1`.
+released chain-owner (`metercai/chain-owner` tag `v0.8.0`) with a genesis ChainOwner plus the
+gateway's Issuer participant for `l3.local`, seeded `EmailBinding` / `DomainControl` /
+`HostIdentityAnchor` types and an attestation signer. The workflow builds the fixture's
+`centralized-state-service` and chain-sdk's `mini_cli` from chain-owner `v0.8.0` and
+chain-sdk `v0.8.0`.
+
+The gateway ServiceID is a canonical bare `did:web` DID backed by the deterministic
+`tests/L3/fixtures/gateway` fixture: the `did.json` served from the aimail `main` raw-content
+path and the matching test-only FileKeystore. The v8 resolver rejects localhost and private
+hosts, so the document is not generated per run. `init-keys.out` records its key ids.
 
 The session:
 
-1. generates the gateway's chain KeyVault and managed ServiceDID identity with
-   `mini_cli init-keys <service_id>`;
-2. configures `[m3] fresh_install=true`, `[chain_anchor]` (endpoint, participant, KeyVault,
-   `/health.attestation_signer` trust root), and `[relay] dns_server`;
-3. creates the session domain once and reads its exact TXT value from the public
+1. loads the fixture ServiceID keys, starts chain-owner to read
+   `/health.attestation_signer`, writes the Host trust-roots file, then restarts it with
+   `[host]` and `[host_bindings]` (including chain-owner's own ServiceID) enabled;
+2. registers the gateway ServiceID, enrolls the Gateway Host's Service HostBinding with
+   `mini_cli enroll-gateway-host`, then registers the `#issuer-mail` issuer role binding
+   (scope `mail`) through `mini_cli register-service-role-binding` and its Host home;
+3. configures `[host]` (open the enrolled Gateway Host home), `[m3] fresh_install=true`,
+   `[chain_anchor]` (endpoint, participant 0 = issuer `did:key`, KeyVault, service id), and
+   `[relay] dns_server`;
+4. creates the session domain once and reads its exact TXT value from the public
    `/api/v1/domain-control/l3.local/status` endpoint;
-4. starts `tests/L3/lib/txt_dns.py`, a zero-dependency responder that synthesizes only
+5. starts `tests/L3/lib/txt_dns.py`, a zero-dependency responder that synthesizes only
    `_email-verification.l3.local TXT` and forwards every other query to the runner resolver
    (or SERVFAIL when no resolver is discoverable);
-5. leaves the per-host journeys to call the idempotent `domain_control.py` helper, so dsh/pi
+6. leaves the per-host journeys to call the idempotent `domain_control.py` helper, so dsh/pi
    cannot create a second DomainControl anchor/TXT concurrently.
 
 Neither the gateway nor the SDK under test comes from the working tree. `L3_GATEWAY_HOSTNAME`

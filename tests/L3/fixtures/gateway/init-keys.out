@@ -1,0 +1,7 @@
+[chain_sdk.key_vault.keys]
+operator = "chain-account/5DU8tuC1Ycyw4PJqpfgyE1VMdCzR3S5CsFsUzWQBkgaTZSW5"
+participant_did = "participant-did/did_key_z6Mkpvt3cVSvLA5foTbkVBXX6YrUC3ctHDn6j3bB7XukX8Aq"
+service_did_key = "service-did/did_key_z6MkmnqHLnZuFeSGVxcAKDe18iyyfQcVLFrece8TXi7F7UM8"
+issuer_did_key = "issuer-did/did_key_z6MkggXBe6NSC7hoTiGezLVQHCfEU7s7SjEmhAo3fMYtQFYx"
+service_verification_method = "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#service"
+issuer_verification_method = "did:web:raw.githubusercontent.com:metercai:aimail:main:tests:L3:fixtures:gateway#issuer"
