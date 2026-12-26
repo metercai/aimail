@@ -41,6 +41,7 @@ run_timeout() {
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/host_init.sh"
 l3cp_begin hermes
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
@@ -62,6 +63,11 @@ SPOOL="${SPOOL:-$GW_HOME/mail.spool}"
 SINK_PORT="${SINK_PORT:-12528}"
 STATE="$WORK/pi-v2.state"
 AIMAIL_HOME="${AIMAIL_HOME:-$HOME/.aimail}"; export AIMAIL_HOME
+# Hermes is one Host per gateway instance: the gateway root is the Host home, not the
+# profile workspace (the same env pin L2's Hermes fixture uses).
+AIMAIL_MACHINE_HOME="${AIMAIL_MACHINE_HOME:-$HERMES_HOME}"
+AIMAIL_AGENT_HOME="${AIMAIL_AGENT_HOME:-$HERMES_HOME}"
+export AIMAIL_MACHINE_HOME AIMAIL_AGENT_HOME
 # The binding file name comes from the SDK's own constants (pysdk/aimail/aimail_contract.py is the single
 # machine copy of the naming surface); a fixture never hardcodes it.
 # contract-allowed: fixture reads the value from the constant module, this line only names the module
@@ -526,6 +532,30 @@ fi
 if [ -n "$_user_site" ]; then
   export PYTHONPATH="$_user_site${PYTHONPATH:+:$PYTHONPATH}"
   say "  [evidence] restart PYTHONPATH += $_user_site (from PKG=${PKG:-<none>})"
+fi
+
+# did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
+# harness performs the explicit host-native first-enable provisioning for the Hermes
+# gateway-instance root. Prefer the interpreter the hermes launcher runs on, then python3
+# (the interpreter that sees the user site via PYTHONPATH above).
+_hpy=""
+if command -v hermes >/dev/null 2>&1; then
+  _hpy="$(sed -n '1s/^#!//p' "$(command -v hermes)" 2>/dev/null | awk '{print $1}')"
+  case "$_hpy" in */python*) [ -x "$_hpy" ] || _hpy="" ;; *) _hpy="" ;; esac
+fi
+_host_init_ok=0
+for _py in "$_hpy" python3; do
+  [ -n "$_py" ] || continue
+  if l3_host_init_python "$HERMES_HOME" "$_py" >"$WORK/host-init.log" 2>&1; then
+    _host_init_ok=1
+    break
+  fi
+done
+if [ "$_host_init_ok" = 1 ]; then
+  ok "v8 Host initialized (hermes): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
+else
+  bad "v8 Host initialization failed for hermes ($HERMES_HOME): $(tail -5 "$WORK/host-init.log" | tr '\n' ' ')"
+  exit 1
 fi
 
 # The gateway is LONG-LIVED and shared by the whole cell (owner ruling: it may serve the entire

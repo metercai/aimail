@@ -42,6 +42,7 @@ run_timeout() {
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/host_init.sh"
 l3cp_begin openclaw
 # 任何退出路径都把 C0–C13 汇总打出来（含 MISSING），否则失败时看不出漏了哪一环
 
@@ -524,6 +525,18 @@ fi
 ok "agent bootstrapped the plugin itself: agent-aimail@$GOT_SDK (= npm latest) at $PKG (fixture ran no install)"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
+
+# did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
+# harness performs the explicit host-native first-enable provisioning for the OpenClaw Host
+# home (os.homedir()/.openclaw, the same home the adapter resolves at plugin load).
+OC_HOST_HOME="$(node -p "require('path').join(require('os').homedir(), '.openclaw')" 2>/dev/null || printf '%s' "$OPENCLAW_HOME")"
+say "  [host-init] v8 explicit Host provisioning for $OC_HOST_HOME"
+if l3_host_init_node "$OC_HOST_HOME" "$PKG" >"$WORK/host-init.log" 2>&1; then
+  ok "v8 Host initialized (openclaw): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
+else
+  bad "v8 Host initialization failed for openclaw: $(tail -5 "$WORK/host-init.log" | tr '\n' ' ')"
+  exit 1
+fi
 
 # ═══ [4] the install applies on the next host process ════════════════════════════════
 # The npm half is done (the bootstrap verified it). Registration is the host's own step and it

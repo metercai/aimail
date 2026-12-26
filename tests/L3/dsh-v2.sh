@@ -84,6 +84,7 @@ die() { bad "$*"; exit 1; }
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/host_init.sh"
 l3cp_begin dsh
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 # `warn` was CALLED but never DEFINED here (measured 2026-11-28, windows-amd64: "dsh-v2.sh: line
@@ -752,6 +753,16 @@ DSH_HOME="$DSH_HOME" dsh --profile web --dump-config > "$WORK/post-tree.txt" 2>/
 MAIL_ROWS="$(grep -c '^- id: tool-mail' "$WORK/post-tree.txt" || true)"
 [ "${MAIL_ROWS:-0}" -ge 1 ] || { bad "no tool-mail row in the composed profile tree after the agent's install (tree: $WORK/post-tree.txt)"; exit 1; }
 ok "composed profile carries the tool-mail row (global layer, count=$MAIL_ROWS)"
+
+# did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
+# harness performs the explicit host-native first-enable provisioning for the dsh profile home.
+say "  [host-init] v8 explicit Host provisioning for $DSH_HOME/profiles/web"
+if l3_host_init_node "$DSH_HOME/profiles/web" "$SDK_PKG" >"$WORK/host-init.log" 2>&1; then
+  ok "v8 Host initialized (dsh): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
+else
+  bad "v8 Host initialization failed for dsh: $(tail -5 "$WORK/host-init.log" | tr '\n' ' ')"
+  exit 1
+fi
 
 # ═══ [4] host restart (a plugin install applies on the NEXT boot) ══════════════
 say "[4/7] host restart (plugin installs take effect on the next boot)"

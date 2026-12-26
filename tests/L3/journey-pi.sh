@@ -62,6 +62,7 @@ die() { bad "$*"; exit 1; }
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/did_verify.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/host_init.sh"
 l3cp_begin pi
 gap() { printf '  \033[35m⊘ ENV GAP: %s\n' "$*" >&2; exit 2; }
 
@@ -530,6 +531,18 @@ l3cp_from_trace "$(l3cp_find_trace)" pi || die "C3/C4 failed: no usable bootstra
 l3cp_installed "${WANT_SDK:-}" "$PKG" || die "C5 failed: the installed SDK is not the published latest"
 echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"installed\":\"$GOT_SDK\",\"path\":\"$PKG\",\"installed_by\":\"agent\"}" \
   > "${L3_LOG_ARCHIVE:-$WORK}/sdk.json" 2>/dev/null || true
+
+# did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
+# harness performs the explicit host-native first-enable provisioning for the pi Host home
+# (os.homedir()/.pi — after pi_host_turn normalized HOME on Windows).
+PI_HOST_HOME="$(node -p "require('path').join(require('os').homedir(), '.pi')" 2>/dev/null || printf '%s/.pi' "$HOME")"
+say "  [host-init] v8 explicit Host provisioning for $PI_HOST_HOME"
+if l3_host_init_node "$PI_HOST_HOME" "$PKG" >"$WORK/host-init.log" 2>&1; then
+  ok "v8 Host initialized (pi): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
+else
+  bad "v8 Host initialization failed for pi: $(tail -5 "$WORK/host-init.log" | tr '\n' ' ')"
+  exit 1
+fi
 
 # ═══ [4] the install applies on the next pi process ══════════════════════════════════
 say "[4/7] install applies on the next pi process (no daemon to restart)"

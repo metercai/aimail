@@ -174,6 +174,12 @@ The session:
 6. leaves the per-host journeys to call the idempotent `domain_control.py` helper, so dsh/pi
    cannot create a second DomainControl anchor/TXT concurrently.
 
+did-sdk v8 Host startup only opens existing Host state. After the agent installs the published
+SDK, each host journey runs the SDK's explicit host-native provisioning command
+(`agent-aimail-host-init` / `bin/host-init.mjs`, or `aimail-agent host-init` for Hermes) for
+that host's Host home with `--if-missing` and the M3 fixture trust-roots file:
+`$DSH_HOME/profiles/web`, `~/.pi`, `~/.openclaw`, or the Hermes gateway root.
+
 Neither the gateway nor the SDK under test comes from the working tree. `L3_GATEWAY_HOSTNAME`
 may be set to `127.0.0.1` for a host that cannot edit `/etc/hosts`; the normal CI value is
 `l3.local`. The chain-owner and TXT responder are stopped by the session's ownership-guarded
