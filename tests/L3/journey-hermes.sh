@@ -641,11 +641,24 @@ if command -v hermes >/dev/null 2>&1; then
   hermes_gateway_start_in_job
 
   _gw_up=0
+  : >"$WORK/hermes-status.log"
   for _w in $(seq 1 60); do
-    if hermes gateway status 2>/dev/null | grep -q "Gateway is running"; then _gw_up=1; break; fi
+    # Record the status command's own output/exit code and the owned PID state: macOS can
+    # differ from Windows in either, and both are needed to tell "gateway exited" from
+    # "status text/exit differs" without relaxing the C7 requirement.
+    _st_out="$(run_timeout 30 hermes gateway status 2>&1)"; _st_rc=$?
+    _pid_live=no
+    [ -n "${HERMES_GATEWAY_PID:-}" ] && kill -0 "$HERMES_GATEWAY_PID" 2>/dev/null && _pid_live=yes
+    printf '%s rc=%s pid=%s pid_live=%s\n%s\n' \
+      "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$_st_rc" "${HERMES_GATEWAY_PID:-}" "$_pid_live" "$_st_out" \
+      >>"$WORK/hermes-status.log"
+    case "$_st_out" in *"Gateway is running"*) _gw_up=1; break ;; esac
     sleep 2
   done
   if [ "$_gw_up" != 1 ]; then
+    mkdir -p "$WORK/hermes-host-logs" 2>/dev/null || true
+    cp "$HERMES_HOME"/logs/*.log "$WORK/hermes-host-logs/" 2>/dev/null || true
+    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-logs/ps.txt" 2>&1 || true
     l3cp_fail C7 "Hermes gateway did not come back after the platform restart"
     die "Hermes gateway did not come back after enabling platforms.aimail (see $HERMES_HOME/logs/gateway.log)"
   fi
