@@ -536,8 +536,11 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
 
 # did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
 # harness performs the explicit host-native first-enable provisioning for the OpenClaw Host
-# home (os.homedir()/.openclaw, the same home the adapter resolves at plugin load).
-OC_HOST_HOME="$(node -p "require('path').join(require('os').homedir(), '.openclaw')" 2>/dev/null || printf '%s' "$OPENCLAW_HOME")"
+# home.  The adapter resolves HOME first (process.env.HOME <= USERPROFILE);
+# Windows Node's os.homedir() ignores the per-host HOME and returned the shared real
+# C:\Users\runneradmin\.openclaw, which does not exist for this cell.  Use the fixture's
+# OPENCLAW_HOME (= $HOME/.openclaw) that the adapter and all other config lookups use.
+OC_HOST_HOME="$OPENCLAW_HOME"
 say "  [host-init] v8 explicit Host provisioning for $OC_HOST_HOME"
 if l3_host_init_node "$OC_HOST_HOME" "$PKG" >"$WORK/host-init.log" 2>&1; then
   ok "v8 Host initialized (openclaw): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
