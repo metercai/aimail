@@ -58,6 +58,7 @@ say() { printf '  %s\n' "$*"; }
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 bad() { printf '  \033[31m✗ %s\n' "$*" >&2; }
 die() { bad "$*"; exit 1; }
+warn() { printf '  \033[33m! %s\033[0m\n' "$*" >&2; }
 
 # ── 统一的闭环检测点（C0–C13）：判定与汇总只有一份实现 ─────────────────────────
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checkpoints.sh"
@@ -624,6 +625,18 @@ PRE_REPLY_LLMMS="$(llm_ms_total)"
 # The approval is an ordinary inbound mail. Retry briefly (the gateway may still be settling)
 # and, on failure, state the port + whether anything is listening — a bare "connection refused"
 # cost a whole cell on 2026-11-24.
+smtp_probe="$(python3 - "$GW_SMTP_PORT" <<'PY' 2>&1
+import smtplib, sys
+try:
+    s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=5)
+    code, _ = s.ehlo()
+    s.quit()
+    print(f"ok {code}")
+except Exception as exc:
+    print(f"FAILED {exc!r}")
+PY
+)" || true
+say "  [smtp-probe] immediately before manager approval: $smtp_probe"
 _approve_try=0
 while [ "$_approve_try" -lt 10 ]; do
   _out="$(python3 - "$GW_SMTP_PORT" "$APPLICANT" "$ADDR" 2>&1 <<'PY'
@@ -634,6 +647,7 @@ msg = (f"From: {applicant}\r\nTo: {addr}\r\nSubject: [CMD] approve persona\r\n\r
        "persona: L3 pi V2 regression persona\n"
        "signature: -- L3 pi V2\n")
 with smtplib.SMTP("127.0.0.1", port, timeout=15) as s:
+    s.set_debuglevel(1)
     s.sendmail(applicant, [addr], msg)
 print("  manager [CMD] approve persona sent via SMTP inbound")
 PY
@@ -646,7 +660,7 @@ PY
   _approve_try=$((_approve_try+1)); sleep 2
 done
 if [ "$_approve_try" -ne 99 ]; then
-  bad "manager [CMD] approve persona SMTP send failed after 20s (listening: $(ss -ltn 2>/dev/null | grep -c ":$GW_SMTP_PORT ") ; smtp: $(printf '%s' "$_approve_last" | tr '\n' ' ' | cut -c1-400) ; gateway log: $(tail -3 "$GW_HOME/boot.log" | tr '\n' ' '))"
+  bad "manager [CMD] approve persona SMTP send failed after 20s (listening: $(ss -ltn 2>/dev/null | grep -c ":$GW_SMTP_PORT ") ; smtp: $(printf '%s' "$_approve_last" | tr '\n' ' ' | cut -c1-3000) ; gateway log: $(tail -3 "$GW_HOME/boot.log" | tr '\n' ' '))"
   exit 1
 fi
 # wait for the approval to process: gateway log line + meta row updated.
