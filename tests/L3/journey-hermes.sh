@@ -614,10 +614,13 @@ print(py)
 PY
 )" || _active_py=""
     if [ -n "$_active_py" ] && [ -f "$_active_py" ]; then
+      # PYTHONPATH still points at the OLD generation's site-packages (set above).  pip then
+      # says "Requirement already satisfied" and installs nothing; unset it so the new
+      # selected venv actually receives the wheel.
       if command -v uv >/dev/null 2>&1; then
-        _reinst_out="$(uv pip install --python "$_active_py" "agent-aimail==$GOT_SDK" 2>&1)" || true
+        _reinst_out="$(env -u PYTHONPATH uv pip install --python "$_active_py" "agent-aimail==$GOT_SDK" 2>&1)" || true
       else
-        _reinst_out="$("$_active_py" -m pip install --break-system-packages "agent-aimail==$GOT_SDK" 2>&1)" || true
+        _reinst_out="$(env -u PYTHONPATH "$_active_py" -m pip install --break-system-packages "agent-aimail==$GOT_SDK" 2>&1)" || true
       fi
       printf '%s\n' "$_reinst_out" >>"$WORK/hermes-turns.log"
       say "  [evidence] restored agent-aimail@$GOT_SDK in host-selected env after enable: $(printf '%s' "$_reinst_out" | tail -2 | tr '\n' ' ' | cut -c1-200)"
