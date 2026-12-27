@@ -119,7 +119,10 @@ bootstrap_trace() {  # last lines of the SDK-side trace, "status=… host=… ve
   # HOME), so the trace is located by the shared helper.
   local f
   f="$(l3cp_find_trace)"
-  [ -n "$f" ] && [ -f "$f" ] && tail -3 "$f"
+  # On Windows all hosts share that real USERPROFILE trace file.  Do not read another host's
+  # install line here: its `tool=` path (e.g. agent-dsh/npm-global) made the OpenClaw C0
+  # clean-env check fail with "agent-aimail already installed before the journey".
+  [ -n "$f" ] && [ -f "$f" ] && grep -E "host=${HOST_NAME}([[:space:]]|$)" "$f" 2>/dev/null | tail -3
 }
 installed_paths() {  # every agent-aimail package.json this host could load
   # The bootstrap's own trace names the directory it installed into (`tool=…`), which is the
@@ -643,10 +646,11 @@ fi
 if command -v openclaw >/dev/null 2>&1; then
   _before="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
   [ -n "$_before" ] || _before=0
-  env -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+  ( cd "$HOME/ws" && \
+  env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
     -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
     -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-    nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 &
+    nohup openclaw gateway start >>"$WORK/oc-turns.log" 2>&1 & )
   # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
   # `[agent-aimail] mail tools: 14` when its register() runs, and the bind turn only sees tools
   # registered in the process serving it (measured: 14 tools logged, session still empty).
@@ -700,6 +704,11 @@ esac
 # resident host must discover the binding on its cadence. Gate C9 here, before welcome.
 if ! python3 "$AIMAIL_REPO/tests/L3/lib/check_first_pull.py" \
     --db "$GW_HOME/data/aimail.db" --address "$ADDR" --timeout "${FIRST_PULL_TIMEOUT:-45}"; then
+  for _lf in "$OPENCLAW_HOME"/logs/*.log "${TMPDIR:-/tmp}"/openclaw/openclaw-*.log \
+             "${TEMP:-/nonexistent}"/openclaw/openclaw-*.log; do
+    [ -f "$_lf" ] && cp -f "$_lf" "$WORK/oc-host-$(basename "$_lf")" 2>/dev/null || true
+  done
+  run_timeout 30 openclaw gateway status --deep >"$WORK/oc-gateway-status.txt" 2>&1 || true
   l3cp_fail C9 "no first claim-bearing pull after bind (welcome_ready=0)"
   die "host welcome/pull integration failed: no successful claim-bearing pull after the local bind; the automatic welcome cannot be queued (host log: $(tail -15 "$WORK/oc-turns.log" | tr '
 ' ' '))"
