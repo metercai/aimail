@@ -603,14 +603,30 @@ if command -v hermes >/dev/null 2>&1; then
 import json, sys
 from pathlib import Path
 home, pkg = Path(sys.argv[1]), Path(sys.argv[2])
+
+def py_from_facts(facts):
+    try:
+        env = json.loads(facts.read_text(encoding="utf-8-sig"))["packages"]["venv"]["environment"]
+        py = Path(env) / ("Scripts/python.exe" if (Path(env) / "Scripts/python.exe").is_file() else "bin/python")
+        return py if py.is_file() else None
+    except Exception:
+        return None
+
+candidates = []
 try:
     i = pkg.parts.index("installs")
-    facts = home / "installs" / pkg.parts[i + 1] / "facts.json"
-    env = json.loads(facts.read_text(encoding="utf-8-sig"))["packages"]["venv"]["environment"]
+    candidates.append(home / "installs" / pkg.parts[i + 1] / "facts.json")
 except Exception:
-    sys.exit(1)
-py = Path(env) / ("Scripts/python.exe" if (Path(env) / "Scripts/python.exe").is_file() else "bin/python")
-print(py)
+    # Agent installed only into system Python (measured on macOS): PKG has no installs/<key>.
+    # Fall back to the host-selected Hermes dependency environment.
+    candidates = sorted((home / "installs").glob("*/facts.json"),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+for f in candidates:
+    py = py_from_facts(f)
+    if py is not None:
+        print(py)
+        sys.exit(0)
+sys.exit(1)
 PY
 )" || _active_py=""
     if [ -n "$_active_py" ] && [ -f "$_active_py" ]; then
