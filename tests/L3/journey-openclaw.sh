@@ -97,11 +97,16 @@ oc_host_turn() {  # oc_host_turn <prompt-file>
   # variable for its own file lookups; the child gets it removed.
   # Use the same portable timeout as the pi journey (Windows Git Bash may not have GNU
   # timeout; running without one left the host process alive until the 150-minute job timeout).
+  # After the fixture starts the Gateway, --local is refused ("A Gateway is running for this
+  # state directory"); use the Gateway-backed agent mode instead (OC_USE_GATEWAY=1).  Turn 1
+  # still runs embedded (--local) before any Gateway exists.
+  local _mode="--local"
+  [ "${OC_USE_GATEWAY:-0}" = "1" ] && _mode=""
   ( cd "$HOME/ws" && run_timeout 1800 \
     env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
       -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
       -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-    openclaw agent --local --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
+    openclaw agent $_mode --message-file "$f" ) >> "$WORK/oc-turns.log" 2>&1
   return $?
 }
 llm_ms_total() { echo 0; }   # openclaw exposes no llmMs counter; the turn output is the evidence
@@ -628,6 +633,21 @@ load = plugins.setdefault("load", {})
 paths = load.setdefault("paths", [])
 if pkg_dir not in paths:
     paths.append(pkg_dir)
+# Explicitly enable the plugin and keep it allowed if an allowlist is configured.  The
+# gateway only loads enabled/allowlisted plugins; load.paths by itself made the CLI see
+# the tools but the started Gateway listed only its 14 default plugins (no aimail).
+entries = plugins.get("entries")
+if not isinstance(entries, dict):
+    entries = {}
+    plugins["entries"] = entries
+entry = entries.get("agent-aimail")
+if not isinstance(entry, dict):
+    entry = {}
+    entries["agent-aimail"] = entry
+entry["enabled"] = True
+allow = plugins.get("allow")
+if isinstance(allow, list) and "agent-aimail" not in allow:
+    allow.append("agent-aimail")
 json.dump(cfg, open(cfg_path, "w", encoding="utf-8"), indent=2)
 PYJSON
 fi
@@ -662,6 +682,7 @@ if command -v openclaw >/dev/null 2>&1; then
     if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
   done
   say "  [evidence] gateway restarted for the bind turn (tools reported: $_ready)"
+  export OC_USE_GATEWAY=1
   # `_ready` only says whether the NEW process logged the tools; the real question ("is the tool
   # visible to the next turn") is answered by the bind turn, so C7 is recorded together with C8.
   L3CP_RESTARTED="$_ready"
