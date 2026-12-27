@@ -258,6 +258,10 @@ jobs:
           export LLM_API_KEY="${{ secrets.XIAOMI_API_KEY }}"
           export L3_LOG_ARCHIVE="$GITHUB_WORKSPACE/l3-logs"
           mkdir -p "$L3_LOG_ARCHIVE"
+          # GitHub's default shell is -e -o pipefail.  Without this the failing pipeline exits the
+          # step before rc is captured and before the session dir (host logs + gateway boot.log)
+          # is copied into the artifact — exactly when those logs are needed.
+          set +e
           # One gateway for the whole job; each host keeps its own HOME, logs and exit code and is
           # judged from its own logs (see run-l3-matrix.sh).
           bash "$AIMAIL_REPO/tests/L3/run-l3-matrix.sh" --agents "${{ matrix.agents }}" \

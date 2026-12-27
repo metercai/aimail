@@ -275,6 +275,29 @@ for i in $(seq 1 120); do
 done
 curl -fsS --max-time 2 "$GW_URL/health" >/dev/null 2>&1 \
   || die "gateway HTTP API did not become ready — boot log: $(tail -5 "$GW_HOME/boot.log" 2>/dev/null)"
+# The SMTP listener is spawned on its own task; probe its greeting as well. A bind conflict
+# otherwise only surfaces much later as the manager-approval SMTP send failing.
+smtp_probe="$(python3 - "$GW_SMTP_PORT" <<'PY' 2>&1
+import smtplib, sys, time
+port = int(sys.argv[1])
+last = ""
+for _ in range(60):
+    try:
+        s = smtplib.SMTP("127.0.0.1", port, timeout=2)
+        code, msg = s.ehlo()
+        s.quit()
+        print(f"{code} {msg.decode('utf-8', 'replace').splitlines()[0]}")
+        raise SystemExit(0)
+    except Exception as exc:
+        last = repr(exc)
+        time.sleep(0.5)
+print(f"FAILED {last}")
+PY
+)" || true
+case "$smtp_probe" in
+  2*) ok "gateway SMTP greeting: $smtp_probe" ;;
+  *) warn "gateway SMTP not answering on 127.0.0.1:$GW_SMTP_PORT: $smtp_probe — boot.log: $(tail -8 "$GW_HOME/boot.log" | tr '\n' ' ')" ;;
+esac
 ok "gateway up: $GW_URL (system_id=$SYSTEM_ID)"
 say "  system key : ${SYS_KEY:0:8}… (agent-side, install -k)"
 say "  admin  key : ${ADMIN_KEY:0:8}… (platform, welcome/approve)"
