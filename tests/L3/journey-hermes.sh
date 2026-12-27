@@ -868,6 +868,11 @@ ok "approval processed (manager_persona_approved; persona='$META_PERSONA')"
 # (empirical: no subject column; the body text is the stable marker).
 APPLIED_ROW=""
 for _ in $(seq 1 120); do
+  # A resident SSE client can ack the pending row in milliseconds (measured: linux-amd64;
+  # pending_acked at the same second as the insert).  Check the delivered-email ledger
+  # first; it survives the ack, as for the welcome row above.
+  APPLIED_ROW="$(dbq "SELECT id FROM emails WHERE recipients LIKE '%$ADDR%' AND lower(subject) LIKE '%persona applied%' LIMIT 1" || true)"
+  [ -n "$APPLIED_ROW" ] && break
   APPLIED_ROW="$(dbq "SELECT id FROM pending_deliveries WHERE email='$ADDR' AND payload LIKE '%persona and signature are now active%' LIMIT 1" || true)"
   [ -n "$APPLIED_ROW" ] && break
   :  # pi has no daemon to keep alive between turns
@@ -875,7 +880,7 @@ for _ in $(seq 1 120); do
 done
 [ -n "$APPLIED_ROW" ] || die "the persona-applied confirmation never reached the agent's ledger (webhook.rs notify_agent_persona_applied did not queue)"
 POST_REPLY_LLMMS="$(llm_ms_total)"
-ok "persona-applied notice delivered (pending row $APPLIED_ROW; llmMs: ${PRE_REPLY_LLMMS:-0} → ${POST_REPLY_LLMMS:-0})"
+ok "persona-applied notice delivered (ledger row $APPLIED_ROW; llmMs: ${PRE_REPLY_LLMMS:-0} → ${POST_REPLY_LLMMS:-0})"
 l3cp_pass C12 "persona-approved notice delivered to the agent (row $APPLIED_ROW)"
 
 # ═══ [7] query-mail signature assertion (whoami readback) ═════════════════════
