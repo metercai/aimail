@@ -592,6 +592,42 @@ if command -v hermes >/dev/null 2>&1; then
   _rows="$(hermes plugins list --user --plain 2>/dev/null | grep -ci aimail | head -1 | tr -d '\r' || true)"
   [ -n "$_rows" ] || _rows=0
   say "  [evidence] aimail rows after enable (plugins list --user --plain): $_rows"
+  # `hermes plugins enable aimail` can re-sync the host's dependency environment from the
+  # workspace lock, and uv then drops the just-pip-installed entry-point wheel (measured on
+  # linux-amd64/windows: row count fell to 0 after enable; the restarted gateway then had no
+  # AIMail platform).  The macOS agent repaired this itself by reinstalling into the newly
+  # selected venv and passed.  Restore the SAME SDK version only when the row vanished, so the
+  # host registry no longer sees the plugin; this does not change versions or the C7 assertion.
+  if [ "${_rows:-0}" -eq 0 ] && [ -n "${PKG:-}" ] && [ -n "${GOT_SDK:-}" ]; then
+    _active_py="$(python3 - "$HERMES_HOME" "$PKG" <<'PY'
+import json, sys
+from pathlib import Path
+home, pkg = Path(sys.argv[1]), Path(sys.argv[2])
+try:
+    i = pkg.parts.index("installs")
+    facts = home / "installs" / pkg.parts[i + 1] / "facts.json"
+    env = json.loads(facts.read_text(encoding="utf-8-sig"))["packages"]["venv"]["environment"]
+except Exception:
+    sys.exit(1)
+py = Path(env) / ("Scripts/python.exe" if (Path(env) / "Scripts/python.exe").is_file() else "bin/python")
+print(py)
+PY
+)" || _active_py=""
+    if [ -n "$_active_py" ] && [ -f "$_active_py" ]; then
+      if command -v uv >/dev/null 2>&1; then
+        _reinst_out="$(uv pip install --python "$_active_py" "agent-aimail==$GOT_SDK" 2>&1)" || true
+      else
+        _reinst_out="$("$_active_py" -m pip install --break-system-packages "agent-aimail==$GOT_SDK" 2>&1)" || true
+      fi
+      printf '%s\n' "$_reinst_out" >>"$WORK/hermes-turns.log"
+      say "  [evidence] restored agent-aimail@$GOT_SDK in host-selected env after enable: $(printf '%s' "$_reinst_out" | tail -2 | tr '\n' ' ' | cut -c1-200)"
+      _rows="$(hermes plugins list --user --plain 2>/dev/null | grep -ci aimail | head -1 | tr -d '\r' || true)"
+      [ -n "$_rows" ] || _rows=0
+      say "  [evidence] aimail rows after reinstall: $_rows"
+    else
+      say "  [evidence] could not resolve the host-selected venv to restore agent-aimail after enable"
+    fi
+  fi
   # The host's pip entry-point panel can lag or omit user rows; the host's own agent.log is
   # equally authoritative for a plugin-load check. The L2 fixture uses `plugins list --user`
   # and proves the row normally exists. Accept either host-registry + log evidence or the log
