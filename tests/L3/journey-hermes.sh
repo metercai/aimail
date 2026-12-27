@@ -442,12 +442,11 @@ hermes_gateway_start_in_job() {
   tail -5 "$WORK/hermes-gateway.log" 2>/dev/null | sed 's/^/      /' || true
 }
 
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*)
-    say "  [evidence] Windows: starting the hermes gateway inside this job (no breakaway needed)"
-    hermes_gateway_start_in_job
-    ;;
-esac
+# Run the gateway inside this job on every platform.  Windows needs this (job objects forbid
+# the DETACHED breakaway), and on Unix it also avoids the detached `hermes gateway restart`
+# path, which hangs in CI.  The in-job PID gives us a bounded, observable restart.
+say "  [evidence] starting the hermes gateway inside this job"
+hermes_gateway_start_in_job
 
 say "[2/7] turn 1 — clean hermes environment (no plugin) receives the activation prompt"
 [ -z "$(plugin_pkg)" ] || die "agent-aimail already installed before the journey ($(plugin_pkg)) — environment not clean"
@@ -626,33 +625,20 @@ if command -v hermes >/dev/null 2>&1; then
   fi
   say "  [evidence] hermes config set platforms.aimail.enabled true: $(printf '%s' "$_cfg_out" | tr '\n' ' ' | cut -c1-200)"
 
-  # A real host restart (the user action required by plugin platform activation).
-  case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*)
-      # Windows runners cannot spawn a detached replacement from this job: stop the in-job
-      # gateway and start a fresh one with the configured platform.
-      hermes gateway stop --yes >>"$WORK/hermes-gateway.log" 2>&1 || true
-      if [ -n "${HERMES_GATEWAY_PID:-}" ] && kill -0 "$HERMES_GATEWAY_PID" 2>/dev/null; then
-        kill "$HERMES_GATEWAY_PID" 2>/dev/null || true
-        wait "$HERMES_GATEWAY_PID" 2>/dev/null || true
-      fi
-      for _w in $(seq 1 20); do
-        hermes gateway status 2>/dev/null | grep -q "Gateway is not running" && break
-        sleep 1
-      done
-      hermes_gateway_start_in_job
-      ;;
-    *)
-      _restart_out="$(hermes gateway restart --yes 2>&1)"
-      _restart_rc=$?
-      printf '%s\n' "$_restart_out" >>"$WORK/hermes-turns.log"
-      if [ "$_restart_rc" -ne 0 ]; then
-        l3cp_fail C7 "hermes gateway restart failed after enabling the platform"
-        die "could not restart the Hermes gateway after enabling platforms.aimail: $_restart_out"
-      fi
-      say "  [evidence] hermes gateway restart: $(printf '%s' "$_restart_out" | tr '\n' ' ' | cut -c1-240)"
-      ;;
-  esac
+  # A real host restart (the user action required by plugin platform activation): stop the
+  # in-job gateway and start a fresh one with the configured platform.  Do not use
+  # `hermes gateway restart --yes` on Unix: its detached replacement path blocks in command
+  # substitution until the job timeout (measured: all three timed-out gates held only hermes).
+  run_timeout 60 hermes gateway stop --yes >>"$WORK/hermes-gateway.log" 2>&1 || true
+  if [ -n "${HERMES_GATEWAY_PID:-}" ] && kill -0 "$HERMES_GATEWAY_PID" 2>/dev/null; then
+    kill "$HERMES_GATEWAY_PID" 2>/dev/null || true
+    wait "$HERMES_GATEWAY_PID" 2>/dev/null || true
+  fi
+  for _w in $(seq 1 20); do
+    hermes gateway status 2>/dev/null | grep -q "Gateway is not running" && break
+    sleep 1
+  done
+  hermes_gateway_start_in_job
 
   _gw_up=0
   for _w in $(seq 1 60); do
