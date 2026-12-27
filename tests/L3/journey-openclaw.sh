@@ -667,37 +667,11 @@ if [ -n "${LLM_API_KEY:-}" ]; then
     || die "llm-config re-write after openclaw plugin install failed"
 fi
 
-# Bring the Gateway back so the bind turn talks to a host that knows the plugin.
-if command -v openclaw >/dev/null 2>&1; then
-  _before="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
-  [ -n "$_before" ] || _before=0
-  ( cd "$HOME/ws" && \
-  env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
-    -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
-    -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
-    nohup openclaw gateway run --force >>"$WORK/oc-turns.log" 2>&1 & )
-  # Wait until the NEW gateway process reports the tools, not just "started": the plugin logs
-  # `[agent-aimail] mail tools: 14` when its register() runs, and the bind turn only sees tools
-  # registered in the process serving it (measured: 14 tools logged, session still empty).
-  _ready=0
-  for _ in $(seq 1 60); do
-    sleep 2
-    _now="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
-    [ -n "$_now" ] || _now=0
-    if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
-  done
-  say "  [evidence] gateway restarted for the bind turn (tools reported: $_ready)"
-  export OC_USE_GATEWAY=1
-  # `_ready` only says whether the NEW process logged the tools; the real question ("is the tool
-  # visible to the next turn") is answered by the bind turn, so C7 is recorded together with C8.
-  L3CP_RESTARTED="$_ready"
-  # The bind turn needs the tool visible; when it fails we must know whether the host lists the
-  # plugin at all, and under what name. The raw output is the only way to tell "not loaded" from
-  # "loaded but named differently".
-  say "  [evidence] plugins list (aimail rows):"
-  openclaw plugins list 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
-  say "  [evidence] plugins.load.paths: $(python3 -c "import json;d=json.load(open('$OPENCLAW_HOME/openclaw.json'));print(((d.get('plugins') or {}).get('load') or {}).get('paths'))" 2>/dev/null || echo '<unreadable>')"
-fi
+# The bind turn must run WITHOUT a gateway: `agent --local` refuses while a gateway owns
+# state, while gateway-backed `agent` loads the plugin in the CLI and clashes with the
+# gateway's Host-main lock on Windows ("Host home is already in use: another Host main owns
+# this home", measured 2026-12-27).  Bind first with the short-lived CLI; start the resident
+# gateway after the bind (below) so it loads the plugin and its 5s reconcile sees the binding.
 
 # ═══ [5] turn 2: the user says "continue" → the agent binds ═════════════════════════
 say "[5/7] turn 2 — 'installed, continue'; the agent binds via aimail_address"
@@ -719,11 +693,35 @@ python3 "$AIMAIL_REPO/tests/L3/lib/check_binding.py" "$BINDING" \
   || die "binding is missing required fields or disagrees with Gateway/Host identity state"
 ok "binding landed: $BINDING (host_did, gateway_url, no webhook_url)"
 l3cp_bound "$BINDING" || exit 1
-l3cp_pass C7 "gateway restarted; the tool was visible to the next turn (bind succeeded)"
-case "${L3CP_RESTARTED:-0}" in
-  1) : ;;
-  *) say "  (the new gateway did not log its tool count; visibility is proven by the bind)" ;;
-esac
+
+# The short-lived bind CLI has exited (releasing Host main).  Now bring the resident
+# Gateway back so the plugin loads and the 5s reconcile finds the new binding.
+if command -v openclaw >/dev/null 2>&1; then
+  _before="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+  [ -n "$_before" ] || _before=0
+  ( cd "$HOME/ws" && \
+  env -u OPENCLAW_HOME -u ADMIN_KEY -u L3_ADMIN_KEY -u L3_SYS_KEY -u SYS_KEY -u GW_ADMIN \
+    -u AIMAIL_ADMIN_KEY -u AIMAIL_API_KEY -u AIMAIL_SYSTEM_KEY \
+    -u AIMAIL_PRODUCT_CODE -u AIMAIL_BRIDGE_URL \
+    nohup openclaw gateway run --force >>"$WORK/oc-turns.log" 2>&1 & )
+  _ready=0
+  for _ in $(seq 1 60); do
+    sleep 2
+    _now="$(grep -ac 'mail tools: 14' "$WORK/oc-turns.log" 2>/dev/null | head -1 | tr -d '\r' || true)"
+    [ -n "$_now" ] || _now=0
+    if [ "${_now:-0}" -gt "${_before:-0}" ]; then _ready=1; break; fi
+  done
+  say "  [evidence] gateway restarted after bind (tools reported: $_ready)"
+  L3CP_RESTARTED="$_ready"
+  case "${L3CP_RESTARTED:-0}" in
+    1) : ;;
+    *) say "  (the new gateway did not log its tool count; the C9 first pull will judge it)" ;;
+  esac
+  say "  [evidence] plugins list (aimail rows):"
+  openclaw plugins list 2>&1 | grep -i -B1 -A3 'aimail' | head -12 | sed 's/^/    /' || say "    <no aimail row>"
+  say "  [evidence] plugins.load.paths: $(python3 -c "import json;d=json.load(open('$OPENCLAW_HOME/openclaw.json'));print(((d.get('plugins') or {}).get('load') or {}).get('paths'))" 2>/dev/null || echo '<unreadable>')"
+fi
+l3cp_pass C7 "gateway restarted after the bind turn; the bind tool was visible and succeeded"
 
 # ── the Gateway's automatic welcome is gated on the first successful claim-bearing pull.
 # The short-lived in-agent bind process cannot arm the resident gateway's pull itself; the
