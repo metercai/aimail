@@ -52,6 +52,12 @@ l3cp_begin openclaw
 [ -x "$GW_BIN" ] || gap "gateway binary not executable: $GW_BIN"
 command -v openclaw >/dev/null 2>&1 || gap "openclaw not on PATH (prepare.sh openclaw failed upstream)"
 
+# did-sdk's Host home resolver prefers AIMAIL_AGENT_HOME.  Point it at the per-host
+# OpenClaw home: the plugin's os.homedir() fallback ignores HOME on Windows and resolves
+# the shared C:\Users\runneradmin\.openclaw, where no Host state exists.
+OC_HOST_HOME="$OPENCLAW_HOME"
+export AIMAIL_AGENT_HOME="$OC_HOST_HOME"
+
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TURN_WINDOW="${WELCOME_TIMEOUT:-600}"      # budget, not an assertion
 SINK_PORT="${SINK_PORT:-12528}"
@@ -536,11 +542,7 @@ echo "{\"sdk\":\"agent-aimail\",\"npm_latest\":\"${WANT_SDK:-unknown}\",\"instal
 
 # did-sdk v8 Host state: normal startup only opens; after the agent installed the SDK the
 # harness performs the explicit host-native first-enable provisioning for the OpenClaw Host
-# home.  The adapter resolves HOME first (process.env.HOME <= USERPROFILE);
-# Windows Node's os.homedir() ignores the per-host HOME and returned the shared real
-# C:\Users\runneradmin\.openclaw, which does not exist for this cell.  Use the fixture's
-# OPENCLAW_HOME (= $HOME/.openclaw) that the adapter and all other config lookups use.
-OC_HOST_HOME="$OPENCLAW_HOME"
+# home (OC_HOST_HOME/AIMAIL_AGENT_HOME, set at the top from the per-host OPENCLAW_HOME).
 say "  [host-init] v8 explicit Host provisioning for $OC_HOST_HOME"
 if l3_host_init_node "$OC_HOST_HOME" "$PKG" >"$WORK/host-init.log" 2>&1; then
   ok "v8 Host initialized (openclaw): $(tr '\n' ' ' < "$WORK/host-init.log" | cut -c1-240)"
