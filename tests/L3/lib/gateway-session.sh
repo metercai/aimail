@@ -283,7 +283,7 @@ port = int(sys.argv[1])
 last = ""
 for _ in range(60):
     try:
-        s = smtplib.SMTP("127.0.0.1", port, timeout=2)
+        s = smtplib.SMTP("127.0.0.1", port, timeout=2, local_hostname="localhost")
         code, msg = s.ehlo()
         s.quit()
         print(f"{code} {msg.decode('utf-8', 'replace').splitlines()[0]}")

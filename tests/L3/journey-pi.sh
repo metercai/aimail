@@ -628,7 +628,7 @@ PRE_REPLY_LLMMS="$(llm_ms_total)"
 smtp_probe="$(python3 - "$GW_SMTP_PORT" <<'PY' 2>&1
 import smtplib, sys
 try:
-    s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=5)
+    s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=5, local_hostname="localhost")
     code, _ = s.ehlo()
     s.quit()
     print(f"ok {code}")
@@ -646,7 +646,7 @@ port, applicant, addr = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 msg = (f"From: {applicant}\r\nTo: {addr}\r\nSubject: [CMD] approve persona\r\n\r\n"
        "persona: L3 pi V2 regression persona\n"
        "signature: -- L3 pi V2\n")
-with smtplib.SMTP("127.0.0.1", port, timeout=15) as s:
+with smtplib.SMTP("127.0.0.1", port, timeout=15, local_hostname="localhost") as s:
     s.set_debuglevel(1)
     s.sendmail(applicant, [addr], msg)
 print("  manager [CMD] approve persona sent via SMTP inbound")
