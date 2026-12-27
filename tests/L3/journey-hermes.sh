@@ -692,9 +692,11 @@ PY
     sleep 2
   done
   if [ "$_gw_up" != 1 ]; then
-    mkdir -p "$WORK/hermes-host-logs" 2>/dev/null || true
-    cp "$HERMES_HOME"/logs/*.log "$WORK/hermes-host-logs/" 2>/dev/null || true
-    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-logs/ps.txt" 2>&1 || true
+    for _lf in "$HERMES_HOME"/logs/*.log; do
+      [ -f "$_lf" ] && cp -f "$_lf" "$WORK/hermes-host-$(basename "$_lf")" 2>/dev/null || true
+    done
+    cp -f "$HERMES_HOME/config.yaml" "$WORK/hermes-host-config.yaml" 2>/dev/null || true
+    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-ps.txt" 2>&1 || true
     l3cp_fail C7 "Hermes gateway did not come back after the platform restart"
     die "Hermes gateway did not come back after enabling platforms.aimail (see $HERMES_HOME/logs/gateway.log)"
   fi
@@ -710,11 +712,14 @@ PY
     sleep 2
   done
   if [ "$_platform_ok" != 1 ]; then
-    mkdir -p "$WORK/hermes-host-logs" 2>/dev/null || true
-    cp "$HERMES_HOME"/logs/*.log "$WORK/hermes-host-logs/" 2>/dev/null || true
-    cp "$HERMES_HOME/config.yaml" "$WORK/hermes-host-logs/config.yaml" 2>/dev/null || true
-    run_timeout 30 hermes gateway status >"$WORK/hermes-host-logs/status-after-platform-wait.txt" 2>&1 || true
-    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-logs/ps-after-platform-wait.txt" 2>&1 || true
+    # run-l3.sh copies "$WORK"/* with plain `cp` (no -r): subdirectories are dropped, so
+    # these diagnostics must sit at the top of WORK.
+    for _lf in "$HERMES_HOME"/logs/*.log; do
+      [ -f "$_lf" ] && cp -f "$_lf" "$WORK/hermes-host-$(basename "$_lf")" 2>/dev/null || true
+    done
+    cp -f "$HERMES_HOME/config.yaml" "$WORK/hermes-host-config.yaml" 2>/dev/null || true
+    run_timeout 30 hermes gateway status >"$WORK/hermes-host-status-after-platform-wait.txt" 2>&1 || true
+    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-ps-after-platform-wait.txt" 2>&1 || true
     l3cp_fail C7 "Hermes restarted but did not connect the AIMail platform adapter"
     die "Hermes gateway is running but the AIMail platform adapter did not connect; check platforms.aimail.enabled and $HERMES_HOME/logs/gateway.log"
   fi
