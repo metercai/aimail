@@ -674,6 +674,11 @@ if command -v hermes >/dev/null 2>&1; then
     sleep 2
   done
   if [ "$_platform_ok" != 1 ]; then
+    mkdir -p "$WORK/hermes-host-logs" 2>/dev/null || true
+    cp "$HERMES_HOME"/logs/*.log "$WORK/hermes-host-logs/" 2>/dev/null || true
+    cp "$HERMES_HOME/config.yaml" "$WORK/hermes-host-logs/config.yaml" 2>/dev/null || true
+    run_timeout 30 hermes gateway status >"$WORK/hermes-host-logs/status-after-platform-wait.txt" 2>&1 || true
+    ps -p "${HERMES_GATEWAY_PID:-0}" >"$WORK/hermes-host-logs/ps-after-platform-wait.txt" 2>&1 || true
     l3cp_fail C7 "Hermes restarted but did not connect the AIMail platform adapter"
     die "Hermes gateway is running but the AIMail platform adapter did not connect; check platforms.aimail.enabled and $HERMES_HOME/logs/gateway.log"
   fi
