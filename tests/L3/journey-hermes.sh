@@ -656,6 +656,29 @@ PY
       say "  [evidence] could not resolve the host-selected venv to restore agent-aimail after enable"
     fi
   fi
+  # `_rows==1` only proves the entry point is discoverable; Hermes starts a plugin only when
+  # plugins.enabled contains it.  The enable call above ran *before* the reinstall and failed
+  # on macOS (`No plugin named aimail`), leaving plugins.enabled unset: the gateway then said
+  # "No messaging platforms enabled" although rows=1.  Set the enabled allow-list explicitly
+  # (preserving any existing entries) now that the package is visible.
+  if [ "${_rows:-0}" -ge 1 ]; then
+    python3 - "$HERMES_HOME/config.yaml" <<'PY'
+import sys, yaml
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    cfg = yaml.safe_load(fh) or {}
+plugins = cfg.setdefault("plugins", {})
+enabled = plugins.get("enabled")
+if not isinstance(enabled, list):
+    enabled = []
+if "aimail" not in enabled:
+    enabled.append("aimail")
+plugins["enabled"] = enabled
+with open(path, "w", encoding="utf-8") as fh:
+    yaml.safe_dump(cfg, fh, sort_keys=False)
+PY
+    say "  [evidence] plugins.enabled now includes aimail (gateway can load the platform)"
+  fi
   # The host's pip entry-point panel can lag or omit user rows; the host's own agent.log is
   # equally authoritative for a plugin-load check. The L2 fixture uses `plugins list --user`
   # and proves the row normally exists. Accept either host-registry + log evidence or the log
