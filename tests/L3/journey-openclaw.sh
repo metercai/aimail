@@ -551,6 +551,14 @@ else
   exit 1
 fi
 
+# The SDK's OpenClaw adapter resolves the activation workspace with
+# path.join(os.homedir(), '.openclaw', 'workspace') (not HOME/AIMAIL_AGENT_HOME), and
+# requires the directory to exist.  On Windows os.homedir() ignores the per-host HOME and
+# points at C:\Users\runneradmin\.openclaw\workspace; without it aimail_address bind fails
+# with "workspace path cannot be resolved: ... os error 2".  Create the empty workspace dir
+# for that same path (a no-op when it already exists; Unix os.homedir is the per-host HOME).
+node -e "require('fs').mkdirSync(require('path').join(require('os').homedir(),'.openclaw','workspace'),{recursive:true})" 2>/dev/null || true
+
 # ═══ [4] the install applies on the next host process ════════════════════════════════
 # The npm half is done (the bootstrap verified it). Registration is the host's own step and it
 # needs the state lock free: the bootstrap ran INSIDE the agent process, so `openclaw plugins
