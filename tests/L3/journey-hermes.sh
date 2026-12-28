@@ -662,7 +662,10 @@ PY
   # "No messaging platforms enabled" although rows=1.  Set the enabled allow-list explicitly
   # (preserving any existing entries) now that the package is visible.
   if [ "${_rows:-0}" -ge 1 ]; then
-    python3 - "$HERMES_HOME/config.yaml" <<'PY'
+    _cfg_ok=0
+    for _cfg_py in "$_hpy" python3; do
+      [ -n "$_cfg_py" ] || continue
+      if "$_cfg_py" - "$HERMES_HOME/config.yaml" <<'PY'
 import sys, yaml
 path = sys.argv[1]
 with open(path, encoding="utf-8") as fh:
@@ -677,7 +680,16 @@ plugins["enabled"] = enabled
 with open(path, "w", encoding="utf-8") as fh:
     yaml.safe_dump(cfg, fh, sort_keys=False)
 PY
-    say "  [evidence] plugins.enabled now includes aimail (gateway can load the platform)"
+      then
+        _cfg_ok=1
+        break
+      fi
+    done
+    if [ "$_cfg_ok" = 1 ]; then
+      say "  [evidence] plugins.enabled now includes aimail (gateway can load the platform)"
+    else
+      say "  [evidence] could not update plugins.enabled: no python interpreter with PyYAML"
+    fi
   fi
   # The host's pip entry-point panel can lag or omit user rows; the host's own agent.log is
   # equally authoritative for a plugin-load check. The L2 fixture uses `plugins list --user`
