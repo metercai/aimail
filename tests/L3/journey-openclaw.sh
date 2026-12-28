@@ -56,6 +56,14 @@ command -v openclaw >/dev/null 2>&1 || gap "openclaw not on PATH (prepare.sh ope
 # OpenClaw home: the plugin's os.homedir() fallback ignores HOME on Windows and resolves
 # the shared C:\Users\runneradmin\.openclaw, where no Host state exists.
 OC_HOST_HOME="$OPENCLAW_HOME"
+if command -v cygpath >/dev/null 2>&1; then
+  # Give both host-init and the plugin the SAME Windows-native path string.  Passing the
+  # MSYS `/tmp/...` path via the environment made Node's path.resolve root it on the
+  # current drive (cwd-dependent); host-init (argument path conversion) and the CLI turn
+  # (cwd HOME/ws) could therefore resolve two different HostIDs (full-matrix Windows:
+  # host-init z6Mkh9b..., bind provenance z6Mkfw9...).  cygpath -w makes it deterministic.
+  OC_HOST_HOME="$(cygpath -w "$OPENCLAW_HOME" 2>/dev/null || printf '%s' "$OPENCLAW_HOME")"
+fi
 export AIMAIL_AGENT_HOME="$OC_HOST_HOME"
 
 V2_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
